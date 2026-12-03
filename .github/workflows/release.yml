@@ -121,7 +121,7 @@ jobs:
           python-version: '3.14'
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           version: "0.13.10"
           enable-cache: true
@@ -157,7 +157,7 @@ jobs:
           python-version: '3.14'
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           version: "0.13.10"
           enable-cache: true
@@ -216,7 +216,7 @@ jobs:
           ref: ${{ needs.resolve-version.outputs.source_sha }}
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           version: "0.13.10"
           enable-cache: true
