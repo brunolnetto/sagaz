@@ -124,7 +124,9 @@ What the script does for every participant of the role:
   (an engine sees a normal participant);
 - publishes the declared result event after the method returns (when the role emits one
   type), or checks `self.emit()` against the role (when it emits several);
-- refuses at construction a script that disagrees with the blueprint.
+- refuses at construction a script whose handled or compensated event types differ from
+  its role. A script declares no emitted types (they come from the `Role`), so emission is
+  checked when `emit()` runs (#757), not at construction.
 
 `@handles` and `@compensates` carry only the event type. Everything else (what is emitted,
 the pivot flag) is read from the `Role`, so that the blueprint stays the single source and
@@ -148,7 +150,7 @@ installed from a copy of `main` (`8266a82`). It uses only the public API. Observ
 | A service overrides an abstract script method **without** a decorator: is it the handler? | Yes. Order flow `reserve, charge, ship` ended `completed` |
 | Is compensation of a script method run after a downstream failure? | Yes. With `charge` failing, effects were `reserve, release` and the status `rolled_back` |
 | A mixed fleet: scripts next to a hand-written `@on_event` participant | Works in the same transaction |
-| A script that disagrees with its blueprint | Refused at `Choreographer(...)` with the difference in the message |
+| A script whose handled or compensated types differ from its role | Refused at `Choreographer(...)` with the difference in the message. Emitted types were not part of this check |
 | A service that forgets an abstract method | Refused at instantiation (`TypeError`), by `ABCMeta` |
 | The naive approach: `@on_event` on an abstract base, undecorated override | **The handler registration is lost** (`handles()` is `False` on the subclass, `True` on the base) |
 
@@ -232,7 +234,7 @@ latest:
 | When | Who sees it | What happens |
 |---|---|---|
 | Building the shared package | Its CI | The release diff fails if the change is classified lower than declared; #756 validation fails |
-| Constructing a `Choreographer` or a service class | The service developer | `SagaDefinitionError` for a script that disagrees with its blueprint; `TypeError` for an unimplemented abstract method |
+| Constructing a `Choreographer` or a service class | The service developer | `SagaDefinitionError` for a script whose handled or compensated types differ from its role; `TypeError` for an unimplemented abstract method |
 | `register()` (#757) | The service at startup | `SagaDefinitionError` listing each difference from the role |
 | Receiving an event stamped with another **major** | The running participant | A warning once per producer and a counter (see below); the event is still handled |
 | Reading the map (#627) | The operator | Drift report: mixed majors, same version with different `digest`, undeclared edges |
