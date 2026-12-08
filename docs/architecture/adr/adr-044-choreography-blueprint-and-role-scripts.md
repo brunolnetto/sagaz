@@ -1,0 +1,356 @@
+# ADR-044: Choreography blueprint and role scripts (the Choreographer)
+
+## Status
+
+**Proposed** | Date: 2026-12-08 | Target: next minor after 2.6.0
+
+Extends [ADR-029](adr-029-saga-choreography.md). Design input for the epic #626 (children
+#755 to #758), and a dependency of #627 (map across services) and #672 (signed events).
+
+Decisions confirmed by the owner on 2026-12-08: role scripts are skeletons without business
+logic (option a), and every event carries the choreography name and version (the event
+stamp, section 4).
+
+> The number 044 is the next free one on `develop` (ADR-043 is the latest). Renumber it if
+> another branch took it.
+
+## Context
+
+In a choreography each service configures its own `ChoreographyEngine`, so the contract
+between participants is implicit (#626). Two things already break when engines disagree:
+`completion_events` is per engine and per tracker, and nothing checks that the event types
+participants emit and handle agree.
+
+#626 proposes a `Choreography` definition with a `Role` per participant, "importable by
+every service (for example from a shared package)". It leaves two things open:
+
+1. **Versioning.** Participants deploy independently, so two versions of the definition run
+   side by side for a while.
+2. **Publishing** the definition for services that do not use sagaz (for example as
+   AsyncAPI).
+
+It also says nothing about the code that every participant of a role repeats in the same
+shape. The `Dispatcher` already centralizes the protocol mechanics (deduplication with a
+lease, retries, the compensation ledger, pivots, lineage, tenancy, metrics). What remains
+per participant is wiring: which event type a method handles, which it compensates, which
+result event it emits, and checking that against the agreed contract.
+
+Two neighbouring epics depend on the same shared object:
+
+- **#627** needs a *declared* view of the map. It is "the shared `Choreography` definition
+  (#626), checked in CI, before deploying".
+- **#672** says the broker ACL tells who may publish, "not which event types nor in whose
+  name", and that the participants' public keys are published in the map of #626. It is
+  blocked by #626.
+
+## Decision
+
+### 1. The Choreographer is a library artifact, not a process
+
+A `Choreographer` is an object exported by a package that every participating service
+imports. It holds:
+
+- a **blueprint**: one `Choreography` (the data of #626), and
+- the **role scripts**: one `RoleScript` class per role.
+
+It runs nowhere. There is no service to query at run time, so it adds no coordinator and no
+single point of failure. Control flow still emerges from events (ADR-029). This is a
+library that centralizes *knowledge* (the contract), never *decisions* (which step runs
+next).
+
+The data types keep the names of #626 (`Choreography`, `Role`) so that the epic does not
+have to be renamed. `Choreographer` is the thin container that ships them together.
+
+### 2. The blueprint is data
+
+`Choreography` and `Role` are frozen and serializable.
+
+```python
+checkout = Choreography(
+    "checkout",
+    version="1.2.0",
+    completion_events={"order.completed"},
+    roles={
+        "orders": Role(emits={"order.created"}, handles={"payment.done"}),
+        "inventory": Role(handles={"order.created"}, emits={"stock.reserved"},
+                          compensates={"order.created"}),
+    },
+)
+```
+
+- `to_dict()` / `from_dict()` use the canonical encoding that sagaz already has
+  (`sagaz.core.storage.canonical`), so the same bytes can be hashed and, later, signed.
+- `digest` is a hash of that encoding. Two builds with the same `version` and a different
+  `digest` are a defect, and #627 reports it as drift.
+- The blueprint must be importable and checkable **without** the role scripts and without
+  the bus extras (`kafka`, `redis`, `rabbitmq`), so that CI of the shared package and a
+  non-Python consumer can read it. `tests/unit/test_import_hygiene.py` should cover it.
+- A role name is the participant name (ADR-029, #571): state and lineage are kept under it.
+  A rename is declared with `formerly`, as for participants.
+
+The blueprint carries the **protocol** layer of #626 only. Retries, timeouts, the state
+backend and listeners stay **local policy** and are not part of it. Public keys are not
+part of it either (see "Relation to #672").
+
+### 3. Role scripts are skeletons, not business logic
+
+A `RoleScript` is the part of a participant that has the same shape in every service playing
+the role. It is a template method: the script does the common work, the service fills in
+the specific part.
+
+```python
+# shared package: checkout-choreography
+class InventoryScript(RoleScript, role="inventory"):
+    @handles("order.created")
+    async def reserve(self, order: dict) -> dict: ...      # abstract: returns the stock.reserved payload
+
+    @compensates("order.created")
+    async def release(self, order: dict) -> None: ...      # abstract
+
+checkout_choreographer = Choreographer(checkout, scripts=[InventoryScript, ...])
+
+# inventory service
+class Inventory(checkout_choreographer.script("inventory")):
+    async def reserve(self, order): await stock.reserve(order["order_id"]); return order
+    async def release(self, order): await stock.release(order["order_id"])
+
+engine = ChoreographyEngine(bus, choreography=checkout)
+engine.register(Inventory())
+```
+
+What the script does for every participant of the role:
+
+- binds each `@handles` / `@compensates` method as an ordinary handler and compensation
+  (an engine sees a normal participant);
+- publishes the declared result event after the method returns (when the role emits one
+  type), or checks `self.emit()` against the role (when it emits several);
+- refuses at construction a script whose handled or compensated event types differ from
+  its role. A script declares no emitted types (they come from the `Role`), so emission is
+  checked when `emit()` runs (#757), not at construction.
+
+`@handles` and `@compensates` carry only the event type. Everything else (what is emitted,
+the pivot flag) is read from the `Role`, so that the blueprint stays the single source and
+the script cannot contradict it silently.
+
+Rules, to keep this from becoming orchestration:
+
+- A script holds **no conditional routing** between participants.
+- A script holds **no local policy**: no retries, timeouts, state or listeners.
+- A script holds **no business logic**. The shared package contains contracts and
+  skeletons; each service owns its implementation. (Confirmed by the owner on 2026-12-08.)
+
+#### Validated by a spike (2026-12-08)
+
+A prototype outside the repository (`RoleScript`, `Choreography`, `Role`, `Choreographer`)
+was run against the real `ChoreographedSaga` and `ChoreographyEngine` on the in-memory bus,
+installed from a copy of `main` (`8266a82`). It uses only the public API. Observed:
+
+| Question | Result |
+|---|---|
+| A service overrides an abstract script method **without** a decorator: is it the handler? | Yes. Order flow `reserve, charge, ship` ended `completed` |
+| Is compensation of a script method run after a downstream failure? | Yes. With `charge` failing, effects were `reserve, release` and the status `rolled_back` |
+| A mixed fleet: scripts next to a hand-written `@on_event` participant | Works in the same transaction |
+| A script whose handled or compensated types differ from its role | Refused at `Choreographer(...)` with the difference in the message. Emitted types were not part of this check |
+| A service that forgets an abstract method | Refused at instantiation (`TypeError`), by `ABCMeta` |
+| The naive approach: `@on_event` on an abstract base, undecorated override | **The handler registration is lost** (`handles()` is `False` on the subclass, `True` on the base) |
+
+The mechanism that works: the script's `__init__` registers each binding through the public
+imperative `on()` (#560), resolving the method **by name on the instance**, so an override
+wins. It needs no marker propagation and no change to `ChoreographedSaga`. The spike
+registered handlers with `on()` after `super().__init__()`, which is allowed because the
+participant is not declarative and not yet registered.
+
+**Not validated, and so not promised by this ADR:**
+
+- Only the in-memory bus, one process, no durable state, no retries, no pivots.
+- The prototype passes the abstract method the event **payload** (`event.data`). A service
+  sometimes needs the correlation id or tenant. What the method receives (payload only, or
+  the `Event`, or a context object) is an open question.
+- `emit()` of an undeclared event type only **logs a warning** today (observed). #757's
+  "refuse" is therefore a behaviour change, and it must apply only when `choreography=` is
+  set.
+
+### 4. Versioning policy
+
+The blueprint has a semantic version. A change is classified by whether it alters what an
+existing participant must do.
+
+| Class | Changes | Rollout |
+|---|---|---|
+| **Patch** | Documentation, descriptions, metadata | Any order |
+| **Minor** | Additive changes an older participant can ignore: a new role, a new handler for an existing event, a new event type nobody depends on for completion | Deploy **consumers before producers**: nothing emits an event before its handlers exist |
+| **Major** | Anything that changes an existing obligation: removing or renaming an event type, changing `completion_events`, changing who handles an event type, adding or removing a compensation or a pivot, a rename without `formerly` | All replicas of the affected participants move together |
+
+Notes:
+
+- Adding a compensation is **major**, although it looks additive. Replicas of one
+  participant share its name and its state, so a mixed fleet would undo an action in one
+  replica and not in another.
+- `completion_events=` on `ChoreographyEngine` and `ChoreographyTracker` stays for one
+  minor release, deprecated in favour of the blueprint (#626).
+- Services pin the shared package to a minor range. The shared package's own CI runs the
+  validation of #756 and a **diff against the previous release** that fails if the change
+  is classified lower than it is declared. The diff command is new work (see Phases).
+- Each engine's manifest (#627) carries the participant name, the blueprint `version` and
+  `digest`. #752 already lists "rolling deployments/version overlap" as a case to handle.
+
+#### Mixed versions are expected; the major must match
+
+The blueprint version does **not** have to be identical across participants. Requiring that
+would force every service to deploy in lockstep, which a choreography exists to avoid. The
+invariant is weaker:
+
+- Live participants may differ in **minor and patch**. This is normal during a rollout.
+- All live participants, **and all replicas of one participant**, must share the **major**.
+  A major difference means two sides disagree about an obligation (completion events,
+  who handles what, who compensates).
+- A strict mode that requires an identical `version` and `digest` is opt-in, for teams that
+  deploy in lockstep.
+
+#### The event stamp (decided 2026-12-08)
+
+Every event published through an engine bound to a blueprint carries an optional field
+`choreography` with the value `"<name>@<version>"`, for example `checkout@1.2.0`.
+
+- `begin()`, `emit()` and the control events the engine publishes itself
+  (`choreography.compensate`, `choreography.pivoted`, `choreography.compensated`) take it
+  from the engine's blueprint.
+- It is absent when no blueprint is configured. An event from an older producer lacks it and
+  is handled as before.
+- The change is wire-compatible: `Event.from_dict` already tolerates fields added later, and
+  `to_dict` gains one key. Serializers that declare a schema (the schema registry
+  integration, ADR-014) need the optional field added.
+- A participant compares the **major** of the stamp with that of its own blueprint, only when
+  the names match. A different major is reported (below). A different minor or patch is not:
+  it is a normal rollout.
+- The stamp is part of the canonical bytes that #724 signs, so it must be defined first.
+- Cost: one short string per event, about 15 bytes for `checkout@1.2.0`.
+
+#### How the user is told
+
+Contract problems are reported at the earliest point that can see them, from cheapest to
+latest:
+
+| When | Who sees it | What happens |
+|---|---|---|
+| Building the shared package | Its CI | The release diff fails if the change is classified lower than declared; #756 validation fails |
+| Constructing a `Choreographer` or a service class | The service developer | `SagaDefinitionError` for a script whose handled or compensated types differ from its role; `TypeError` for an unimplemented abstract method |
+| `register()` (#757) | The service at startup | `SagaDefinitionError` listing each difference from the role |
+| Receiving an event stamped with another **major** | The running participant | A warning once per producer and a counter (see below); the event is still handled |
+| Reading the map (#627) | The operator | Drift report: mixed majors, same version with different `digest`, undeclared edges |
+
+The run-time row follows an existing precedent: a participant that receives an event with a
+cause but no lineage already logs a warning once per producer and counts it in
+`sagaz_choreography_events_without_lineage_total`. A version mismatch gets the same
+treatment, with its own counter, so that it does not depend on the shared registry being
+deployed. It does not refuse the event: dropping events during a rollout would turn a
+warning into an outage.
+
+### 5. Relation to #626
+
+This ADR is the design of #626, not a rival to it. It adds `version`, `digest`, the
+`Choreographer` container and `RoleScript`, and proposes answers to its open question on
+versioning. The AsyncAPI question is deferred: the blueprint's `to_dict()` is the
+interchange form for now, and an AsyncAPI export is a later projection of it.
+
+### 6. Relation to #627
+
+The blueprint is the **declared** view. Its serialized form is what the shared package's CI
+publishes and what the drift report compares with the **registered** view (manifests) and
+the **observed** view (tracker). Acyclicity across services is checked once, on the
+blueprint, in the shared package's CI, instead of per process; the run-time check on the
+causation chain stays as the last line.
+
+### 7. Relation to #672
+
+- **Keys do not live in the blueprint.** Keys rotate and must overlap during rotation; the
+  blueprint's version should not change when a key does. The blueprint names the
+  participants; the key registry binds those names to public keys (#725). Whether that
+  registry is the shared registry of #751 is answered in the next bullet.
+- **Manifests and keys: one storage, two record kinds.** #751 chooses a registry storage
+  visible to all services and defines manifests with a heartbeat and an expiry; #725
+  defines keys with trust, rotation overlap and revocation. Neither issue mentions the
+  other. They should share the **storage mechanism**, decided once in #751, and stay
+  **separate record kinds with separate write rights**. A manifest is self-published,
+  ephemeral and expires by heartbeat; a key is durable and carries trust. If a manifest
+  could write a key, anyone able to publish a manifest could register a key for a
+  participant they want to impersonate, and the signatures of #672 would prove nothing.
+- **Source authorization.** The blueprint says which role may emit which *business* event
+  type. #727 can therefore check, besides the signature, that `source` is allowed to emit
+  that type. This answers "which event types and in whose name" for business events. It
+  does not help for control events (`choreography.compensate` and others), which any
+  participant may publish; those rely on the signature alone.
+- **The envelope field.** Events carry the choreography name and version (the event stamp,
+  section 4). The field must be part of the canonical bytes that #724 defines, or it can be
+  altered unnoticed. It must therefore be defined **before** #724 freezes the canonical form. `Event.from_dict` already tolerates fields added later, so the change is
+  wire-compatible.
+- The shared package is code that every service executes. Pinning and verifying the
+  package is a supply-chain concern outside sagaz; the signed events of #672 protect the
+  bus, not the package.
+
+## Consequences
+
+**Positive**
+
+- One place defines the protocol, checks it in CI (reachability, completion, acyclicity),
+  and gives #627 and #672 the object they need.
+- A service cannot misname an event or forget a compensation: the type checker, the
+  construction-time check and `register()` catch it.
+- Per-role boilerplate is written once.
+
+**Negative and risks**
+
+- A shared package couples deployments. The mitigation is the scope of section 3 (contracts
+  and skeletons only) and the version policy of section 4.
+- Role scripts are Python only. Other languages use the serialized blueprint.
+- The state interface may need new atomic operations if scripts later take on more
+  per-participant work. The same pressure exists in #629 (join) and #676 (handler in
+  flight), so those should share one design.
+- Overriding a script method must not lose the handler registration. The spike shows that
+  the naive decorator approach does, and that binding by name through `on()` does not (see
+  "Validated by a spike"). It was tested on the in-memory bus only.
+
+## Alternatives considered
+
+| Alternative | Why not |
+|---|---|
+| Blueprint only, no scripts (#626 as written) | Valid and the first phase. It leaves the per-role wiring to every service |
+| Scripts with the business logic | Maximum reuse, but it couples teams and releases, which a choreography exists to avoid |
+| A registry service as the source of truth | A runtime dependency and a coordinator in disguise (ADR-029). The registry of #627 stays an observation tool, not an authority |
+| AsyncAPI as the source of truth | Loses sagaz semantics (compensation, pivots) and Python types. It stays an export |
+
+## Phases
+
+1. **#755**: `Choreography`, `Role`, `version`, `digest`, serialization, and the
+   `Choreographer` and `RoleScript` contracts (no execution).
+2. **#756**: validation, run in the shared package's CI.
+3. **#757**: `register()` / `emit()` enforcement, and scripts registering as ordinary
+   participants through `on()`. Refusing an undeclared `emit()` changes today's warning, so
+   it applies only when `choreography=` is set. The spike suggests the binding is small;
+   split it into a child of its own only if it grows beyond M.
+4. **#758**: the rules of section 4, the event stamp and the mismatch warning, the
+   `completion_events=` deprecation and the release diff. The stamp must land before #724
+   freezes the canonical form.
+5. Dependants: #752 (manifests carry name, version, digest), #753 (drift rules), #724
+   (canonical bytes include the envelope field), #727 (source authorization).
+
+## Open questions
+
+1. *Decided:* the event stamp (section 4). Its field name, `choreography`, is settled in #758.
+2. *Resolved for the in-memory bus:* binding by name through `on()` (see the spike). To be
+   re-checked with a durable state, retries and pivots.
+3. *Answered:* one storage mechanism, two record kinds with separate write rights (section 7).
+4. What does a script method receive: the payload, the `Event`, or a context object? Passing
+   only the payload hides the correlation id and the tenant.
+5. Are payload schemas part of the blueprint? There is a schema-registry integration
+   (ADR-014) but #626 does not declare payloads.
+6. Can one engine serve two blueprint versions during a migration?
+7. Is `Role.formerly` the right shape for renames?
+
+## References
+
+- #626, #755, #756, #757, #758: shared protocol.
+- #627, #751 to #754: map across services.
+- #672, #724 to #727: signed events.
+- #571: participant identity and `formerly`.
+- ADR-029: choreography. ADR-041: unified saga log.
