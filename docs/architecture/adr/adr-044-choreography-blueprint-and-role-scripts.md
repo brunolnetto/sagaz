@@ -219,8 +219,7 @@ One finding is about the engine, not about scripts: `ChoreographyEngine.stop()` 
 relay but **not** a participant state that the engine built from a URL, so the aiosqlite
 connection keeps the process alive after the work is done (25 s and killed in the spike,
 0.9 s once the state was closed explicitly). A service that builds the state itself closes
-it; a service that passes a URL currently cannot. This is outside this ADR and is reported
-separately.
+it; a service that passes a URL currently cannot. This is outside this ADR and is #767.
 
 **Not validated, and so not promised by this ADR:**
 
@@ -392,7 +391,7 @@ causation chain stays as the last line.
   registry-backed Kafka deployment fails to serialize them (checked on the serializer with
   confluent installed; the bus was read, not run against a broker). The check must exclude
   control events only after they are given schemas or `on_missing="json"` is documented for
-  them; this is reported separately.
+  them; this is #768.
 - The shared package is code that every service executes. Pinning and verifying the
   package is a supply-chain concern outside sagaz; the signed events of #672 protect the
   bus, not the package.
@@ -483,9 +482,9 @@ causation chain stays as the last line.
 1. **Control-event schemas.** `choreography.compensate`, `.compensated` and `.pivoted` have no
    schema, so a Kafka deployment with a registry and `on_missing="error"` cannot publish them.
    Whether to ship their schemas with sagaz or to document `on_missing="json"` is decided
-   outside this ADR.
+   outside this ADR (#768).
 2. **Participant state lifecycle.** `ChoreographyEngine.stop()` does not close a state the
-   engine built from a URL. The fix is outside this ADR.
+   engine built from a URL. The fix is outside this ADR (#767).
 3. **Untested configurations.** PostgreSQL state, the unified saga log, several replicas of a
    role and a pivot followed by a restart have not been run with script-bound handlers.
 
