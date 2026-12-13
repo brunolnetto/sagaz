@@ -94,6 +94,12 @@ def _action(participant: str, event: Event) -> Activity:
     )
 
 
+def _deadline(d: LogDeadline) -> Deadline:
+    return Deadline(
+        d.tenant_id, d.owner, d.transaction_id, d.due_at, d.event_due_at, d.claimed_until
+    )
+
+
 def _marker(participant: str, transaction_id: str, status: str) -> Activity:
     return Activity(
         transaction_id,
@@ -161,16 +167,30 @@ class UnifiedParticipantState(ParticipantState):
     async def finish_delivery(self, participant: str, event_id: str) -> None:
         await self.log.finish_delivery(participant, event_id)
 
-    async def set_deadline(self, participant: str, correlation_id: str, due_at: datetime) -> None:
-        await self.log.write(
-            LogWrite(deadline=LogDeadline(correlation_id, participant, due_at), guard=participant)
-        )
+    async def set_deadline(
+        self,
+        participant: str,
+        correlation_id: str,
+        due_at: datetime,
+        event_due_at: datetime | None = None,
+    ) -> None:
+        deadline = LogDeadline(correlation_id, participant, due_at, event_due_at=event_due_at)
+        await self.log.write(LogWrite(deadline=deadline, guard=participant))
+
+    async def deadline(self, participant: str, correlation_id: str) -> Deadline | None:
+        found = await self.log.deadline(participant, correlation_id)
+        return None if found is None else _deadline(found)
+
+    async def claim_deadline(
+        self, participant: str, correlation_id: str, now: datetime, lease: timedelta
+    ) -> bool:
+        return await self.log.claim_deadline(participant, correlation_id, now, lease)
 
     async def claim_due_deadlines(
         self, participants: Collection[str], now: datetime, lease: timedelta, limit: int = 100
     ) -> list[Deadline]:
         due = await self.log.claim_due_deadlines(participants, now, lease, limit)
-        return [Deadline(d.tenant_id, d.owner, d.transaction_id, d.due_at) for d in due]
+        return [_deadline(d) for d in due]
 
     async def publish(
         self,

@@ -69,6 +69,22 @@ class SagaLogStore(ABC):
     ) -> list[Deadline]:
         """Claim deadlines of *owners* due at *now*, in every tenant, for *lease*."""
 
+    async def deadline(self, owner: str, transaction_id: str) -> Deadline | None:
+        """*owner*'s deadline for *transaction_id* in the current tenant, if any (#749).
+
+        This default has none: a store without it supports processing-time deadlines only.
+        """
+        return None
+
+    async def claim_deadline(
+        self, owner: str, transaction_id: str, now: datetime, lease: timedelta
+    ) -> bool:
+        """Claim *owner*'s deadline for *transaction_id* for *lease*, if not claimed at *now*.
+
+        True if this caller claimed it: it then publishes the compensation (#749).
+        """
+        return False
+
     @abstractmethod
     def outbox_storage(self) -> OutboxStorage:
         """An ``OutboxStorage`` over the outbox this store writes ``LogWrite.publish`` to.

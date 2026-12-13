@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from collections.abc import Collection
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 from sagaz.choreography.events import Event
@@ -33,8 +34,7 @@ class InMemoryParticipantState(ParticipantState):
         self._seen: OrderedDict[tuple[str, str, str], None] = OrderedDict()  # done for good
         # key -> reserved until (a delivery being handled, #561)
         self._leases: OrderedDict[tuple[str, str, str], datetime] = OrderedDict()
-        # key -> (due_at, claimed_until)
-        self._deadlines: dict[tuple[str, str, str], tuple[datetime, datetime | None]] = {}
+        self._deadlines: dict[tuple[str, str, str], Deadline] = {}
 
     @staticmethod
     def _key(participant: str, value: str) -> tuple[str, str, str]:
@@ -82,25 +82,41 @@ class InMemoryParticipantState(ParticipantState):
         self._leases.pop(key, None)
         _bounded_set(self._seen, key, None, self.max_deliveries)
 
-    async def set_deadline(self, participant: str, correlation_id: str, due_at: datetime) -> None:
+    async def set_deadline(
+        self,
+        participant: str,
+        correlation_id: str,
+        due_at: datetime,
+        event_due_at: datetime | None = None,
+    ) -> None:
         key = self._key(participant, correlation_id)
         if key not in self._ended:
-            self._deadlines[key] = (due_at, None)
+            self._deadlines[key] = Deadline(*key, due_at, event_due_at)
+
+    async def deadline(self, participant: str, correlation_id: str) -> Deadline | None:
+        return self._deadlines.get(self._key(participant, correlation_id))
+
+    async def claim_deadline(
+        self, participant: str, correlation_id: str, now: datetime, lease: timedelta
+    ) -> bool:
+        key = self._key(participant, correlation_id)
+        found = self._deadlines.get(key)
+        if found is None or (found.claimed_until is not None and found.claimed_until > now):
+            return False
+        self._deadlines[key] = replace(found, claimed_until=now + lease)
+        return True
 
     async def claim_due_deadlines(
         self, participants: Collection[str], now: datetime, lease: timedelta, limit: int = 100
     ) -> list[Deadline]:
         claimed: list[Deadline] = []
-        for key, (due_at, claimed_until) in sorted(
-            self._deadlines.items(), key=lambda item: item[1][0]
-        ):
-            tenant, participant, correlation_id = key
+        for key, found in sorted(self._deadlines.items(), key=lambda item: item[1].due_at):
             if len(claimed) == limit:
                 break
-            if participant not in participants or due_at > now:
+            if found.participant not in participants or found.due_at > now:
                 continue
-            if claimed_until is not None and claimed_until > now:
+            if found.claimed_until is not None and found.claimed_until > now:
                 continue
-            self._deadlines[key] = (due_at, now + lease)
-            claimed.append(Deadline(tenant, participant, correlation_id, due_at))
+            self._deadlines[key] = replace(found, claimed_until=now + lease)
+            claimed.append(found)
         return claimed

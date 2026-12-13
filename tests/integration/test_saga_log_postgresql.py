@@ -308,3 +308,27 @@ async def test_exporting_to_fluss_resumes_after_an_outage(store):
     fake.fail_after = None
     assert await exporter().export() == 3
     assert len(fake.rows) == 5
+
+
+async def test_a_log_deadline_stored_before_749_reads_as_processing_time(store, database_url):
+    """Opening a ``saga_deadline`` without ``event_due_at`` adds it; old rows: processing time."""
+    from datetime import UTC, datetime
+
+    await store.deadline("orders", "t-init")  # creates the schema
+    due = datetime(2026, 1, 1, tzinfo=UTC)
+    admin = await asyncpg.connect(database_url)
+    try:
+        await admin.execute("ALTER TABLE saga_deadline DROP COLUMN event_due_at")
+        await admin.execute(
+            "INSERT INTO saga_deadline (transaction_id, owner, due_at) VALUES ('t-old', 'orders', $1)",
+            due,
+        )
+        await admin.execute("DELETE FROM sagaz_schema_version WHERE component = 'saga_log'")
+    finally:
+        await admin.close()
+    reopened = PostgreSQLSagaLogStore(database_url)
+    try:
+        deadline = await reopened.deadline("orders", "t-old")
+        assert (deadline.due_at, deadline.event_due_at) == (due, None)
+    finally:
+        await reopened.close()

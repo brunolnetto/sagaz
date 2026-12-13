@@ -54,6 +54,7 @@ Selecting a broker at runtime::
 from typing import TYPE_CHECKING
 
 from sagaz.choreography._diagram import choreography_mermaid
+from sagaz.choreography._lateness import EVENT_TIME, LATE_EVENT, PROCESSING_TIME, DeadlinePolicy
 from sagaz.choreography.buses import BusBackend, create_event_bus
 from sagaz.choreography.decorators import compensate, on_event
 from sagaz.choreography.engine import ChoreographyEngine
@@ -79,12 +80,16 @@ if TYPE_CHECKING:
 __all__ = [
     "COMPENSATE",
     "COMPENSATED",
+    "EVENT_TIME",
+    "LATE_EVENT",
     "PIVOTED",
+    "PROCESSING_TIME",
     "AbstractEventBus",
     "BusBackend",
     "ChoreographedSaga",
     "ChoreographyEngine",
     "ChoreographyTracker",
+    "DeadlinePolicy",
     "Event",
     "EventBus",
     "KafkaEventBus",

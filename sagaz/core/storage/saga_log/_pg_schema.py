@@ -135,8 +135,10 @@ CREATE TABLE IF NOT EXISTS saga_deadline (
     owner           TEXT        NOT NULL,
     due_at          TIMESTAMPTZ NOT NULL,
     claimed_until   TIMESTAMPTZ,
+    event_due_at    TIMESTAMPTZ,  -- an event-time deadline (#749); NULL: processing time
     PRIMARY KEY (tenant_id, transaction_id, owner)
 );
+ALTER TABLE saga_deadline ADD COLUMN IF NOT EXISTS event_due_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS idx_saga_deadline_due ON saga_deadline (due_at);
 
 DO $$ BEGIN

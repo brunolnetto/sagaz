@@ -138,11 +138,19 @@ class Participant:
 
 @dataclass(frozen=True)
 class Deadline:
+    """*owner* wants *transaction_id* finished by *due_at*, on its clock (#449).
+
+    *event_due_at* is set for an event-time deadline (#749): the deadline in event time,
+    which events' ``created_at`` are judged against; *due_at* is then that plus the allowed
+    lateness. ``None``, as on every row stored before, is a processing-time deadline.
+    """
+
     transaction_id: str
     owner: str
     due_at: datetime
     claimed_until: datetime | None = None
     tenant_id: str = "default"
+    event_due_at: datetime | None = None
 
 
 def ended_at(

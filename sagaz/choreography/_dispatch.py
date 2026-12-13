@@ -19,6 +19,7 @@ from sagaz.choreography._attempts import (
     DEFAULT_TIMEOUT,
 )
 from sagaz.choreography._compensation import compensate_all
+from sagaz.choreography._lateness import EVENT_TIME, arrival, judge
 from sagaz.choreography._observe import listener_context, notify, span, with_trace_context
 from sagaz.choreography._pivot import commit, lost_lineage
 from sagaz.choreography._tenancy import REFUSED, Tenancy
@@ -141,6 +142,8 @@ class Dispatcher:
         self._completion_events = completion_events
         self._defaults = defaults or RetryDefaults()
         self._tenancy = tenancy or Tenancy()
+        #: How long a claim on a deadline holds (the engine's ``deadline_lease``, #749).
+        self.deadline_lease = timedelta(seconds=60)
 
     async def dispatch(self, saga: ChoreographedSaga, event: Event) -> None:
         """Deliver *event* to *saga* as its tenant (#564).
@@ -202,27 +205,54 @@ class Dispatcher:
             await commit(saga, event)  # what this participant did so far stays done (#571)
             await saga._state.finish_delivery(saga.name, event.event_id)
             return
+        if await self._late(saga, event):  # not acted on; the transaction is compensated
+            await saga._state.finish_delivery(saga.name, event.event_id)
+            return
         if saga.handles(event.event_type) and not await self._after_compensation(saga, event):
             await self._handle(saga, event)  # raises only if its failure was not reported
         await saga._state.finish_delivery(saga.name, event.event_id)
         if event.event_type in self._completion_events and event.saga_id:
             await saga.forget(event.saga_id)
 
+    async def _late(self, saga: ChoreographedSaga, event: Event) -> bool:
+        """True (and counted) if *event* is late for *saga*'s event-time deadline (#749).
+
+        Only a participant whose ``deadline_policy`` is event time judges, and only the
+        events it acts on: its handlers' and the completion events.
+        """
+        if (
+            saga.deadline_policy.axis != EVENT_TIME
+            or event.event_type == COMPENSATED
+            or not (saga.handles(event.event_type) or event.event_type in self._completion_events)
+        ):
+            return False
+        late = await judge(saga, event, self._publish, self.deadline_lease)
+        if late is None:
+            return False
+        _count(saga.name, event.event_type, "late")
+        if late.compensating and CHOREOGRAPHY_DEADLINES is not None:
+            CHOREOGRAPHY_DEADLINES.labels(saga.name).inc()  # as if the deadline expired
+        return True
+
     @staticmethod
     async def _after_compensation(saga: ChoreographedSaga, event: Event) -> bool:
         """True (and counted) if *saga* already compensated *event*'s transaction.
 
         Acting on such an event now would leave an effect nothing will undo, so
-        it is not handled: compensation commutes with late events (#446).
+        it is not handled: compensation commutes with late events (#446). It is
+        logged with both its times (time-axes.md); the delivery record keeps it.
         """
         if event.event_type == COMPENSATED or not await saga.was_compensated(event.saga_id):
             return False
         _count(saga.name, event.event_type, "after_compensation")
+        seen = arrival(event)
         logger.warning(
-            "%s ignores %r: transaction %s was already compensated",
+            "%s ignores %r: transaction %s was already compensated (event time %s, recorded at %s)",
             saga.name,
             event.event_type,
             event.saga_id,
+            seen.event_time.isoformat(),
+            seen.recorded_at.isoformat(),
         )
         return True
 

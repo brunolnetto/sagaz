@@ -193,6 +193,7 @@ class ChoreographyEngine:
             poll_interval=deadline_poll_interval,
             lease=deadline_lease,
         )
+        self._dispatcher.deadline_lease = self.deadlines.lease  # late events claim too (#749)
 
     # ------------------------------------------------------------------
     # Lifecycle

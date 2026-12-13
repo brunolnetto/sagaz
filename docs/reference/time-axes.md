@@ -4,9 +4,9 @@ A choreographed transaction runs across services with different clocks. Sagaz ke
 times for each event and states which one each decision uses (#628). This page is the
 contract. The issues that implement it are #747 (recording time), #748 (causal order),
 #749 (allowed lateness) and #750 (arrival delay). Recording time (#747, see
-[Recording time in the stores](#recording-time-in-the-stores)) and causal order (#748) have
-shipped; until each of the others ships, its part of this page describes intended
-behaviour.
+[Recording time in the stores](#recording-time-in-the-stores)), causal order (#748) and
+allowed lateness (#749) have shipped; until arrival delay (#750) ships, the parts of this
+page about it describe intended behaviour.
 
 ## The two axes
 
@@ -119,19 +119,60 @@ allowed lateness has passed on its clock and no completion with an event time be
 deadline has arrived. This is the watermark of the Dataflow model: lateness bounds how long
 to wait for the past.
 
+### Configuring it
+
+The axis is declared by the participant that owns the deadline, for every transaction
+it begins:
+
+```python
+class Orders(ChoreographedSaga):
+    deadline_policy = DeadlinePolicy(axis="event", allowed_lateness=10)
+
+await orders.begin("order.created", data, deadline=30)
+```
+
+- `DeadlinePolicy()` (`axis="processing"`) is the default. `allowed_lateness` (seconds or
+  a `timedelta`, at least 0) needs `axis="event"`. Anything else raises
+  `SagaDefinitionError` where the policy is written.
+- The participant's state keeps the deadline in event time (`event_due_at`) next to when
+  the engine compensates (`due_at`, the deadline plus the allowed lateness). Memory,
+  SQLite, PostgreSQL and the unified saga log keep both, so the deadline survives
+  restarts and replicas share it as before.
+- The owner judges every event of the transaction that it receives: its handlers' events
+  and the completion events. Other participants do not know the deadline and handle
+  events as before.
+- The watcher's request carries `reason="deadline exceeded"`, `deadline` (in event time),
+  `deadline_axis: "event"` and `allowed_lateness_until`.
+
 ## Late events
 
 What happens to an event depends first on the transaction's state, then on its event time:
 
 | The transaction is | The event | What happens |
 |---|---|---|
-| Completed or rolled back | any | Not acted on. Recorded with both times and counted (`outcome="after_compensation"` today, #446). This stays the default |
+| Rolled back (compensated by this participant) | any | Not acted on (#446). Recorded in the participant's delivery record (its recording time), counted with `outcome="after_compensation"`, and logged with its event time and recording time |
+| Completed | any | As before #749: each participant forgot what it would have undone when the completion arrived, so nothing a later event does is remembered for compensation |
 | Executing, event-time deadline | Event time before the deadline, arrives within the allowed lateness | Accepted, handled normally |
-| Executing, event-time deadline | Event time after the deadline, or arrives after the allowed lateness | The transaction is compensated: the event is treated as the deadline expiring |
-| Executing, processing-time deadline (the default) | any | Handled normally until the deadline fires, as today |
+| Executing, event-time deadline | Event time at or after the deadline, or arrives after the allowed lateness | Not acted on by the owner: its handler does not run, a completion does not clear the deadline. The transaction is compensated with `reason="late event"`, as if the deadline expired |
+| Executing, processing-time deadline (the default) | any | Handled normally until the deadline fires, as before |
 
 A late event is never silently dropped: when it is not acted on, it is still recorded,
 with its event time and its recording time.
+
+- **Why the handler of a late event does not run.** The transaction is being
+  compensated. An action taken now would race the compensation: recorded after this
+  participant compensated, it would never be undone. Not running it is what the
+  compensation tombstone does for an event that arrives after the compensation.
+- **The compensation request** (`choreography.compensate`) names the late event as its
+  cause (`causation_id`) and carries `reason="late event"`, `deadline` (in event time),
+  `deadline_axis: "event"`, `late_event_id`, `late_event_type`, `event_time` (the event's
+  `created_at`) and `recorded_at` (when the owner recorded it, on its clock).
+- **Once.** The owner claims the deadline before publishing, as the watcher does. A late
+  event that finds the deadline already claimed (it is expiring, or another late event
+  came first) is not acted on and asks for nothing more.
+- **Counted and logged.** `sagaz_choreography_events_total{outcome="late"}`, and
+  `sagaz_choreography_deadlines_expired_total` when it asked for compensation. The labels
+  stay low-cardinality; the two times go to the warning log line and to the request.
 
 ## Compatibility
 
@@ -142,7 +183,11 @@ with its event time and its recording time.
   copy appends them.
 - Envelopes without `recorded_at` stay valid. Publishers do not set it.
 - Deadlines default to processing time. Event-time deadlines and allowed lateness are
-  opt-in.
+  opt-in, per participant (`deadline_policy`).
+- The deadline tables (`choreography_deadlines`, `saga_deadline`) get a nullable
+  `event_due_at` column when a store opens them (`ADD COLUMN IF NOT EXISTS` on
+  PostgreSQL, a checked `ADD COLUMN` on SQLite). A deadline stored before reads as
+  processing time. `unify()` copies the column when the old table has it.
 - The tracker's status does not change: it was already independent of arrival order. Only
   the reported event order and `ended_at` move to causal terms (#748).
 - A tracker status stored before #748 still loads: its events, saved in arrival order,

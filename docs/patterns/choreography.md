@@ -282,6 +282,55 @@ publishes again after the lease. A second `choreography.compensate` is harmless:
 participants have nothing left to undo. With the in-memory state, deadlines are lost
 on restart.
 
+### Event-time deadlines and allowed lateness
+
+By default a deadline is measured in processing time, on the owner's clock from when
+it recorded the transaction, as above. A participant can measure it in **event time**
+instead (#749), declaring a `DeadlinePolicy` on its class (or instance):
+
+```python
+from sagaz.choreography import DeadlinePolicy
+
+class Orders(ChoreographedSaga):
+    deadline_policy = DeadlinePolicy(axis="event", allowed_lateness=10)  # seconds or a timedelta
+    # or: DeadlinePolicy.event_time(allowed_lateness=timedelta(seconds=10))
+
+await orders.begin("order.created", data, deadline=30)
+```
+
+- The deadline runs from the first event's `created_at`: 30 seconds of event time.
+- An event that concluded before the deadline (its own `created_at`) is on time, even
+  if it arrives later, as long as it arrives within the allowed lateness. A completion
+  concluded at second 20 and delivered at second 35 completes the transaction.
+- The engine compensates (`reason="deadline exceeded"`) once the deadline plus the
+  allowed lateness passed on its clock, at second 40 here, if no completion concluded
+  before the deadline arrived. The request carries `deadline` (in event time),
+  `deadline_axis: "event"` and `allowed_lateness_until`.
+- **A late event** is one that concluded at or after the deadline, or arrives after the
+  allowed lateness. The owner does not act on it: its handler does not run, and a
+  completion does not clear the deadline. It publishes `choreography.compensate` with
+  `reason="late event"`, the late event as its cause, and the event's `event_time` and
+  this participant's `recorded_at`. The handler does not run because the transaction is
+  being compensated: an action taken now would race the compensation, as an event
+  hitting the tombstone would. It is counted with `outcome="late"` and logged with both
+  times.
+- The owner claims the deadline before publishing, as the watcher does, so a late event
+  and an expiring deadline compensate once.
+
+Only the owner judges lateness: it alone knows the deadline. Other participants handle
+the transaction's events as before, so a completion that arrives late is a completion to
+them, and they forget what they would have undone; the owner's compensation then has
+less to undo. A processing-time deadline that races a completion behaves the same way.
+
+The policy belongs to the participant, not to one `begin()` call, so that every replica
+judges arrivals the same way without a lookup on every delivery. `allowed_lateness`
+needs `axis="event"`; an unknown axis or a negative lateness raises
+`SagaDefinitionError`. The memory, SQLite, PostgreSQL and unified-log states keep
+event-time deadlines (an `event_due_at` column, added to existing tables on open; a
+deadline stored before reads as processing time). `begin()` refuses an event-time
+deadline on a custom `ParticipantState` that does not implement `deadline()` and
+`claim_deadline()`.
+
 The tracker can also report transactions that have stopped moving, without
 compensating them:
 
@@ -298,7 +347,7 @@ An executing transaction with no event for `stall_after` seconds is reported as
 
 Which clock each of these decisions uses (the publisher's event time, or the time a
 store recorded the event) is defined in [time axes](../reference/time-axes.md), with
-allowed lateness and the late-event policy (#628).
+the late-event policy (#628).
 
 ## On the unified saga log
 
@@ -528,11 +577,11 @@ serves the same reports at `/api/v1/analytics/choreography*`.
 
 | Metric | Labels |
 |---|---|
-| `sagaz_choreography_events_total` | `participant`, `event_type`, `outcome` (`handled`, `failed`, `duplicate`, `after_compensation`) |
+| `sagaz_choreography_events_total` | `participant`, `event_type`, `outcome` (`handled`, `failed`, `duplicate`, `after_compensation`, `late`: [late for an event-time deadline](#event-time-deadlines-and-allowed-lateness)) |
 | `sagaz_choreography_handler_seconds` | `participant`, `event_type` |
 | `sagaz_choreography_compensations_total` | `participant`, `outcome` (`undone`, `failed`, `kept` by a pivot) |
 | `sagaz_choreography_events_without_lineage_total` | `participant`, `source` (the producer). Events delivered with a cause and no lineage leading to it: a producer older than 2.6.0, see [Pivots](#pivots) |
-| `sagaz_choreography_deadlines_expired_total` | `participant` |
+| `sagaz_choreography_deadlines_expired_total` | `participant`. Includes compensations a late event asked for |
 
 ## Tracing and listeners
 
