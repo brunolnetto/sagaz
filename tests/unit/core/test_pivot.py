@@ -292,6 +292,26 @@ class TestTaintPropagator:
         assert "pre_step" in zones.reversible
         assert "pivot" not in zones.reversible
 
+    def test_can_compensate_cases(self):
+        """Test can_compensate for tainted, incomplete pivot, completed pivot, and ordinary steps."""
+        dependencies = {
+            "ordinary": set(),
+            "ancestor": set(),
+            "done_pivot": {"ancestor"},
+            "pending_pivot": set(),
+        }
+        propagator = TaintPropagator(
+            step_names={"ordinary", "ancestor", "done_pivot", "pending_pivot"},
+            dependencies=dependencies,
+            pivots={"done_pivot", "pending_pivot"},
+            completed_pivots={"done_pivot"},
+        )
+        propagator.propagate_taint("done_pivot")
+        assert propagator.can_compensate("ancestor") is False
+        assert propagator.can_compensate("pending_pivot") is True
+        assert propagator.can_compensate("done_pivot") is True
+        assert propagator.can_compensate("ordinary") is True
+
 
 class TestSagaStepPivot:
     """Tests for SagaStep pivot support."""
