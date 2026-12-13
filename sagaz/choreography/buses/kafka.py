@@ -45,7 +45,6 @@ import logging
 import os
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from sagaz.choreography.events import AbstractEventBus, Event, HandlerT

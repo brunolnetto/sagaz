@@ -322,10 +322,6 @@ allow-star-arg-any = true
 "sagaz/cli/demonstrations.py" = ["T20"]
 # Allow unused imports in __init__.py (re-exports)
 "__init__.py" = ["F401", "N802"]
-# Sagaz source - allow specific patterns
-"sagaz/*" = [
-    "F401",     # Unused imports for availability checks
-]
 # Factory files have intentional print_available_* functions
 "sagaz/*/factory.py" = ["T20"]
 "sagaz/*/*/factory.py" = ["T20"]

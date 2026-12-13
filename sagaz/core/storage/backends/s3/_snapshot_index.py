@@ -79,4 +79,5 @@ class _S3SagaIndexMixin:
                 ContentType="application/json",
             )
         except s3.exceptions.NoSuchKey:
+            # No index yet: there is no entry to remove.
             pass

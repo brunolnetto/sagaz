@@ -31,7 +31,6 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
-    import aiosqlite as aiosqlite_types
 
 # mypy reads the imports alone: no ignore is needed with or without the dependency.
 if TYPE_CHECKING:

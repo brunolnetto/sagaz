@@ -57,6 +57,8 @@ Factory Functions:
 """
 
 # Broker imports
+from typing import TYPE_CHECKING
+
 from sagaz.core.outbox.brokers import (
     BaseBroker,
     BrokerConfig,
@@ -91,6 +93,11 @@ from sagaz.core.outbox.types import (
     OutboxStatus,
 )
 from sagaz.core.outbox.worker import OutboxWorker
+
+if TYPE_CHECKING:  # what __getattr__ below loads, for type checkers and code scanners
+    from sagaz.core.storage.backends.memory.outbox import InMemoryOutboxStorage
+    from sagaz.core.storage.backends.postgresql.outbox import PostgreSQLOutboxStorage
+    from sagaz.core.storage.interfaces.outbox import OutboxStorage, OutboxStorageError
 
 
 # Lazy imports for storage classes to avoid circular imports

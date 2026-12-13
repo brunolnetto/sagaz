@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 # mypy reads the import alone: no ignore is needed with or without the dependency.
 if TYPE_CHECKING:

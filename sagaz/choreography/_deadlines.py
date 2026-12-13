@@ -9,8 +9,6 @@ publishes. If that replica dies first, another publishes after the lease.
 
 from __future__ import annotations
 
-import asyncio
-import contextlib
 import logging
 from collections.abc import Awaitable, Callable, Iterable
 from datetime import UTC, datetime, timedelta

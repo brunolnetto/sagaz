@@ -35,7 +35,6 @@ from sagaz.choreography.decorators import (
 from sagaz.choreography.events import Event
 from sagaz.choreography.state import InMemoryParticipantState, ParticipantState
 from sagaz.core.exceptions import SagaDefinitionError
-from sagaz.core.storage._reserved import RESERVED_SAGA_PREFIX
 
 if TYPE_CHECKING:
     from sagaz.core.tenant import TenantContext

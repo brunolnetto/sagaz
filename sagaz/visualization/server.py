@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib
-from importlib import resources
+import importlib.resources
 from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException
@@ -35,7 +35,7 @@ __all__ = [
 
 def _load_dashboard_html() -> str:
     return (
-        resources.files("sagaz.visualization")
+        importlib.resources.files("sagaz.visualization")
         .joinpath("static/index.html")
         .read_text(encoding="utf-8")
     )

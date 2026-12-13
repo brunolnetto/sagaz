@@ -135,8 +135,6 @@ class MetricsSagaListener(SagaListener):
     ) -> None:
         import time
 
-        from sagaz.core.types import SagaStatus
-
         start_time = self._saga_start_times.pop(saga_id, time.time())
         duration = time.time() - start_time
         outcome = _failure_status(ctx, error)
