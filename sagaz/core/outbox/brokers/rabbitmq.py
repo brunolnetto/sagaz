@@ -15,6 +15,7 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from sagaz.core import _checks
 from sagaz.core.exceptions import MissingDependencyError
 from sagaz.core.outbox.brokers.base import (
     BaseBroker,
@@ -73,6 +74,18 @@ class RabbitMQBrokerConfig(BrokerConfig):
     prefetch_count: int = 100
     heartbeat: int = 60
     connection_timeout: float = 30.0
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        _checks.text("RabbitMQBrokerConfig.url", self.url)
+        # 0 is AMQP's "no limit" for the prefetch and "no heartbeat" for the heartbeat
+        _checks.number(
+            "RabbitMQBrokerConfig.prefetch_count", self.prefetch_count, inclusive=True, integer=True
+        )
+        _checks.number(
+            "RabbitMQBrokerConfig.heartbeat", self.heartbeat, inclusive=True, integer=True
+        )
+        _checks.number("RabbitMQBrokerConfig.connection_timeout", self.connection_timeout)
 
 
 class RabbitMQBroker(BaseBroker):

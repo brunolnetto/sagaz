@@ -139,6 +139,42 @@ config = RabbitMQBrokerConfig(
 
 ---
 
+### SagaConfig and validation
+
+`SagaConfig` and the configuration classes above check their values when they are built
+(#730). An invalid value raises `ValueError` (a value out of range, an unknown choice) or
+`TypeError` (an object of the wrong kind), naming the field and the value:
+
+```python
+SagaConfig(storage_layout="unifed")
+# ValueError: SagaConfig.storage_layout must be one of ['classic', 'unified'], not 'unifed'
+OutboxConfig(batch_size=0)
+# ValueError: OutboxConfig.batch_size must be an integer > 0, not 0
+```
+
+| Setting | Valid values |
+|---------|--------------|
+| `SagaConfig.storage` | a `SagaStorage` (not a URL: use `create_storage()`), or `None` |
+| `SagaConfig.default_timeout`, `listener_timeout` | a number > 0 (`listener_timeout` may be `None`) |
+| `SagaConfig.default_max_retries` | an integer >= 0 |
+| `SagaConfig.failure_grace_period` | a number >= 0 |
+| `SagaConfig.storage_layout` / `storage_strategy` | `classic`, `unified` / `snapshot`, `event_sourced` |
+| `SagaConfig.replay_config` | a `ReplayConfig`; enabling snapshots needs `snapshot_storage` |
+| `OutboxConfig.batch_size`, `poll_interval_seconds`, `claim_timeout_seconds` | > 0 |
+| `OutboxConfig.max_retries`, `archive_after_days`, `cdc_sweep_min_age_seconds` | >= 0 |
+| `BrokerConfig.retry_count`, `retry_backoff_seconds` | >= 0; the timeouts > 0 |
+| `KafkaBrokerConfig.linger_ms` | an integer >= 0 |
+| `RabbitMQBrokerConfig.prefetch_count`, `heartbeat` | an integer >= 0 (0: no limit, no heartbeat) |
+| `RedisBrokerConfig.max_stream_length`, `block_timeout_ms` | an integer > 0 |
+| `ReplayConfig.retention_days` / `compression` | an integer > 0 / `None`, `zstd`, `gzip` |
+| `list_sagas(limit=, offset=)` | integers >= 0 |
+
+`SagaConfig.from_file()` refuses a key `sagaz.yaml` does not know, with a hint
+(`default_timout` → `execution.default_timeout`). Execution defaults go under
+`execution:` (or `config:`, as `sagaz init` writes them).
+
+---
+
 ## Resource Limits
 
 ### Kubernetes Resources

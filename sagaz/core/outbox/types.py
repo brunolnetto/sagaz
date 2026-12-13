@@ -26,6 +26,7 @@ from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
 
+from sagaz.core import _checks
 from sagaz.core.tenant._context import DEFAULT_TENANT
 
 
@@ -224,6 +225,25 @@ class OutboxConfig:
     # CDC mode (ADR-011): sweep events pending longer than the min age (None disables)
     cdc_sweep_interval_seconds: float | None = 30.0
     cdc_sweep_min_age_seconds: float = 30.0
+
+    def __post_init__(self) -> None:
+        """Refuse a value no worker can run with, naming the field (#730)."""
+        _checks.number("OutboxConfig.batch_size", self.batch_size, integer=True)
+        _checks.number("OutboxConfig.poll_interval_seconds", self.poll_interval_seconds)
+        _checks.number("OutboxConfig.claim_timeout_seconds", self.claim_timeout_seconds)
+        _checks.number("OutboxConfig.max_retries", self.max_retries, inclusive=True, integer=True)
+        _checks.number("OutboxConfig.optimistic_timeout_ms", self.optimistic_timeout_ms)
+        _checks.number(
+            "OutboxConfig.archive_after_days", self.archive_after_days, inclusive=True, integer=True
+        )
+        _checks.number(
+            "OutboxConfig.cdc_sweep_interval_seconds",
+            self.cdc_sweep_interval_seconds,
+            optional=True,
+        )
+        _checks.number(
+            "OutboxConfig.cdc_sweep_min_age_seconds", self.cdc_sweep_min_age_seconds, inclusive=True
+        )
 
     @classmethod
     def from_env(cls) -> "OutboxConfig":

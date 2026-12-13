@@ -8,6 +8,7 @@ isolation holds for superusers and ``BYPASSRLS`` roles, which skip RLS.
 from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING, Any
 
+from sagaz.core.storage import _checks as checks
 from sagaz.core.storage._tenancy import TENANT_FIELD, scoped_tenant
 from sagaz.core.storage.backends.postgresql._tenancy import acquire_scoped
 from sagaz.core.types import SagaStatus
@@ -52,7 +53,7 @@ class _PostgreSQLSagaQueryMixin:
         offset: int = 0,
     ) -> list[dict[str, Any]]:
         """List sagas with filtering"""
-
+        checks.page(limit, offset)
         pool = await self._get_pool()
 
         # Build dynamic query

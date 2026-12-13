@@ -13,6 +13,7 @@ from datetime import datetime
 from typing import Any
 
 from sagaz.core.exceptions import MissingDependencyError
+from sagaz.core.storage import _checks as checks
 from sagaz.core.storage._tenancy import write_tenant
 from sagaz.core.storage._tenant_records import record_tenant_scope
 from sagaz.core.storage.backends.postgresql._saga_maintenance import (
@@ -97,7 +98,12 @@ class PostgreSQLSagaStorage(
             msg = "asyncpg"
             raise MissingDependencyError(msg, "PostgreSQL storage backend")
 
-        self.connection_string = connection_string
+        self.connection_string = checks.url(
+            "PostgreSQLSagaStorage connection_string",
+            connection_string,
+            ("postgresql://", "postgres://"),
+        )
+        checks.pool("PostgreSQLSagaStorage", pool_min_size, pool_max_size)
         self.pool_min_size = pool_min_size
         self.pool_max_size = pool_max_size
         self.pool_kwargs = pool_kwargs

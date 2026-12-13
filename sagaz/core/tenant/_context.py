@@ -6,6 +6,7 @@ import re
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
+from sagaz.core import _checks
 from sagaz.core.tenant._errors import InvalidTenantIdError
 
 #: Tenant used when no tenant is set, so single-tenant code and data keep working.
@@ -45,10 +46,14 @@ class TenantQuotas:
     max_retries: int | None = None
 
     def __post_init__(self) -> None:
-        for name, value in asdict(self).items():
-            if value is not None and value < 0:
-                msg = f"Quota '{name}' must be >= 0 or None, got {value}"
-                raise ValueError(msg)
+        # 0 sagas or retries is a limit; a step cannot be given 0 seconds (#730)
+        for name in ("max_concurrent_sagas", "max_retries"):
+            value = getattr(self, name)
+            _checks.number(
+                f"TenantQuotas.{name}", value, inclusive=True, integer=True, optional=True
+            )
+        duration = self.max_step_duration_seconds
+        _checks.number("TenantQuotas.max_step_duration_seconds", duration, optional=True)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -80,6 +85,7 @@ class TenantContext:
 
     def __post_init__(self) -> None:
         validate_tenant_id(self.tenant_id)
+        _checks.instance("TenantContext.quotas", self.quotas, TenantQuotas)
 
     def to_dict(self) -> dict[str, Any]:
         return {

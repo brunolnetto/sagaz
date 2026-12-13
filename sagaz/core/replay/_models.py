@@ -6,6 +6,8 @@ from enum import StrEnum
 from typing import Any
 from uuid import UUID, uuid4
 
+from sagaz.core import _checks
+
 
 class SnapshotStrategy(StrEnum):
     """When to capture snapshots"""
@@ -36,6 +38,27 @@ class ReplayConfig:
     retention_days: int = 30  # Default 30 days retention
     compression: str | None = None  # Optional: "zstd", "gzip"
     max_snapshots_per_saga: int | None = None  # Limit snapshots
+
+    def __post_init__(self) -> None:
+        """Refuse an invalid setting, naming the field (#730).
+
+        ``snapshot_strategy`` may be given as its value (``"on_failure"``).
+        """
+        self.snapshot_strategy = SnapshotStrategy(
+            _checks.one_of(
+                "ReplayConfig.snapshot_strategy",
+                self.snapshot_strategy,
+                [strategy.value for strategy in SnapshotStrategy],
+            )
+        )
+        _checks.number("ReplayConfig.retention_days", self.retention_days, integer=True)
+        _checks.one_of("ReplayConfig.compression", self.compression, (None, "zstd", "gzip"))
+        _checks.number(
+            "ReplayConfig.max_snapshots_per_saga",
+            self.max_snapshots_per_saga,
+            integer=True,
+            optional=True,
+        )
 
     def get_retention_until(self) -> datetime:
         """Calculate retention_until timestamp"""

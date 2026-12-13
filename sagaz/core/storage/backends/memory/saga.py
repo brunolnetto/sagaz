@@ -10,6 +10,7 @@ from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime
 from typing import Any
 
+from sagaz.core.storage import _checks as checks
 from sagaz.core.storage._reserved import is_reserved_saga_name
 from sagaz.core.storage._tenancy import TENANT_FIELD, scoped_tenant, write_tenant
 from sagaz.core.storage._tenant_records import record_tenant_scope
@@ -162,6 +163,7 @@ class InMemorySagaStorage(SagaStorage):
         offset: int = 0,
     ) -> list[dict[str, Any]]:
         """List sagas with filtering"""
+        checks.page(limit, offset)
         async with self._lock:
             results = [
                 self._create_saga_summary(saga_data)

@@ -6,6 +6,8 @@ from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
 
+from sagaz.core import _checks
+
 
 class TransferErrorPolicy(Enum):
     """Policy for handling transfer errors."""
@@ -37,8 +39,20 @@ class TransferConfig:
     progress_callback: Callable[[int, int, int], None] | None = None
 
     def __post_init__(self) -> None:
-        if isinstance(self.on_error, str):
+        """Refuse an invalid setting, naming the field (#730).
+
+        ``on_error`` may be given as its value (``"skip"``).
+        """
+        choices = [policy.value for policy in TransferErrorPolicy]
+        if not isinstance(self.on_error, TransferErrorPolicy):
+            _checks.one_of("TransferConfig.on_error", self.on_error, choices)
             self.on_error = TransferErrorPolicy(self.on_error)
+        _checks.number("TransferConfig.batch_size", self.batch_size, integer=True)
+        _checks.number("TransferConfig.max_retries", self.max_retries, inclusive=True, integer=True)
+        _checks.number(
+            "TransferConfig.retry_delay_seconds", self.retry_delay_seconds, inclusive=True
+        )
+        _checks.function("TransferConfig.progress_callback", self.progress_callback, optional=True)
 
 
 @dataclass

@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from uuid import UUID
 
+from sagaz.core import _checks
 from sagaz.core.compliance._access import AccessLevel, check_access, delete_user_data
 from sagaz.core.compliance._audit import anonymize_context, create_audit_log
 from sagaz.core.compliance._encryption import (
@@ -37,6 +38,10 @@ class ComplianceConfig:
     # Audit trail
     enable_audit_trail: bool = True
     log_all_operations: bool = True
+
+    def __post_init__(self) -> None:
+        """Refuse an invalid setting, naming the field (#730)."""
+        _checks.number("ComplianceConfig.retention_days", self.retention_days, integer=True)
 
 
 class ComplianceManager:

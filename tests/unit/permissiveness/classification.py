@@ -44,55 +44,8 @@ def _invalid(issue: int, reason: str = _NUMBER) -> Verdict:
 
 #: Every case of ``cases.py`` that sagaz accepts today.
 CASES: dict[str, Verdict] = {
-    # Configuration, environment, YAML, storages and other constructors (#730)
-    "ChaosMonkey(failure_rate=5)": _invalid(CONFIGURATION, "a probability outside 0-1"),
-    "ChaosMonkey(timeout_probability=-1)": _invalid(CONFIGURATION, "a probability outside 0-1"),
-    "FailFastWithGraceStrategy(grace_period=-1)": _invalid(CONFIGURATION),
-    "Listeners(timeout=-1)": _invalid(CONFIGURATION),
-    "OutboxConfig(batch_size=0)": _invalid(CONFIGURATION, "the worker claims nothing, forever"),
-    "OutboxConfig(max_retries=-1)": _invalid(
-        CONFIGURATION, "events go straight to the dead letter"
-    ),
-    "OutboxConfig(poll_interval_seconds=0)": _invalid(CONFIGURATION, "a busy loop"),
-    "PostgreSQLSagaStorage(url, pool_max_size=-1)": _invalid(CONFIGURATION),
-    "PostgreSQLSagaStorage(url, pool_min_size=10, pool_max_size=1)": _invalid(
-        CONFIGURATION, "fails only when the pool opens"
-    ),
-    "RedisSagaStorage(url, default_ttl=-1)": _invalid(
-        CONFIGURATION, "records expire as they are written"
-    ),
-    "ReplayConfig(retention_days=-30)": _invalid(CONFIGURATION),
-    'ReplayConfig(snapshot_strategy="before_each_setp")': _invalid(
-        CONFIGURATION, "a misspelled choice turns snapshots off"
-    ),
-    "SAGAZ_DEFAULT_TIMEOUT=abc and SAGAZ_METRICS_ENABLED=maybe": _invalid(
-        CONFIGURATION, "invalid environment values fall back to the default"
-    ),
-    'SQLiteSagaStorage("") with an empty path': _invalid(CONFIGURATION, "no database file"),
-    "SagaConfig(failure_strategy=42)": _invalid(CONFIGURATION, "falls back to the default"),
-    'SagaConfig(replay_config={"enable_snapshots": True}) with a dict': _invalid(
-        CONFIGURATION, "the setting is ignored"
-    ),
-    'SagaConfig(storage="postgresql://...") with a URL, not a storage': _invalid(
-        CONFIGURATION, "fails only at the first save"
-    ),
-    'SagaConfig(storage_layout="unifed")': _invalid(
-        CONFIGURATION, "a misspelled choice: the unified log is off"
-    ),
-    'SagaConfig(storage_strategy="event-sourced")': _invalid(
-        CONFIGURATION, "a misspelled choice: sagas are not event sourced"
-    ),
-    "SagaConfig(tenant_registry={})": _invalid(CONFIGURATION, "fails when a tenant is read"),
-    'TenantContext("acme", quotas={...}) with a dict': _invalid(
-        CONFIGURATION, "fails when a quota is read"
-    ),
-    "TenantQuotas(max_retries=True)": _invalid(CONFIGURATION, "a boolean read as 1"),
-    "sagaz.yaml with misspelled keys": _invalid(CONFIGURATION, "the setting is not applied"),
-    "snapshots enabled without a snapshot storage": _invalid(
-        CONFIGURATION, "a warning per step, and no snapshots"
-    ),
-    "storage.list_sagas(limit=-1)": _invalid(CONFIGURATION, "backend-dependent: all or nothing"),
-    # Choreography (#731): all refused now; the typo'd event type waits for #626
+    # Configuration (#730) and choreography (#731): all refused now; the typo'd
+    # event type waits for #626
     'begin("order.craeted") for an event type nobody handles': Verdict(
         "deferred",
         626,
@@ -102,69 +55,7 @@ CASES: dict[str, Verdict] = {
 }
 
 #: Configuration fields, by ``Class.field``: every invalid value of the field.
-FIELDS: dict[str, Verdict] = {
-    **{
-        f"{cls}.{field}": _invalid(CONFIGURATION)
-        for cls, fields in {
-            "BrokerConfig": (
-                "connection_timeout_seconds",
-                "publish_timeout_seconds",
-                "retry_backoff_seconds",
-                "retry_count",
-            ),
-            "ComplianceConfig": ("retention_days",),
-            "KafkaBrokerConfig": (
-                "connection_timeout_seconds",
-                "linger_ms",
-                "max_batch_size",
-                "publish_timeout_seconds",
-                "request_timeout_ms",
-                "retry_backoff_seconds",
-                "retry_count",
-            ),
-            "OutboxConfig": (
-                "archive_after_days",
-                "batch_size",
-                "cdc_sweep_interval_seconds",
-                "cdc_sweep_min_age_seconds",
-                "claim_timeout_seconds",
-                "max_retries",
-                "optimistic_timeout_ms",
-                "poll_interval_seconds",
-            ),
-            "RabbitMQBrokerConfig": (
-                "connection_timeout",
-                "connection_timeout_seconds",
-                "prefetch_count",
-                "publish_timeout_seconds",
-                "retry_backoff_seconds",
-                "retry_count",
-            ),
-            "RedisBrokerConfig": (
-                "block_timeout_ms",
-                "connection_timeout_seconds",
-                "max_stream_length",
-                "publish_timeout_seconds",
-                "retry_backoff_seconds",
-                "retry_count",
-            ),
-            "ReplayConfig": ("compression", "max_snapshots_per_saga", "retention_days"),
-            "SagaConfig": (
-                "default_max_retries",
-                "default_timeout",
-                "failure_grace_period",
-                "failure_strategy",
-                "listener_timeout",
-                "snapshot_threshold",
-                "storage_layout",
-                "storage_strategy",
-            ),
-            "TenantQuotas": ("max_concurrent_sagas", "max_retries", "max_step_duration_seconds"),
-            "TransferConfig": ("batch_size", "max_retries", "retry_delay_seconds"),
-        }.items()
-        for field in fields
-    },
-}
+FIELDS: dict[str, Verdict] = {}
 
 #: Inputs accepted on purpose, each with its reason. None yet: every entry of the
 #: inventory was found to be wrong input (or deferred).
