@@ -26,7 +26,13 @@ def migrate_cmd() -> None:
 @migrate_cmd.command("run")
 @click.option("--source", required=True, help="Source storage backend URL.")
 @click.option("--target", required=True, help="Target storage backend URL.")
-@click.option("--batch-size", default=100, show_default=True, help="Batch size for migration.")
+@click.option(
+    "--batch-size",
+    default=100,
+    show_default=True,
+    type=click.IntRange(min=1),
+    help="Batch size for migration.",
+)
 @click.option("--validate", is_flag=True, default=False, help="Validate data after transfer.")
 @click.option(
     "--on-error",

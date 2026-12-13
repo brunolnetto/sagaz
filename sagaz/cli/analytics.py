@@ -103,13 +103,13 @@ async def _export(
 @click.option("--once", is_flag=True, help="Export what is committed now, then exit.")
 @click.option("--freshness", default=None,
               help="How far behind the lake may be (a created table), e.g. 1min.")  # fmt: skip
-@click.option("--poll-interval", default=0.5, show_default=True, type=float,
+@click.option("--poll-interval", default=0.5, show_default=True, type=click.FloatRange(min=0, min_open=True),
               help="Seconds between polls when running continuously.")  # fmt: skip
 @click.option("--cdc", is_flag=True,
               help="Stream the log through PostgreSQL logical replication instead of polling.")  # fmt: skip
 @click.option("--cdc-dsn", default=None,
               help="Replication connection for --cdc (a REPLICATION role); the log URL by default.")  # fmt: skip
-@click.option("--metrics-port", type=int, default=None,
+@click.option("--metrics-port", type=click.IntRange(1, 65535), default=None,
               help="Serve the exporter's Prometheus metrics on this port.")  # fmt: skip
 @click.option("--metrics-host", default="0.0.0.0", show_default=True,  # nosec B104 - container default
               help="Interface for --metrics-port; 127.0.0.1 keeps it local.")  # fmt: skip
@@ -200,10 +200,12 @@ def _wait_forever() -> None:  # pragma: no cover - interactive
 @click.option("--catalog-property", "catalog_properties", multiple=True, metavar="KEY=VALUE",
               help="A pyiceberg property, e.g. s3.endpoint=http://localhost:9000 (repeatable).")  # fmt: skip
 @click.option("--table", default="sagaz.saga_log_event", show_default=True)
-@click.option("--days", type=int, default=None, help="Only the last DAYS day partitions.")
-@click.option("--refresh", default=60.0, show_default=True, type=float,
+@click.option(
+    "--days", type=click.IntRange(min=1), default=None, help="Only the last DAYS day partitions."
+)
+@click.option("--refresh", default=60.0, show_default=True, type=click.FloatRange(min=0, min_open=True),
               help="Seconds a computed report is served before it is recomputed.")  # fmt: skip
-@click.option("--port", default=9464, show_default=True, type=int)
+@click.option("--port", default=9464, show_default=True, type=click.IntRange(1, 65535))
 @click.option("--host", default="0.0.0.0", show_default=True,  # nosec B104 - container default
               help="Interface to serve on; 127.0.0.1 keeps it local.")  # fmt: skip
 def metrics_cmd(
