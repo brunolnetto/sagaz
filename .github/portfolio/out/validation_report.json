@@ -1,0 +1,173 @@
+{
+  "schema_version": "1.0.0",
+  "generated_from_snapshot": "2026-12-13T11:49:07+00:00",
+  "summary": {
+    "checks": 18,
+    "failed_errors": 1,
+    "failed_warnings": 1
+  },
+  "checks": [
+    {
+      "id": "V01-missing-endpoints",
+      "severity": "error",
+      "status": "pass",
+      "detail": "Every edge endpoint exists as an issue.",
+      "items": []
+    },
+    {
+      "id": "V02-duplicate-edges",
+      "severity": "error",
+      "status": "pass",
+      "detail": "No duplicate edge with the same provenance.",
+      "items": []
+    },
+    {
+      "id": "V03-self-references",
+      "severity": "error",
+      "status": "pass",
+      "detail": "No edge points at its own source.",
+      "items": []
+    },
+    {
+      "id": "V04-single-ownership-parent",
+      "severity": "error",
+      "status": "pass",
+      "detail": "Every child has exactly one ownership parent.",
+      "items": []
+    },
+    {
+      "id": "V05-ownership-acyclic",
+      "severity": "error",
+      "status": "pass",
+      "detail": "The ownership hierarchy is a forest.",
+      "items": []
+    },
+    {
+      "id": "V06-execution-dag-explicit",
+      "severity": "error",
+      "status": "pass",
+      "detail": "The native and explicit blocks graph is acyclic.",
+      "items": []
+    },
+    {
+      "id": "V07-execution-dag-with-inferred",
+      "severity": "warning",
+      "status": "pass",
+      "detail": "Adding inferred edges keeps the graph acyclic.",
+      "items": []
+    },
+    {
+      "id": "V08-native-edges-explained",
+      "severity": "warning",
+      "status": "pass",
+      "detail": "Every native blocked_by has a written rationale (issue-dependency convention).",
+      "items": []
+    },
+    {
+      "id": "V09-explicit-blockers-native",
+      "severity": "warning",
+      "status": "pass",
+      "detail": "Every high-strength written blocker exists as a native link.",
+      "items": []
+    },
+    {
+      "id": "V10-blockers-on-closed-work",
+      "severity": "warning",
+      "status": "pass",
+      "detail": "No open issue is blocked by closed work.",
+      "items": []
+    },
+    {
+      "id": "V11-milestone-order",
+      "severity": "warning",
+      "status": "pass",
+      "detail": "No blocker sits in a later milestone than the work it blocks.",
+      "items": []
+    },
+    {
+      "id": "V12-milestone-coverage",
+      "severity": "warning",
+      "status": "fail",
+      "detail": "Every open in-scope issue has a milestone.",
+      "items": [
+        767,
+        768,
+        776,
+        777,
+        778,
+        779,
+        780,
+        781
+      ]
+    },
+    {
+      "id": "V13-orphans",
+      "severity": "info",
+      "status": "pass",
+      "detail": "Atomic issues with no ownership parent (allowed; listed).",
+      "items": [
+        614,
+        641,
+        643,
+        665,
+        674,
+        676,
+        688,
+        767,
+        768,
+        772,
+        773,
+        774,
+        775,
+        776,
+        777,
+        778,
+        779,
+        780,
+        781
+      ]
+    },
+    {
+      "id": "V14-checklist-sync",
+      "severity": "warning",
+      "status": "pass",
+      "detail": "Parent checklists match their children's states.",
+      "items": []
+    },
+    {
+      "id": "V15-hierarchy-native",
+      "severity": "warning",
+      "status": "pass",
+      "detail": "Every ownership link exists as a native sub-issue.",
+      "items": [
+        "0 links"
+      ]
+    },
+    {
+      "id": "V16-classification-coverage",
+      "severity": "error",
+      "status": "fail",
+      "detail": "Every open atomic issue is classified or explicitly unresolved.",
+      "items": [
+        767,
+        768
+      ]
+    },
+    {
+      "id": "V17-d5-reserved",
+      "severity": "warning",
+      "status": "pass",
+      "detail": "D5 is not used on atomic issues.",
+      "items": []
+    },
+    {
+      "id": "V18-references-to-not-planned",
+      "severity": "info",
+      "status": "pass",
+      "detail": "Closed not_planned issues still referenced by open ones (check the resolution is documented).",
+      "items": [
+        662
+      ]
+    }
+  ]
+}
