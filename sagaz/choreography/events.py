@@ -19,6 +19,9 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
+from sagaz.core import _checks
+from sagaz.core.tenant import validate_tenant_id
+
 logger = logging.getLogger(__name__)
 
 HandlerT = Callable[["Event"], Awaitable[None]]
@@ -82,6 +85,12 @@ class Event:
     source: str | None = None
     trace_context: dict[str, str] = field(default_factory=dict)
     lineage: tuple[tuple[str, str | None], ...] = ()
+
+    def __post_init__(self) -> None:
+        # Refused when the event is made, not in a handler or a serializer (#731).
+        _checks.text("event_type", self.event_type)
+        _checks.instance("data", self.data, dict)
+        validate_tenant_id(self.tenant_id)
 
     @property
     def correlation_id(self) -> str | None:

@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 
 from sagaz.choreography.events import Event
 from sagaz.choreography.state._base import COMPENSATED, COMPLETED, Deadline, ParticipantState
+from sagaz.core import _checks
 from sagaz.core.storage._tenancy import write_tenant
 
 
@@ -22,6 +23,9 @@ class InMemoryParticipantState(ParticipantState):
     """Keeps the last ``max_transactions`` transactions and ``max_deliveries`` deliveries."""
 
     def __init__(self, max_transactions: int = 10_000, max_deliveries: int = 100_000) -> None:
+        # Below 1 nothing is remembered: no compensation, no deduplication (#731).
+        _checks.number("max_transactions", max_transactions, integer=True)
+        _checks.number("max_deliveries", max_deliveries, integer=True)
         self.max_transactions = max_transactions
         self.max_deliveries = max_deliveries
         self._actions: OrderedDict[tuple[str, str, str], list[Event]] = OrderedDict()

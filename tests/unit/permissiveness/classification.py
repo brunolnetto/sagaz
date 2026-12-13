@@ -92,52 +92,7 @@ CASES: dict[str, Verdict] = {
         CONFIGURATION, "a warning per step, and no snapshots"
     ),
     "storage.list_sagas(limit=-1)": _invalid(CONFIGURATION, "backend-dependent: all or nothing"),
-    # Choreography (#731)
-    'ChoreographedSaga(name="")': _invalid(CHOREOGRAPHY, "silently becomes the class name"),
-    'ChoreographyEngine(completion_events="order.completed")': _invalid(
-        CHOREOGRAPHY, "a string iterated as a list: no transaction ever completes"
-    ),
-    "ChoreographyEngine(deadline_lease=-1)": _invalid(CHOREOGRAPHY),
-    "ChoreographyEngine(deadline_poll_interval=-1)": _invalid(CHOREOGRAPHY, "a busy loop"),
-    "ChoreographyEngine(default_max_retries=-1)": _invalid(CHOREOGRAPHY),
-    "ChoreographyEngine(default_timeout=-1)": _invalid(CHOREOGRAPHY),
-    "ChoreographyEngine(default_timeout=0)": _invalid(
-        CHOREOGRAPHY, "every attempt times out at once"
-    ),
-    "ChoreographyEngine(delivery_lease=-1)": _invalid(
-        CHOREOGRAPHY, "a delivery is never reserved: duplicates are handled"
-    ),
-    "ChoreographyEngine(listener_timeout=-1)": _invalid(CHOREOGRAPHY),
-    "ChoreographyEngine(relay_interval=-1)": _invalid(CHOREOGRAPHY, "a busy loop"),
-    "ChoreographyEngine(retry_backoff_base=-1)": _invalid(CHOREOGRAPHY),
-    'ChoreographyTracker(completion_events="order.completed")': _invalid(
-        CHOREOGRAPHY, "a string iterated as a list: never reports completed"
-    ),
-    "ChoreographyTracker(listener_timeout=-1)": _invalid(CHOREOGRAPHY),
-    "ChoreographyTracker(stall_after=-10)": _invalid(
-        CHOREOGRAPHY, "every transaction is reported stalled"
-    ),
-    'Event("") with an empty type': _invalid(CHOREOGRAPHY, "an event with no type"),
-    'Event("x", data="not a dict")': _invalid(CHOREOGRAPHY, "fails in a handler or serializer"),
-    'Event("x", tenant_id="Not Valid!")': _invalid(
-        CHOREOGRAPHY, "a tenant id the rest of sagaz refuses"
-    ),
-    "InMemoryParticipantState(max_deliveries=-1)": _invalid(
-        CHOREOGRAPHY, "nothing is remembered: no deduplication"
-    ),
-    "InMemoryParticipantState(max_transactions=-1)": _invalid(CHOREOGRAPHY),
-    'begin("order.created", deadline=-5)': _invalid(
-        CHOREOGRAPHY, "the transaction is compensated at once"
-    ),
-    'participant.on("", handler) with an empty event type': _invalid(
-        CHOREOGRAPHY, "a handler for no event"
-    ),
-    'participant.on("x", "not callable")': _invalid(
-        CHOREOGRAPHY, "fails only when the event arrives"
-    ),
-    'participant.on("x", handler, emits="stock.reserved")': _invalid(
-        CHOREOGRAPHY, "a string iterated as a list"
-    ),
+    # Choreography (#731): all refused now; the typo'd event type waits for #626
     'begin("order.craeted") for an event type nobody handles': Verdict(
         "deferred",
         626,
@@ -206,20 +161,6 @@ FIELDS: dict[str, Verdict] = {
             ),
             "TenantQuotas": ("max_concurrent_sagas", "max_retries", "max_step_duration_seconds"),
             "TransferConfig": ("batch_size", "max_retries", "retry_delay_seconds"),
-        }.items()
-        for field in fields
-    },
-    # The choreography's own settings
-    **{
-        f"{cls}.{field}": _invalid(CHOREOGRAPHY)
-        for cls, fields in {
-            "RetryDefaults": (
-                "delivery_lease",
-                "max_retries",
-                "retry_backoff_base",
-                "timeout_seconds",
-            ),
-            "RedisStreamsBusConfig": ("block_timeout_ms", "max_stream_length", "read_count"),
         }.items()
         for field in fields
     },

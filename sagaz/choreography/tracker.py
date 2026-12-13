@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 from sagaz.choreography._observe import DEFAULT_LISTENER_TIMEOUT, Listeners
 from sagaz.choreography._transaction_hooks import Change, announce
 from sagaz.choreography.events import COMPENSATE, COMPENSATED, PIVOTED, AbstractEventBus, Event
+from sagaz.core import _checks
 from sagaz.core.storage.saga_log._model import LogWrite, ended_at
 from sagaz.core.tenant import tenant_scope
 from sagaz.core.types import SagaStatus
@@ -184,6 +185,9 @@ class ChoreographyTracker:
         listeners: Iterable[SagaListener] = (),
         listener_timeout: float | None = DEFAULT_LISTENER_TIMEOUT,
     ) -> None:
+        _checks.number("listener_timeout", listener_timeout, optional=True)  # #731
+        self._completion_events = frozenset(_checks.texts("completion_events", completion_events))
+        self._stall_after = _as_timedelta(stall_after)
         self._bus = bus
         self._listeners = Listeners(listeners, listener_timeout)
         self.listeners: list[SagaListener] = self._listeners.items
@@ -192,9 +196,7 @@ class ChoreographyTracker:
         # Transactions whose start was announced: a redelivered first event is not.
         self._announced: OrderedDict[str, None] = OrderedDict()
         self._log = saga_log
-        self._stall_after = _as_timedelta(stall_after)
         self._storage = storage
-        self._completion_events = frozenset(completion_events)
         self._memory: dict[str, TransactionStatus] = {}
         self._locks: dict[str, asyncio.Lock] = {}
 
@@ -313,9 +315,12 @@ def _transition(current: Any, status: TransactionStatus, event: Event) -> Any:
 
 
 def _as_timedelta(value: timedelta | float | None) -> timedelta | None:
-    if value is None or isinstance(value, timedelta):
-        return value
-    return timedelta(seconds=value)
+    """*stall_after* as a ``timedelta``; refused if it is negative (#731)."""
+    if value is None:
+        return None
+    seconds = value.total_seconds() if isinstance(value, timedelta) else value
+    _checks.number("stall_after", seconds, inclusive=True)  # 0: anything executing
+    return value if isinstance(value, timedelta) else timedelta(seconds=value)
 
 
 def stalled_view(

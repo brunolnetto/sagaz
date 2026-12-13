@@ -26,6 +26,7 @@ from sagaz.choreography.events import COMPENSATE, PIVOTED, AbstractEventBus, Eve
 from sagaz.choreography.relay import ChoreographyRelay
 from sagaz.choreography.saga import ChoreographedSaga
 from sagaz.choreography.state import ParticipantState, create_participant_state
+from sagaz.core import _checks
 
 if TYPE_CHECKING:
     from sagaz.core.listeners import SagaListener
@@ -150,6 +151,18 @@ class ChoreographyEngine:
         tenant_registry: TenantRegistry | None = None,
         service: str | None = None,
     ) -> None:
+        # Refused here, before anything is built (#731).
+        for setting, seconds in {
+            "deadline_poll_interval": deadline_poll_interval,
+            "deadline_lease": deadline_lease,
+            "relay_interval": relay_interval,
+        }.items():
+            _checks.number(setting, seconds)
+        _checks.number("listener_timeout", listener_timeout, optional=True)
+        self._completion_events = frozenset(_checks.texts("completion_events", completion_events))
+        defaults = RetryDefaults(
+            default_max_retries, default_timeout, retry_backoff_base, delivery_lease
+        )
         self._bus = bus
         self._tenancy = Tenancy(tenant_registry)
         self._listeners = Listeners(listeners, listener_timeout)
@@ -168,13 +181,7 @@ class ChoreographyEngine:
             self.relay = ChoreographyRelay(
                 saga_log.outbox_storage(), bus, poll_interval=relay_interval
             )
-        self._completion_events = frozenset(completion_events)
-        self._dispatcher = Dispatcher(
-            bus.publish,
-            self._completion_events,
-            RetryDefaults(default_max_retries, default_timeout, retry_backoff_base, delivery_lease),
-            self._tenancy,
-        )
+        self._dispatcher = Dispatcher(bus.publish, self._completion_events, defaults, self._tenancy)
         self._sagas: dict[str, ChoreographedSaga] = {}
         self.identity = Identity(bus, service, lambda: self._sagas.values())
         self._running = False
