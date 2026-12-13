@@ -105,7 +105,7 @@ class ExecutionEngine(
             )
             await within(self.deadline, name, self._execute_all_levels)
         except Exception as e:
-            await self._record(
+            await self._record_after_failure(
                 CompensationStarted,
                 failed_step=self._failed_step or "",
                 error_type=type(e).__name__,
@@ -125,6 +125,7 @@ class ExecutionEngine(
                 self._compensation_errors,
             )
             failure.__cause__ = e
+            self._note_unrecorded(failure)
             # Listeners get the SagaFailedError: its status says rolled back or failed (#551).
             await self._notify_listeners(
                 "on_saga_failed", name, self.saga._saga_id, self.saga._context, failure
@@ -133,13 +134,14 @@ class ExecutionEngine(
             raise failure from e
 
         # Every step succeeded: only a step's failure compensates. A failure to save
-        # the outcome raises SagaPersistenceError for a saga that did complete.
+        # the outcome raises SagaPersistenceError for a saga that did complete; on the
+        # unified log it is recorded first, so no listener hears of a success it lacks.
+        await self._record(SagaCompleted, duration_ms=self._elapsed_ms())
         await self._chart_succeeded()
         await self._snapshot("completed")
         await self._notify_listeners(
             "on_saga_complete", name, self.saga._saga_id, self.saga._context
         )
-        await self._record(SagaCompleted, duration_ms=self._elapsed_ms())
         await self._persist(SagaStatus.COMPLETED)
         return public_context(self.saga._context)
 
@@ -363,7 +365,7 @@ class ExecutionEngine(
             self._ledger.compensated(step_id)
             await self._chart_step(step_id, "compensated")
             await self._checkpoint()
-            await self._record(StepCompensated, step_name=step_id)
+            await self._record_after_failure(StepCompensated, step_name=step_id)
 
             # Notify listeners: compensation complete
             await self._notify_listeners(
@@ -378,7 +380,7 @@ class ExecutionEngine(
             await self._notify_listeners(
                 "on_compensation_failed", saga_name, step_id, self.saga._context, e
             )
-            await self._record(
+            await self._record_after_failure(
                 StepCompensationFailed,
                 step_name=step_id,
                 error_type=type(e).__name__,
