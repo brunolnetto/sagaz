@@ -18,8 +18,8 @@ from pathlib import Path
 def check_dependencies() -> bool | None:
     """Check if required dependencies are installed."""
     try:
-        import fastapi
-        import uvicorn
+        import fastapi  # noqa: F401 - availability check
+        import uvicorn  # noqa: F401 - availability check
 
         return True
     except ImportError:

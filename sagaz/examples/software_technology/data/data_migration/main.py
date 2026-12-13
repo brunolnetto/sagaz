@@ -17,7 +17,7 @@ Data is passed through the run() method's initial context, not the constructor.
 import asyncio
 import logging
 
-from sagaz.core.exceptions import SagaFailedError, SagaStepError
+from sagaz.core.exceptions import SagaFailedError
 from sagaz.examples.software_technology.data.data_migration.saga import DataMigrationSaga
 
 logging.basicConfig(

@@ -277,7 +277,7 @@ def get_available_backends() -> dict[str, dict[str, Any]]:
 
     # Check Redis availability
     try:
-        import redis.asyncio  # pylint: disable=unused-import  # availability check
+        import redis.asyncio  # pylint: disable=unused-import  # availability check  # noqa: F401 - availability check
 
         backends["redis"] = {
             "available": True,
@@ -297,7 +297,7 @@ def get_available_backends() -> dict[str, dict[str, Any]]:
 
     # Check PostgreSQL availability
     try:
-        import asyncpg  # pylint: disable=unused-import  # availability check
+        import asyncpg  # pylint: disable=unused-import  # availability check  # noqa: F401 - availability check
 
         backends["postgresql"] = {
             "available": True,
@@ -317,7 +317,7 @@ def get_available_backends() -> dict[str, dict[str, Any]]:
 
     # Check SQLite availability
     try:
-        import aiosqlite  # pylint: disable=unused-import  # availability check
+        import aiosqlite  # pylint: disable=unused-import  # availability check  # noqa: F401 - availability check
 
         backends["sqlite"] = {
             "available": True,

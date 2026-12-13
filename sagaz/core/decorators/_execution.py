@@ -205,7 +205,8 @@ class ExecutionEngine(
     async def _execute_step(self, step: "SagaStepDefinition") -> None:
         """Execute a single step; ``on_exit`` runs after it, whatever the outcome (#555)."""
         if step.step_id in self._snapshots.adopted:  # a replay: the snapshot completed it
-            return await self._adopt(step)
+            await self._adopt(step)
+            return
         try:
             await self._execute_step_body(step)
         except StepSkippedError:  # forward recovery chose SKIP: the step failed, the saga goes on

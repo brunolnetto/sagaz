@@ -18,7 +18,7 @@ from pathlib import Path
 def check_dependencies() -> bool | None:
     """Check if required dependencies are installed."""
     try:
-        import django
+        import django  # noqa: F401 - availability check
 
         return True
     except ImportError:

@@ -7,9 +7,10 @@ Ensures exactly-once processing despite at-least-once delivery.
 import logging
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
-from typing import Any, Protocol, TypeVar
+from typing import Protocol, TypeVar
 
-from sagaz.core.outbox._metrics import PROMETHEUS_AVAILABLE, Counter, Histogram
+from sagaz.core.outbox._metrics import PROMETHEUS_AVAILABLE as PROMETHEUS_AVAILABLE
+from sagaz.core.outbox._metrics import Counter, Histogram
 from sagaz.observability._renamed import renamed
 
 logger = logging.getLogger(__name__)

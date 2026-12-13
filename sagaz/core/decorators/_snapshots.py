@@ -22,6 +22,7 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 from sagaz.core.events import json_safe
 
 if TYPE_CHECKING:
+    from sagaz.core.decorators._deadline import Deadline
     from sagaz.core.replay import ReplayConfig, SagaSnapshot, SnapshotStrategy
     from sagaz.core.storage.interfaces.snapshot import SnapshotStorage
 
@@ -202,7 +203,7 @@ class _DecoratorSnapshotMixin:
     if TYPE_CHECKING:
         _steps: list[Any]
 
-        def _engine(self, allow_rerun: bool) -> _ReplayEngine: ...
+        def _engine(self, allow_rerun: bool, deadline: Deadline = None) -> _ReplayEngine: ...
 
     async def run_from_snapshot(
         self,

@@ -5,7 +5,6 @@ import uuid
 import warnings
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass, field
-from datetime import datetime
 from typing import Any
 
 from sagaz.core.context._storage import ExternalReference, ExternalStorage

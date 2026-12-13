@@ -16,20 +16,23 @@ from __future__ import annotations
 
 import functools
 import logging
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from types import ModuleType
 from typing import TYPE_CHECKING, Any
 
 from sagaz.choreography.events import Event
-from sagaz.core.listeners._notify import DEFAULT_LISTENER_TIMEOUT, Listeners, notify
+
+# Re-exported: the choreography engine, tracker and hooks import these from here.
+from sagaz.core.listeners._notify import DEFAULT_LISTENER_TIMEOUT as DEFAULT_LISTENER_TIMEOUT
+from sagaz.core.listeners._notify import Listeners as Listeners
+from sagaz.core.listeners._notify import notify as notify
 
 if TYPE_CHECKING:
     from opentelemetry import trace
     from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 
-    from sagaz.core.listeners import SagaListener
 
 logger = logging.getLogger("sagaz.choreography")
 

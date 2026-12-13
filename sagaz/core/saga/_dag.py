@@ -153,7 +153,6 @@ class DAGExecutor:
 
     async def execute_dag(self) -> SagaResult:
         """Execute saga using DAG parallel execution"""
-        from sagaz.core.saga._executor import _StepExecutor
 
         start_time = datetime.now()
         step_map = {step.name: step for step in self.saga.steps}

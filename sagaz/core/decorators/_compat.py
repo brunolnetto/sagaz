@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Protocol
 
+if TYPE_CHECKING:
+    from sagaz.core.decorators._deadline import Deadline
+
 
 class _Engine(Protocol):
     """What these methods use of the execution engine (no import of it: no cycle)."""
@@ -19,7 +22,7 @@ class _DecoratorCompatMixin:
 
     if TYPE_CHECKING:
 
-        def _engine(self, allow_rerun: bool) -> _Engine: ...
+        def _engine(self, allow_rerun: bool, deadline: Deadline = None) -> _Engine: ...
 
     def _initialize_run(self, initial_context: dict[str, Any], saga_id: str | None) -> None:
         """Initialize saga run state."""

@@ -186,13 +186,23 @@ jobs:
         with:
           languages: python
           queries: security-and-quality
+          # paths-ignore is relative to the repository root: the bundled examples are under
+          # sagaz/. The two excluded queries are covered by ruff, which gates every PR:
+          # - py/ineffectual-statement flags the `...` body of every Protocol and
+          #   TYPE_CHECKING stub (ruff B018 catches a real useless expression);
+          # - py/unused-import is ruff F401, enforced outside __init__.py re-exports.
           config: |
             paths:
               - sagaz
             paths-ignore:
               - tests
-              - examples
               - docs
+              - sagaz/examples
+            query-filters:
+              - exclude:
+                  id: py/ineffectual-statement
+              - exclude:
+                  id: py/unused-import
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v4

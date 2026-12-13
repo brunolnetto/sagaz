@@ -15,7 +15,7 @@ up-to-date database takes no exclusive lock.
 from __future__ import annotations
 
 import hashlib
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from asyncpg import Connection, Pool

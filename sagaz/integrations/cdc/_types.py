@@ -7,8 +7,6 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol, runtime_checkable
 
-from sagaz.core.outbox.types import OutboxEvent
-
 
 class CDCError(Exception):
     """Raised when a CDC source cannot be read or a change cannot be decoded."""
