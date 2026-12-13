@@ -104,7 +104,7 @@ def region_cli() -> None:
     "--listen",
     default=3.0,
     show_default=True,
-    type=click.FloatRange(min=0, min_open=True),
+    type=click.FloatRange(min=0),
     help="Seconds to wait for heartbeats.",
 )
 @click.option("--json", "as_json", is_flag=True, help="Print JSON.")

@@ -19,7 +19,7 @@ REFUSED = [
     (["choreography", "status", "t-1"], "--stall-after", "-10"),
     (["dlq", "list"], "--limit", "0"),
     (["migrate", "run"], "--batch-size", "0"),
-    (["region", "list"], "--listen", "-3"),
+    (["region", "list"], "--listen", "-3"),  # 0: do not wait for heartbeats
     (["replay", "list-changes", "s-1"], "--limit", "-1"),
 ]
 
