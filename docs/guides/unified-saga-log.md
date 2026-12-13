@@ -107,6 +107,54 @@ always.
 Recording costs about the same as the ADR-033 event store: 0.93× per event on SQLite,
 where both are dominated by the commit to disk.
 
+### Publishing events through the outbox
+
+A saga's lifecycle events are its execution history, not messages for other services.
+To publish some of them, name them in a `Publication`. Each selected event becomes one
+outbox message, queued in the **same transaction** as the transition that produced it
+(#687). Nothing else is published.
+
+```python
+from sagaz.core.outbox import Publication
+
+class OrderSaga(Saga):
+    class Meta:
+        storage_layout = "unified"
+        saga_log = "postgresql://..."
+        publish = Publication(
+            {
+                "SagaCompleted": "order.placed",          # lifecycle event -> public type
+                "SagaRolledBack": "order.cancelled",
+                "StepExecuted:charge": "payment.charged", # one step; wins over "StepExecuted"
+            },
+            payload=lambda event, context: {"order_id": context["order_id"]},
+        )
+```
+
+`SagaConfig(publish=...)` sets a default for every unified saga. The deprecated
+`sagaz.core.saga.Saga` does not take one. In the classic layout, a `Publication` is
+refused: there, `OutboxSagaListener` publishes after the callback, through its own storage,
+not atomically with the saga's state.
+
+- **Payload.** Without `payload=`, a message carries identity only: `saga_id`,
+  `saga_name`, `tenant_id`, `lifecycle_event`, `lifecycle_event_id`, `occurred_at`, plus
+  `step_name` for step events and `error_type` for failures. Step results, error messages
+  and the context can hold private data, so they are published only through `payload=`,
+  which gets the event and a read-only view of the context accumulated so far (initial
+  context plus step results). A payload function that raises fails the write, and with
+  it the saga, like any failed write above.
+- **Identity.** Each row has its own `event_id`, kept across redeliveries. Its
+  `log_event_id` column and header point at the saga-log event it came from.
+- **Ordering and tenant.** The partition key is the saga id, so a broker keeps one
+  saga's messages in order. The row takes the tenant of the write.
+- **Relay.** The rows are ordinary outbox rows: give `log.outbox_storage()` to an
+  `OutboxWorker`, or relay them with CDC. Retries, the dead-letter queue and serializers
+  apply as usual. Delivery is at least once: consumers deduplicate on `event_id`.
+- **Your own writes.** This covers what sagaz writes. A step's own database writes are
+  not part of the log's transaction. To publish atomically with them, insert into the
+  outbox on the same connection (`PostgreSQLOutboxStorage.insert(event, connection=conn)`);
+  see [execution guarantees](../reference/execution-guarantees.md#what-commits-atomically).
+
 ## Choreography on the log
 
 Give the engine the log. Participant state then lives on the unified tables, and

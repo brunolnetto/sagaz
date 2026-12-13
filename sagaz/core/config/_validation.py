@@ -39,6 +39,9 @@ class Settings(Protocol):
     @property
     def snapshot_storage(self) -> object: ...
 
+    @property
+    def publish(self) -> object: ...
+
 
 def check(config: Settings) -> None:
     """Raise ``ValueError`` or ``TypeError`` naming the first invalid field of *config*."""
@@ -72,6 +75,9 @@ def _check_storage_choices(config: Settings) -> None:
     )
     _checks.one_of("SagaConfig.storage_layout", config.storage_layout, (CLASSIC, UNIFIED))
     _checks.number("SagaConfig.snapshot_threshold", config.snapshot_threshold, integer=True)
+    from sagaz.core.outbox.publication import Publication
+
+    _checks.instance("SagaConfig.publish", config.publish, Publication, optional=True)
 
 
 def _check_execution(config: Settings) -> None:

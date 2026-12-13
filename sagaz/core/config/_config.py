@@ -91,6 +91,7 @@ class SagaConfig:
     storage_layout: str = "classic"
     saga_log: Any | None = None  # SagaLogStore | str
     participant: str | None = None
+    publish: Any | None = None  # Publication: events queued with the log write (#702)
 
     # Multi-region (ADR-034): runs steps declared with region= on that region's
     # workers. A MultiRegionCoordinator, or built from the sagaz.yaml regions block.

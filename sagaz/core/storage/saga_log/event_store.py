@@ -17,7 +17,7 @@ projection, the recorder and ``sagaz event-log`` consume.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sagaz.core.events import (
     CompensationStarted,
@@ -46,6 +46,9 @@ from sagaz.core.storage.saga_log._model import (
     Transaction,
     ended_at,
 )
+
+if TYPE_CHECKING:
+    from sagaz.core.outbox.publication import Publication
 
 #: Transaction status after each saga-level event.
 _STATUS: dict[type[SagaEvent], str] = {
@@ -102,13 +105,22 @@ class SagaLogEventStore(SagaEventStore):
         log: The unified saga log.
         participant: Who runs the steps (``Activity.participant`` and the
             events' ``source``): the service name. Defaults to ``"orchestrator"``.
+        publication: The lifecycle events to publish. Each selected one is queued
+            in the outbox in the same ``LogWrite`` as its transition (#703).
     """
 
     authoritative = True  # the saga's record of truth: a failed write fails the saga (#688)
 
-    def __init__(self, log: SagaLogStore, participant: str = ORCHESTRATOR) -> None:
+    def __init__(
+        self,
+        log: SagaLogStore,
+        participant: str = ORCHESTRATOR,
+        *,
+        publication: Publication | None = None,
+    ) -> None:
         self.log = log
         self.participant = participant
+        self.publication = publication
         # The context a transaction accumulates (initial context + step
         # results), written to saga_transaction when the saga ends.
         self._contexts: dict[str, dict[str, Any]] = {}
@@ -116,8 +128,19 @@ class SagaLogEventStore(SagaEventStore):
     async def append(self, event: SagaEvent) -> SagaEvent:
         batch = LogWrite(events=[_to_log_event(event, self.participant)])
         await self._add_state(batch, event)
+        if self.publication is not None:
+            self._add_message(batch, event)
         (stored,) = await self.log.write(batch)
         return _to_saga_event(stored)
+
+    def _add_message(self, batch: LogWrite, event: SagaEvent) -> None:
+        """Queue *event*'s outbox message in *batch*, if the publication selects it."""
+        assert self.publication is not None
+        ended = batch.status.context if batch.status is not None else None
+        context = self._contexts.get(event.saga_id) or ended or {}
+        message = self.publication.message(event, context)
+        if message is not None:
+            batch.publish.append(message)
 
     async def _add_state(self, batch: LogWrite, event: SagaEvent) -> None:
         tid = event.saga_id

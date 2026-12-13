@@ -19,7 +19,7 @@ configured, or listed under [Where a guarantee is weaker](#where-a-guarantee-is-
 | Coordination | Engine | Layout | State and history stores | Transport |
 |---|---|---|---|---|
 | Orchestrated | `sagaz.Saga` | classic (default) | saga storage: memory, SQLite, PostgreSQL, Redis. Optional ADR-033 event store: memory, SQLite, PostgreSQL | outbox brokers, through `OutboxSagaListener` |
-| Orchestrated | `sagaz.Saga` | unified (`storage_layout="unified"`) | saga log: memory, SQLite, PostgreSQL | outbox brokers, through `OutboxSagaListener` (not atomic until [#687]) |
+| Orchestrated | `sagaz.Saga` | unified (`storage_layout="unified"`) | saga log: memory, SQLite, PostgreSQL | outbox brokers: the events a `Publication` selects, queued in the log write ([#687]); `OutboxSagaListener` is not atomic |
 | Orchestrated | `sagaz.core.saga.Saga` (deprecated since 2.6.0) | classic, or unified with `saga_log=` | as for `sagaz.Saga` | as for `sagaz.Saga` |
 | Choreographed | `ChoreographyEngine` | classic | participant state: memory, SQLite, PostgreSQL. Tracker records: any saga storage, or in process | choreography buses: in-memory `EventBus`, Redis Streams, Kafka, RabbitMQ |
 | Choreographed | `ChoreographyEngine(saga_log=...)` | unified | saga log: memory, SQLite, PostgreSQL | the log's outbox, relayed to a choreography bus |
@@ -49,15 +49,15 @@ Orchestration and choreography share the log's storage contract (one atomic `Log
 tenant scoping, per-transaction sequences, the outbox relay). They do not share a
 coordination model: a coordinator invokes orchestrated steps, while choreographed
 participants react to published events. Orchestrated lifecycle events are execution
-history, not business messages; only events explicitly selected for publication go to a
-broker ([#687]).
+history, not business messages; only the events a `Publication` selects go to a broker
+([#687]).
 
 ## What commits atomically
 
 | Configuration | State with its history | State with the outbox event |
 |---|---|---|
 | Orchestrated, classic | ❌ the event store is written separately, best effort | ❌ `OutboxSagaListener` inserts after the saga callback, through its own storage |
-| Orchestrated, unified | ✅ one database transaction per transition; a failed write commits nothing and stops the saga `tests/unit/core/test_unified_log_required_writes.py::TestDeclarativeUnified::test_a_failed_step_record_stops_and_compensates` | ❌ the listener is still separate ([#687]) |
+| Orchestrated, unified | ✅ one database transaction per transition; a failed write commits nothing and stops the saga `tests/unit/core/test_unified_log_required_writes.py::TestDeclarativeUnified::test_a_failed_step_record_stops_and_compensates` | ✅ the events a `Publication` selects are queued in the same transaction `tests/unit/core/test_orchestration_publication.py::TestAtomicity::test_a_failed_write_commits_neither_the_transition_nor_its_message` |
 | Choreographed, classic | — the participant state is the history | ❌ state and publication are separate: a crash between them loses one |
 | Choreographed, unified | ✅ the activity and the event in one transaction `tests/unit/test_choreography_unified.py::TestAtomicity::test_a_failed_write_records_neither_state_nor_event` | ✅ the same transaction queues the event in the log's outbox `tests/unit/test_choreography_unified.py::TestAtomicity::test_a_failed_write_records_neither_state_nor_event` |
 
