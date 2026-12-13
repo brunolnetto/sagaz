@@ -115,6 +115,10 @@ def __getattr__(name: str) -> object:
         from sagaz.core.storage.interfaces.outbox import OutboxStorageError
 
         return OutboxStorageError
+    if name == "Publication":  # needs sagaz.core.events: imported on first use (#702)
+        from sagaz.core.outbox.publication import Publication
+
+        return Publication
     if name == "PostgreSQLOutboxStorage":
         from sagaz.core.storage.backends.postgresql.outbox import PostgreSQLOutboxStorage
 
@@ -155,6 +159,7 @@ __all__ = [  # pylint: disable=undefined-all-variable
     # Worker
     "OutboxWorker",
     "PostgreSQLOutboxStorage",
+    "Publication",
     "RabbitMQBroker",
     # Broker factory
     "create_broker",

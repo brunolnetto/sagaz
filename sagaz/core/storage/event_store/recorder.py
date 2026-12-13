@@ -214,8 +214,19 @@ def event_sourcing_settings(saga: object) -> tuple[SagaEventStore, int] | None:
 
     threshold = setting("snapshot_threshold", DEFAULT_SNAPSHOT_THRESHOLD)
     layout = normalize_layout(setting("storage_layout", CLASSIC))
+    publication = setting("publish")
     if layout == UNIFIED:
-        return _unified_store(setting("saga_log"), setting("participant")), int(threshold)
+        store = _unified_store(setting("saga_log"), setting("participant"), publication)
+        return store, int(threshold)
+    from sagaz.core.outbox.publication import Publication
+
+    if isinstance(publication, Publication):  # duck-typed configs (mocks) carry no policy
+        msg = (
+            "publish needs storage_layout='unified', which queues the messages in the saga "
+            "log's transaction (#702); in the classic layout, OutboxSagaListener publishes "
+            "them, not atomically with the saga's state"
+        )
+        raise ValueError(msg)
     if isinstance(layout, str) and layout != CLASSIC:
         msg = f"storage_layout must be {CLASSIC!r} or {UNIFIED!r}, got {layout!r}"
         raise ValueError(msg)
@@ -240,7 +251,9 @@ def event_sourcing_settings(saga: object) -> tuple[SagaEventStore, int] | None:
 _logs_by_url: dict[str, SagaLogStore] = {}
 
 
-def _unified_store(saga_log: SagaLogStore | str | None, participant: Any) -> SagaEventStore:
+def _unified_store(
+    saga_log: SagaLogStore | str | None, participant: Any, publication: object = None
+) -> SagaEventStore:
     """An event store over the unified saga log (ADR-041), for one saga run."""
     from sagaz.core.storage.saga_log import ORCHESTRATOR, create_saga_log_store
     from sagaz.core.storage.saga_log.event_store import SagaLogEventStore
@@ -255,6 +268,12 @@ def _unified_store(saga_log: SagaLogStore | str | None, participant: Any) -> Sag
         if saga_log not in _logs_by_url:
             _logs_by_url[saga_log] = create_saga_log_store(saga_log)
         saga_log = _logs_by_url[saga_log]
+    from sagaz.core import _checks
+    from sagaz.core.outbox.publication import Publication
+
+    _checks.instance("publish", publication, Publication, optional=True)
     return SagaLogEventStore(
-        saga_log, participant if isinstance(participant, str) else ORCHESTRATOR
+        saga_log,
+        participant if isinstance(participant, str) else ORCHESTRATOR,
+        publication=publication if isinstance(publication, Publication) else None,
     )
