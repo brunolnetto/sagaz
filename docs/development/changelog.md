@@ -21,6 +21,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - the old names still work, with a `DeprecationWarning`, until 3.0;
   - the Helm chart, the Terraform modules and the Kubernetes manifests set the `OUTBOX_*` names;
   - the default retry budget of the worker, the chart and the AWS module goes from 5 to 10. Set `OUTBOX_MAX_RETRIES=5` (`outbox.maxRetries`, `max_retries`) to keep 5.
+- **The consumer inbox no longer loses an event whose handler failed (#686). Behaviour change.** `ConsumerInbox.process_idempotent()` committed the inbox row before calling the handler: if the handler raised, or the process died, the redelivery found the row and skipped the event for good. Changes:
+  - **The claim waits for the handler.** On `PostgreSQLOutboxStorage` the claim is held in a transaction and committed only after the handler succeeds, so a failed handler runs again on redelivery.
+  - **`process_in_transaction()` is new.** It gives the handler that transaction's connection: the claim and the handler's database writes commit together. Both methods take `connection=` to run inside a transaction you manage.
+  - **Duplicates are concurrency-safe.** A duplicate no longer aborts the transaction (the claim is `ON CONFLICT DO NOTHING`), and a concurrent delivery of the same event waits for the first one's outcome.
+  - **The inbox key is `(tenant, consumer, event id)`.** It was the event id alone, so a second consumer of an event, or another tenant's event with the same id, was skipped as a duplicate. The schema migrates by itself.
+  - **No exactly-once claim remains.** The guide and the README no longer promise exactly-once processing: effects outside the database still need their own idempotency.
 - **An orchestrated saga on the unified log stops when the log cannot record it (#688). Behaviour change.** Under `storage_layout="unified"`, a failed write was logged and the saga went on: it could run every step and return success with nothing recorded. The log is now required persistence, for `sagaz.Saga` and the classic `sagaz.core.saga.Saga`:
   - a failed `SagaStarted` runs no step;
   - a failed `StepExecuted` stops the saga and compensates the steps that ran;

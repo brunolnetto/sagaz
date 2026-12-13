@@ -694,7 +694,7 @@ class TestConsumerInboxMethods:
         """check_and_insert_inbox returns False for new event."""
         storage = _uninitialized_storage()
         mock_conn = AsyncMock()
-        mock_conn.execute = AsyncMock()  # no exception → new event
+        mock_conn.execute = AsyncMock(return_value="INSERT 0 1")  # one row: a new event
 
         result = await storage.check_and_insert_inbox(
             event_id="evt-new",
@@ -707,17 +707,19 @@ class TestConsumerInboxMethods:
         assert result is False
 
     async def test_check_and_insert_inbox_duplicate(self):
-        """check_and_insert_inbox returns True for duplicate event."""
-        import asyncpg
+        """check_and_insert_inbox returns True for duplicate event.
 
+        ON CONFLICT DO NOTHING inserts no row ("INSERT 0 0") instead of raising, so a
+        duplicate does not abort the caller's transaction (#686).
+        """
         storage = _uninitialized_storage()
         mock_conn = AsyncMock()
-        # Simulate UniqueViolationError for duplicate
 
         async def _execute(query, *args):
-            if "INSERT INTO consumer_inbox" in query:
-                msg = "duplicate"
-                raise asyncpg.UniqueViolationError(msg)
+            if "INSERT INTO consumer_inbox" in query:  # (after the tenant scope's set_config)
+                assert "ON CONFLICT DO NOTHING" in query
+                return "INSERT 0 0"
+            return "SELECT 1"
 
         mock_conn.execute = AsyncMock(side_effect=_execute)
 

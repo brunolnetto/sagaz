@@ -7,7 +7,7 @@
 [![PyPI](https://img.shields.io/pypi/v/sagaz.svg)](https://pypi.org/project/sagaz/)
 [![Docs](https://readthedocs.org/projects/sagaz/badge/?version=latest)](https://sagaz.readthedocs.io/en/latest/)
 
-**Enterprise-grade distributed transaction orchestration with exactly-once semantics.**
+**Enterprise-grade distributed transaction orchestration with transactional event delivery.**
 
 ---
 
@@ -22,9 +22,9 @@
 - **Idempotency support** - Safe retries and recovery
 
 ### Transactional Outbox Pattern
-- **Exactly-once delivery** - Transactional event publishing
+- **Transactional publishing** - Events are stored with your data and published at least once
 - **Optimistic sending** - 10x latency improvement (<10ms)
-- **Consumer inbox** - Exactly-once processing guarantee
+- **Consumer inbox** - A redelivered event is skipped; its claim commits with the handler's writes
 - **Multiple brokers** - Redis Streams, Kafka, RabbitMQ, or in-memory
 - **Dead letter queue** - Automatic failure handling
 - **Worker auto-scaling** - Kubernetes HPA support
@@ -246,25 +246,26 @@ await publisher.publish_after_commit(event)
 # Falls back to worker if fails
 ```
 
-### Consumer Inbox (Exactly-Once)
+### Consumer Inbox
 
 ```python
 from sagaz.core.outbox import ConsumerInbox
 
 inbox = ConsumerInbox(storage, consumer_name="order-service")
 
-async def process_order(payload: dict):
-    order = await create_order(payload)
-    return {"order_id": order.id}
+async def process_order(payload: dict, conn):
+    # Written through the inbox's transaction: committed with the claim, or not at all
+    await conn.execute("INSERT INTO orders (id) VALUES ($1)", payload["order_id"])
+    return {"order_id": payload["order_id"]}
 
-# Exactly-once processing - duplicates automatically skipped
-result = await inbox.process_idempotent(
+result = await inbox.process_in_transaction(
     event_id=msg.headers['message_id'],
     source_topic=msg.topic,
     event_type="OrderCreated",
     payload=msg.value,
     handler=process_order
-)
+)  # None for an event already processed
+await consumer.commit()  # ack only after the database commit
 ```
 
 ### Unified Configuration
@@ -403,7 +404,7 @@ The library includes comprehensive chaos engineering tests that verify system re
 - **Broker Downtime** - Messages not lost when broker unavailable
 - **Network Partitions** - No duplicate processing under split-brain
 - **Concurrent Failures** - System recovers from multiple simultaneous failures
-- **Data Consistency** - Exactly-once guarantees maintained under chaos
+- **Data Consistency** - Consistency guarantees maintained under chaos
 
 ### Run Chaos Tests
 
@@ -417,7 +418,7 @@ pytest tests/integration/test_chaos_engineering.py::TestWorkerCrashRecovery -v
 
 **Key Findings:**
 - No data loss even with 30% random failure rate
-- Exactly-once processing with 5 concurrent workers
+- Each event processed once with 5 concurrent workers
 - Graceful handling of 50 events under extreme load
 - Automatic recovery with exponential backoff
 
