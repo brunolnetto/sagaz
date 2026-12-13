@@ -22,11 +22,13 @@ from sagaz.visualization.analytics_api import (
     register_analytics_routes,
 )
 from sagaz.visualization.assets import MERMAID, AssetCache, AssetUnavailableError
+from sagaz.visualization.auth import ReadAuth, ReadAuthMiddleware, register_auth_routes
 from sagaz.visualization.runs import RunStore
 
 __all__ = [
     "EventHub",
     "EventType",
+    "ReadAuth",
     "VisualizationEvent",
     "create_app",
     "run_server",
@@ -80,10 +82,15 @@ def create_app(
     asset_cache: AssetCache | None = None,
     analytics_storage: Any | None = None,
     analytics_storage_url: str | None = None,
+    read_auth: ReadAuth | str | None = None,
 ) -> FastAPI:
     """Create the visualization API.
 
     Event ingestion is disabled unless an explicit bearer token is configured.
+    Read access (dashboard, REST, SSE, OpenAPI docs) is open unless *read_auth*
+    is given: a :class:`ReadAuth`, or just the read token. Then every route but
+    the login form and event ingestion requires a session cookie or
+    ``Authorization: Bearer <read token>`` (see :mod:`sagaz.visualization.auth`).
     The event hub and run store are process-local: Saga workers send events to
     this server over HTTP; the run store folds them into bounded run records and
     SSE subscribers consume them from this application's hub.
@@ -168,7 +175,17 @@ def create_app(
 
     register_run_routes(app, event_token=event_token)
 
+    if isinstance(read_auth, str):
+        read_auth = ReadAuth(read_auth)
+    if read_auth is not None:
+        register_auth_routes(app, read_auth)
+        app.add_middleware(ReadAuthMiddleware, auth=read_auth)
+    app.state.read_auth = read_auth
+
     return app
+
+
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
 
 
 def run_server(
@@ -179,8 +196,14 @@ def run_server(
     *,
     event_token: str | None = None,
     analytics_storage_url: str | None = None,
+    read_auth: ReadAuth | str | None = None,
+    allow_unauthenticated_reads: bool = False,
 ) -> None:
-    """Run the visualization server with Uvicorn."""
+    """Run the visualization server with Uvicorn.
+
+    Building the app here, a non-loopback *host* needs *read_auth*, unless
+    *allow_unauthenticated_reads* explicitly accepts open read access (insecure).
+    """
     try:
         import uvicorn
     except ImportError as exc:
@@ -188,10 +211,22 @@ def run_server(
         raise ImportError(msg) from exc
 
     if app is None:
+        if (
+            read_auth is None
+            and host.lower() not in _LOOPBACK_HOSTS
+            and not allow_unauthenticated_reads
+        ):
+            msg = (
+                f"Refusing to serve unauthenticated read endpoints on {host!r}: "
+                "configure read_auth (a read token), or pass "
+                "allow_unauthenticated_reads=True to accept open access (insecure)."
+            )
+            raise ValueError(msg)
         app = create_app(
             registered_sagas,
             event_token=event_token,
             analytics_storage_url=analytics_storage_url,
+            read_auth=read_auth,
         )
 
     uvicorn.run(app, host=host, port=port)
