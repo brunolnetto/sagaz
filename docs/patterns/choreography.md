@@ -119,6 +119,7 @@ participant uses one style: `on()` on a class with `@on_event` handlers raises
 | `source` | `begin()` / `emit()` | The participant that published the event |
 | `trace_context` | `begin()` / `emit()` / the engine's reports | The W3C trace context of the span that published the event (empty without OpenTelemetry) |
 | `lineage` | `emit()` | The actions the event descends from: one `(event_id, participant)` per hop, the event handled and the participant that handled it. The last hop is `(causation_id, source)`. It tells which actions led to a [pivot](#pivots), and grows by one hop per step |
+| `deadline` | `begin()` with an event-time `deadline_policy`, inherited | The transaction's event-time deadline (#817): its owner, the deadline in event time and `allowed_lateness_until`. Every participant judges lateness with it ([event-time deadlines](#event-time-deadlines-and-allowed-lateness)). Absent otherwise |
 
 `emit()` only works inside a handler, because it continues that handler's
 transaction. Use `begin()` to start one. Events published directly on the bus keep
@@ -317,8 +318,9 @@ await orders.begin("order.created", data, deadline=30)
   before the deadline arrived. The request carries `deadline` (in event time),
   `deadline_axis: "event"` and `allowed_lateness_until`.
 - **A late event** is one that concluded at or after the deadline, or arrives after the
-  allowed lateness. The owner does not act on it: its handler does not run, and a
-  completion does not clear the deadline. It publishes `choreography.compensate` with
+  allowed lateness. No participant acts on it: its handler does not run, and a
+  completion does not clear the deadline nor make anyone forget their actions. The owner
+  publishes `choreography.compensate` with
   `reason="late event"`, the late event as its cause, and the event's `event_time` and
   this participant's `recorded_at`. The handler does not run because the transaction is
   being compensated: an action taken now would race the compensation, as an event
@@ -327,10 +329,41 @@ await orders.begin("order.created", data, deadline=30)
 - The owner claims the deadline before publishing, as the watcher does, so a late event
   and an expiring deadline compensate once.
 
-Only the owner judges lateness: it alone knows the deadline. Other participants handle
-the transaction's events as before, so a completion that arrives late is a completion to
-them, and they forget what they would have undone; the owner's compensation then has
-less to undo. A processing-time deadline that races a completion behaves the same way.
+**Every participant judges lateness** (#817). `begin()` puts the deadline on the first
+event (`Event.deadline`: the owner, the deadline in event time and
+`allowed_lateness_until`), and `emit()` carries it on, as it does the trace context. So
+each participant judges each event it acts on (its handlers' and the completion events)
+without a store lookup:
+
+- a late event is not handled, counted with `outcome="late"` and logged with both times;
+- a late completion does not make the participant forget its actions, nor remember the
+  transaction as completed. It **holds** them until the owner's compensation arrives and
+  undoes them, so the tracker ends `rolled_back`. An on-time completion of the same
+  transaction also settles the hold, as a completion. If neither comes within
+  `ChoreographyEngine(late_completion_hold=300)` seconds (on the participant's clock,
+  from when it recorded the late completion), the participant forgets them: the owner
+  judged the completion on time, since arrival is judged on the clock of whoever records
+  it. `late_completion_hold=None` waits for the compensation however long it takes.
+  Holds are kept in the process: one pending when the engine stops is not settled after
+  a restart;
+- only the owner compensates, under its claim on the deadline in its state (the source
+  of truth), so the compensation is published once across its replicas.
+
+The checks run in this order: the delivery's claim (a duplicate), the compensation
+tombstone (an undone transaction refuses everything, without asking for compensation
+again), lateness, then the completion tombstone (a late completion leaves none).
+
+An event without the deadline, from a publisher that predates #817, is judged by the
+owner alone, from its state, as before. `ChoreographyEngine(shared_deadlines=False)`
+ignores the deadline on events: only the owner judges, as before #817.
+
+A **processing-time deadline does not travel**, so it still races a completion: if the
+owner's watcher fires while a completion is on its way, participants that receive the
+completion first forget their actions, and the compensation has less to undo. The
+outcome depends on when the owner's watcher polls and when the completion reached the
+owner, on its clock; nothing an event carries tells the participants which came first.
+Use an event-time deadline (with `allowed_lateness=0` to keep the same bound) when the
+compensation must find every action.
 
 The policy belongs to the participant, not to one `begin()` call, so that every replica
 judges arrivals the same way without a lookup on every delivery. `allowed_lateness`

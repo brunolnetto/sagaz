@@ -12,6 +12,10 @@ times (time-axes.md), and its delivery is recorded, so a redelivery is a duplica
   ``act_after_completion=True`` (the behaviour before #816).
 
 Compensation requests are never refused here: they keep their own path (#446, #571).
+
+The dispatcher checks, in this order: the delivery's claim (a duplicate), the compensation
+tombstone, lateness (#817, ``_lateness``), then the completion tombstone. See
+``Dispatcher._business``.
 """
 
 from __future__ import annotations
@@ -19,7 +23,7 @@ from __future__ import annotations
 import logging
 
 from sagaz.choreography._identity import Named, ended
-from sagaz.choreography._lateness import Arrival, arrival
+from sagaz.choreography._lateness import Arrival
 from sagaz.choreography.events import COMPENSATED, Event
 from sagaz.choreography.state._base import COMPENSATED as COMPENSATED_STATE
 from sagaz.choreography.state._base import COMPLETED
@@ -32,33 +36,46 @@ AFTER_COMPENSATION = "after_compensation"
 AFTER_COMPLETION = "after_completion"
 
 
-async def refusal(
-    saga: Named,
-    event: Event,
-    completion_events: frozenset[str],
-    seen: Arrival | None = None,
-    *,
-    act_after_completion: bool = False,
-) -> str | None:
-    """The outcome under which *saga* does not act on *event*; ``None`` to act on it.
+async def ended_state(saga: Named, event: Event) -> str | None:
+    """How *saga*'s part of *event*'s transaction ended, if it did and the event can be refused.
 
-    A refused event is logged here with its event time and its recording time
-    (*seen*, or now).
+    One lookup, read by both checks below; ``None`` for a compensation report, which is
+    never refused here.
     """
     if not event.saga_id or event.event_type == COMPENSATED:
         return None
-    state = await ended(saga, event.saga_id)
-    if state == COMPENSATED_STATE:
-        outcome = AFTER_COMPENSATION
-    elif (
-        state == COMPLETED
-        and not act_after_completion
-        and event.event_type not in completion_events  # a second completion is not late
-    ):
-        outcome = AFTER_COMPLETION
-    else:
+    return await ended(saga, event.saga_id)
+
+
+def after_compensation(saga: Named, event: Event, state: str | None, seen: Arrival) -> str | None:
+    """``AFTER_COMPENSATION`` if *saga* compensated *event*'s transaction (*state*)."""
+    if state != COMPENSATED_STATE:
         return None
-    seen = seen or arrival(event)
+    _log(saga, event, state, seen)
+    return AFTER_COMPENSATION
+
+
+def after_completion(
+    saga: Named,
+    event: Event,
+    state: str | None,
+    completion_events: frozenset[str],
+    seen: Arrival,
+    *,
+    act_after_completion: bool = False,
+) -> str | None:
+    """``AFTER_COMPLETION`` if *saga* saw *event*'s transaction complete (*state*, #816).
+
+    A second completion is not refused (it is not a business event acting late), and
+    nothing is with *act_after_completion*.
+    """
+    if state != COMPLETED or act_after_completion or event.event_type in completion_events:
+        return None
+    _log(saga, event, state, seen)
+    return AFTER_COMPLETION
+
+
+def _log(saga: Named, event: Event, state: str, seen: Arrival) -> None:
     logger.warning(
         "%s ignores %r: transaction %s was already %s (event time %s, recorded at %s)",
         saga.name,
@@ -68,4 +85,3 @@ async def refusal(
         seen.event_time.isoformat(),
         seen.recorded_at.isoformat(),
     )
-    return outcome
