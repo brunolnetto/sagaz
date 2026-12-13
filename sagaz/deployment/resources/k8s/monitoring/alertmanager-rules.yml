@@ -72,22 +72,22 @@ groups:
             Immediate investigation required.
           runbook_url: "https://docs.example.com/runbooks/saga-critical"
 
-      # Saga stuck (running too long)
+      # Saga stuck: no recorded progress for too long (contract: #733, metric: #734)
       - alert: SagaStuckExecution
         expr: |
-          sagaz_saga_running_duration_seconds > 300
+          max by (saga_name, status) (sagaz_saga_max_idle_seconds) > 300
         for: 1m
         labels:
           severity: warning
           team: platform
         annotations:
-          summary: "Saga running for over 5 minutes"
+          summary: "Saga without progress for over 5 minutes"
           description: |
-            Saga {{ $labels.saga_name }} (ID: {{ $labels.saga_id }}) 
-            has been running for {{ $value | humanizeDuration }}.
+            A {{ $labels.status }} saga of {{ $labels.saga_name }}
+            has recorded no progress for {{ $value | humanizeDuration }}.
           runbook_url: "https://docs.example.com/runbooks/saga-stuck"
 
-      # No sagas running (potential issue)
+      # No saga started (contract: #733, metric: #734)
       - alert: SagaNoActivity
         expr: |
           sum(rate(sagaz_saga_started_total[10m])) == 0
@@ -214,10 +214,10 @@ groups:
             DLQ is receiving {{ $value | humanize }} messages/sec.
             Immediate investigation required.
 
-      # DLQ messages too old
+      # DLQ messages too old (contract: #733, metric: #736)
       - alert: DLQStaleMessages
         expr: |
-          sagaz_dlq_oldest_message_age_seconds > 86400
+          max(sagaz_dlq_oldest_message_age_seconds) > 86400
         labels:
           severity: warning
           team: platform
@@ -262,10 +262,10 @@ groups:
             Outbox worker is not processing messages.
             Check worker health and logs.
 
-      # Outbox lag too high
+      # Outbox lag too high: age of the oldest pending event (contract: #733, metric: #736)
       - alert: OutboxHighLag
         expr: |
-          sagaz_outbox_lag_seconds > 60
+          max(sagaz_outbox_lag_seconds) > 60
         for: 2m
         labels:
           severity: warning
@@ -281,10 +281,10 @@ groups:
   # =========================================================================
   - name: sagaz.cdc
     rules:
-      # CDC connector down
+      # CDC connector down: 1 running, 0 not (contract: #733, metric: #736)
       - alert: CDCConnectorDown
         expr: |
-          absent(sagaz_cdc_connector_status{status="running"})
+          min by (source, connector) (sagaz_cdc_connector_status) == 0
         for: 2m
         labels:
           severity: critical
@@ -292,8 +292,8 @@ groups:
         annotations:
           summary: "CDC connector is down"
           description: |
-            Debezium CDC connector is not running.
-            Check Kafka Connect health.
+            CDC source {{ $labels.source }} ({{ $labels.connector }}) is not running.
+            Check Kafka Connect or the replication slot.
 
       # CDC replication lag
       - alert: CDCReplicationLag
@@ -314,10 +314,10 @@ groups:
   # =========================================================================
   - name: sagaz.infrastructure
     rules:
-      # Database connection pool exhausted
+      # Database connection pool exhausted (contract: #733, metric: #735)
       - alert: DatabasePoolExhausted
         expr: |
-          sagaz_db_pool_available == 0
+          min by (backend, pool) (sagaz_db_pool_available) == 0
         for: 1m
         labels:
           severity: critical
@@ -328,10 +328,10 @@ groups:
             No available database connections.
             Sagas may be failing to start.
 
-      # Broker connection issues
+      # Broker connection issues in the last 5 minutes (contract: #733, metric: #736)
       - alert: BrokerConnectionIssues
         expr: |
-          sagaz_broker_connection_errors_total > 0
+          sum by (broker) (increase(sagaz_broker_connection_errors_total[5m])) > 0
         for: 1m
         labels:
           severity: warning

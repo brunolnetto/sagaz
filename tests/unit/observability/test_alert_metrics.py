@@ -42,16 +42,19 @@ EXTERNAL = {
 }
 
 #: Metrics shipped rules still query that sagaz does not emit yet: #637 adds them or
-#: removes the rule. This list only shrinks (see the last test).
+#: removes the rule. Each value names the rule and the issue that adds the metric, as
+#: docs/monitoring/observability-signals.md defines it (#733). This list only shrinks
+#: (see the last tests).
 NOT_EMITTED_YET = {
-    "sagaz_saga_running_duration_seconds": "SagaStuckExecution: a stalled-saga signal",
-    "sagaz_saga_started_total": "SagaNoActivity",
-    "sagaz_dlq_oldest_message_age_seconds": "DLQStaleMessages",
-    "sagaz_outbox_lag_seconds": "OutboxHighLag",
-    "sagaz_cdc_connector_status": "CDCConnectorDown",
-    "sagaz_db_pool_available": "DatabasePoolExhausted",
-    "sagaz_broker_connection_errors_total": "BrokerConnectionIssues",
+    "sagaz_saga_max_idle_seconds": "SagaStuckExecution (#734)",
+    "sagaz_saga_started_total": "SagaNoActivity (#734)",
+    "sagaz_dlq_oldest_message_age_seconds": "DLQStaleMessages (#736)",
+    "sagaz_outbox_lag_seconds": "OutboxHighLag (#736)",
+    "sagaz_cdc_connector_status": "CDCConnectorDown (#736)",
+    "sagaz_db_pool_available": "DatabasePoolExhausted (#735)",
+    "sagaz_broker_connection_errors_total": "BrokerConnectionIssues (#736)",
 }
+SIGNALS_DOC = ROOT / "docs" / "monitoring" / "observability-signals.md"
 
 #: Modules that create sagaz's metrics when imported.
 METRIC_MODULES = [
@@ -208,3 +211,17 @@ def test_not_emitted_yet_only_shrinks(registered: set[str]):
     everything = set().union(*(queried(path) for path in PROMQL_FILES))
     assert sorted(set(NOT_EMITTED_YET) - everything) == []  # no longer queried: remove it
     assert sorted(set(NOT_EMITTED_YET) & registered) == []  # emitted now: remove it
+
+
+@pytest.mark.parametrize("metric", sorted(NOT_EMITTED_YET))
+def test_every_missing_metric_has_a_contract_row(metric: str):
+    """The contract defines each missing metric and names the issue that adds it (#733)."""
+    owner = re.search(r"#\d+", NOT_EMITTED_YET[metric])
+    assert owner is not None, f"{metric}: name the issue that adds it"
+    rows = [
+        line
+        for line in SIGNALS_DOC.read_text(encoding="utf-8").splitlines()
+        if line.startswith(f"| `{metric}` |")
+    ]
+    assert len(rows) == 1, f"{metric}: one row in {SIGNALS_DOC.name}'s contract table"
+    assert rows[0].rstrip().endswith(f"| {owner.group()} |")
