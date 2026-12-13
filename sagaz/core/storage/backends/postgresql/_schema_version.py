@@ -18,7 +18,7 @@ import hashlib
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from asyncpg import Connection
+    from asyncpg import Connection, Pool
 
 VERSION_TABLE = """
 CREATE TABLE IF NOT EXISTS sagaz_schema_version (
@@ -67,7 +67,7 @@ async def apply_schema(conn: Connection, component: str, sql: str) -> bool:
     return True
 
 
-async def close_quietly(pool: Any) -> None:
+async def close_quietly(pool: Pool) -> None:
     """Close a pool whose schema could not be applied, keeping the original error.
 
     A store publishes its pool only once the schema is in place; on failure the
