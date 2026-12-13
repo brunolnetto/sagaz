@@ -1,9 +1,12 @@
 """The asyncpg pools sagaz creates, exported on scrape (#735).
 
-Runs against the PostgreSQL container, or the server in ``SAGAZ_TEST_POSTGRES_URL``.
+Runs against the PostgreSQL container, or the server in ``SAGAZ_TEST_POSTGRES_URL``,
+in a database of its own.
 """
 
 from __future__ import annotations
+
+from uuid import uuid4
 
 import pytest
 
@@ -18,9 +21,24 @@ pytestmark = [pytest.mark.integration, pytest.mark.xdist_group(name="postgres")]
 
 @pytest.fixture(scope="module")
 def database_url(postgres_container):
-    return postgres_container.get_connection_url().replace(
+    """A database of its own: the saga log's schema changes the shared outbox table."""
+    psycopg2 = pytest.importorskip("psycopg2")
+    base = postgres_container.get_connection_url().replace(
         "postgresql+psycopg2://", "postgresql://"
     )
+    name = f"sagaz_pools_{uuid4().hex[:8]}"
+
+    def admin(sql: str) -> None:
+        conn = psycopg2.connect(base)
+        conn.autocommit = True
+        try:
+            conn.cursor().execute(sql)
+        finally:
+            conn.close()
+
+    admin(f"CREATE DATABASE {name}")
+    yield base.rsplit("/", 1)[0] + f"/{name}"
+    admin(f"DROP DATABASE {name} WITH (FORCE)")
 
 
 def gauge(name: str, pool: str) -> float | None:
