@@ -35,7 +35,9 @@ from sagaz.choreography._arrival import ARRIVAL_DELAY_BUCKETS
 from sagaz.core.storage.saga_log._model import LogEvent
 from sagaz.core.tenant import TenantRegistry
 
-T0 = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+#: A day ahead of the real clock: the deadline watcher reads the real one, and must not
+#: find an event-time deadline expired while a test runs.
+T0 = datetime.now(UTC).replace(microsecond=0) + timedelta(days=1)
 DELAY = "sagaz_choreography_arrival_delay_seconds"
 SKEWED = "sagaz_choreography_arrivals_skewed_total"
 
