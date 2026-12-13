@@ -80,9 +80,9 @@ def settings_from_env(env: EnvLike) -> Settings:
 
 def settings_from_file(data: Mapping[str, object]) -> Settings:
     """The SagaConfig settings of a ``sagaz.yaml`` mapping, its keys checked."""
-    _known_keys("sagaz.yaml", data, _TOP_LEVEL, elsewhere=("execution", _EXECUTION))
+    known_keys("sagaz.yaml", data, _TOP_LEVEL, elsewhere=("execution", _EXECUTION))
     observability = section(data, "observability")
-    _known_keys("observability", observability, _OBSERVABILITY)
+    known_keys("observability", observability, _OBSERVABILITY)
     settings: dict[str, object] = {
         "metrics": _enabled(observability, ("prometheus", "metrics"), default=True),
         "tracing": _enabled(observability, ("tracing",), default=False),
@@ -90,7 +90,7 @@ def settings_from_file(data: Mapping[str, object]) -> Settings:
     }
     for key in ("config", "execution"):
         execution = section(data, key)
-        _known_keys(key, execution, tuple(_EXECUTION))
+        known_keys(key, execution, tuple(_EXECUTION))
         for field, value in execution.items():
             settings[field] = convert(f"{key}.{field}", value, _EXECUTION[field])
     return cast("Settings", settings)  # each value is checked by SagaConfig
@@ -113,7 +113,7 @@ def _enabled(observability: Mapping[str, object], keys: tuple[str, ...], *, defa
     return default
 
 
-def _known_keys(
+def known_keys(
     where: str,
     data: Mapping[str, object],
     known: tuple[str, ...],
