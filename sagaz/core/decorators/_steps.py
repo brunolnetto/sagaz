@@ -50,8 +50,9 @@ class StepMetadata:
     pivot: bool = False
     """If True, marks this step as a point of no return (irreversible)."""
     region: str | None = None
-    idempotency_key: StepKey | None = None
     """Region whose workers run this step and its compensation (ADR-034); None = local."""
+    idempotency_key: StepKey | None = None
+    """Key template or callable making the step's effect idempotent across sagas (#569)."""
 
 
 @dataclass
