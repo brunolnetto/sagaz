@@ -78,6 +78,7 @@ class PrometheusMetrics:
           status (``succeeded`` / ``failed``), since 2.6.0 (#617)
         - saga_compensation_failures_total: Counter of compensations that still
           raised after their retries, by saga and step, since 2.6.0 (#617)
+        - saga_started_total: Counter of saga runs started, by saga (#734)
 
     (Names are shown with the ``saga`` part of the prefix; the default prefix is
     ``sagaz_saga``.)
@@ -186,6 +187,13 @@ class PrometheusMetrics:
             ["saga_name", "step_name"],
             registry=registry,
         )
+        # Added after 2.6.0 (#734): a rate of starts, which the active gauge cannot give.
+        self._started_total = Counter(
+            f"{prefix}_started_total",
+            "Saga runs started (once per run; resuming a compensation is not a start)",
+            ["saga_name"],
+            registry=registry,
+        )
 
     def record_execution(self, saga_name: str, status: "SagaStatus", duration: float) -> None:
         """
@@ -239,7 +247,7 @@ class PrometheusMetrics:
 
     def saga_started(self, saga_name: str) -> None:
         """
-        Record that a saga has started.
+        Record that a saga has started: the active gauge and the started counter.
 
         Args:
             saga_name: Name of the saga
@@ -248,6 +256,7 @@ class PrometheusMetrics:
             return
 
         self._active_count.labels(saga_name=saga_name).inc()
+        self._started_total.labels(saga_name=saga_name).inc()
 
     def saga_finished(self, saga_name: str) -> None:
         """

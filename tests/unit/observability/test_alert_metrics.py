@@ -46,8 +46,6 @@ EXTERNAL = {
 #: docs/monitoring/observability-signals.md defines it (#733). This list only shrinks
 #: (see the last tests).
 NOT_EMITTED_YET = {
-    "sagaz_saga_max_idle_seconds": "SagaStuckExecution (#734)",
-    "sagaz_saga_started_total": "SagaNoActivity (#734)",
     "sagaz_dlq_oldest_message_age_seconds": "DLQStaleMessages (#736)",
     "sagaz_outbox_lag_seconds": "OutboxHighLag (#736)",
     "sagaz_cdc_connector_status": "CDCConnectorDown (#736)",
@@ -66,6 +64,7 @@ METRIC_MODULES = [
     "sagaz.core.storage.event_store.recorder",
     "sagaz.core.storage._error_metrics",
     "sagaz.core.storage._pool_metrics",
+    "sagaz.observability.monitoring.saga_stall",
 ]
 
 _KEYWORDS = {
