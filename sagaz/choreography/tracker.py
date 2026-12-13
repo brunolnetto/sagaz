@@ -19,11 +19,12 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
+from sagaz.choreography._causal import causal_order, end_at, start_at
 from sagaz.choreography._observe import DEFAULT_LISTENER_TIMEOUT, Listeners
 from sagaz.choreography._transaction_hooks import Change, announce
 from sagaz.choreography.events import COMPENSATE, COMPENSATED, PIVOTED, AbstractEventBus, Event
 from sagaz.core import _checks
-from sagaz.core.storage.saga_log._model import LogWrite, ended_at
+from sagaz.core.storage.saga_log._model import LogWrite, Transaction, ended_at
 from sagaz.core.tenant import tenant_scope
 from sagaz.core.types import SagaStatus
 
@@ -71,7 +72,14 @@ _SAGA_STATUS = {
 
 @dataclass
 class TransactionStatus:
-    """What is known about one choreographed transaction."""
+    """What is known about one choreographed transaction.
+
+    ``events`` are in causal order (#748): an event after its cause, unrelated events
+    in the order they were recorded. One that arrived before its cause carries
+    ``"cause_pending": True`` until the cause arrives. ``started_at`` and
+    ``ended_at`` are the event times (ISO 8601) of the events that started and
+    ended the transaction in causal terms; ``ended_at`` is ``None`` until it ends.
+    """
 
     correlation_id: str
     tenant_id: str = "default"
@@ -83,6 +91,8 @@ class TransactionStatus:
     completion_seen: bool = False
     #: The pivots that completed, as their participants announced them (#571).
     pivots: list[dict[str, Any]] = field(default_factory=list)
+    started_at: str | None = None
+    ended_at: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -91,6 +101,10 @@ class TransactionStatus:
     def from_dict(cls, data: dict[str, Any]) -> TransactionStatus:
         status = cls(**{k: v for k, v in data.items() if k in cls.__dataclass_fields__})
         status.status = transaction_status(status.status)  # stored before 2.6.0
+        # Stored before #748 in arrival order, without the marks: order them again.
+        status.events = causal_order(status.events)
+        status.started_at = status.started_at or start_at(status.events)
+        status.ended_at = status.ended_at or end_at(status.events, status.status, ())
         return status
 
     def apply(self, event: Event, completion_events: frozenset[str]) -> None:
@@ -104,6 +118,7 @@ class TransactionStatus:
                 "causation_id": event.causation_id,
             }
         )
+        self.events = causal_order(self.events)
         self._note_participant(event)
         if event.event_type == COMPENSATE:
             self.failure = self.failure or dict(event.data)
@@ -116,6 +131,8 @@ class TransactionStatus:
         elif event.event_type in completion_events:
             self.completion_seen = True
         self.status = self._derive()
+        self.started_at = start_at(self.events)
+        self.ended_at = end_at(self.events, self.status, completion_events)
 
     def initiators(self) -> list[str]:
         """The participants that started the transaction: sources of uncaused events."""
@@ -222,13 +239,11 @@ class ChoreographyTracker:
         started = bool(status.events) and status.events[0]["event_id"] == event.event_id
         if current.status == status.status:
             return Change(started, status.status, status)
-        ended = status.status in ENDED
         change = StatusChange(
             current.transaction_id,
             status.status,
             current.version,
-            # Events come from different services' clocks: never before it started (#653).
-            ended_at=ended_at(current.started_at, event.created_at) if ended else None,
+            ended_at=_row_ended_at(current, status, event),
         )
         try:
             await log.write(LogWrite(status=change, events=[_transition(current, status, event)]))
@@ -295,22 +310,33 @@ class ChoreographyTracker:
         )
 
 
+def _row_ended_at(current: Transaction, status: TransactionStatus, event: Event) -> datetime | None:
+    """When the transaction row ended: the event time of the event that ended it
+    causally (#748), never before it started (#653: services have different clocks)."""
+    if status.status not in ENDED:
+        return None
+    observed = datetime.fromisoformat(status.ended_at) if status.ended_at else event.created_at
+    return ended_at(current.started_at, observed)
+
+
 def _transition(current: Any, status: TransactionStatus, event: Event) -> Any:
     """The lifecycle event recording *current*'s move to *status*.
 
-    It is caused by the last log event the projection folded: on an in-process
-    bus, handlers may have logged later events before *event* is observed.
+    It is caused by the causally last log event the projection folded: on an
+    in-process bus, handlers may have logged later events before *event* is
+    observed. A move to an end happened when the transaction ended (#748).
     """
     from sagaz.core.storage.saga_log import status_changed
 
     last = status.events[-1] if status.events else {"event_id": event.event_id}
+    at = status.ended_at or last.get("at")
     return status_changed(
         current.transaction_id,
         status.status,
         current.status,
         source=current.initiator,  # the row's owner, who may update it
         causation_id=last["event_id"],
-        occurred_at=datetime.fromisoformat(last["at"]) if "at" in last else event.created_at,
+        occurred_at=datetime.fromisoformat(at) if at else event.created_at,
     )
 
 
@@ -360,6 +386,8 @@ async def status_from_log(
     transaction = await log.get_transaction(correlation_id)
     if transaction is not None and transaction.status == COMPLETED and status.status == EXECUTING:
         status.status = COMPLETED
+        ended = transaction.ended_at
+        status.ended_at = ended.isoformat() if ended is not None else None
     return status
 
 

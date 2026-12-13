@@ -425,7 +425,12 @@ from the events alone:
 | `partially_committed` | The same, after a [pivot](#pivots) completed: what led to the pivot stays done |
 | `failed` | A compensation itself raised |
 
-The status does not depend on the order events arrive in. Run **one** tracker with a
+The status does not depend on the order events arrive in. The events are reported in
+causal order: an event after the event that caused it, unrelated events in the order
+they were recorded, never by the services' clocks. An event that arrives before its
+cause is marked `cause_pending` until the cause arrives. `started_at` and `ended_at` are
+the event times of the events that started and ended the transaction, not of the last
+one to arrive ([time axes](../reference/time-axes.md)). Run **one** tracker with a
 saga storage so that other processes can read it:
 
 ```python
@@ -437,7 +442,7 @@ await tracker.start()
 
 ```bash
 sagaz choreography status <correlation-id> --tenant acme --storage-url postgresql://...
-sagaz choreography status <correlation-id> --events      # every event seen
+sagaz choreography status <correlation-id> --events      # every event seen, causally
 sagaz choreography status <correlation-id> --json
 ```
 

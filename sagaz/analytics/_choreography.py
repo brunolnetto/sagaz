@@ -21,6 +21,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from sagaz.choreography._causal import causal_order
 from sagaz.choreography.events import COMPENSATE, COMPENSATED
 from sagaz.choreography.tracker import RECORD_NAME, transaction_status
 
@@ -108,8 +109,8 @@ def _ms(later: datetime | None, earlier: datetime | None) -> float | None:
 
 
 def _sorted_events(status: dict[str, Any]) -> list[dict[str, Any]]:
-    events = ({**e, "at": _naive_utc(e.get("at"))} for e in status.get("events") or [])
-    return sorted(events, key=lambda e: (e["at"] is None, e["at"] or datetime.min))
+    """The events in causal order (#748): services' clocks cannot order them."""
+    return [{**e, "at": _naive_utc(e.get("at"))} for e in causal_order(status.get("events") or [])]
 
 
 def _flow(events: list[dict[str, Any]]) -> str:
@@ -123,10 +124,13 @@ def _flow(events: list[dict[str, Any]]) -> str:
 def _transaction_row(
     key: dict[str, Any], status: dict[str, Any], events: list[dict[str, Any]]
 ) -> dict[str, Any]:
+    # The tracker records when the transaction started and ended in causal terms (#748);
+    # a record saved before that has the earliest and the latest event times instead.
     times = [e["at"] for e in events if e["at"] is not None]
-    started_at = min(times, default=None)
+    started_at = _naive_utc(status.get("started_at")) or min(times, default=None)
     state = transaction_status(status.get("status") or "executing")
-    ended_at = max(times, default=None) if state in FINISHED else None
+    ended_at = _naive_utc(status.get("ended_at")) or max(times, default=None)
+    ended_at = ended_at if state in FINISHED else None
     return {
         **key,
         "status": state,

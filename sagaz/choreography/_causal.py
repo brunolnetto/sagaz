@@ -1,0 +1,160 @@
+"""Causal order of a choreographed transaction's events (#748, ``docs/reference/time-axes.md``).
+
+The events of one transaction come from services with different clocks, so their
+timestamps cannot order them. Their ``causation_id`` can: an event comes after the
+event whose handling produced it. Events with no causal relation keep the order in
+which they were recorded.
+
+The tracker keeps each event as a small dict (``event_type``, ``event_id``,
+``source``, ``at``, ``causation_id``). The functions here order those dicts, mark
+the ones whose cause has not been seen, and tell which events started and ended
+the transaction.
+"""
+
+from __future__ import annotations
+
+import heapq
+from collections.abc import Collection, Sequence
+from datetime import UTC, datetime
+from typing import Any
+
+from sagaz.choreography._status import COMPLETED, ENDED
+from sagaz.choreography.events import COMPENSATE, COMPENSATED
+
+#: Set on an event whose cause has not been seen yet; removed once it is (#748).
+CAUSE_PENDING = "cause_pending"
+
+EventDict = dict[str, Any]
+
+
+def causal_order(events: Sequence[EventDict]) -> list[EventDict]:
+    """*events*, given in recording order, in causal order.
+
+    A stable topological sort: an event comes after its cause; among the events
+    whose causes are placed, the one recorded first comes first. An event whose
+    cause is not among *events* keeps its recording position, after the events
+    recorded before it, and is marked ``cause_pending``; the mark clears once its
+    cause is there. A cycle of causes (malformed input) is broken in recording
+    order rather than dropped.
+    """
+    first_at = _first_positions(events)
+    waiting: dict[int, list[int]] = {}
+    ready: list[int] = []
+    for index, event in enumerate(events):
+        cause = first_at.get(event.get("causation_id"))
+        if cause is None or cause == index:
+            ready.append(index)
+        else:
+            waiting.setdefault(cause, []).append(index)
+    order = _drain(len(events), ready, waiting)
+    return [_marked(dict(events[index]), first_at) for index in order]
+
+
+def _first_positions(events: Sequence[EventDict]) -> dict[object, int]:
+    """Each event id's first recording position (a redelivery repeats an id)."""
+    positions: dict[object, int] = {}
+    for index, event in enumerate(events):
+        positions.setdefault(event.get("event_id"), index)
+    positions.pop(None, None)
+    return positions
+
+
+def _drain(count: int, ready: list[int], waiting: dict[int, list[int]]) -> list[int]:
+    """Kahn's algorithm, smallest recording position first."""
+    heapq.heapify(ready)
+    order: list[int] = []
+    placed: set[int] = set()
+    while len(order) < count:
+        if not ready:  # only a cycle is left: take its earliest-recorded event
+            heapq.heappush(ready, min(i for i in range(count) if i not in placed))
+        index = heapq.heappop(ready)
+        if index in placed:
+            continue
+        placed.add(index)
+        order.append(index)
+        for effect in waiting.pop(index, ()):
+            heapq.heappush(ready, effect)
+    return order
+
+
+def _marked(event: EventDict, known: dict[object, int]) -> EventDict:
+    cause = event.get("causation_id")
+    if cause is not None and cause not in known:
+        event[CAUSE_PENDING] = True
+    else:
+        event.pop(CAUSE_PENDING, None)
+    return event
+
+
+def start_event(events: Sequence[EventDict]) -> EventDict | None:
+    """The event that started the transaction, in causal terms.
+
+    An uncaused event (not a compensation order); with several initiators, the
+    one with the earliest event time. Before any uncaused event is seen, the
+    earliest of the events waiting for their cause stands in for it.
+    """
+    roots = [e for e in events if e.get("causation_id") is None and e["event_type"] != COMPENSATE]
+    candidates = roots or [e for e in events if e.get(CAUSE_PENDING)]
+    return min(candidates, key=_event_time, default=None)
+
+
+def end_event(
+    events: Sequence[EventDict], status: str, completion_events: Collection[str]
+) -> EventDict | None:
+    """The event that ended the transaction in *status*, in causal terms, if it ended.
+
+    Completed: the first completion event, causally (the earliest event time breaks
+    a tie between unrelated ones). Undone: the last compensation fact, causally
+    (the latest event time breaks a tie). Never the event that happened to arrive
+    last.
+    """
+    if status not in ENDED:
+        return None
+    if status == COMPLETED:
+        facts = [e for e in events if e["event_type"] in completion_events]
+        return min(_causal_firsts(facts), key=_event_time, default=None)
+    facts = [e for e in events if e["event_type"] in (COMPENSATE, COMPENSATED)]
+    return max(_causal_lasts(facts, events), key=_event_time, default=None)
+
+
+def _causal_firsts(facts: list[EventDict]) -> list[EventDict]:
+    """The *facts* none of the other facts caused (directly: a chain of facts is linked)."""
+    ids = {e.get("event_id") for e in facts}
+    return [e for e in facts if e.get("causation_id") not in ids] or facts
+
+
+def _causal_lasts(facts: list[EventDict], events: Sequence[EventDict]) -> list[EventDict]:
+    """The *facts* that are no other fact's cause, through any chain of *events*."""
+    cause_of = {e.get("event_id"): e.get("causation_id") for e in events}
+    superseded: set[object] = set()
+    for fact in facts:
+        seen: set[object] = {fact.get("event_id")}
+        cause = cause_of.get(fact.get("event_id"))
+        while cause is not None and cause not in seen:
+            superseded.add(cause)
+            seen.add(cause)
+            cause = cause_of.get(cause)
+    return [e for e in facts if e.get("event_id") not in superseded] or facts
+
+
+def start_at(events: Sequence[EventDict]) -> str | None:
+    """The event time (``at``) of :func:`start_event`, if any."""
+    event = start_event(events)
+    return event.get("at") if event is not None else None
+
+
+def end_at(
+    events: Sequence[EventDict], status: str, completion_events: Collection[str]
+) -> str | None:
+    """The event time (``at``) of :func:`end_event`, if the transaction ended."""
+    event = end_event(events, status, completion_events)
+    return event.get("at") if event is not None else None
+
+
+def _event_time(event: EventDict) -> datetime:
+    """*event*'s event time (``at``), timezone-aware; the earliest time if it has none."""
+    text = event.get("at")
+    if not text:
+        return datetime.min.replace(tzinfo=UTC)
+    at = datetime.fromisoformat(str(text))
+    return at if at.tzinfo is not None else at.replace(tzinfo=UTC)

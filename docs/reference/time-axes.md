@@ -3,8 +3,8 @@
 A choreographed transaction runs across services with different clocks. Sagaz keeps two
 times for each event and states which one each decision uses (#628). This page is the
 contract. The issues that implement it are #747 (recording time), #748 (causal order),
-#749 (allowed lateness) and #750 (arrival delay). Until each one ships, its part of this
-page describes intended behaviour.
+#749 (allowed lateness) and #750 (arrival delay). Causal order (#748) has shipped; until
+each of the others ships, its part of this page describes intended behaviour.
 
 ## The two axes
 
@@ -50,6 +50,34 @@ order. In the reported order, it is placed after the events already recorded and
 waiting for its cause; when the cause arrives, it moves after it. Nothing waits for a
 cause that never comes.
 
+### In the tracker
+
+`ChoreographyTracker` keeps a transaction's events (`TransactionStatus.events`) in this
+order, whether it keeps them in memory, in a saga storage or reads them from the unified
+saga log:
+
+- The order is a stable topological sort: an event comes after the event its
+  `causation_id` names; among events whose causes are already placed, the one recorded
+  first comes first. The recording order is the log's `sequence`, or the arrival order
+  for the in-memory and saga-storage trackers. A redelivered event keeps its place next
+  to the first copy.
+- An event whose cause has not been seen carries `"cause_pending": true`. When the cause
+  arrives, the event moves after it and the key is removed. An event whose cause never
+  comes keeps it. `sagaz choreography status --events` prints it as `[cause pending]`.
+- `TransactionStatus.started_at` is the event time of an uncaused event (not a
+  compensation order); with several initiators, the earliest. Until one is seen, the
+  earliest event waiting for its cause stands in for it.
+- `TransactionStatus.ended_at` is set once the transaction ended. Completed: the event
+  time of the first completion event, in causal order. Rolled back, partially committed
+  or failed: the event time of the causally last compensation fact (the compensation
+  order and the reports). Unrelated candidates are told apart by their event time, the
+  only tie-break that does not depend on arrival. A late event does not move it.
+- On the unified saga log, the transaction row's `ended_at` and the
+  `TransactionStatusChanged` event that ends it take that event time, never before the
+  transaction started (#653).
+- The analytics table `fact_choreography_transaction` takes `started_at` and `ended_at`
+  from the tracker, and `fact_choreography_event` lists the events in causal order.
+
 ## Deadlines and allowed lateness
 
 A deadline keeps today's meaning unless configured otherwise: the engine of the
@@ -88,6 +116,10 @@ with its event time and its recording time.
   opt-in.
 - The tracker's status does not change: it was already independent of arrival order. Only
   the reported event order and `ended_at` move to causal terms (#748).
+- A tracker status stored before #748 still loads: its events, saved in arrival order,
+  are ordered again when read, `started_at` is derived from them, and so is `ended_at`
+  for an undone transaction. A completed one stored then has no `ended_at`; analytics
+  falls back to the latest event time for it, as before.
 
 ## References
 
