@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING
 
 from sagaz.core import _checks
 from sagaz.core.exceptions import MissingDependencyError
+from sagaz.core.outbox.brokers._metrics import record_connection_error
 from sagaz.core.outbox.brokers.base import (
     BaseBroker,
     BrokerConfig,
@@ -181,6 +182,7 @@ class RabbitMQBroker(BaseBroker):
 
         except Exception as e:
             msg = f"Failed to connect to RabbitMQ: {e}"
+            record_connection_error("rabbitmq", "connect")
             raise BrokerConnectionError(msg) from e
 
     async def publish(
@@ -201,6 +203,7 @@ class RabbitMQBroker(BaseBroker):
         """
         if not self._connected or not self._exchange:
             msg = "RabbitMQ broker not connected"
+            record_connection_error("rabbitmq", "publish")
             raise BrokerConnectionError(msg)
 
         try:  # (RUN_INTEGRATION=1 with Docker)
@@ -244,8 +247,12 @@ class RabbitMQBroker(BaseBroker):
             return False
 
         try:  # (RUN_INTEGRATION=1 with Docker)
-            return not self._connection.is_closed
+            if self._connection.is_closed:
+                record_connection_error("rabbitmq", "health_check")
+                return False
+            return True
         except Exception:
+            record_connection_error("rabbitmq", "health_check")
             return False
 
     async def declare_queue(

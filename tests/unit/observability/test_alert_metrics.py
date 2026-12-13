@@ -48,11 +48,7 @@ EXTERNAL = {
 NOT_EMITTED_YET = {
     "sagaz_saga_max_idle_seconds": "SagaStuckExecution (#734)",
     "sagaz_saga_started_total": "SagaNoActivity (#734)",
-    "sagaz_dlq_oldest_message_age_seconds": "DLQStaleMessages (#736)",
-    "sagaz_outbox_lag_seconds": "OutboxHighLag (#736)",
-    "sagaz_cdc_connector_status": "CDCConnectorDown (#736)",
     "sagaz_db_pool_available": "DatabasePoolExhausted (#735)",
-    "sagaz_broker_connection_errors_total": "BrokerConnectionIssues (#736)",
 }
 SIGNALS_DOC = ROOT / "docs" / "monitoring" / "observability-signals.md"
 
@@ -60,6 +56,8 @@ SIGNALS_DOC = ROOT / "docs" / "monitoring" / "observability-signals.md"
 METRIC_MODULES = [
     "sagaz.core.outbox._worker_metrics",
     "sagaz.core.outbox._worker_cdc",
+    "sagaz.core.outbox._worker_health",
+    "sagaz.core.outbox.brokers._metrics",
     "sagaz.core.outbox.consumer_inbox",
     "sagaz.core.outbox.optimistic_publisher",
     "sagaz.choreography._dispatch",

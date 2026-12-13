@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 from sagaz.core import _checks
 from sagaz.core.exceptions import MissingDependencyError
+from sagaz.core.outbox.brokers._metrics import record_connection_error
 from sagaz.core.outbox.brokers.base import (
     BaseBroker,
     BrokerConfig,
@@ -179,6 +180,7 @@ class RedisBroker(BaseBroker):
         except Exception as e:
             self._connected = False
             msg = f"Failed to connect to Redis: {e}"
+            record_connection_error("redis", "connect")
             raise BrokerConnectionError(msg) from e
 
     async def publish(
@@ -200,12 +202,13 @@ class RedisBroker(BaseBroker):
             key: Optional key (used as stream key if configured)
 
         Raises:
-            BrokerError: If not connected
+            BrokerConnectionError: If not connected (a ``BrokerError``)
             BrokerPublishError: If publishing fails
         """
         if not self._connected or self._client is None:
             msg = "Not connected to Redis"
-            raise BrokerError(msg)
+            record_connection_error("redis", "publish")
+            raise BrokerConnectionError(msg)
 
         try:
             fields = self._build_stream_fields(topic, message, headers, key)
@@ -277,6 +280,7 @@ class RedisBroker(BaseBroker):
             await self._client.ping()
             return True
         except Exception:
+            record_connection_error("redis", "health_check")
             return False
 
     async def ensure_consumer_group(self) -> None:

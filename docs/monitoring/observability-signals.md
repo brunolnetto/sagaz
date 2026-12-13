@@ -125,6 +125,31 @@ Thresholds are starting points; tune them to your sagas. Notes on the expression
   metric, reconciles the two `OutboxHighLag` rules and the copy of the rules in
   `docs/monitoring/alertmanager-rules.yml`, and updates the runbooks.
 
+## Status
+
+- **#736: emitted.** `sagaz_dlq_oldest_message_age_seconds`, `sagaz_outbox_lag_seconds`,
+  `sagaz_cdc_connector_status` and `sagaz_broker_connection_errors_total` are registered
+  and left `NOT_EMITTED_YET`.
+  - The outbox worker's health poll (`sagaz/core/outbox/_worker_health.py`) runs beside
+    `OutboxWorker.start()`, in polling and CDC mode, every `OUTBOX_METRICS_INTERVAL`
+    seconds (`OutboxConfig.metrics_poll_interval_seconds`, 30 by default, 0 off). It reads
+    `OutboxStorage.get_backlog()` once, in the system scope: one aggregate query on
+    PostgreSQL (`idx_outbox_pending`, and `idx_outbox_dead_letter`, added idempotently)
+    and SQLite, the in-memory store, and Redis, whose dead letters are indexed in a sorted
+    set (`{tp}:dlq:index`) since Redis has no index by status. A saga log's
+    `log.outbox_storage()` is one of these backends. A custom backend that does not
+    implement `get_backlog()` returns `None` and the gauges stay unset.
+  - `sagaz_dlq_depth` keeps its name and type (a gauge without labels), but is now set by
+    the same poll instead of being incremented in process: it falls on replay and purge
+    and survives restarts. `DLQMessagesPresent` and `SagazDLQDepthHigh` take its `max`.
+  - `sagaz_cdc_connector_status`: `pg_logical` is set by the worker around the stream it
+    consumes (`connector` is the slot). Debezium is polled from Kafka Connect when the
+    worker knows where it is (`SAGAZ_CDC_CONNECT_URL`, connector `SAGAZ_CDC_CONNECTOR`,
+    default `sagaz-outbox`); without it there is no Debezium series.
+  - `sagaz_broker_connection_errors_total` is counted in the Kafka, RabbitMQ, Redis and
+    in-memory outbox brokers, where they raise `BrokerConnectionError` (connect, publish)
+    and where a health-check probe fails. The choreography buses are not counted.
+
 ## Related documentation
 
 - [Alerting guide](alerting.md)

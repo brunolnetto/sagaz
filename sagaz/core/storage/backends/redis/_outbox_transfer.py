@@ -115,6 +115,11 @@ class RedisOutboxTransferMixin(RedisOutboxSerializationMixin):
                             },
                             maxlen=self._max_stream_length,
                         )
+                    elif event.status == OutboxStatus.DEAD_LETTER:
+                        entered = event.dead_letter_at or event.created_at
+                        pipe.zadd(
+                            self._scoped_dlq_index_key(), {event.event_id: entered.timestamp()}
+                        )
 
                     await pipe.execute()
                     return

@@ -109,7 +109,9 @@ def get_cdc_source() -> "CDCSource | None":
     ``DATABASE_URL``, slot ``SAGAZ_CDC_SLOT``, publication
     ``SAGAZ_CDC_PUBLICATION``) or ``debezium`` (Kafka at
     ``KAFKA_BOOTSTRAP_SERVERS``, topic prefix ``SAGAZ_CDC_TOPIC_PREFIX``,
-    consumer group ``SAGAZ_CDC_GROUP_ID``).
+    consumer group ``SAGAZ_CDC_GROUP_ID``; with ``SAGAZ_CDC_CONNECT_URL`` the
+    worker polls connector ``SAGAZ_CDC_CONNECTOR`` in Kafka Connect for
+    ``sagaz_cdc_connector_status``).
     """
     mode = os.getenv("SAGAZ_OUTBOX_MODE", "polling").lower()
     if mode == "polling":
@@ -138,6 +140,8 @@ def get_cdc_source() -> "CDCSource | None":
             os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092"),
             topic_prefix=os.getenv("SAGAZ_CDC_TOPIC_PREFIX", "sagaz"),
             group_id=os.getenv("SAGAZ_CDC_GROUP_ID", "sagaz-cdc"),
+            connect_url=os.getenv("SAGAZ_CDC_CONNECT_URL") or None,
+            connector_name=os.getenv("SAGAZ_CDC_CONNECTOR", "sagaz-outbox"),
         )
     logger.error(f"SAGAZ_CDC_SOURCE must be 'pg_logical' or 'debezium', not {kind!r}")
     sys.exit(1)

@@ -15,11 +15,12 @@ Usage:
 Note: OutboxStorage can also be imported from sagaz.outbox for convenience.
 """
 
-from .outbox import OutboxStorage, OutboxStorageError
+from .outbox import OutboxBacklog, OutboxStorage, OutboxStorageError
 from .saga import SagaStepState, SagaStorage, Transferable
 
 __all__ = [
     # Outbox
+    "OutboxBacklog",
     "OutboxStorage",
     "OutboxStorageError",
     "SagaStepState",
