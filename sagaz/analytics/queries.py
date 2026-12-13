@@ -170,6 +170,21 @@ class SagaQueries:
         ORDER BY p99_ms DESC NULLS LAST, participant, event_type
     """
 
+    CHOREOGRAPHY_ARRIVAL_DELAY = """
+        SELECT
+            participant,
+            event_type,
+            COUNT(*)                                                    AS events,
+            COUNT(*) FILTER (WHERE arrival_delay_ms < 0)                AS skewed,
+            ROUND(PERCENTILE_CONT(0.50) WITHIN GROUP (ORDER BY arrival_delay_ms), 2) AS p50_ms,
+            ROUND(PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY arrival_delay_ms), 2) AS p95_ms,
+            ROUND(PERCENTILE_CONT(0.99) WITHIN GROUP (ORDER BY arrival_delay_ms), 2) AS p99_ms
+        FROM fact_choreography_event
+        WHERE arrival_delay_ms IS NOT NULL
+        GROUP BY participant, event_type
+        ORDER BY p99_ms DESC NULLS LAST, participant, event_type
+    """
+
     CHOREOGRAPHY_FAILURES = """
         SELECT
             flow,

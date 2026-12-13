@@ -19,7 +19,9 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
+from sagaz.choreography import _lateness
 from sagaz.choreography._causal import causal_order, end_at, start_at
+from sagaz.choreography._causal import entry as event_entry
 from sagaz.choreography._observe import DEFAULT_LISTENER_TIMEOUT, Listeners
 from sagaz.choreography._transaction_hooks import Change, announce
 from sagaz.choreography.events import COMPENSATE, COMPENSATED, PIVOTED, AbstractEventBus, Event
@@ -107,18 +109,11 @@ class TransactionStatus:
         status.ended_at = status.ended_at or end_at(status.events, status.status, ())
         return status
 
-    def apply(self, event: Event, completion_events: frozenset[str]) -> None:
-        """Fold one event into the status."""
-        self.events.append(
-            {
-                "event_type": event.event_type,
-                "event_id": event.event_id,
-                "source": event.source,
-                "at": event.created_at.isoformat(),
-                "causation_id": event.causation_id,
-            }
-        )
-        self.events = causal_order(self.events)
+    def apply(
+        self, event: Event, completion_events: frozenset[str], recorded_at: datetime | None = None
+    ) -> None:
+        """Fold one event, recorded at *recorded_at* unless a store recorded it (#750)."""
+        self.events = causal_order([*self.events, event_entry(event, recorded_at)])
         self._note_participant(event)
         if event.event_type == COMPENSATE:
             self.failure = self.failure or dict(event.data)
@@ -277,7 +272,7 @@ class ChoreographyTracker:
         stored = await self._stored(event.saga_id or "")
         status = stored or TransactionStatus(event.saga_id or "", tenant_id=event.tenant_id)
         before = status.status if stored is not None else None
-        status.apply(event, self._completion_events)
+        status.apply(event, self._completion_events, _lateness.utcnow())  # the tracker's clock
         await self._save(status)
         return Change(stored is None, before, status)
 

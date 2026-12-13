@@ -6,7 +6,7 @@ event whose handling produced it. Events with no causal relation keep the order 
 which they were recorded.
 
 The tracker keeps each event as a small dict (``event_type``, ``event_id``,
-``source``, ``at``, ``causation_id``). The functions here order those dicts, mark
+``source``, ``at``, ``causation_id`` and, since #750, ``recorded_at``). The functions here order those dicts, mark
 the ones whose cause has not been seen, and tell which events started and ended
 the transaction.
 """
@@ -19,12 +19,32 @@ from datetime import UTC, datetime
 from typing import Any
 
 from sagaz.choreography._status import COMPLETED, ENDED
-from sagaz.choreography.events import COMPENSATE, COMPENSATED
+from sagaz.choreography.events import COMPENSATE, COMPENSATED, Event
 
 #: Set on an event whose cause has not been seen yet; removed once it is (#748).
 CAUSE_PENDING = "cause_pending"
 
 EventDict = dict[str, Any]
+
+
+def entry(event: Event, recorded_at: datetime | None = None) -> EventDict:
+    """The tracker's dict for *event*: ``at`` is its event time (#748).
+
+    ``recorded_at`` is the recording time (#750): the store's, for an event read back
+    from the saga log, else *recorded_at* (the tracker's clock). Absent when neither is
+    known, as in records written before #750.
+    """
+    kept: EventDict = {
+        "event_type": event.event_type,
+        "event_id": event.event_id,
+        "source": event.source,
+        "at": event.created_at.isoformat(),
+        "causation_id": event.causation_id,
+    }
+    recorded = event.recorded_at or recorded_at
+    if recorded is not None:
+        kept["recorded_at"] = recorded.isoformat()
+    return kept
 
 
 def causal_order(events: Sequence[EventDict]) -> list[EventDict]:

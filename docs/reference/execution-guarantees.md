@@ -138,7 +138,11 @@ and are not a causal order: use the sequence, or `causation_id`. Event time vers
 recording time is [#628]: a deadline is measured in processing time unless a participant
 opts into event time, where an event concluded before the deadline still counts when it
 arrives within the allowed lateness ✅ `tests/unit/test_choreography_lateness.py::TestEventTime::test_on_time_completion_arriving_within_the_lateness_completes`
-([time axes](time-axes.md#deadlines-and-allowed-lateness)).
+([time axes](time-axes.md#deadlines-and-allowed-lateness)). A publisher whose clock is
+behind does not change a transaction's reported order ✅ `tests/unit/test_choreography_time_axes.py::TestClockSkew::test_a_publisher_clock_behind_keeps_the_causal_order`;
+an event-time deadline trusts the publishers' clocks, so one ahead makes an on-time event
+look late ⚠️ `tests/unit/test_choreography_time_axes.py::TestLatenessEndToEnd::test_a_publisher_clock_ahead_makes_an_on_time_event_look_late`
+([clock skew](time-axes.md#clock-skew)).
 
 ## Where a guarantee is weaker
 

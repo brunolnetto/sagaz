@@ -565,19 +565,24 @@ with SagaAnalyticsPipeline(saga_storage) as pipeline:
     pipeline.query(SagaQueries.CHOREOGRAPHY_SUMMARY)       # per flow: outcomes, compensation rate, durations
     pipeline.query(SagaQueries.CHOREOGRAPHY_PARTICIPANTS)  # failures caused, actions undone, compensation failures
     pipeline.query(SagaQueries.CHOREOGRAPHY_HOP_LATENCY)   # p50/p95/p99 from cause to effect, per participant
+    pipeline.query(SagaQueries.CHOREOGRAPHY_ARRIVAL_DELAY) # p50/p95/p99 from event time to recording time
     pipeline.query(SagaQueries.CHOREOGRAPHY_FAILURES)      # where and why transactions fail
 ```
 
 A transaction's **flow** is the type of its first business event, such as
 `order.created`. **Hop latency** is the time from an event to the event a participant
-published in response: handling plus bus delivery. `sagaz monitor --storage-url ...`
+published in response: handling plus bus delivery. **Arrival delay** is the time from
+an event's `created_at` to when the tracker (or the saga log) recorded it: delivery only,
+clock skew included ([time axes](../reference/time-axes.md#arrival-delay)). `sagaz monitor --storage-url ...`
 serves the same reports at `/api/v1/analytics/choreography*`.
 
 ## Metrics
 
 | Metric | Labels |
 |---|---|
-| `sagaz_choreography_events_total` | `participant`, `event_type`, `outcome` (`handled`, `failed`, `duplicate`, `after_compensation`, `late`: [late for an event-time deadline](#event-time-deadlines-and-allowed-lateness)) |
+| `sagaz_choreography_events_total` | `participant`, `event_type`, `outcome` (`handled`, `failed`, `duplicate`, `after_compensation`, `late`: [late for an event-time deadline](#event-time-deadlines-and-allowed-lateness), `tenant_refused`) |
+| `sagaz_choreography_arrival_delay_seconds` | `participant`, `event_type`, `outcome` (as above, without `duplicate`). Histogram of each delivery's `recorded_at − created_at`, observed once per delivery the participant acts on or refuses; a negative delay (clock skew) is observed as 0. See [Arrival delay](../reference/time-axes.md#arrival-delay) |
+| `sagaz_choreography_arrivals_skewed_total` | `participant`, `source` (the publisher). Deliveries recorded before their event time: the publisher's clock is ahead |
 | `sagaz_choreography_handler_seconds` | `participant`, `event_type` |
 | `sagaz_choreography_compensations_total` | `participant`, `outcome` (`undone`, `failed`, `kept` by a pivot) |
 | `sagaz_choreography_events_without_lineage_total` | `participant`, `source` (the producer). Events delivered with a cause and no lineage leading to it: a producer older than 2.6.0, see [Pivots](#pivots) |

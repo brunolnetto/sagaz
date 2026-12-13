@@ -111,7 +111,7 @@ class Arrival:
 
     *event_time* is its ``created_at``, on the publisher's clock; *recorded_at* is when
     this participant recorded it, on its own. Their difference, the arrival delay,
-    includes clock skew. This is the hook arrival-delay metrics build on (#750).
+    includes clock skew. ``sagaz_choreography_arrival_delay_seconds`` observes it (#750).
     """
 
     event_time: datetime
@@ -145,19 +145,21 @@ async def judge(
     event: Event,
     publish: Callable[[Event], Awaitable[None]],
     lease: timedelta,
+    seen: Arrival | None = None,
 ) -> Late | None:
     """Judge *event* against *saga*'s event-time deadline for its transaction.
 
     ``None`` when it is on time, or the transaction has no event-time deadline of
     *saga*'s. Otherwise the event is late: unless a claim already holds the deadline,
-    this claims it for *lease* and publishes ``choreography.compensate``.
+    this claims it for *lease* and publishes ``choreography.compensate``. *seen* is the
+    event's arrival here, when the caller already took it (the dispatcher, #750).
     """
     if not event.saga_id:
         return None
     deadline = await saga._state.deadline(saga.name, event.saga_id)
     if deadline is None or deadline.event_due_at is None:
         return None
-    seen = arrival(event)
+    seen = seen or arrival(event)
     if seen.event_time < deadline.event_due_at and seen.recorded_at < deadline.due_at:
         return None  # concluded before the deadline, arrived within the allowed lateness
     claimed = await saga._state.claim_deadline(saga.name, event.saga_id, seen.recorded_at, lease)
