@@ -22,15 +22,12 @@ import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING
+from typing import Protocol
 
 from sagaz.choreography.events import COMPENSATE, Event
 from sagaz.choreography.state._base import Deadline, ParticipantState
 from sagaz.core import _checks
 from sagaz.core.exceptions import SagaDefinitionError
-
-if TYPE_CHECKING:
-    from sagaz.choreography.saga import ChoreographedSaga
 
 logger = logging.getLogger("sagaz.choreography")
 
@@ -40,6 +37,13 @@ PROCESSING_TIME = "processing"
 EVENT_TIME = "event"
 #: ``reason`` of the compensation published when a late event arrives.
 LATE_EVENT = "late event"
+
+
+class Judge(Protocol):
+    """What lateness reads of a ``ChoreographedSaga`` (no import: no cycle)."""
+
+    name: str
+    _state: ParticipantState
 
 
 def utcnow() -> datetime:
@@ -137,7 +141,7 @@ class Late:
 
 
 async def judge(
-    saga: ChoreographedSaga,
+    saga: Judge,
     event: Event,
     publish: Callable[[Event], Awaitable[None]],
     lease: timedelta,

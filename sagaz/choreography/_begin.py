@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Protocol, cast
 from uuid import uuid4
 
 from sagaz.choreography._lateness import EVENT_TIME, DeadlinePolicy, supports_event_time
@@ -15,7 +16,6 @@ from sagaz.core.storage._reserved import RESERVED_SAGA_PREFIX
 from sagaz.core.tenant import TenantContext, current_tenant_id, tenant_scope
 
 if TYPE_CHECKING:
-    from sagaz.choreography.saga import ChoreographedSaga
     from sagaz.choreography.state import ParticipantState
 
 #: The participant name under which ``begin`` records a correlation id it started, in
@@ -55,8 +55,16 @@ async def claim_correlation_id(state: ParticipantState, event: Event) -> None:
         raise SagaAlreadyExistsError(correlation_id)
 
 
+class Owner(Protocol):
+    """What setting a deadline reads of a ``ChoreographedSaga`` (no import: no cycle)."""
+
+    name: str
+    _state: ParticipantState
+    _watch_deadlines: Callable[[], None] | None
+
+
 async def set_deadline(
-    saga: ChoreographedSaga, event: Event, deadline: timedelta | float, policy: DeadlinePolicy
+    saga: Owner, event: Event, deadline: timedelta | float, policy: DeadlinePolicy
 ) -> None:
     """Make *saga* own *event*'s transaction deadline (#449), on *policy*'s axis (#749)."""
     seconds = deadline.total_seconds() if isinstance(deadline, timedelta) else deadline
