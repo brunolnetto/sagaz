@@ -10,7 +10,9 @@ import time
 import uuid
 from typing import TYPE_CHECKING, Any
 
+from sagaz.core import _checks
 from sagaz.core.decorators._attempts import _StepAttemptsMixin
+from sagaz.core.decorators._context import public_context, result_problem
 from sagaz.core.decorators._deadline import within
 from sagaz.core.decorators._durability import _DurabilityMixin
 from sagaz.core.decorators._event_sourcing import _EventSourcingMixin
@@ -146,6 +148,8 @@ class ExecutionEngine(
         return public_context(self.saga._context)
 
     def _initialize_run(self, initial_context: dict[str, Any], saga_id: str | None) -> None:
+        if saga_id is not None:  # "" would get a new id: the caller expects this one (#729)
+            _checks.text("saga_id", saga_id)
         """Initialize saga run state."""
         self.saga._saga_id = saga_id or initial_context.get("saga_id") or str(uuid.uuid4())
         self.saga._context = initial_context.copy()
@@ -247,8 +251,14 @@ class ExecutionEngine(
             self._ledger.finished(step.step_id)
             await self._chart_step(step.step_id, "succeed")
 
+            problem = result_problem(result, self.saga._context)
+            if problem:  # the step ran: it is compensated with the others (#729)
+                self.saga._compensation_graph.mark_step_executed(step.step_id)
+                msg = f"step {step.step_id!r} {problem}"
+                raise SagaDefinitionError(msg)
+
             # Merge result into context
-            if result and isinstance(result, dict):
+            if isinstance(result, dict):
                 self.saga._context.update(result)
 
             # Mark step as executed for compensation tracking
@@ -386,15 +396,3 @@ class ExecutionEngine(
                 error_type=type(e).__name__,
                 error_message=str(e) or type(e).__name__,
             )
-
-
-_INTERNAL_SUFFIXES = ("_completed", "_compensated", "_compensation_error")
-
-
-def public_context(context: dict[str, Any]) -> dict[str, Any]:
-    """The context a run returns: without the engine's ``__<step>_completed`` markers (#538)."""
-    return {
-        key: value
-        for key, value in context.items()
-        if not (key.startswith("__") and key.endswith(_INTERNAL_SUFFIXES))
-    }

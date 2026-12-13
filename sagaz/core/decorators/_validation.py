@@ -10,10 +10,11 @@ from __future__ import annotations
 import warnings
 from typing import TYPE_CHECKING
 
+from sagaz.core import _checks
 from sagaz.core.exceptions import ParallelPivotsWarning, SagaDefinitionError
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from sagaz.core.decorators import SagaStepDefinition
 
@@ -98,3 +99,45 @@ def warn_parallel_pivots(saga_name: str, steps: Sequence[SagaStepDefinition]) ->
             ParallelPivotsWarning,
             stacklevel=4,
         )
+
+
+def check_class_attributes(saga: object) -> None:
+    """Refuse an invalid ``deadline`` or ``retry_backoff_base`` class attribute (#729)."""
+    from sagaz.core.decorators._deadline import deadline_seconds
+
+    deadline = getattr(saga, "deadline", None)
+    if deadline is not None:
+        deadline_seconds(deadline)
+    _checks.number(
+        f"{type(saga).__name__}.retry_backoff_base",
+        getattr(saga, "retry_backoff_base", 0),
+        inclusive=True,
+        error=SagaDefinitionError,
+    )
+
+
+def check_step_arguments(
+    name: object,
+    *,
+    functions: Mapping[str, object],
+    depends_on: object,
+    timeouts: Mapping[str, object],
+    retries: Mapping[str, object],
+) -> list[str]:
+    """Refuse invalid ``add_step()`` arguments (#729); return ``depends_on`` as a list."""
+    error = SagaDefinitionError
+    _checks.text("a step's name", name, error=error)
+    for role, fn in functions.items():
+        _checks.function(f"step {name!r}: {role}", fn, optional=role != "action", error=error)
+    for setting, seconds in timeouts.items():
+        _checks.number(f"step {name!r}: {setting}", seconds, optional=True, error=error)
+    for setting, count in retries.items():
+        _checks.number(
+            f"step {name!r}: {setting}",
+            count,
+            inclusive=True,
+            integer=True,
+            optional=True,
+            error=error,
+        )
+    return _checks.texts(f"step {name!r}: depends_on", depends_on, error=error)

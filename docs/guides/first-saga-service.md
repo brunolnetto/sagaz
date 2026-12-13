@@ -41,9 +41,10 @@ class OrderSaga(Saga):
 - **`max_retries`** (default 3, `SagaConfig.default_max_retries`) retries a failing
   step with exponential backoff, each attempt under `timeout_seconds` (default 60 s,
   `SagaConfig.default_timeout`).
-- **Mistakes in the definition** raise `SagaDefinitionError` with the step's name: a
-  `@compensate` of no step and duplicate names when the saga is created, an unknown
-  `depends_on` and cycles before it runs.
+- **Mistakes in the definition** raise `SagaDefinitionError` with the step's name when
+  the saga is created: a `@compensate` or `@forward_recovery` of no step, duplicate or
+  empty names, an unknown `depends_on` (or a string instead of a list), cycles, and
+  negative timeouts or retry counts.
 
 ## 2. Persist to PostgreSQL
 
