@@ -121,6 +121,7 @@ nav:
       - Alerting: monitoring/alerting.md
       - Observability Reference: monitoring/OBSERVABILITY_REFERENCE.md
       - Metrics Compatibility: monitoring/METRICS_COMPATIBILITY.md
+      - Observability Signals Contract: monitoring/observability-signals.md
       - Visualization UI: guides/visualization-ui.md
       - Visualization UI (monitoring): monitoring/visualization-ui.md
       - Fluss and Iceberg Analytics: monitoring/fluss-iceberg-analytics.md

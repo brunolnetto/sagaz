@@ -1,0 +1,132 @@
+# Observability Signals: the Missing-Metric Contract
+
+#617 found alert rules that query metrics sagaz never emitted, so they could never fire.
+Epic #637 adds the missing signals. This page is the contract its child issues implement
+(#733): for each signal, whether sagaz implements it or drops the rule, and the metric's
+name, type, meaning, labels and alert.
+
+`tests/unit/observability/test_alert_metrics.py` keeps the shipped rules honest. Every
+metric a rule queries must be registered by the library, owned by another exporter, or
+listed in `NOT_EMITTED_YET` with the issue that adds it. That list only shrinks: an entry
+leaves it in the pull request that registers the metric (#734, #735, #736), and #737
+checks that nothing is left. A test also checks that every entry of the list has a row
+below that names the same issue.
+
+## Decisions
+
+Every signal is **implemented**: none of them is covered by a metric sagaz already
+emits, and sagaz can observe each of them. What exists today, and why it is not enough:
+
+| Signal (rule) | Closest existing metric | Why it does not cover the rule | Decision | Owner |
+|---|---|---|---|---|
+| Stalled sagas (`SagaStuckExecution`, `SagaStuckInRunning`) | `sagaz_saga_active_count{saga_name}` | Counts sagas running in this process, not their age. A saga left `executing` by a crashed process is in storage, not in any process's gauge. The choreography tracker's `stalled` status (`stalled_view`, `stall_after`) is per transaction, on request, and not a metric. | Implement, computed from storage | #734 |
+| Saga starts (`SagaNoActivity`) | `sagaz_saga_execution_total`, `sagaz_saga_active_count` | The counter counts sagas that *finished*; a gauge cannot give a rate of starts. No `*_started_total` exists under another name. | Implement, in process | #734 |
+| Storage errors (`SagaStorageErrors`) | `sagaz_cdc_errors_total` (CDC only) | No storage backend counts its failures. | Implement, in process | #735 |
+| Database pool (`DatabasePoolExhausted`) | none | The asyncpg pools are not exported. | Implement, read on scrape | #735 |
+| DLQ age (`DLQStaleMessages`) | `sagaz_dlq_depth` | A count, not an age. | Implement, computed from storage | #736 |
+| Outbox lag (`OutboxHighLag`) | `sagaz_outbox_pending_events_total`, `sagaz_cdc_lag_seconds` | The first is a count; the second is observed only when an event *is* processed, so it stays silent while the outbox is stuck. | Implement, computed from storage | #736 |
+| CDC connector (`CDCConnectorDown`) | `sagaz_cdc_errors_total{kind="stream"}` | Counts stream failures in the worker; it cannot say that a Debezium connector in Kafka Connect is `FAILED` or `PAUSED`. | Implement, polled | #736 |
+| Broker connections (`BrokerConnectionIssues`) | `sagaz_outbox_failed_events_total` | Counts failed publishes of any cause; a lost connection while idle publishes nothing. | Implement, in process | #736 |
+
+`SagaStuckInRunning` and `SagaStorageErrors` were dropped from
+`k8s/monitoring/alerts/postgres-alerts.yaml` by #617, because they queried metrics that did
+not exist. They come back in the pull request that adds their metric (#734 and #735), with
+the expressions below. This contract does not re-add them.
+
+## Contract
+
+All names follow the existing `sagaz_*` convention: `_total` for counters, `_seconds` for
+durations, no unit suffix for counts. A new metric gets no pre-2.6.0 name (see
+[Metrics Compatibility](METRICS_COMPATIBILITY.md)).
+
+**Where a value is computed** matters for the alert:
+
+- *in process*: the code that sees the event updates the metric. Each process reports its
+  own series; aggregate with `sum`.
+- *from storage, on poll*: a background task in the process that owns the storage (the
+  outbox worker, or a saga-metrics poller) reads an aggregate at a fixed interval
+  (default 30 s) and sets a gauge. The poll must be one indexed aggregate query, never a
+  scan of all rows, and runs in the system scope, across tenants. Every replica that polls
+  reports the same value; aggregate with `max`, never `sum`.
+- *on scrape*: a custom collector reads in-memory state when Prometheus scrapes. No I/O.
+
+No metric has a `tenant_id`, `saga_id`, `event_id` or `correlation_id` label: they are
+unbounded. Per-tenant and per-instance detail stays in storage, the CLI and the logs.
+`saga_name` and `event_type` are bounded by the code that defines them, as in the metrics
+sagaz already emits.
+
+| Metric | Type | Labels (values) | Semantics | Computed | Alert | Owner |
+|---|---|---|---|---|---|---|
+| `sagaz_saga_max_idle_seconds` | gauge | `saga_name`; `status` (`executing`, `compensating`) | Seconds since the last recorded progress (`updated_at`) of the least recently updated saga in that status, per saga name. A series exists only while such a saga exists. | From storage, on poll | `SagaStuckExecution`, `SagaStuckInRunning` | #734 |
+| `sagaz_saga_stalled` | gauge | `saga_name`; `status` (`executing`, `compensating`) | Number of sagas in that status with no recorded progress for longer than `stall_after` (default 300 s), the same rule as the choreography tracker's `stalled` status. | From storage, on poll | none (dashboards) | #734 |
+| `sagaz_saga_started_total` | counter | `saga_name` | Sagas started: incremented once per run, when the saga starts executing (`MetricsSagaListener.on_saga_start`, the same call that increments `sagaz_saga_active_count`). A run resumed after a crash should not count again; #734 documents what `on_saga_start` does on resume. | In process | `SagaNoActivity` | #734 |
+| `sagaz_storage_errors_total` | counter | `store` (`saga`, `outbox`, `snapshot`, `event_store`, `saga_log`); `backend` (`postgresql`, `sqlite`, `redis`, `memory`, `s3`, `filesystem`); `operation` (the storage method, e.g. `save`, `load`, `delete`, `list`, `update_step`, `claim`, `mark_sent`, `cleanup`); `kind` (`connection`, `timeout`, `serialization`, `transaction`, `concurrency`, `capacity`, `other`) | A storage call that raised to its caller, counted once per failed call after the backend's own retries. A miss (`NotFoundError`, or a `None` return) is not an error. | In process | `SagaStorageErrors` | #735 |
+| `sagaz_db_pool_available` | gauge | `backend` (`postgresql`); `pool` (`saga`, `outbox`, `snapshot`, `event_store`, `saga_log`, `shared`) | Connections that can still be acquired: maximum pool size minus connections in use, so 0 means the next acquire waits. | On scrape | `DatabasePoolExhausted` | #735 |
+| `sagaz_db_pool_max` | gauge | as above | The pool's maximum size, to plot saturation (`1 - available / max`). | On scrape | none (dashboards) | #735 |
+| `sagaz_dlq_oldest_message_age_seconds` | gauge | none | Seconds since the oldest event still in the dead letter queue entered it (`dead_letter_at`, else `created_at`). 0 when the queue is empty. | From storage, on poll | `DLQStaleMessages` | #736 |
+| `sagaz_outbox_lag_seconds` | gauge | none | Seconds since the oldest `pending` outbox event was created. 0 when nothing is pending. Unlike `sagaz_cdc_lag_seconds`, it grows while nothing is processed. | From storage, on poll | `OutboxHighLag` | #736 |
+| `sagaz_cdc_connector_status` | gauge | `source` (`debezium`, `pg_logical`); `connector` (the configured connector or slot name) | 1 while the CDC source runs, 0 otherwise. Debezium: polls Kafka Connect's `GET /connectors/<name>/status` (`connector_status`, `is_running`); 0 when the connector or a task is not `RUNNING`, or Kafka Connect cannot be reached. `pg_logical`: 1 while the worker consumes the replication stream, 0 after it fails and until it reconnects. | Polled (Debezium) / in process (`pg_logical`) | `CDCConnectorDown` | #736 |
+| `sagaz_broker_connection_errors_total` | counter | `broker` (`kafka`, `rabbitmq`, `redis`, `memory`); `operation` (`connect`, `publish`, `health_check`) | Times an outbox broker raised `BrokerConnectionError`: a failed connect, or a publish or health check on a lost connection. | In process | `BrokerConnectionIssues` | #736 |
+
+The cardinality is bounded by the label values above: at most a few series per saga name
+for the saga gauges, and a few dozen series in all for the others.
+
+## Alerts
+
+| Alert | File | Expression | For | Severity | Owner |
+|---|---|---|---|---|---|
+| `SagaStuckExecution` | `alertmanager-rules.yml` | `max by (saga_name, status) (sagaz_saga_max_idle_seconds) > 300` | 1m | warning | #734 |
+| `SagaStuckInRunning` | `postgres-alerts.yaml` (re-added by #734) | `max by (saga_name, status) (sagaz_saga_max_idle_seconds) > 3600` | 10m | critical | #734 |
+| `SagaNoActivity` | `alertmanager-rules.yml` | `sum(rate(sagaz_saga_started_total[10m])) == 0` | 15m | warning | #734 |
+| `SagaStorageErrors` | `postgres-alerts.yaml` (re-added by #735) | `sum by (store, backend, operation) (rate(sagaz_storage_errors_total[5m])) > 1` | 5m | warning | #735 |
+| `DatabasePoolExhausted` | `alertmanager-rules.yml` | `min by (backend, pool) (sagaz_db_pool_available) == 0` | 1m | critical | #735 |
+| `DLQStaleMessages` | `alertmanager-rules.yml` | `max(sagaz_dlq_oldest_message_age_seconds) > 86400` | 0m | warning | #736 |
+| `OutboxHighLag` | `alertmanager-rules.yml` | `max(sagaz_outbox_lag_seconds) > 60` | 2m | warning | #736 |
+| `CDCConnectorDown` | `alertmanager-rules.yml` | `min by (source, connector) (sagaz_cdc_connector_status) == 0` | 2m | critical | #736 |
+| `BrokerConnectionIssues` | `alertmanager-rules.yml` | `sum by (broker) (increase(sagaz_broker_connection_errors_total[5m])) > 0` | 1m | warning | #736 |
+
+Thresholds are starting points; tune them to your sagas. Notes on the expressions:
+
+- `SagaStuckExecution` used to query `sagaz_saga_running_duration_seconds` with a
+  `saga_id` label: one series per saga, unbounded. The contract measures time without
+  progress, per saga name, so a long saga that keeps completing steps is not stuck.
+- `SagaNoActivity` stays silent until some process has started a saga (a counter has no
+  series before its first increment), so it does not fire in a deployment that does not
+  run sagas.
+- `CDCConnectorDown` used `absent(sagaz_cdc_connector_status{status="running"})`, which
+  fires in every deployment without CDC. A dead worker takes the gauge with it: the `up`
+  alerts cover that case.
+- `BrokerConnectionIssues` used `sagaz_broker_connection_errors_total > 0`: a counter stays
+  above 0 after its first error, so the alert would have fired until the process
+  restarted. It now looks at the last 5 minutes.
+- `DatabasePoolExhausted` and the storage-derived gauges aggregate with `min` or `max`,
+  so several replicas reporting the same pool or the same table do not add up.
+- `postgres-alerts.yaml` also has an `OutboxHighLag` alert, on the pending-event count. It
+  is a different rule with the same name; #737 reconciles the two.
+
+## What each child issue does
+
+- **#734** registers `sagaz_saga_max_idle_seconds`, `sagaz_saga_stalled` and
+  `sagaz_saga_started_total`, with a poller that reads every saga storage backend, removes
+  the two saga entries from `NOT_EMITTED_YET`, and re-adds `SagaStuckInRunning`. It may
+  add a choreography equivalent (stalled transactions from the tracker's state) under a
+  `sagaz_choreography_*` name, with the same rules for labels and polling.
+- **#735** registers `sagaz_storage_errors_total` in every storage backend, with a parity
+  test across backends, and `sagaz_db_pool_available` / `sagaz_db_pool_max` for each
+  asyncpg pool; removes `sagaz_db_pool_available` from `NOT_EMITTED_YET`; re-adds
+  `SagaStorageErrors`.
+- **#736** registers `sagaz_dlq_oldest_message_age_seconds` and `sagaz_outbox_lag_seconds`
+  in the outbox worker's poll, `sagaz_cdc_connector_status` and
+  `sagaz_broker_connection_errors_total`, and removes their entries from
+  `NOT_EMITTED_YET`. `sagaz_dlq_depth` is incremented in process and never decremented
+  when an event is replayed or purged; computing it from storage in the same poll would
+  make it agree with the age.
+- **#737** checks that `NOT_EMITTED_YET` is empty and every rule queries an emitted
+  metric, reconciles the two `OutboxHighLag` rules and the copy of the rules in
+  `docs/monitoring/alertmanager-rules.yml`, and updates the runbooks.
+
+## Related documentation
+
+- [Alerting guide](alerting.md)
+- [Observability reference](OBSERVABILITY_REFERENCE.md)
+- [Metrics compatibility](METRICS_COMPATIBILITY.md)
