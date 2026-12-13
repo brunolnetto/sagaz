@@ -19,6 +19,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
+from sagaz.choreography._shared_deadline import SharedDeadline, carried
 from sagaz.core import _checks
 from sagaz.core.tenant import validate_tenant_id
 
@@ -83,6 +84,11 @@ class Event:
         (``created_at`` is the event time, on the publisher's). ``None`` on an event
         being published; set on an event read back from the saga log (#747). See
         ``docs/reference/time-axes.md``.
+    deadline:
+        The transaction's event-time deadline (#817), set by ``begin()`` when its
+        owner's ``deadline_policy`` is event time, and copied by ``caused_by``: every
+        participant judges lateness with it. ``None`` otherwise, and on envelopes
+        written before #817.
     """
 
     event_type: str
@@ -96,6 +102,7 @@ class Event:
     trace_context: dict[str, str] = field(default_factory=dict)
     lineage: tuple[tuple[str, str | None], ...] = ()
     recorded_at: datetime | None = None
+    deadline: SharedDeadline | None = None
 
     def __post_init__(self) -> None:
         # Refused when the event is made, not in a handler or a serializer (#731).
@@ -124,7 +131,7 @@ class Event:
     def caused_by(self, cause: Event) -> Event:
         """This event continuing *cause*'s transaction: same correlation and tenant.
 
-        It also continues *cause*'s trace: a participant without OpenTelemetry passes
+        It carries *cause*'s deadline (#817). It also continues *cause*'s trace: a participant without OpenTelemetry passes
         the trace context on, so the trace is not broken in the middle (#563). A
         local span replaces it when there is one.
         """
@@ -135,13 +142,15 @@ class Event:
             causation_id=cause.event_id,
             trace_context=self.trace_context or dict(cause.trace_context),
             lineage=(*cause.lineage, (cause.event_id, self.source)),
+            deadline=self.deadline or cause.deadline,
         )
 
     def to_dict(self) -> dict[str, Any]:
         """JSON-ready representation used by the distributed buses.
 
         ``recorded_at`` is included only when set: a published event has none, so its
-        envelope is the same as before #747.
+        envelope is the same as before #747. So is ``deadline`` (#817): an event without
+        one has the envelope it had before.
         """
         envelope: dict[str, Any] = {
             "event_type": self.event_type,
@@ -157,6 +166,8 @@ class Event:
         }
         if self.recorded_at is not None:
             envelope["recorded_at"] = self.recorded_at.isoformat()
+        if self.deadline is not None:
+            envelope["deadline"] = self.deadline.to_dict()
         return envelope
 
     @classmethod
@@ -175,6 +186,8 @@ class Event:
             lineage=tuple((hop[0], hop[1]) for hop in payload.get("lineage") or ()),
             # Absent from published envelopes and from those written before #747.
             recorded_at=_utc(payload["recorded_at"]) if payload.get("recorded_at") else None,
+            # Absent from envelopes without an event-time deadline, and before #817.
+            deadline=carried(payload.get("deadline")),
         )
 
     def __repr__(self) -> str:

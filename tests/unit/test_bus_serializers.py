@@ -3,20 +3,24 @@
 As the Kafka bus does: with ``serializer=`` (for example
 ``SchemaRegistrySerializer(envelope="choreography")``), the whole event
 (``event.to_dict()``) is encoded. Without one, the format is unchanged. The trace context
-survives either way (#563). A fake serializer stands in for the registry.
+(#563) and the transaction's deadline (#817) survive either way. A fake serializer stands in for the registry.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from sagaz.choreography._shared_deadline import SharedDeadline
 from sagaz.choreography.events import Event
 
+DUE = datetime(2026, 1, 1, tzinfo=UTC)
+DEADLINE = SharedDeadline("orders", DUE, DUE + timedelta(seconds=10))
 TRACEPARENT = {"traceparent": "00-" + "1" * 32 + "-" + "2" * 16 + "-01"}
 
 
@@ -47,6 +51,7 @@ def event() -> Event:
         source="orders",
         trace_context=TRACEPARENT,
         lineage=(("e-0", "checkout"), ("e-1", None)),
+        deadline=DEADLINE,
     )
 
 
@@ -57,6 +62,7 @@ def same(received: Event, sent: Event) -> None:
     assert received.tenant_id == sent.tenant_id
     assert received.trace_context == sent.trace_context
     assert received.lineage == sent.lineage
+    assert received.deadline == sent.deadline == DEADLINE
 
 
 class TestRabbitMQ:

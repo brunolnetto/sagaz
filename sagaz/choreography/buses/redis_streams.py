@@ -42,6 +42,7 @@ from dataclasses import dataclass
 from datetime import UTC
 from typing import TYPE_CHECKING, Any
 
+from sagaz.choreography._shared_deadline import carried
 from sagaz.choreography.events import AbstractEventBus, Event, HandlerT
 from sagaz.core import _checks
 from sagaz.core.exceptions import MissingDependencyError
@@ -133,8 +134,11 @@ class RedisStreamsBusConfig:
 
 
 def _event_to_fields(event: Event) -> dict[str, str]:
-    """Serialise an ``Event`` to Redis stream field mapping."""
-    return {
+    """Serialise an ``Event`` to Redis stream field mapping.
+
+    ``deadline`` (#817) is a field only when the event carries one, as in ``to_dict``.
+    """
+    fields = {
         "event_type": event.event_type,
         "data": json.dumps(event.data),
         "event_id": event.event_id,
@@ -146,6 +150,9 @@ def _event_to_fields(event: Event) -> dict[str, str]:
         "trace_context": json.dumps(event.trace_context),
         "lineage": json.dumps([list(hop) for hop in event.lineage]),
     }
+    if event.deadline is not None:
+        fields["deadline"] = json.dumps(event.deadline.to_dict())
+    return fields
 
 
 def _fields_to_event(fields: dict[bytes, bytes]) -> Event:
@@ -166,6 +173,7 @@ def _fields_to_event(fields: dict[bytes, bytes]) -> Event:
         source=fields.get(b"source", b"").decode() or None,
         trace_context=json.loads(fields.get(b"trace_context", b"") or b"{}"),
         lineage=tuple((h[0], h[1]) for h in json.loads(fields.get(b"lineage", b"") or b"[]")),
+        deadline=carried(json.loads(fields.get(b"deadline", b"") or b"null")),
     )
 
 

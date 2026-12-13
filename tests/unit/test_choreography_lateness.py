@@ -1,4 +1,10 @@
-"""Event-time deadlines, allowed lateness and late events (#749).
+"""Event-time deadlines, allowed lateness and late events (#749, #817).
+
+The deadline travels with the transaction's events (#817): every participant judges
+lateness, so a late completion leaves the participants' actions for the owner's
+compensation to undo, and the transaction ends ``rolled_back``. The other participants
+are registered before the owner, so they receive each event first, as they may on a
+distributed bus.
 
 The engine's clock is ``sagaz.choreography._lateness.utcnow``: the tests set it to a
 moment relative to the first event's ``created_at``, and give each event its own
@@ -15,6 +21,7 @@ from prometheus_client import REGISTRY
 
 from sagaz.choreography import (
     COMPENSATE,
+    COMPENSATED,
     EVENT_TIME,
     LATE_EVENT,
     PROCESSING_TIME,
@@ -44,6 +51,11 @@ def seconds(n: float) -> timedelta:
 
 def compensations(bus: EventBus) -> list[Event]:
     return [e for e in bus.published if e.event_type == COMPENSATE]
+
+
+def reports(bus: EventBus) -> dict[str, dict]:
+    """Each participant's ``choreography.compensated`` report, by participant."""
+    return {e.data["participant"]: e.data for e in bus.published if e.event_type == COMPENSATED}
 
 
 def events_counted(participant: str, event_type: str, outcome: str) -> float:
@@ -87,15 +99,27 @@ async def state(request, tmp_path):
     await sqlite_state.close()
 
 
+class Shipping(ChoreographedSaga):
+    """Publishes the completion: nothing to undo, it reports a compensation all the same."""
+
+    def __init__(self) -> None:
+        super().__init__(name="shipping")
+
+
 class Shop:
-    def __init__(self, clock, state=None, owner: ChoreographedSaga | None = None) -> None:
+    def __init__(
+        self, clock, state=None, owner: ChoreographedSaga | None = None, **options
+    ) -> None:
         self.clock = clock
         self.bus = EventBus()
-        self.engine = ChoreographyEngine(self.bus, completion_events={SHIPPED}, state=state)
+        self.engine = ChoreographyEngine(
+            self.bus, completion_events={SHIPPED}, state=state, **options
+        )
         self.tracker = ChoreographyTracker(self.bus, completion_events={SHIPPED})
         self.orders = owner or Owner()
         self.inventory = Inventory()
-        for participant in (self.orders, self.inventory):
+        # The others first: they receive the completion before the owner judges it.
+        for participant in (self.inventory, Shipping(), self.orders):
             self.engine.register(participant)
         self.first: Event | None = None
 
@@ -117,9 +141,19 @@ class Shop:
         return self.first.created_at + seconds(offset)
 
     async def deliver(
-        self, event_type: str, *, created: float, arrives: float, data: dict | None = None
+        self,
+        event_type: str,
+        *,
+        created: float,
+        arrives: float,
+        data: dict | None = None,
+        shared: bool = True,
     ) -> Event:
-        """Publish *event_type*, concluded *created* s and arriving *arrives* s after begin."""
+        """Publish *event_type*, concluded *created* s and arriving *arrives* s after begin.
+
+        It carries the transaction's deadline, unless *shared* is False (an envelope from
+        a publisher before #817).
+        """
         assert self.first is not None
         event = Event(
             event_type,
@@ -127,6 +161,7 @@ class Shop:
             saga_id=self.first.saga_id,
             created_at=self.at(created),
             source="shipping",
+            deadline=self.first.deadline if shared else None,
         )
         self.clock.at = self.at(arrives)
         await self.bus.publish(event)
@@ -172,10 +207,15 @@ class TestEventTime:
             (request,) = compensations(shop.bus)
             assert request.data["reason"] == LATE_EVENT
             assert request.causation_id == late.event_id
+            # Inventory received the completion first and kept its action for the undo.
             assert shop.inventory.released == ["o-1"]
+            assert reports(shop.bus)["inventory"]["undone"] == ["order.created"]
             assert await shop.engine.deadlines.expire(shop.at(100)) == 0  # compensated once
-            assert (await shop.tracker.status(first.saga_id)).failure["reason"] == LATE_EVENT
+            status = await shop.tracker.status(first.saga_id)
+            assert status.failure["reason"] == LATE_EVENT
+            assert status.status == "rolled_back"
         assert events_counted("orders", SHIPPED, "late") == before + 1
+        assert events_counted("inventory", SHIPPED, "late") >= 1
 
     async def test_an_event_concluded_after_the_deadline_compensates(self, clock, state):
         async with Shop(clock, state) as shop:
@@ -193,7 +233,9 @@ class TestEventTime:
                 "recorded_at": shop.at(31).isoformat(),
             }
             assert shop.inventory.released == ["o-1"]
-            assert (await shop.tracker.status(first.saga_id)).failure["reason"] == LATE_EVENT
+            status = await shop.tracker.status(first.saga_id)
+            assert status.failure["reason"] == LATE_EVENT
+            assert status.status == "rolled_back"
 
     async def test_a_late_event_is_not_handled_and_compensates_once(self, clock, state):
         async with Shop(clock, state) as shop:
@@ -214,6 +256,9 @@ class TestEventTime:
             await shop.deliver(SHIPPED, created=20, arrives=45)
             assert compensations(shop.bus) == []
             assert await state.deadline("orders", first.saga_id) is not None  # not cleared
+            # Nobody completed it: the claimer's compensation finds every action.
+            assert await state.ended("inventory", first.saga_id) is None
+            assert len(shop.engine.holds) == 3
 
     async def test_the_watcher_waits_for_the_allowed_lateness(self, clock, state):
         async with Shop(clock, state) as shop:
@@ -231,11 +276,23 @@ class TestEventTime:
             }
             assert shop.inventory.released == ["o-1"]
 
-    async def test_other_participants_handle_events_as_before(self, clock, state):
-        """Only the deadline's owner judges lateness: it alone knows the deadline."""
+    async def test_other_participants_refuse_late_events(self, clock, state):
+        """The deadline travels with the events: every participant judges (#817)."""
+        before = events_counted("inventory", "order.created", "late")
         async with Shop(clock, state) as shop:
             await shop.begin()
             await shop.deliver("order.created", created=31, arrives=32, data={"order_id": "o-1"})
+            assert shop.inventory.reserved == ["o-1"]  # the late one did not run
+            assert compensations(shop.bus) == []  # only the owner compensates
+        assert events_counted("inventory", "order.created", "late") == before + 1
+
+    async def test_other_participants_handle_old_envelopes_as_before(self, clock, state):
+        """An event without the deadline (a publisher before #817): the owner alone judges."""
+        async with Shop(clock, state) as shop:
+            await shop.begin()
+            await shop.deliver(
+                "order.created", created=31, arrives=32, data={"order_id": "o-1"}, shared=False
+            )
             assert shop.inventory.reserved == ["o-1", "o-1"]
             assert compensations(shop.bus) == []
 
