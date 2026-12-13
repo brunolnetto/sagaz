@@ -131,6 +131,7 @@ nav:
 
   - Reference:
     - Feature × Mode Matrix: reference/feature-matrix.md
+    - Execution Guarantees: reference/execution-guarantees.md
     - Configuration API: reference/configuration.md
     - Changelog: development/changelog.md
     - Roadmap: ROADMAP.md

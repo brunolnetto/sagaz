@@ -55,13 +55,19 @@ publisher = OptimisticPublisher(
 
 ### Publishing Events
 
+The outbox row is atomic with your write only when both go through **the same
+connection**. Pass it to `insert(connection=...)`: without it, the storage takes its own
+pooled connection, and the event commits even if your transaction rolls back (see
+[Execution guarantees](../reference/execution-guarantees.md#what-commits-atomically)).
+
 ```python
-# In your application code
-async with db.transaction():
-    # 1. Update saga state
-    await saga_storage.save(saga)
-    
-    # 2. Insert outbox event (atomically)
+# In your application code: one connection, one transaction
+# (pool: your application's asyncpg pool, on the outbox's database)
+async with pool.acquire() as conn, conn.transaction():
+    # 1. Your business write
+    await conn.execute("INSERT INTO orders (id, amount) VALUES ($1, $2)", order_id, 99.99)
+
+    # 2. The outbox event, on the same connection
     event = OutboxEvent(
         saga_id=saga.saga_id,
         event_type="OrderCreated",
@@ -70,10 +76,9 @@ async with db.transaction():
         payload={"order_id": order_id, "amount": 99.99},
         headers={"trace_id": trace_id}
     )
-    await outbox_storage.insert(event)
-    
-    # 3. Commit transaction
-    # (await db.commit() if not using context manager)
+    await outbox_storage.insert(event, connection=conn)
+
+    # 3. Both commit when the block ends, or neither does
 
 # 4. AFTER commit succeeds, attempt optimistic publish
 success = await publisher.publish_after_commit(event)
@@ -299,6 +304,7 @@ from sagaz.core.outbox import KafkaBroker
 # Setup
 saga_storage = PostgreSQLSagaStorage("postgresql://localhost/db")
 outbox_storage = PostgreSQLOutboxStorage("postgresql://localhost/db")
+pool = await asyncpg.create_pool("postgresql://localhost/db")  # your application's pool
 broker = KafkaBroker(bootstrap_servers="localhost:9092")
 publisher = OptimisticPublisher(outbox_storage, broker, enabled=True)
 
@@ -308,10 +314,12 @@ async def process_order(order_id: str, amount: float):
     saga = OrderSaga()
     result = await saga.execute(order_id=order_id, amount=amount)
     
-    # 2. Transaction: Save saga state + outbox event
-    async with saga_storage.db.transaction():
-        await saga_storage.save(saga)
-        
+    # 2. Transaction: the order row + the outbox event, on one connection.
+    # (A saga's own state is saved by the saga; for state and event in one
+    # transaction, use the unified saga log.)
+    async with pool.acquire() as conn, conn.transaction():
+        await conn.execute("UPDATE orders SET status = $1 WHERE id = $2", saga.status, order_id)
+
         event = OutboxEvent(
             saga_id=saga.saga_id,
             event_type="OrderCreated",
@@ -324,8 +332,8 @@ async def process_order(order_id: str, amount: float):
                 "status": saga.status
             }
         )
-        await outbox_storage.insert(event)
-    
+        await outbox_storage.insert(event, connection=conn)
+
     # 3. Optimistic publish (after commit)
     success = await publisher.publish_after_commit(event)
     

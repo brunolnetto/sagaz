@@ -1,11 +1,13 @@
-"""Check that every test the feature matrix cites still exists.
+"""Check that the capability and guarantee matrices cite tests that exist.
 
-docs/reference/feature-matrix.md backs each ✅/⚠️ cell with a test id such as
-``tests/unit/core/test_x.py::TestY::test_z`` (or just a file). This fails when
-a cited file, class or test function is gone, so the matrix cannot silently
-claim a capability whose test was deleted.
+docs/reference/feature-matrix.md and docs/reference/execution-guarantees.md back
+each ✅/⚠️ cell with a test id such as ``tests/unit/core/test_x.py::TestY::test_z``
+(or just a file). This fails when a cited file, class or test function is gone,
+or when a ✅/⚠️ table cell cites no test, so a matrix cannot silently claim a
+capability or a guarantee without executable evidence. Whether the test proves
+the claim stays a reviewer's call.
 
-    python scripts/check_feature_matrix.py [docs/reference/feature-matrix.md]
+    python scripts/check_feature_matrix.py [matrix.md ...]
 """
 
 from __future__ import annotations
@@ -16,6 +18,7 @@ import sys
 from pathlib import Path
 
 CITATION = re.compile(r"`(tests/[\w/.-]+\.py)((?:::\w+)*)`")
+MATRICES = ("docs/reference/feature-matrix.md", "docs/reference/execution-guarantees.md")
 
 
 def defined_names(path: Path) -> dict[str, set[str]]:
@@ -51,14 +54,29 @@ def check(matrix: Path) -> list[str]:
     return problems
 
 
+def uncited_cells(matrix: Path) -> list[str]:
+    """Table cells that claim ✅ or ⚠️ without citing a test."""
+    problems = []
+    for number, line in enumerate(matrix.read_text(encoding="utf-8").splitlines(), 1):
+        if not line.startswith("|"):
+            continue
+        for cell in line.strip().strip("|").split("|"):
+            if cell.strip().startswith(("✅", "⚠️")) and not CITATION.search(cell):
+                problems.append(f"{matrix}:{number}: a ✅/⚠️ cell cites no test: {cell.strip()}")
+    return problems
+
+
 def main() -> int:
-    matrix = Path(sys.argv[1] if len(sys.argv) > 1 else "docs/reference/feature-matrix.md")
-    problems = check(matrix)
-    for problem in problems:
-        print(f"✗ {problem}")
-    count = len(set(CITATION.findall(matrix.read_text(encoding="utf-8"))))
-    print(f"{count} cited tests, {len(problems)} missing")
-    return 1 if problems else 0
+    matrices = [Path(arg) for arg in sys.argv[1:]] or [Path(m) for m in MATRICES]
+    failed = False
+    for matrix in matrices:
+        problems = check(matrix) + uncited_cells(matrix)
+        for problem in problems:
+            print(f"✗ {problem}")
+        count = len(set(CITATION.findall(matrix.read_text(encoding="utf-8"))))
+        print(f"{matrix}: {count} cited tests, {len(problems)} problems")
+        failed = failed or bool(problems)
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

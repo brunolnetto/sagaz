@@ -104,7 +104,7 @@ Implement **Consumer Inbox Pattern**:
 ### Consequences
 
 ✅ **Pros:**
-- True exactly-once processing semantics
+- A processed event is skipped on redelivery, and its claim commits with the handler's database writes (#686); effects outside the database still need their own idempotency
 - Works with any broker
 
 ❌ **Cons:**
@@ -416,7 +416,7 @@ Implement **Reference-Based Context** and **Streaming**:
 | 1 | Transactional Outbox | Reliable events without distributed TX |
 | 2 | SKIP LOCKED | Safe concurrent processing |
 | 3 | Polling vs CDC | Simplicity over raw throughput |
-| 4 | Consumer Inbox | Exactly-once semantics |
+| 4 | Consumer Inbox | Deduplicated, transactional consumption |
 | 5 | Flexible Compensation | Simple default, complex optional |
 | 6 | Async-First | Modern Python patterns |
 | 7 | Pluggable Backends | Infrastructure flexibility |

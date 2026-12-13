@@ -128,11 +128,12 @@ sequenceDiagram
 
 ## Design Principles
 
-### 1. Exactly-Once Semantics
+### 1. Transactional Boundaries, At-Least-Once Delivery
 
-- Events stored in DB within same transaction as business data
-- Worker uses `FOR UPDATE SKIP LOCKED` for safe concurrent processing
-- Consumer inbox pattern prevents duplicate processing
+- Events stored in DB within same transaction as business data (on the same connection)
+- Worker uses `FOR UPDATE SKIP LOCKED` for safe concurrent processing; publication is at least once
+- Consumer inbox pattern deduplicates, and commits its claim with the handler's database writes
+- Effects outside the database still need their own idempotency: see [Execution guarantees](../reference/execution-guarantees.md)
 
 ### 2. Failure Isolation
 

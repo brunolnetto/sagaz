@@ -6,6 +6,11 @@ from sagaz.core.storage.backends.memory.saga import InMemorySagaStorage
 from tests.unit.core.storage.backends import _saga_tenancy_scenarios as scenarios
 
 
+async def test_isolation_with_same_saga_id():
+    """Partitioned by tenant, in the process: the same saga id is two records (#641)."""
+    await scenarios.isolation_with_same_saga_id(InMemorySagaStorage())
+
+
 async def test_reserved_records_survive_cleanup():
     await scenarios.reserved_records_survive_cleanup(InMemorySagaStorage())
 

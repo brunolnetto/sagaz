@@ -3,7 +3,8 @@
 Which capability each saga mode has: orchestrated (a coordinator runs the steps) or
 choreographed (participants react to events). Each cell is backed by a test
 (`scripts/check_feature_matrix.py` fails if a cited test disappears). Gaps link to their
-issue.
+issue. What each configuration guarantees once it runs (atomicity, delivery,
+deduplication, recovery, tenant isolation) is in [Execution guarantees](execution-guarantees.md).
 
 > **Audited**: 2026-11-27 | **Version**: v2.6.0 | **Revision**: `6b16e4c495e77ed0fedd0477bc4d6c0511ff98e5`
 
@@ -68,7 +69,7 @@ Legend: ✅ supported · ⚠️ partial · ❌ missing · — does not apply to 
 | Analytics pipeline | ⚠️ the reports do not count `partially_committed` nor `forward_recovery` ([#673]) `tests/unit/analytics/test_storage_pipeline.py` | ⚠️ the same ([#673]) `tests/unit/analytics/test_choreography_analytics.py::TestPipeline::test_summary_per_flow` |
 | Mermaid diagram | ✅ `tests/unit/core/test_mermaid.py` | ✅ from declared `emits=` `tests/unit/test_choreography_diagram.py::TestTheGraph::test_events_flow_through_the_participants_that_handle_and_emit_them` |
 | Gradio monitor | ✅ `tests/unit/visualization/test_gradio_monitor.py` | ✅ causation graph `tests/unit/visualization/test_gradio_monitor.py` |
-| `sagaz saga show` | ✅ `tests/unit/test_small_dx_fixes.py::test_saga_show` | ⚠️ tracker records only |
+| `sagaz saga show` | ✅ `tests/unit/test_small_dx_fixes.py::test_saga_show` | ⚠️ tracker records only `tests/unit/cli/test_cli_choreography.py::test_saga_show_reads_a_tracker_record` |
 | `sagaz event-log` | ✅ `tests/unit/cli/test_cli_event_log.py::test_timeline` | ✅ `tests/unit/test_choreography_unified.py::test_event_log_reads_a_choreographed_transaction`; also `sagaz choreography status` |
 | Triggers and web framework helpers | ✅ `tests/unit/core/triggers/test_triggers.py` | — `@on_event` and `begin()` are its triggers |
 | Storage for its state | memory, SQLite, PostgreSQL, Redis `tests/unit/core/test_saga_durability.py` | memory, SQLite, PostgreSQL, unified log `tests/unit/test_choreography_state.py::TestFactory::test_urls` |
