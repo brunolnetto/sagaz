@@ -183,6 +183,76 @@ class TestRows:
             assert pipeline.load_choreography_records([{"saga_id": "x", "saga_name": "o"}]) == 0
 
 
+def _timed_record(*recorded: str | None) -> dict:
+    """A transaction of three hops at 10:00:00, :01 and :02, recorded at *recorded*."""
+    events = []
+    for i, when in enumerate(recorded):
+        event = {
+            "event_type": f"step.{i}",
+            "event_id": f"e{i}",
+            "source": f"p{i}",
+            "at": f"2026-11-01T10:00:0{i}+00:00",
+            "causation_id": f"e{i - 1}" if i else None,
+        }
+        if when is not None:
+            event["recorded_at"] = when
+        events.append(event)
+    context = {"correlation_id": "t-9", "status": "completed", "events": events}
+    return {"saga_id": "t-9", "saga_name": "choreography", "context": context}
+
+
+class TestArrivalDelay:
+    """``recorded_at`` and ``arrival_delay_ms`` on ``fact_choreography_event`` (#750)."""
+
+    def test_each_event_row_has_its_recording_time_and_arrival_delay(self):
+        record = _timed_record(
+            "2026-11-01T10:00:00.250000+00:00",
+            "2026-11-01T10:00:00.500000+00:00",  # the publisher's clock is ahead
+            None,  # recorded before #750
+        )
+        _, events, _ = choreography_rows(record)
+        assert [e["arrival_delay_ms"] for e in events] == [250.0, -500.0, None]
+        assert events[0]["recorded_at"].isoformat() == "2026-11-01T10:00:00.250000"
+        assert events[2]["recorded_at"] is None
+
+    def test_the_arrival_delay_report_counts_skewed_arrivals(self):
+        record = _timed_record(
+            "2026-11-01T10:00:00.250000+00:00", "2026-11-01T10:00:00.500000+00:00", None
+        )
+        with SagaAnalyticsPipeline() as pipeline:
+            pipeline.load_choreography_records([record])
+            rows = by(pipeline.query(SagaQueries.CHOREOGRAPHY_ARRIVAL_DELAY), "participant")
+        assert set(rows) == {"p0", "p1"}  # no recording time, no row
+        assert (rows["p0"]["skewed"], rows["p0"]["p50_ms"]) == (0, 250.0)
+        assert (rows["p1"]["skewed"], rows["p1"]["p50_ms"]) == (1, -500.0)
+
+    async def test_the_tracker_records_when_it_saw_each_event(self, storage):
+        pipeline, _ = await analytics(storage)
+        with pipeline:
+            rows = pipeline.query(SagaQueries.CHOREOGRAPHY_ARRIVAL_DELAY)
+        arrivals = {(r["participant"], r["event_type"]): r for r in rows}
+        assert arrivals[("inventory", "inventory.reserved")]["events"] == 6
+        assert all(r["skewed"] == 0 for r in rows)  # one process, one clock
+
+    def test_a_table_created_before_750_gets_the_columns(self, tmp_path):
+        import duckdb
+
+        path = str(tmp_path / "analytics.duckdb")
+        with duckdb.connect(path) as conn:
+            conn.execute(
+                "CREATE TABLE fact_choreography_event (tenant_id TEXT NOT NULL,"
+                " correlation_id TEXT NOT NULL, flow TEXT NOT NULL, event_id TEXT,"
+                " event_type TEXT NOT NULL, kind TEXT NOT NULL, participant TEXT,"
+                " occurred_at TIMESTAMP, causation_id TEXT, hop_ms DOUBLE)"
+            )
+        with SagaAnalyticsPipeline(duckdb_path=path) as pipeline:
+            assert pipeline.load_choreography_records([_timed_record(None, None, None)]) == 1
+            rows = pipeline.query(
+                "SELECT recorded_at, arrival_delay_ms FROM fact_choreography_event"
+            )
+        assert rows == [{"recorded_at": None, "arrival_delay_ms": None}] * 3
+
+
 class TestMonitor:
     async def test_reports_are_served(self, storage):
         with TestClient(create_app(analytics_storage=storage)) as client:

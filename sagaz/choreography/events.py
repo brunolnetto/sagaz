@@ -15,7 +15,7 @@ from abc import ABC, abstractmethod
 from collections import defaultdict
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
@@ -107,6 +107,15 @@ class Event:
     def correlation_id(self) -> str | None:
         """The business transaction this event belongs to (``saga_id``)."""
         return self.saga_id
+
+    @property
+    def arrival_delay(self) -> timedelta | None:
+        """``recorded_at - created_at``: how long the event took to be recorded (#750).
+
+        The two times come from different clocks, so it includes clock skew and can be
+        negative. ``None`` until a store recorded the event.
+        """
+        return None if self.recorded_at is None else self.recorded_at - self.created_at
 
     def with_saga(self, saga_id: str) -> Event:
         """Return a new Event with the given saga_id."""

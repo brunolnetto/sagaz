@@ -64,7 +64,7 @@ Legend: ✅ supported · ⚠️ partial · ❌ missing · — does not apply to 
 | Tenancy: quotas, registry | ✅ `tests/unit/core/tenant/test_tenant_execution.py::TestQuotasDuringExecution::test_concurrent_sagas_beyond_the_quota_are_refused` | ✅ a delivery waits for a slot `tests/unit/test_choreography_tenancy.py::TestDeliveries::test_a_delivery_over_the_quota_waits_for_a_slot` |
 | Multi-region steps | ✅ `tests/unit/core/test_regions.py::TestSagas::test_a_step_runs_in_its_region` | — a participant runs where it is deployed |
 | Listeners (logging, metrics, custom) | ✅ `tests/unit/test_small_dx_fixes.py::test_extra_listeners_join_the_configured_ones` | ✅ steps per participant, sagas once per transaction (tracker) `tests/unit/test_choreography_observability.py::TestTransactionListeners::test_a_rolled_back_transaction_fails_once_with_the_reported_reason` |
-| Prometheus metrics | ✅ `tests/unit/test_small_dx_fixes.py::test_two_prometheus_metrics_in_their_own_registries` | ✅ built in `tests/unit/test_choreography_compensation.py::TestCompensation::test_a_failing_participant_triggers_compensation_of_the_others` |
+| Prometheus metrics | ✅ `tests/unit/test_small_dx_fixes.py::test_two_prometheus_metrics_in_their_own_registries` | ✅ built in `tests/unit/test_choreography_compensation.py::TestCompensation::test_a_failing_participant_triggers_compensation_of_the_others`; arrival delay per hop ([#750]) `tests/unit/test_choreography_time_axes.py::TestArrivalDelayMetric::test_each_handled_delivery_observes_its_delay` |
 | OpenTelemetry tracing | ✅ `tests/unit/core/test_orchestrated_bug_fixes.py::TestTracingStatus::test_failed_compensation_is_traced` | ✅ one trace per transaction `tests/unit/test_choreography_observability.py::TestTracing::test_a_transaction_is_one_trace` |
 | Analytics pipeline | ⚠️ the reports do not count `partially_committed` nor `forward_recovery` ([#673]) `tests/unit/analytics/test_storage_pipeline.py` | ⚠️ the same ([#673]) `tests/unit/analytics/test_choreography_analytics.py::TestPipeline::test_summary_per_flow` |
 | Mermaid diagram | ✅ `tests/unit/core/test_mermaid.py` | ✅ from declared `emits=` `tests/unit/test_choreography_diagram.py::TestTheGraph::test_events_flow_through_the_participants_that_handle_and_emit_them` |
@@ -197,3 +197,4 @@ when a cited test file, class or function no longer exists, and runs in CI.
 [#665]: https://github.com/brunolnetto/sagaz/issues/665
 [#673]: https://github.com/brunolnetto/sagaz/issues/673
 [#749]: https://github.com/brunolnetto/sagaz/issues/749
+[#750]: https://github.com/brunolnetto/sagaz/issues/750

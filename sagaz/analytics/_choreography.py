@@ -6,7 +6,7 @@ its events, participants, failure and compensation reports in ``context``.
 This module turns those records into two Silver tables:
 
 - ``fact_choreography_event``: one row per event, with the hop latency from
-  the event that caused it (``causation_id``);
+  the event that caused it (``causation_id``) and its arrival delay;
 - ``fact_choreography_transaction``: one row per transaction (accumulating
   snapshot), with its flow, status, duration, failure and compensations;
 - ``fact_choreography_compensation``: one row per participant that reported
@@ -15,9 +15,12 @@ This module turns those records into two Silver tables:
 The *flow* of a transaction is the type of its first business event, such as
 ``order.created``. It plays the role of the saga name in orchestration.
 
-The tables are in event time (``occurred_at`` is the event's ``created_at``). The
-log's recording time, ``recorded_at`` (#747), is not loaded: the tracker records
-these rows come from do not keep it. Arrival delay is #750's.
+The tables are in event time (``occurred_at`` is the event's ``created_at``). An event
+row also has its recording time, ``recorded_at`` (#750): when the tracker recorded the
+event, on its clock, or, for a transaction read from the unified saga log, when the log
+appended it (#747). ``arrival_delay_ms`` is ``recorded_at - occurred_at``: the delay from
+the publisher to that record, clock skew included, so it can be negative. Both are
+``NULL`` for events recorded before #750 (or, on the log, before #747).
 """
 
 from __future__ import annotations
@@ -66,9 +69,14 @@ TABLES_SQL = (
         participant     TEXT,
         occurred_at     TIMESTAMP,
         causation_id    TEXT,
-        hop_ms          DOUBLE
+        hop_ms          DOUBLE,
+        recorded_at     TIMESTAMP,
+        arrival_delay_ms DOUBLE
     )
     """,
+    # A table created before #750 gets the recording time's columns.
+    "ALTER TABLE fact_choreography_event ADD COLUMN IF NOT EXISTS recorded_at TIMESTAMP",
+    "ALTER TABLE fact_choreography_event ADD COLUMN IF NOT EXISTS arrival_delay_ms DOUBLE",
     """
     CREATE TABLE IF NOT EXISTS fact_choreography_compensation (
         tenant_id       TEXT NOT NULL,
@@ -161,6 +169,7 @@ def _failure_columns(status: dict[str, Any]) -> dict[str, Any]:
 
 def _event_rows(key: dict[str, Any], events: list[dict[str, Any]]) -> list[dict[str, Any]]:
     at_by_id = {e.get("event_id"): e["at"] for e in events}
+    recorded = [_naive_utc(e.get("recorded_at")) for e in events]  # absent before #750
     return [
         {
             **key,
@@ -171,8 +180,10 @@ def _event_rows(key: dict[str, Any], events: list[dict[str, Any]]) -> list[dict[
             "occurred_at": e["at"],
             "causation_id": e.get("causation_id"),
             "hop_ms": _ms(e["at"], at_by_id.get(e.get("causation_id"))),
+            "recorded_at": recorded_at,
+            "arrival_delay_ms": _ms(recorded_at, e["at"]),
         }
-        for e in events
+        for e, recorded_at in zip(events, recorded, strict=True)
     ]
 
 

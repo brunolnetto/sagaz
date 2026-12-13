@@ -59,6 +59,7 @@ class TestAnalyticsReports:
         assert body == {
             "reports": [
                 "choreography",
+                "choreography-arrivals",
                 "choreography-failures",
                 "choreography-hops",
                 "choreography-participants",

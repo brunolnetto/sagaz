@@ -13,13 +13,14 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
+from sagaz.choreography import _arrival
 from sagaz.choreography._attempts import (
     DEFAULT_MAX_RETRIES,
     DEFAULT_RETRY_BACKOFF_BASE,
     DEFAULT_TIMEOUT,
 )
 from sagaz.choreography._compensation import compensate_all
-from sagaz.choreography._lateness import EVENT_TIME, arrival, judge
+from sagaz.choreography._lateness import EVENT_TIME, Arrival, arrival, judge
 from sagaz.choreography._observe import listener_context, notify, span, with_trace_context
 from sagaz.choreography._pivot import commit, lost_lineage
 from sagaz.choreography._tenancy import REFUSED, Tenancy
@@ -174,6 +175,7 @@ class Dispatcher:
             _count(saga.name, event.event_type, "duplicate")
             return
         _count(saga.name, event.event_type, "tenant_refused")
+        _arrival.observe(saga.name, event, "tenant_refused", arrival(event))
         logger.warning("%s refuses %r: %s", saga.name, event.event_type, error)
         await self._publish_failure(saga, event, error)
         await saga._state.finish_delivery(saga.name, event.event_id)
@@ -186,35 +188,46 @@ class Dispatcher:
             self._defaults.timeout_seconds if timeout_seconds is None else timeout_seconds,
         )
 
-    async def _dispatch(self, saga: ChoreographedSaga, event: Event) -> None:
+    def _lease(self, saga: ChoreographedSaga, event: Event) -> timedelta:
         if event.event_type in (COMPENSATE, PIVOTED):
-            lease = self._defaults.lease(self._defaults.max_retries, self._defaults.timeout_seconds)
-        else:
-            lease = self._defaults.lease(*self._policy(saga, event))
-        if not await saga._state.claim_delivery(saga.name, event.event_id, lease):
-            _count(saga.name, event.event_type, "duplicate")
+            return self._defaults.lease(self._defaults.max_retries, self._defaults.timeout_seconds)
+        return self._defaults.lease(*self._policy(saga, event))
+
+    async def _dispatch(self, saga: ChoreographedSaga, event: Event) -> None:
+        if not await saga._state.claim_delivery(
+            saga.name, event.event_id, self._lease(saga, event)
+        ):
+            _count(saga.name, event.event_type, "duplicate")  # not observed again (#750)
             return
         # Every path below finishes the delivery; only a crash (or cancellation)
         # leaves the reservation to expire, so that a redelivery is handled.
+        seen = arrival(event)  # recorded now, on this participant's clock (time-axes.md)
+        late = False
+        if event.event_type in (COMPENSATE, PIVOTED):
+            await self._control(saga, event)
+        elif late := await self._late(saga, event, seen):  # not acted on; compensated instead
+            _arrival.observe(saga.name, event, "late", seen)
+        elif saga.handles(event.event_type):
+            outcome = await self._act(saga, event, seen)  # raises if a failure is unreported
+            _arrival.observe(saga.name, event, outcome, seen)
+        await saga._state.finish_delivery(saga.name, event.event_id)
+        if not late and event.event_type in self._completion_events and event.saga_id:
+            await saga.forget(event.saga_id)
+
+    async def _control(self, saga: ChoreographedSaga, event: Event) -> None:
         if event.event_type == COMPENSATE:
             with span(saga.name, event, "compensate transaction"):
                 await self._compensate(saga, event)
-            await saga._state.finish_delivery(saga.name, event.event_id)
-            return
-        if event.event_type == PIVOTED:
+        else:
             await commit(saga, event)  # what this participant did so far stays done (#571)
-            await saga._state.finish_delivery(saga.name, event.event_id)
-            return
-        if await self._late(saga, event):  # not acted on; the transaction is compensated
-            await saga._state.finish_delivery(saga.name, event.event_id)
-            return
-        if saga.handles(event.event_type) and not await self._after_compensation(saga, event):
-            await self._handle(saga, event)  # raises only if its failure was not reported
-        await saga._state.finish_delivery(saga.name, event.event_id)
-        if event.event_type in self._completion_events and event.saga_id:
-            await saga.forget(event.saga_id)
 
-    async def _late(self, saga: ChoreographedSaga, event: Event) -> bool:
+    async def _act(self, saga: ChoreographedSaga, event: Event, seen: Arrival) -> str:
+        """Handle *event*, unless *saga* already compensated it; return the outcome."""
+        if await self._after_compensation(saga, event, seen):
+            return "after_compensation"
+        return await self._handle(saga, event)
+
+    async def _late(self, saga: ChoreographedSaga, event: Event, seen: Arrival) -> bool:
         """True (and counted) if *event* is late for *saga*'s event-time deadline (#749).
 
         Only a participant whose ``deadline_policy`` is event time judges, and only the
@@ -226,7 +239,7 @@ class Dispatcher:
             or not (saga.handles(event.event_type) or event.event_type in self._completion_events)
         ):
             return False
-        late = await judge(saga, event, self._publish, self.deadline_lease)
+        late = await judge(saga, event, self._publish, self.deadline_lease, seen)
         if late is None:
             return False
         _count(saga.name, event.event_type, "late")
@@ -235,7 +248,7 @@ class Dispatcher:
         return True
 
     @staticmethod
-    async def _after_compensation(saga: ChoreographedSaga, event: Event) -> bool:
+    async def _after_compensation(saga: ChoreographedSaga, event: Event, seen: Arrival) -> bool:
         """True (and counted) if *saga* already compensated *event*'s transaction.
 
         Acting on such an event now would leave an effect nothing will undo, so
@@ -245,7 +258,6 @@ class Dispatcher:
         if event.event_type == COMPENSATED or not await saga.was_compensated(event.saga_id):
             return False
         _count(saga.name, event.event_type, "after_compensation")
-        seen = arrival(event)
         logger.warning(
             "%s ignores %r: transaction %s was already compensated (event time %s, recorded at %s)",
             saga.name,
@@ -256,7 +268,9 @@ class Dispatcher:
         )
         return True
 
-    async def _handle(self, saga: ChoreographedSaga, event: Event) -> None:
+    async def _handle(self, saga: ChoreographedSaga, event: Event) -> str:
+        """Run *saga*'s handler for *event*; return ``"handled"`` or ``"failed"``."""
+        result = "failed"
         token = current_cause.set(event)
         started = time.perf_counter()
         ctx = listener_context(event)
@@ -271,6 +285,7 @@ class Dispatcher:
                     outcome.failed(error)
                     await self._failed(saga, event, ctx, error)
                 else:
+                    result = "handled"
                     _count(saga.name, event.event_type, "handled")
                     await notify(
                         saga._listeners, "on_step_success", saga.name, event.event_type, ctx, None
@@ -281,6 +296,7 @@ class Dispatcher:
                 CHOREOGRAPHY_HANDLER_SECONDS.labels(saga.name, event.event_type).observe(
                     time.perf_counter() - started
                 )
+        return result
 
     async def _run(self, saga: ChoreographedSaga, event: Event) -> None:
         max_retries, timeout_seconds = self._policy(saga, event)

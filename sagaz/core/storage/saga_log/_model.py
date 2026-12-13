@@ -114,6 +114,14 @@ class LogEvent:
     tenant_id: str = "default"
     recorded_at: datetime | None = None
 
+    @property
+    def arrival_delay(self) -> timedelta | None:
+        """``recorded_at - occurred_at`` (#750): includes clock skew, so it can be negative.
+
+        ``None`` on an entry not yet written, or stored before #747.
+        """
+        return None if self.recorded_at is None else self.recorded_at - self.occurred_at
+
 
 @dataclass(frozen=True)
 class Snapshot:

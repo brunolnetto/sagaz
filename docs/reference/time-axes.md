@@ -2,11 +2,9 @@
 
 A choreographed transaction runs across services with different clocks. Sagaz keeps two
 times for each event and states which one each decision uses (#628). This page is the
-contract. The issues that implement it are #747 (recording time), #748 (causal order),
-#749 (allowed lateness) and #750 (arrival delay). Recording time (#747, see
-[Recording time in the stores](#recording-time-in-the-stores)), causal order (#748) and
-allowed lateness (#749) have shipped; until arrival delay (#750) ships, the parts of this
-page about it describe intended behaviour.
+contract, and it describes shipped behaviour: recording time (#747), causal order (#748),
+allowed lateness (#749) and arrival delay (#750). The one exception is the
+[join window](#a-joins-window-629), which #629 will implement.
 
 ## The two axes
 
@@ -24,7 +22,7 @@ page about it describe intended behaviour.
   append-only, so "what had this store recorded at 14:00?" has an answer.
 - **Arrival delay** is `recorded_at − created_at` for one hop. Because the two times come
   from different clocks, the value includes clock skew and can be negative. It is a
-  measure of lateness, not of order.
+  measure of lateness, not of order. See [Arrival delay](#arrival-delay).
 
 `Event` has an optional `recorded_at`. It is `None` on an event being published, and set
 on an event read back from a store. An envelope without it, written before this field
@@ -52,7 +50,8 @@ existed, reads as `None`.
   `recorded_at` in each `LogEvent`. The Fluss table, and so its Iceberg tier, the Flink
   SQL reports and the Iceberg metrics, does not have the column yet: adding it to a table
   created by an earlier release needs a schema migration. The DuckDB analytics tables are
-  built from the tracker's records and stay in event time.
+  built from the tracker's records; see [Arrival delay](#arrival-delay) for the recording
+  time they keep.
 
 ## Order is causal
 
@@ -67,7 +66,7 @@ recorded.
 | The order of a transaction's events, as reported | Causal: an event comes after its cause; events with no causal relation keep the recording order (`sequence`) |
 | When a transaction started and ended (`started_at`, `ended_at`) | Event time of the events that started and ended it, in causal terms, never of the event that happened to arrive last |
 | A deadline (#449) | Processing time by default, as today; event time when configured (see below) |
-| A join's window (#629) | Event time, with allowed lateness |
+| A join's window (#629) | Event time, with allowed lateness ([not implemented yet](#a-joins-window-629)) |
 | Whether a late event is acted on | The transaction's state, then event time (see below) |
 
 **A missing predecessor.** An event can arrive before its cause, for example from another
@@ -174,6 +173,98 @@ with its event time and its recording time.
   `sagaz_choreography_deadlines_expired_total` when it asked for compensation. The labels
   stay low-cardinality; the two times go to the warning log line and to the request.
 
+## Arrival delay
+
+The arrival delay of one hop is `recorded_at − created_at`: when a participant recorded
+the event, on its clock, minus the event time, on the publisher's. Every hop has its own:
+in A → B → C, B's delay for A's event and C's delay for B's event are independent, and
+the time B spent handling is in neither.
+
+### The metric
+
+`sagaz_choreography_arrival_delay_seconds` is a histogram, next to the other
+choreography metrics:
+
+- **Labels:** `participant` (the one receiving the event), `event_type` and `outcome`,
+  the outcome of the delivery as `sagaz_choreography_events_total` counts it: `handled`,
+  `failed`, `late`, `after_compensation` or `tenant_refused`. No ids or timestamps.
+- **Buckets** (seconds): 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30,
+  60, 300, 900, 3600: from an in-process hop to a consumer catching up on a backlog.
+- **The recording time** is the engine's clock (`_lateness.utcnow`) when the participant
+  claimed the delivery: the same instant the late-event policy judges, so a `late`
+  observation and the request's `recorded_at` agree.
+- **Once per delivery** the participant acts on or refuses, after its claim. A duplicate
+  that the claim refuses (deduplicated by `event_id`, counted as `outcome="duplicate"`)
+  is not observed again. A delivery is observed when its outcome is known, so a handler
+  that crashes the process is observed only when the redelivery is handled, with the
+  redelivery's recording time: the delay then includes the time lost to the crash. As
+  with the outcome counter, a crash between the observation and the end of the delivery
+  can count it twice.
+- **Not observed:** control events (`choreography.compensate`,
+  `choreography.pivoted`), and events the participant receives but does not handle
+  (a completion event it only uses to forget the transaction).
+- **A negative delay** (the publisher's clock is ahead) is observed as 0, in the lowest
+  bucket, and counted in `sagaz_choreography_arrivals_skewed_total{participant, source}`,
+  where `source` is the publisher. Prometheus histograms have no negative buckets; this
+  way the histogram's count is still the number of deliveries, and the counter says how
+  many of its zeros are skew, and whose clock it is.
+
+### The fields
+
+The delay is available wherever both times are known. No stored format changes for it:
+
+- `Event.arrival_delay` and `LogEvent.arrival_delay`: `recorded_at − created_at` (or
+  `occurred_at`), a `timedelta`, negative under skew; `None` until a store recorded it
+  (an event being published, an entry stored before #747).
+- The tracker's events (`TransactionStatus.events`) have a `recorded_at`: when the
+  tracker recorded the event, on its clock (`_lateness.utcnow`); for a tracker on the
+  unified saga log, when the log appended it. A status stored before #750 has none, and
+  still loads.
+- The analytics table `fact_choreography_event` has `recorded_at` and
+  `arrival_delay_ms`, the delay from the publisher to the tracker's (or the log's)
+  record; `NULL` for events recorded before. A DuckDB file created by an earlier release
+  gets the columns when the pipeline opens it. The report
+  `SagaQueries.CHOREOGRAPHY_ARRIVAL_DELAY` (`/api/v1/analytics/choreography-arrivals`)
+  gives p50, p95 and p99 per participant and event type, and how many were `skewed`.
+- A participant's delivery record (`consumed_at`, `handled_at`) has the participant's
+  recording time, but not the event time: the delay is in the metric, not in that table.
+
+## Clock skew
+
+Services' clocks drift. What skew does to each decision:
+
+| Decision | Under skew |
+|---|---|
+| The tracker's status and the reported order | Unchanged: they do not read clocks (#748) |
+| `started_at`, `ended_at` | The event times of the causal start and end, as their publishers' clocks said |
+| Arrival delay | Includes the skew. A publisher clock ahead gives a negative delay, observed as 0 and counted as skewed; behind, an inflated one |
+| A processing-time deadline (the default) | Unchanged: one clock, the owner's |
+| An event-time deadline (#749) | Judged by `created_at`, as written: see below |
+
+**The risk of event-time deadlines.** An event-time deadline trusts the publishers'
+clocks. The deadline runs from the first event's `created_at`, on the initiator's clock,
+and each event is judged by its own `created_at`, on its publisher's:
+
+- a publisher whose clock is **ahead** makes an on-time event look late: the owner does
+  not act on it and compensates the transaction;
+- a publisher whose clock is **behind** makes a late event look on time: it is accepted;
+- an initiator whose clock is behind ends the deadline early, by everyone else's clocks;
+  ahead, late.
+
+The allowed lateness absorbs delay in transit, not skew: skew moves the event time
+itself. Keep clocks synchronised (NTP) where event-time deadlines are used, watch
+`sagaz_choreography_arrivals_skewed_total`, and keep the processing-time default where
+the publishers' clocks cannot be trusted.
+
+## A join's window (#629)
+
+Not implemented yet. A join (#629) waits for several events of one transaction within a
+window. The window will use the vocabulary of `DeadlinePolicy`: measured in event time,
+from the event time of the first contribution, an event counting when its own
+`created_at` is inside the window and it arrives within the allowed lateness; the
+engine compensates once the window plus the allowed lateness has passed on its clock.
+The late-event rules above apply to contributions, and so does the clock-skew risk.
+
 ## Compatibility
 
 - Stores written before #747 have no `recorded_at`. Opening one adds the column
@@ -188,6 +279,9 @@ with its event time and its recording time.
   `event_due_at` column when a store opens them (`ADD COLUMN IF NOT EXISTS` on
   PostgreSQL, a checked `ADD COLUMN` on SQLite). A deadline stored before reads as
   processing time. `unify()` copies the column when the old table has it.
+- The tracker's event dicts get a `recorded_at` (#750); a status stored before has none,
+  and the analytics columns it feeds are `NULL`. `fact_choreography_event` gets
+  `recorded_at` and `arrival_delay_ms` (`ADD COLUMN IF NOT EXISTS`).
 - The tracker's status does not change: it was already independent of arrival order. Only
   the reported event order and `ended_at` move to causal terms (#748).
 - A tracker status stored before #748 still loads: its events, saved in arrival order,
