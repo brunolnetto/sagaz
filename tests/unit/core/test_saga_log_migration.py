@@ -198,3 +198,28 @@ async def test_consumer_inbox_rows_become_deliveries():
     assert report.counts["deliveries"] == 1
     with tenant_scope("default"):
         assert not await log.claim_delivery("billing", "e-9")
+
+
+async def test_consumer_inbox_rows_keep_their_tenant():
+    """An inbox row is claimed for its own tenant, not the default one (#796)."""
+    log = InMemorySagaLogStore()
+    tables = {
+        "consumer_inbox": [
+            {"consumer_name": "billing", "event_id": "e-1", "tenant_id": "acme"},
+            {"consumer_name": "billing", "event_id": "e-2", "tenant_id": "default"},
+            # The same (consumer, event id) in two tenants: two claims, not one.
+            {"consumer_name": "billing", "event_id": "e-3", "tenant_id": "acme"},
+            {"consumer_name": "billing", "event_id": "e-3", "tenant_id": "globex"},
+        ]
+    }
+    report = await unify(InMemorySagaStorage(), log, tables)
+    assert report.counts["deliveries"] == 4
+    with tenant_scope("acme"):
+        assert not await log.claim_delivery("billing", "e-1")  # already claimed
+        assert not await log.claim_delivery("billing", "e-3")
+        assert await log.claim_delivery("billing", "e-2")  # default's, not acme's
+    with tenant_scope("globex"):
+        assert not await log.claim_delivery("billing", "e-3")
+    with tenant_scope("default"):
+        assert not await log.claim_delivery("billing", "e-2")
+        assert await log.claim_delivery("billing", "e-1")  # acme's, not default's

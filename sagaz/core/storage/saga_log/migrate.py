@@ -288,7 +288,8 @@ class Unifier:
             (r["tenant_id"], r["participant"], r["event_id"])
             for r in tables.get("choreography_deliveries", [])
         ] + [
-            ("default", r["consumer_name"], str(r["event_id"]))
+            # Each row keeps its tenant (#796); an inbox from before tenancy has none.
+            (r.get("tenant_id") or "default", r["consumer_name"], str(r["event_id"]))
             for r in tables.get("consumer_inbox", [])
         ]
         for tenant, participant, event_id in rows:
