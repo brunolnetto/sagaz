@@ -227,18 +227,59 @@ class OutboxConfig:
 
     @classmethod
     def from_env(cls) -> "OutboxConfig":
-        """Create config from environment variables."""
-        import os
+        """Create the config from environment variables (#773).
 
+        The one loader, used by the standalone worker too. Each field has one name:
+
+        ===============================  ===============================  =========
+        Variable                         Field                            Default
+        ===============================  ===============================  =========
+        ``OUTBOX_BATCH_SIZE``            ``batch_size``                   100
+        ``OUTBOX_POLL_INTERVAL``         ``poll_interval_seconds``        1.0
+        ``OUTBOX_CLAIM_TIMEOUT``         ``claim_timeout_seconds``        300.0
+        ``OUTBOX_MAX_RETRIES``           ``max_retries``                  10
+        ``OUTBOX_OPTIMISTIC``            ``optimistic_publish``           true
+        ``OUTBOX_OPTIMISTIC_TIMEOUT_MS`` ``optimistic_timeout_ms``        500
+        ``OUTBOX_ARCHIVE_DAYS``          ``archive_after_days``           7
+        ``SAGAZ_CDC_SWEEP_INTERVAL``     ``cdc_sweep_interval_seconds``   30 (0 off)
+        ``SAGAZ_CDC_SWEEP_MIN_AGE``      ``cdc_sweep_min_age_seconds``    30
+        ===============================  ===============================  =========
+
+        ``BATCH_SIZE``, ``POLL_INTERVAL`` and ``MAX_RETRIES``, which the worker read
+        before 2.6.1, still work with a ``DeprecationWarning`` until 3.0; the
+        ``OUTBOX_*`` name wins when both are set.
+        """
+        sweep_interval = float(_env("SAGAZ_CDC_SWEEP_INTERVAL", "30"))
         return cls(
-            batch_size=int(os.getenv("OUTBOX_BATCH_SIZE", "100")),
-            poll_interval_seconds=float(os.getenv("OUTBOX_POLL_INTERVAL", "1.0")),
-            claim_timeout_seconds=float(os.getenv("OUTBOX_CLAIM_TIMEOUT", "300.0")),
-            max_retries=int(os.getenv("OUTBOX_MAX_RETRIES", "10")),
-            optimistic_publish=os.getenv("OUTBOX_OPTIMISTIC", "true").lower() == "true",
-            optimistic_timeout_ms=int(os.getenv("OUTBOX_OPTIMISTIC_TIMEOUT_MS", "500")),
-            archive_after_days=int(os.getenv("OUTBOX_ARCHIVE_DAYS", "7")),
+            batch_size=int(_env("OUTBOX_BATCH_SIZE", "100", old="BATCH_SIZE")),
+            poll_interval_seconds=float(_env("OUTBOX_POLL_INTERVAL", "1.0", old="POLL_INTERVAL")),
+            claim_timeout_seconds=float(_env("OUTBOX_CLAIM_TIMEOUT", "300.0")),
+            max_retries=int(_env("OUTBOX_MAX_RETRIES", "10", old="MAX_RETRIES")),
+            optimistic_publish=_env("OUTBOX_OPTIMISTIC", "true").lower() == "true",
+            optimistic_timeout_ms=int(_env("OUTBOX_OPTIMISTIC_TIMEOUT_MS", "500")),
+            archive_after_days=int(_env("OUTBOX_ARCHIVE_DAYS", "7")),
+            cdc_sweep_interval_seconds=sweep_interval or None,
+            cdc_sweep_min_age_seconds=float(_env("SAGAZ_CDC_SWEEP_MIN_AGE", "30")),
         )
+
+
+def _env(name: str, default: str, *, old: str | None = None) -> str:
+    """``name`` from the environment, else its pre-2.6.1 name ``old`` (deprecated), else default."""
+    import os
+    import warnings
+
+    value = os.getenv(name)
+    if value is not None:
+        return value
+    if old is not None and (value := os.getenv(old)) is not None:
+        warnings.warn(
+            f"the environment variable {old} is deprecated and will be ignored in 3.0: "
+            f"set {name} instead",
+            DeprecationWarning,
+            stacklevel=3,
+        )
+        return value
+    return default
 
 
 class OutboxError(Exception):

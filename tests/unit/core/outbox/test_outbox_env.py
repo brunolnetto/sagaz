@@ -1,0 +1,128 @@
+"""One environment loader for the outbox worker (#773).
+
+``OutboxConfig.from_env()`` reads every field with one name and one default, and
+the standalone worker uses it. The names the worker read before 2.6.1 still work,
+with a deprecation warning, until 3.0.
+"""
+
+from __future__ import annotations
+
+import warnings
+
+import pytest
+
+from sagaz.core.outbox import worker as worker_module
+from sagaz.core.outbox.types import OutboxConfig
+
+NAMES = (
+    "OUTBOX_BATCH_SIZE",
+    "OUTBOX_POLL_INTERVAL",
+    "OUTBOX_CLAIM_TIMEOUT",
+    "OUTBOX_MAX_RETRIES",
+    "OUTBOX_OPTIMISTIC",
+    "OUTBOX_OPTIMISTIC_TIMEOUT_MS",
+    "OUTBOX_ARCHIVE_DAYS",
+    "SAGAZ_CDC_SWEEP_INTERVAL",
+    "SAGAZ_CDC_SWEEP_MIN_AGE",
+    "BATCH_SIZE",
+    "POLL_INTERVAL",
+    "MAX_RETRIES",
+)
+
+
+@pytest.fixture(autouse=True)
+def clean_env(monkeypatch):
+    for name in NAMES:
+        monkeypatch.delenv(name, raising=False)
+
+
+def test_the_defaults_are_the_dataclass_defaults():
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # no deprecated name is read
+        assert OutboxConfig.from_env() == OutboxConfig()
+
+
+def test_every_field_has_one_name(monkeypatch):
+    for name, value in {
+        "OUTBOX_BATCH_SIZE": "250",
+        "OUTBOX_POLL_INTERVAL": "0.5",
+        "OUTBOX_CLAIM_TIMEOUT": "120",
+        "OUTBOX_MAX_RETRIES": "4",
+        "OUTBOX_OPTIMISTIC": "false",
+        "OUTBOX_OPTIMISTIC_TIMEOUT_MS": "200",
+        "OUTBOX_ARCHIVE_DAYS": "30",
+        "SAGAZ_CDC_SWEEP_INTERVAL": "60",
+        "SAGAZ_CDC_SWEEP_MIN_AGE": "90",
+    }.items():
+        monkeypatch.setenv(name, value)
+    assert OutboxConfig.from_env() == OutboxConfig(
+        batch_size=250,
+        poll_interval_seconds=0.5,
+        claim_timeout_seconds=120.0,
+        max_retries=4,
+        optimistic_publish=False,
+        optimistic_timeout_ms=200,
+        archive_after_days=30,
+        cdc_sweep_interval_seconds=60.0,
+        cdc_sweep_min_age_seconds=90.0,
+    )
+
+
+def test_a_zero_sweep_interval_disables_the_sweep(monkeypatch):
+    monkeypatch.setenv("SAGAZ_CDC_SWEEP_INTERVAL", "0")
+    assert OutboxConfig.from_env().cdc_sweep_interval_seconds is None
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "field", "value", "expected"),
+    [
+        ("BATCH_SIZE", "OUTBOX_BATCH_SIZE", "batch_size", "7", 7),
+        ("POLL_INTERVAL", "OUTBOX_POLL_INTERVAL", "poll_interval_seconds", "2.5", 2.5),
+        ("MAX_RETRIES", "OUTBOX_MAX_RETRIES", "max_retries", "3", 3),
+    ],
+)
+def test_the_old_names_still_work_with_a_warning(monkeypatch, old, new, field, value, expected):
+    monkeypatch.setenv(old, value)
+    with pytest.warns(DeprecationWarning, match=f"{old} is deprecated.*set {new}"):
+        config = OutboxConfig.from_env()
+    assert getattr(config, field) == expected
+
+
+def test_the_new_name_wins_over_the_old_one(monkeypatch):
+    monkeypatch.setenv("MAX_RETRIES", "5")
+    monkeypatch.setenv("OUTBOX_MAX_RETRIES", "12")
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # the old name is not even read
+        assert OutboxConfig.from_env().max_retries == 12
+
+
+class _CapturedError(Exception):
+    def __init__(self, config: OutboxConfig) -> None:
+        self.config = config
+
+
+async def _worker_config(monkeypatch) -> OutboxConfig:
+    """The config ``python -m sagaz.core.outbox.worker`` builds from the environment."""
+
+    def capture(*, config, **_kwargs):
+        raise _CapturedError(config)
+
+    monkeypatch.setattr(worker_module, "get_storage", lambda: object())
+    monkeypatch.setattr(worker_module, "get_broker", lambda: object())
+    monkeypatch.setattr(worker_module, "get_cdc_source", lambda: None)
+    monkeypatch.setattr(worker_module, "OutboxWorker", capture)
+    with pytest.raises(_CapturedError) as captured:
+        await worker_module.main()
+    return captured.value.config
+
+
+async def test_the_worker_and_from_env_build_the_same_config(monkeypatch):
+    monkeypatch.setenv("OUTBOX_MAX_RETRIES", "6")
+    monkeypatch.setenv("OUTBOX_CLAIM_TIMEOUT", "45")
+    monkeypatch.setenv("SAGAZ_CDC_SWEEP_MIN_AGE", "15")
+    assert await _worker_config(monkeypatch) == OutboxConfig.from_env()
+
+
+async def test_the_worker_default_retry_budget_is_from_envs(monkeypatch):
+    # The worker used MAX_RETRIES with a default of 5; from_env() has 10 (#773).
+    assert (await _worker_config(monkeypatch)).max_retries == 10

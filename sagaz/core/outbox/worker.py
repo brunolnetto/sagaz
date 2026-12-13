@@ -359,12 +359,7 @@ async def main() -> None:
     storage = get_storage()
     broker = get_broker()
 
-    config = OutboxConfig(
-        batch_size=int(os.getenv("BATCH_SIZE", "100")),
-        poll_interval_seconds=float(os.getenv("POLL_INTERVAL", "1.0")),
-        max_retries=int(os.getenv("MAX_RETRIES", "5")),
-        **cdc_config_from_env(),
-    )
+    config = OutboxConfig.from_env()  # the one environment loader (#773)
 
     worker = OutboxWorker(
         storage=storage,

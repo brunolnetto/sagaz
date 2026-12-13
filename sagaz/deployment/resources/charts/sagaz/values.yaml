@@ -56,12 +56,12 @@ broker:
 outbox:
   # polling | cdc
   mode: polling
-  # BATCH_SIZE: events claimed per poll.
+  # OUTBOX_BATCH_SIZE: events claimed per poll.
   batchSize: 100
-  # POLL_INTERVAL: seconds between polls.
+  # OUTBOX_POLL_INTERVAL: seconds between polls.
   pollInterval: 1.0
-  # MAX_RETRIES: publish attempts before an event is dead-lettered.
-  maxRetries: 5
+  # OUTBOX_MAX_RETRIES: publish attempts before an event is dead-lettered.
+  maxRetries: 10
   cdc:
     # pg_logical | debezium (see docs/integrations/cdc.md). The image must
     # include the `cdc` extra (pip install 'sagaz[cdc]').

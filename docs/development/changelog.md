@@ -16,6 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The outbox worker reads the documented environment variables (#773). Behaviour change.** The standalone worker (and so the Helm chart) read `BATCH_SIZE`, `POLL_INTERVAL` and `MAX_RETRIES`, with 5 retries by default, while `OutboxConfig.from_env()` and the docs used `OUTBOX_*`, with 10, and ignored the CDC sweep. `OutboxConfig.from_env()` is now the one loader, and the worker uses it:
+  - every field has one name: `OUTBOX_BATCH_SIZE`, `OUTBOX_POLL_INTERVAL`, `OUTBOX_CLAIM_TIMEOUT`, `OUTBOX_MAX_RETRIES`, `OUTBOX_OPTIMISTIC`, `OUTBOX_OPTIMISTIC_TIMEOUT_MS`, `OUTBOX_ARCHIVE_DAYS`, `SAGAZ_CDC_SWEEP_INTERVAL` and `SAGAZ_CDC_SWEEP_MIN_AGE`;
+  - the old names still work, with a `DeprecationWarning`, until 3.0;
+  - the Helm chart, the Terraform modules and the Kubernetes manifests set the `OUTBOX_*` names;
+  - the default retry budget of the worker, the chart and the AWS module goes from 5 to 10. Set `OUTBOX_MAX_RETRIES=5` (`outbox.maxRetries`, `max_retries`) to keep 5.
 - **An orchestrated saga on the unified log stops when the log cannot record it (#688). Behaviour change.** Under `storage_layout="unified"`, a failed write was logged and the saga went on: it could run every step and return success with nothing recorded. The log is now required persistence, for `sagaz.Saga` and the classic `sagaz.core.saga.Saga`:
   - a failed `SagaStarted` runs no step;
   - a failed `StepExecuted` stops the saga and compensates the steps that ran;
