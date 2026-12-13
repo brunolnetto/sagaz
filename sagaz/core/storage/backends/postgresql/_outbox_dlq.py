@@ -1,5 +1,6 @@
 """
-Dead-letter queue operations for ``PostgreSQLOutboxStorage``.
+Dead-letter queue operations for ``PostgreSQLOutboxStorage``, and the backlog
+the worker's metrics poll reads.
 """
 
 from datetime import UTC, datetime, timedelta
@@ -14,6 +15,19 @@ from sagaz.core.storage.backends.postgresql._outbox_tenancy import (
     tenant_param,
     tenant_predicate,
 )
+from sagaz.core.storage.interfaces.outbox import OutboxBacklog
+
+#: One aggregate read: ``idx_outbox_pending`` gives the oldest pending event and
+#: ``idx_outbox_dead_letter`` the dead letter queue's size and oldest entry (#736).
+_BACKLOG_QUERY = f"""
+    SELECT
+        (SELECT min(created_at) FROM saga_outbox
+         WHERE status = 'pending' AND {tenant_predicate(1)}) AS oldest_pending_at,
+        count(*) AS dead_letter_count,
+        min(COALESCE(dead_letter_at, created_at)) AS oldest_dead_letter_at
+    FROM saga_outbox
+    WHERE status = 'dead_letter' AND {tenant_predicate(1)}
+"""  # nosec B608 - only constant SQL fragments are interpolated; values are bound parameters
 
 
 class PostgreSQLOutboxDeadLetterMixin(PostgreSQLOutboxRowMappingMixin, PostgreSQLOutboxMixinBase):
@@ -34,6 +48,16 @@ class PostgreSQLOutboxDeadLetterMixin(PostgreSQLOutboxRowMappingMixin, PostgreSQ
         async with scoped_connection(self._pool) as conn:
             rows = await conn.fetch(query, limit, tenant_param())
             return [self._row_to_event(row) for row in rows]
+
+    async def get_backlog(self) -> OutboxBacklog:
+        """The oldest pending event and the dead letter queue's size and age."""
+        async with scoped_connection(self._pool) as conn:
+            row = await conn.fetchrow(_BACKLOG_QUERY, tenant_param())
+        return OutboxBacklog(
+            oldest_pending_at=row["oldest_pending_at"],
+            dead_letter_count=int(row["dead_letter_count"]),
+            oldest_dead_letter_at=row["oldest_dead_letter_at"],
+        )
 
     async def requeue_dead_letter_event(self, event_id: str, force: bool = False) -> OutboxEvent:
         """Move a dead-letter event back to PENDING for replay."""

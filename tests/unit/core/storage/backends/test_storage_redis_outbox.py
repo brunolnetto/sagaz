@@ -41,6 +41,7 @@ class TestRedisOutboxStorageUnit:
         pipeline_mock.hset = MagicMock()
         pipeline_mock.expire = MagicMock()
         pipeline_mock.xadd = MagicMock()
+        pipeline_mock.zadd = MagicMock()
         pipeline_mock.execute = AsyncMock(return_value=[True, True, b"1234567890-0"])
         pipeline_mock.__aenter__ = AsyncMock(return_value=pipeline_mock)
         pipeline_mock.__aexit__ = AsyncMock(return_value=None)
@@ -465,6 +466,7 @@ class TestRedisOutboxStorageUnit:
         pipeline.hset.assert_called()
         pipeline.expire.assert_called()
         pipeline.xadd.assert_not_called()
+        pipeline.zadd.assert_called_once()  # indexed for the DLQ gauges (#736)
 
     @pytest.mark.asyncio
     async def test_reimport_existing_pending_record_does_not_duplicate_stream(

@@ -35,9 +35,10 @@ if TYPE_CHECKING:
 CDC_LAG: prometheus_client.Histogram | None
 CDC_EVENTS: prometheus_client.Counter | None
 CDC_ERRORS: prometheus_client.Counter | None
+CDC_CONNECTOR_STATUS: prometheus_client.Gauge | None
 
 try:
-    from prometheus_client import Counter, Histogram
+    from prometheus_client import Counter, Gauge, Histogram
 
     CDC_LAG = Histogram(
         "sagaz_cdc_lag_seconds",
@@ -55,8 +56,26 @@ try:
         "CDC errors: events whose processing raised, SENT marking and source stream failures",
         ["source", "kind"],
     )
+    CDC_CONNECTOR_STATUS = Gauge(
+        "sagaz_cdc_connector_status",
+        "1 while the CDC source runs, 0 otherwise (pg_logical: the worker consumes the "
+        "replication stream; debezium: Kafka Connect reports the connector RUNNING)",
+        ["source", "connector"],
+    )
 except ImportError:  # pragma: no cover - prometheus_client is optional
-    CDC_LAG = CDC_EVENTS = CDC_ERRORS = None
+    CDC_LAG = CDC_EVENTS = CDC_ERRORS = CDC_CONNECTOR_STATUS = None
+
+
+def _set_stream_status(source: CDCSource, running: bool) -> None:
+    """``sagaz_cdc_connector_status`` of a source the worker consumes itself (#736).
+
+    Only ``pg_logical``, labelled with its replication slot: Debezium's status is
+    Kafka Connect's, polled by the worker's health poll.
+    """
+    if CDC_CONNECTOR_STATUS is None or source.name != "pg_logical":
+        return
+    connector = str(getattr(source, "slot", source.name))
+    CDC_CONNECTOR_STATUS.labels(source=source.name, connector=connector).set(int(running))
 
 
 def _record_change(source: str, change: CDCChange, now: datetime, failed: bool) -> None:
@@ -142,7 +161,12 @@ class OutboxWorkerCDCMixin:
 
     async def run_cdc(self, source: CDCSource) -> None:
         """Consume ``source`` until :meth:`stop`; sweep stale pending events meanwhile."""
-        await source.start()
+        try:
+            await source.start()
+        except BaseException:
+            _set_stream_status(source, running=False)
+            raise
+        _set_stream_status(source, running=True)
         consumer = asyncio.create_task(self._consume(source))
         tasks: set[asyncio.Task[Any]] = {consumer, asyncio.create_task(self._shutdown_event.wait())}
         if self.config.cdc_sweep_interval_seconds:
@@ -154,6 +178,7 @@ class OutboxWorkerCDCMixin:
                     CDC_ERRORS.labels(source=source.name, kind="stream").inc()
                 raise consumer.exception()  # type: ignore[misc]
         finally:
+            _set_stream_status(source, running=False)
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)

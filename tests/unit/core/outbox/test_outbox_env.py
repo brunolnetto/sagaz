@@ -24,6 +24,7 @@ NAMES = (
     "OUTBOX_ARCHIVE_DAYS",
     "SAGAZ_CDC_SWEEP_INTERVAL",
     "SAGAZ_CDC_SWEEP_MIN_AGE",
+    "OUTBOX_METRICS_INTERVAL",
     "BATCH_SIZE",
     "POLL_INTERVAL",
     "MAX_RETRIES",
@@ -53,6 +54,7 @@ def test_every_field_has_one_name(monkeypatch):
         "OUTBOX_ARCHIVE_DAYS": "30",
         "SAGAZ_CDC_SWEEP_INTERVAL": "60",
         "SAGAZ_CDC_SWEEP_MIN_AGE": "90",
+        "OUTBOX_METRICS_INTERVAL": "15",
     }.items():
         monkeypatch.setenv(name, value)
     assert OutboxConfig.from_env() == OutboxConfig(
@@ -65,7 +67,13 @@ def test_every_field_has_one_name(monkeypatch):
         archive_after_days=30,
         cdc_sweep_interval_seconds=60.0,
         cdc_sweep_min_age_seconds=90.0,
+        metrics_poll_interval_seconds=15.0,
     )
+
+
+def test_a_zero_metrics_interval_disables_the_health_poll(monkeypatch):
+    monkeypatch.setenv("OUTBOX_METRICS_INTERVAL", "0")
+    assert OutboxConfig.from_env().metrics_poll_interval_seconds is None
 
 
 def test_a_zero_sweep_interval_disables_the_sweep(monkeypatch):

@@ -16,6 +16,7 @@ from dataclasses import dataclass
 
 from sagaz.core import _checks
 from sagaz.core.exceptions import MissingDependencyError
+from sagaz.core.outbox.brokers._metrics import record_connection_error
 from sagaz.core.outbox.brokers.base import (
     BaseBroker,
     BrokerConfig,
@@ -179,6 +180,7 @@ class KafkaBroker(BaseBroker):
 
         except KafkaError as e:
             msg = f"Failed to connect to Kafka: {e}"
+            record_connection_error("kafka", "connect")
             raise BrokerConnectionError(msg) from e
 
     async def publish(
@@ -191,6 +193,7 @@ class KafkaBroker(BaseBroker):
         """Publish a message to Kafka."""
         if not self._connected or not self._producer:
             msg = "Kafka producer not connected"
+            record_connection_error("kafka", "publish")
             raise BrokerConnectionError(msg)
 
         try:  # (RUN_INTEGRATION=1 with Docker)
@@ -236,6 +239,7 @@ class KafkaBroker(BaseBroker):
             await self._producer.client.fetch_all_metadata()
             return True
         except Exception:
+            record_connection_error("kafka", "health_check")
             return False
 
 

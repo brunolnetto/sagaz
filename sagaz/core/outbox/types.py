@@ -213,6 +213,8 @@ class OutboxConfig:
         optimistic_publish: Whether to attempt immediate publish after commit
         optimistic_timeout_ms: Timeout for optimistic publish in milliseconds
         archive_after_days: Days to keep sent events before archiving
+        metrics_poll_interval_seconds: Seconds between the worker's reads of the
+            backlog for its lag and DLQ gauges (None disables the poll)
     """
 
     batch_size: int = 100
@@ -225,6 +227,8 @@ class OutboxConfig:
     # CDC mode (ADR-011): sweep events pending longer than the min age (None disables)
     cdc_sweep_interval_seconds: float | None = 30.0
     cdc_sweep_min_age_seconds: float = 30.0
+    # Health gauges read from storage (#736): lag, DLQ age and depth (None disables)
+    metrics_poll_interval_seconds: float | None = 30.0
 
     def __post_init__(self) -> None:
         """Refuse a value no worker can run with, naming the field (#730)."""
@@ -244,6 +248,11 @@ class OutboxConfig:
         _checks.number(
             "OutboxConfig.cdc_sweep_min_age_seconds", self.cdc_sweep_min_age_seconds, inclusive=True
         )
+        _checks.number(
+            "OutboxConfig.metrics_poll_interval_seconds",
+            self.metrics_poll_interval_seconds,
+            optional=True,
+        )
 
     @classmethod
     def from_env(cls) -> "OutboxConfig":
@@ -251,19 +260,20 @@ class OutboxConfig:
 
         The one loader, used by the standalone worker too. Each field has one name:
 
-        ===============================  ===============================  =========
-        Variable                         Field                            Default
-        ===============================  ===============================  =========
-        ``OUTBOX_BATCH_SIZE``            ``batch_size``                   100
-        ``OUTBOX_POLL_INTERVAL``         ``poll_interval_seconds``        1.0
-        ``OUTBOX_CLAIM_TIMEOUT``         ``claim_timeout_seconds``        300.0
-        ``OUTBOX_MAX_RETRIES``           ``max_retries``                  10
-        ``OUTBOX_OPTIMISTIC``            ``optimistic_publish``           true
-        ``OUTBOX_OPTIMISTIC_TIMEOUT_MS`` ``optimistic_timeout_ms``        500
-        ``OUTBOX_ARCHIVE_DAYS``          ``archive_after_days``           7
-        ``SAGAZ_CDC_SWEEP_INTERVAL``     ``cdc_sweep_interval_seconds``   30 (0 off)
-        ``SAGAZ_CDC_SWEEP_MIN_AGE``      ``cdc_sweep_min_age_seconds``    30
-        ===============================  ===============================  =========
+        ================================  =================================  ==========
+        Variable                          Field                              Default
+        ================================  =================================  ==========
+        ``OUTBOX_BATCH_SIZE``             ``batch_size``                     100
+        ``OUTBOX_POLL_INTERVAL``          ``poll_interval_seconds``          1.0
+        ``OUTBOX_CLAIM_TIMEOUT``          ``claim_timeout_seconds``          300.0
+        ``OUTBOX_MAX_RETRIES``            ``max_retries``                    10
+        ``OUTBOX_OPTIMISTIC``             ``optimistic_publish``             true
+        ``OUTBOX_OPTIMISTIC_TIMEOUT_MS``  ``optimistic_timeout_ms``          500
+        ``OUTBOX_ARCHIVE_DAYS``           ``archive_after_days``             7
+        ``SAGAZ_CDC_SWEEP_INTERVAL``      ``cdc_sweep_interval_seconds``     30 (0 off)
+        ``SAGAZ_CDC_SWEEP_MIN_AGE``       ``cdc_sweep_min_age_seconds``      30
+        ``OUTBOX_METRICS_INTERVAL``       ``metrics_poll_interval_seconds``  30 (0 off)
+        ================================  =================================  ==========
 
         ``BATCH_SIZE``, ``POLL_INTERVAL`` and ``MAX_RETRIES``, which the worker read
         before 2.6.1, still work with a ``DeprecationWarning`` until 3.0; the
@@ -280,6 +290,7 @@ class OutboxConfig:
             archive_after_days=_integer("OUTBOX_ARCHIVE_DAYS", 7),
             cdc_sweep_interval_seconds=sweep_interval or None,
             cdc_sweep_min_age_seconds=_number("SAGAZ_CDC_SWEEP_MIN_AGE", 30.0),
+            metrics_poll_interval_seconds=_number("OUTBOX_METRICS_INTERVAL", 30.0) or None,
         )
 
 

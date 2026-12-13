@@ -186,10 +186,10 @@ groups:
   # =========================================================================
   - name: sagaz.dlq
     rules:
-      # DLQ has messages
+      # DLQ has messages (read from storage, the same on every replica: #736)
       - alert: DLQMessagesPresent
         expr: |
-          sagaz_dlq_depth > 0
+          max(sagaz_dlq_depth) > 0
         for: 5m
         labels:
           severity: warning
@@ -197,7 +197,7 @@ groups:
         annotations:
           summary: "Messages in Dead Letter Queue"
           description: |
-            {{ $value }} messages in DLQ topic {{ $labels.topic }}.
+            {{ $value }} messages in the dead letter queue.
             Review and process DLQ messages.
 
       # DLQ growing rapidly
