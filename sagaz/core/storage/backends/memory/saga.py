@@ -12,6 +12,7 @@ from typing import Any
 
 from sagaz.core.storage import _checks as checks
 from sagaz.core.storage._reserved import is_reserved_saga_name
+from sagaz.core.storage._saga_idle import ACTIVE_STATUSES, SagaIdleRow, summarize
 from sagaz.core.storage._tenancy import TENANT_FIELD, scoped_tenant, write_tenant
 from sagaz.core.storage._tenant_records import record_tenant_scope
 from sagaz.core.storage.base import SagaStorage, SagaStorageError
@@ -244,6 +245,16 @@ class InMemorySagaStorage(SagaStorage):
         step["error"] = error
         if executed_at:
             step["executed_at"] = executed_at.isoformat()
+
+    async def saga_idle_summary(self, stall_after: float) -> list[SagaIdleRow]:
+        """Idle time of the active sagas per name and status, in the current scope (#734)."""
+        async with self._lock:
+            active = [
+                (s["saga_name"], s["status"], datetime.fromisoformat(s["updated_at"]))
+                for s in self._visible()
+                if s["status"] in ACTIVE_STATUSES and not is_reserved_saga_name(s["saga_name"])
+            ]
+        return summarize(active, datetime.now(UTC), stall_after)
 
     async def get_saga_statistics(self) -> dict[str, Any]:
         """Get storage statistics"""

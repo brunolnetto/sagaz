@@ -106,30 +106,47 @@ Thresholds are starting points; tune them to your sagas. Notes on the expression
 
 ## What each child issue does
 
-- **#734** registers `sagaz_saga_max_idle_seconds`, `sagaz_saga_stalled` and
-  `sagaz_saga_started_total`, with a poller that reads every saga storage backend, removes
-  the two saga entries from `NOT_EMITTED_YET`, and re-adds `SagaStuckInRunning`. It may
-  add a choreography equivalent (stalled transactions from the tracker's state) under a
-  `sagaz_choreography_*` name, with the same rules for labels and polling.
+- **#734** (done) registers `sagaz_saga_max_idle_seconds`, `sagaz_saga_stalled` and
+  `sagaz_saga_started_total`, removes the two saga entries from `NOT_EMITTED_YET`, and
+  re-adds `SagaStuckInRunning`:
+  - **The poller** is `SagaStallMonitor` (`sagaz.observability.monitoring`), opt-in:
+    start it in a process that owns the saga storage, next to `start_metrics_server`
+    (`SagaStallMonitor(storage).start()` in a running event loop, or `async with`). The
+    gauges are process-wide, so run one monitor per process; each poll runs in
+    `system_scope()`, and on PostgreSQL that sets `app.tenant_id = '*'`, which the RLS
+    policy admits, so it sees every tenant without a privileged role. A failed poll is
+    logged and keeps the last values; `stop()` removes the series.
+  - **The query** is the storage's `saga_idle_summary(stall_after)`: one `GROUP BY
+    saga_name, status` over the `executing` and `compensating` sagas, with `MIN(updated_at)`
+    and a count older than `stall_after`. sagaz's reserved records are left out.
+    PostgreSQL and SQLite read it from a new partial index, `idx_sagas_active` on
+    `(saga_name, status, updated_at) WHERE status IN ('executing', 'compensating')`,
+    created idempotently with the schema. The memory storage computes it from its dicts.
+    Redis cannot answer it with one indexed query (no index by `updated_at`), so the
+    monitor refuses a Redis storage with a `TypeError`.
+  - **What is covered.** Orchestrated sagas whose state is in a saga storage, and
+    choreographed transactions that a `ChoreographyTracker` keeps in one (saga name
+    `choreography`, `updated_at` moved by every event), so no separate
+    `sagaz_choreography_*` gauge is added. Not covered: a tracker that keeps its state in
+    memory or on the unified saga log, and the unified log's `saga_transaction` table,
+    whose `updated_at` moves only on status changes, not on each step, so it would report
+    a long saga that keeps completing steps as stuck. An orchestrated saga on the unified
+    layout is covered when it also has `SagaConfig.storage`.
+  - **The started counter** is incremented by `PrometheusMetrics.saga_started`, which
+    `MetricsSagaListener.on_saga_start` calls once per `run()`, after the saga is stored
+    and before its first step; a run refused because its `saga_id` exists is not
+    counted. `resume_compensation()` does not call `on_saga_start`, so resuming
+    a crashed run's compensation does not count again. `run_from_snapshot()` starts a new
+    run, with a new saga id, and counts once. For a choreography the tracker calls it
+    once per transaction it first records.
 - **#735** registers `sagaz_storage_errors_total` in every storage backend, with a parity
   test across backends, and `sagaz_db_pool_available` / `sagaz_db_pool_max` for each
   asyncpg pool; removes `sagaz_db_pool_available` from `NOT_EMITTED_YET`; re-adds
   `SagaStorageErrors`.
-- **#736** registers `sagaz_dlq_oldest_message_age_seconds` and `sagaz_outbox_lag_seconds`
-  in the outbox worker's poll, `sagaz_cdc_connector_status` and
-  `sagaz_broker_connection_errors_total`, and removes their entries from
-  `NOT_EMITTED_YET`. `sagaz_dlq_depth` is incremented in process and never decremented
-  when an event is replayed or purged; computing it from storage in the same poll would
-  make it agree with the age.
-- **#737** checks that `NOT_EMITTED_YET` is empty and every rule queries an emitted
-  metric, reconciles the two `OutboxHighLag` rules and the copy of the rules in
-  `docs/monitoring/alertmanager-rules.yml`, and updates the runbooks.
-
-## Status
-
-- **#736: emitted.** `sagaz_dlq_oldest_message_age_seconds`, `sagaz_outbox_lag_seconds`,
-  `sagaz_cdc_connector_status` and `sagaz_broker_connection_errors_total` are registered
-  and left `NOT_EMITTED_YET`.
+- **#736** (done) registers `sagaz_dlq_oldest_message_age_seconds` and
+  `sagaz_outbox_lag_seconds` in the outbox worker's poll, `sagaz_cdc_connector_status` and
+  `sagaz_broker_connection_errors_total`, removes their entries from `NOT_EMITTED_YET`,
+  and derives `sagaz_dlq_depth` from storage in the same poll:
   - The outbox worker's health poll (`sagaz/core/outbox/_worker_health.py`) runs beside
     `OutboxWorker.start()`, in polling and CDC mode, every `OUTBOX_METRICS_INTERVAL`
     seconds (`OutboxConfig.metrics_poll_interval_seconds`, 30 by default, 0 off). It reads
@@ -149,6 +166,9 @@ Thresholds are starting points; tune them to your sagas. Notes on the expression
   - `sagaz_broker_connection_errors_total` is counted in the Kafka, RabbitMQ, Redis and
     in-memory outbox brokers, where they raise `BrokerConnectionError` (connect, publish)
     and where a health-check probe fails. The choreography buses are not counted.
+- **#737** checks that `NOT_EMITTED_YET` is empty and every rule queries an emitted
+  metric, reconciles the two `OutboxHighLag` rules and the copy of the rules in
+  `docs/monitoring/alertmanager-rules.yml`, and updates the runbooks.
 
 ## Related documentation
 

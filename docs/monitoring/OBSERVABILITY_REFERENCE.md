@@ -27,6 +27,9 @@ All metrics require `prometheus-client` to be installed (`pip install prometheus
 | `sagaz_saga_active_count` | Gauge | `saga_name` | Currently running sagas |
 | `sagaz_saga_step_executions_total` | Counter | `saga_name`, `step_name`, `status` | Step outcomes: `succeeded`, or `failed` after its retries (since 2.6.0) |
 | `sagaz_saga_compensation_failures_total` | Counter | `saga_name`, `step_name` | Compensations that still raised after their retries (since 2.6.0) |
+| `sagaz_saga_started_total` | Counter | `saga_name` | Saga runs started, once per run (`on_saga_start`); resuming a compensation is not a start (#734) |
+| `sagaz_saga_max_idle_seconds` | Gauge | `saga_name`, `status` | Seconds since the least recently updated `executing` / `compensating` saga progressed; set by `SagaStallMonitor` from storage (#734) |
+| `sagaz_saga_stalled` | Gauge | `saga_name`, `status` | Active sagas with no progress for longer than `stall_after` (300 s); set by `SagaStallMonitor` from storage (#734) |
 
 **Source:** `sagaz/monitoring/prometheus.py` (PrometheusMetrics class)
 

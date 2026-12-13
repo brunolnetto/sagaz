@@ -41,6 +41,8 @@ _INDEXES = """
     CREATE INDEX IF NOT EXISTS idx_sagas_name ON sagas(saga_name);
     CREATE INDEX IF NOT EXISTS idx_sagas_updated_at ON sagas(updated_at);
     CREATE INDEX IF NOT EXISTS idx_sagas_saga_id ON sagas(saga_id);
+    CREATE INDEX IF NOT EXISTS idx_sagas_active ON sagas(saga_name, status, updated_at)
+        WHERE status IN ('executing', 'compensating');
 """
 
 

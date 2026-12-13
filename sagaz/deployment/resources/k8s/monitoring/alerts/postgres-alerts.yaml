@@ -28,6 +28,20 @@ data:
               runbook_url: "https://github.com/yourorg/sage/wiki/Runbooks#saga-high-failure-rate"
               dashboard: "https://grafana/d/saga-orchestration"
 
+          # Critical: Saga with no recorded progress for an hour (needs a SagaStallMonitor, #734)
+          - alert: SagaStuckInRunning
+            expr: |
+              max by (saga_name, status) (sagaz_saga_max_idle_seconds) > 3600
+            for: 10m
+            labels:
+              severity: critical
+              component: saga
+              team: platform
+            annotations:
+              summary: "A {{ $labels.status }} saga of {{ $labels.saga_name }} has made no progress for over 1 hour"
+              description: "The oldest {{ $labels.status }} saga of {{ $labels.saga_name }} last progressed {{ $value | humanizeDuration }} ago. Its process may have crashed, or a step may hang. Find it in saga storage (status and updated_at), then resume or compensate it."
+              runbook_url: "https://github.com/yourorg/sage/wiki/Runbooks#saga-stuck"
+
           # Critical: Compensation execution failures
           - alert: CompensationFailures
             expr: |

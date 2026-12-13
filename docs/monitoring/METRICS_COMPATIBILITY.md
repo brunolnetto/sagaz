@@ -40,6 +40,9 @@ affected.
 | `sagaz_saga_active_count` | Gauge | `saga_name` | - | SagaHighActiveConcurrency |
 | `sagaz_saga_step_executions_total` | Counter | `saga_name`, `step_name`, `status` | - | SagaStepHighFailureRate |
 | `sagaz_saga_compensation_failures_total` | Counter | `saga_name`, `step_name` | - | CompensationFailures |
+| `sagaz_saga_started_total` | Counter | `saga_name` | - | SagaNoActivity |
+| `sagaz_saga_max_idle_seconds` | Gauge | `saga_name`, `status` | - | SagaStuckExecution, SagaStuckInRunning |
+| `sagaz_saga_stalled` | Gauge | `saga_name`, `status` | - | - |
 
 **Source:** `sagaz/monitoring/prometheus.py` (PrometheusMetrics class)
 

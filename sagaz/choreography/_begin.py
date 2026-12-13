@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Protocol, cast
 from uuid import uuid4
 
-from sagaz.choreography._lateness import EVENT_TIME, DeadlinePolicy, supports_event_time
+from sagaz.choreography._lateness import (
+    EVENT_TIME,
+    DeadlinePolicy,
+    SharedDeadline,
+    supports_event_time,
+)
 from sagaz.choreography.events import Event
 from sagaz.core import _checks
 from sagaz.core.decorators._deadline import deadline_seconds
@@ -65,8 +71,12 @@ class Owner(Protocol):
 
 async def set_deadline(
     saga: Owner, event: Event, deadline: timedelta | float, policy: DeadlinePolicy
-) -> None:
-    """Make *saga* own *event*'s transaction deadline (#449), on *policy*'s axis (#749)."""
+) -> Event:
+    """Make *saga* own *event*'s transaction deadline (#449), on *policy*'s axis (#749).
+
+    Returns *event*, carrying an event-time deadline so every participant judges
+    lateness with it (#817); a processing-time deadline does not travel.
+    """
     seconds = deadline.total_seconds() if isinstance(deadline, timedelta) else deadline
     due_at, event_due_at = policy.due(event, seconds)
     correlation_id = event.saga_id or ""
@@ -77,6 +87,9 @@ async def set_deadline(
             await saga._state.set_deadline(saga.name, correlation_id, due_at, event_due_at)
     if saga._watch_deadlines is not None:
         saga._watch_deadlines()
+    if event_due_at is None:
+        return event
+    return replace(event, deadline=SharedDeadline(saga.name, event_due_at, due_at))
 
 
 def check_policy(state: ParticipantState, policy: object) -> DeadlinePolicy:

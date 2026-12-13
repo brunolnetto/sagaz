@@ -109,6 +109,43 @@ happened and in which saga; finding the transactions is still a query on your st
 
 ---
 
+## Stalled sagas
+
+A saga left `executing` or `compensating` by a crashed process stays in storage, and no
+process's `sagaz_saga_active_count` counts it any more. `SagaStallMonitor` reads the
+saga storage every 30 seconds and sets two gauges per saga name and status:
+
+| Metric | Value |
+|---|---|
+| `sagaz_saga_max_idle_seconds` | Seconds since the least recently updated saga progressed (its `updated_at`) |
+| `sagaz_saga_stalled` | Sagas with no progress for longer than `stall_after` (default 300 s) |
+
+`SagaStuckExecution` (`alertmanager-rules.yml`, over 5 minutes) and `SagaStuckInRunning`
+(`k8s/monitoring/alerts/postgres-alerts.yaml`, over an hour) fire on the first one.
+Nothing sets the gauges until you start a monitor, in a process that owns the saga
+storage and serves the metrics:
+
+```python
+from sagaz.observability.monitoring import SagaStallMonitor, start_metrics_server
+
+start_metrics_server(port=8000)
+async with SagaStallMonitor(storage, stall_after=300):   # or monitor.start() / await monitor.stop()
+    await serve_forever()
+```
+
+Each poll is one indexed query in the system scope, so it covers every tenant. Several
+replicas running a monitor report the same values: the rules aggregate with `max`. The
+memory, SQLite and PostgreSQL saga storages support it; Redis does not. Choreographed
+transactions that a `ChoreographyTracker` keeps in a saga storage appear under the saga
+name `choreography`. See [observability-signals.md](observability-signals.md) for what
+is covered.
+
+`SagaNoActivity` uses `sagaz_saga_started_total{saga_name}`, which `MetricsSagaListener`
+(with a `PrometheusMetrics` backend) increments once per saga run, when it starts.
+Resuming a compensation (`resume_compensation()`) is not a new start.
+
+---
+
 ## DLQ alerts
 
 The `SagazDLQDepthHigh` alert fires when the `sagaz_dlq_depth` gauge exceeds 100.

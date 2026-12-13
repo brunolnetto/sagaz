@@ -46,8 +46,6 @@ EXTERNAL = {
 #: docs/monitoring/observability-signals.md defines it (#733). This list only shrinks
 #: (see the last tests).
 NOT_EMITTED_YET = {
-    "sagaz_saga_max_idle_seconds": "SagaStuckExecution (#734)",
-    "sagaz_saga_started_total": "SagaNoActivity (#734)",
     "sagaz_db_pool_available": "DatabasePoolExhausted (#735)",
 }
 SIGNALS_DOC = ROOT / "docs" / "monitoring" / "observability-signals.md"
@@ -63,6 +61,7 @@ METRIC_MODULES = [
     "sagaz.choreography._dispatch",
     "sagaz.core.regions.coordinator",
     "sagaz.core.storage.event_store.recorder",
+    "sagaz.observability.monitoring.saga_stall",
 ]
 
 _KEYWORDS = {
