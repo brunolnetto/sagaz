@@ -126,3 +126,62 @@ async def test_the_worker_and_from_env_build_the_same_config(monkeypatch):
 async def test_the_worker_default_retry_budget_is_from_envs(monkeypatch):
     # The worker used MAX_RETRIES with a default of 5; from_env() has 10 (#773).
     assert (await _worker_config(monkeypatch)).max_retries == 10
+
+
+# --- an unreadable value names its variable (#806) ---------------------------------
+
+NUMERIC = [name for name in NAMES[:9] if name != "OUTBOX_OPTIMISTIC"]
+
+
+@pytest.mark.parametrize("name", NUMERIC)
+def test_an_unreadable_number_names_its_variable(monkeypatch, name):
+    monkeypatch.setenv(name, "abc")
+    with pytest.raises(ValueError, match=rf"^{name} must be an? (integer|number), not 'abc'"):
+        OutboxConfig.from_env()
+
+
+@pytest.mark.parametrize(("old", "new"), [("BATCH_SIZE", "OUTBOX_BATCH_SIZE")])
+def test_a_deprecated_name_is_named_when_it_is_the_one_read(monkeypatch, old, new):
+    monkeypatch.setenv(old, "lots")
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", DeprecationWarning)
+        with pytest.raises(ValueError, match=rf"^{old} must be an integer, not 'lots'"):
+            OutboxConfig.from_env()
+
+
+def test_a_float_is_not_an_integer(monkeypatch):
+    monkeypatch.setenv("OUTBOX_BATCH_SIZE", "2.5")
+    with pytest.raises(ValueError, match="OUTBOX_BATCH_SIZE must be an integer"):
+        OutboxConfig.from_env()
+
+
+def test_numbers_around_spaces_still_read(monkeypatch):
+    monkeypatch.setenv("OUTBOX_BATCH_SIZE", " 50 ")
+    monkeypatch.setenv("OUTBOX_POLL_INTERVAL", "2")
+    config = OutboxConfig.from_env()
+    assert config.batch_size == 50
+    assert config.poll_interval_seconds == 2.0
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("true", True),
+        ("yes", True),
+        ("1", True),
+        ("ON", True),
+        ("false", False),
+        ("no", False),
+        ("0", False),
+        ("off", False),
+    ],
+)
+def test_optimistic_reads_the_usual_boolean_spellings(monkeypatch, value, expected):
+    monkeypatch.setenv("OUTBOX_OPTIMISTIC", value)
+    assert OutboxConfig.from_env().optimistic_publish is expected
+
+
+def test_an_unreadable_optimistic_flag_is_refused(monkeypatch):
+    monkeypatch.setenv("OUTBOX_OPTIMISTIC", "maybe")
+    with pytest.raises(ValueError, match="OUTBOX_OPTIMISTIC must be true or false, not 'maybe'"):
+        OutboxConfig.from_env()

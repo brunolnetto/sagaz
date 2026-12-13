@@ -24,7 +24,7 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import Enum
-from typing import Any
+from typing import Any, cast
 
 from sagaz.core import _checks
 from sagaz.core.tenant._context import DEFAULT_TENANT
@@ -269,37 +269,56 @@ class OutboxConfig:
         before 2.6.1, still work with a ``DeprecationWarning`` until 3.0; the
         ``OUTBOX_*`` name wins when both are set.
         """
-        sweep_interval = float(_env("SAGAZ_CDC_SWEEP_INTERVAL", "30"))
+        sweep_interval = _number("SAGAZ_CDC_SWEEP_INTERVAL", 30.0)
         return cls(
-            batch_size=int(_env("OUTBOX_BATCH_SIZE", "100", old="BATCH_SIZE")),
-            poll_interval_seconds=float(_env("OUTBOX_POLL_INTERVAL", "1.0", old="POLL_INTERVAL")),
-            claim_timeout_seconds=float(_env("OUTBOX_CLAIM_TIMEOUT", "300.0")),
-            max_retries=int(_env("OUTBOX_MAX_RETRIES", "10", old="MAX_RETRIES")),
-            optimistic_publish=_env("OUTBOX_OPTIMISTIC", "true").lower() == "true",
-            optimistic_timeout_ms=int(_env("OUTBOX_OPTIMISTIC_TIMEOUT_MS", "500")),
-            archive_after_days=int(_env("OUTBOX_ARCHIVE_DAYS", "7")),
+            batch_size=_integer("OUTBOX_BATCH_SIZE", 100, old="BATCH_SIZE"),
+            poll_interval_seconds=_number("OUTBOX_POLL_INTERVAL", 1.0, old="POLL_INTERVAL"),
+            claim_timeout_seconds=_number("OUTBOX_CLAIM_TIMEOUT", 300.0),
+            max_retries=_integer("OUTBOX_MAX_RETRIES", 10, old="MAX_RETRIES"),
+            optimistic_publish=_flag("OUTBOX_OPTIMISTIC", default=True),
+            optimistic_timeout_ms=_integer("OUTBOX_OPTIMISTIC_TIMEOUT_MS", 500),
+            archive_after_days=_integer("OUTBOX_ARCHIVE_DAYS", 7),
             cdc_sweep_interval_seconds=sweep_interval or None,
-            cdc_sweep_min_age_seconds=float(_env("SAGAZ_CDC_SWEEP_MIN_AGE", "30")),
+            cdc_sweep_min_age_seconds=_number("SAGAZ_CDC_SWEEP_MIN_AGE", 30.0),
         )
 
 
-def _env(name: str, default: str, *, old: str | None = None) -> str:
-    """``name`` from the environment, else its pre-2.6.1 name ``old`` (deprecated), else default."""
+def _env(name: str, *, old: str | None = None) -> tuple[str, str] | None:
+    """The variable set and its value: ``name``, else its pre-2.6.1 name ``old`` (deprecated).
+
+    The name comes back with the value, so an error names the variable actually read (#806).
+    """
     import os
     import warnings
 
     value = os.getenv(name)
     if value is not None:
-        return value
+        return name, value
     if old is not None and (value := os.getenv(old)) is not None:
         warnings.warn(
             f"the environment variable {old} is deprecated and will be ignored in 3.0: "
             f"set {name} instead",
             DeprecationWarning,
-            stacklevel=3,
+            stacklevel=4,
         )
-        return value
-    return default
+        return old, value
+    return None
+
+
+def _integer(name: str, default: int, *, old: str | None = None) -> int:
+    found = _env(name, old=old)
+    return default if found is None else cast("int", _checks.convert(*found, int))
+
+
+def _number(name: str, default: float, *, old: str | None = None) -> float:
+    found = _env(name, old=old)
+    return default if found is None else float(cast("float", _checks.convert(*found, float)))
+
+
+def _flag(name: str, *, default: bool) -> bool:
+    """true/false, 1/0, yes/no or on/off, as ``SagaConfig.from_env`` reads (#806)."""
+    found = _env(name)
+    return default if found is None else _checks.flag(*found)
 
 
 class OutboxError(Exception):

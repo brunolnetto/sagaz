@@ -11,6 +11,7 @@ import difflib
 from collections.abc import Mapping
 from typing import TypedDict, cast
 
+from sagaz.core._checks import convert, flag
 from sagaz.core.config._broker import EnvLike
 
 
@@ -26,9 +27,6 @@ class Settings(TypedDict, total=False):
     failure_grace_period: float
     listener_timeout: float | None
 
-
-_TRUE = ("true", "1", "yes", "on")
-_FALSE = ("false", "0", "no", "off")
 
 #: SagaConfig field -> its variables (the first one set wins) and its default.
 _ENV_FLAGS: dict[str, tuple[tuple[str, ...], bool]] = {
@@ -64,33 +62,6 @@ _TOP_LEVEL = (
 _OBSERVABILITY = ("prometheus", "metrics", "grafana", "tracing", "logging")
 
 
-def flag(name: str, value: object) -> bool:
-    """*value* as a boolean: a ``bool``, or one of true/false, 1/0, yes/no, on/off."""
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, str):
-        text = value.strip().lower()
-        if text in _TRUE or text in _FALSE:
-            return text in _TRUE
-    msg = f"{name} must be true or false, not {value!r}"
-    raise ValueError(msg)
-
-
-def _convert(name: str, value: object, kind: type) -> object:
-    """*value* as *kind*: a value of that type, or text that reads as one."""
-    if value is None or kind is str:
-        return value
-    if isinstance(value, str):
-        try:
-            return kind(value.strip())
-        except ValueError:
-            pass
-    elif isinstance(value, int if kind is int else (int, float)) and not isinstance(value, bool):
-        return value
-    msg = f"{name} must be {'an integer' if kind is int else 'a number'}, not {value!r}"
-    raise ValueError(msg)
-
-
 def settings_from_env(env: EnvLike) -> Settings:
     """The SagaConfig settings of the ``SAGAZ_*`` variables; an unset one is left out."""
     settings: dict[str, object] = {}
@@ -103,7 +74,7 @@ def settings_from_env(env: EnvLike) -> Settings:
     for field, kind in _EXECUTION.items():
         name = f"SAGAZ_{field.upper()}"
         if raw := env.get(name):
-            settings[field] = _convert(name, raw, kind)
+            settings[field] = convert(name, raw, kind)
     return cast("Settings", settings)  # each value is checked by SagaConfig
 
 
@@ -121,7 +92,7 @@ def settings_from_file(data: Mapping[str, object]) -> Settings:
         execution = section(data, key)
         _known_keys(key, execution, tuple(_EXECUTION))
         for field, value in execution.items():
-            settings[field] = _convert(f"{key}.{field}", value, _EXECUTION[field])
+            settings[field] = convert(f"{key}.{field}", value, _EXECUTION[field])
     return cast("Settings", settings)  # each value is checked by SagaConfig
 
 
