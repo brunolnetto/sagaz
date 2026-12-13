@@ -95,6 +95,7 @@ from sagaz.core.outbox.types import (
 from sagaz.core.outbox.worker import OutboxWorker
 
 if TYPE_CHECKING:  # what __getattr__ below loads, for type checkers and code scanners
+    from sagaz.core.outbox.publication import Publication
     from sagaz.core.storage.backends.memory.outbox import InMemoryOutboxStorage
     from sagaz.core.storage.backends.postgresql.outbox import PostgreSQLOutboxStorage
     from sagaz.core.storage.interfaces.outbox import OutboxStorage, OutboxStorageError
