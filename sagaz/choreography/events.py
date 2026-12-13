@@ -86,7 +86,7 @@ class Event:
         ``docs/reference/time-axes.md``.
     deadline:
         The transaction's event-time deadline (#817), set by ``begin()`` when its
-        owner's ``deadline_policy`` is event time, and copied by ``caused_by``: every
+        deadline policy is event time (#818), and copied by ``caused_by``: every
         participant judges lateness with it. ``None`` otherwise, and on envelopes
         written before #817.
     """

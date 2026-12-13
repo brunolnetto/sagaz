@@ -354,8 +354,10 @@ tombstone (an undone transaction refuses everything, without asking for compensa
 again), lateness, then the completion tombstone (a late completion leaves none).
 
 An event without the deadline, from a publisher that predates #817, is judged by the
-owner alone, from its state, as before. `ChoreographyEngine(shared_deadlines=False)`
-ignores the deadline on events: only the owner judges, as before #817.
+owner alone, from its state, as before (see [the policy per transaction and per
+engine](#the-deadline-policy-per-transaction-and-per-engine) for when the owner looks).
+`ChoreographyEngine(shared_deadlines=False)` ignores the deadline on events: only the
+owner judges, as before #817.
 
 A **processing-time deadline does not travel**, so it still races a completion: if the
 owner's watcher fires while a completion is on its way, participants that receive the
@@ -365,14 +367,57 @@ owner, on its clock; nothing an event carries tells the participants which came 
 Use an event-time deadline (with `allowed_lateness=0` to keep the same bound) when the
 compensation must find every action.
 
-The policy belongs to the participant, not to one `begin()` call, so that every replica
-judges arrivals the same way without a lookup on every delivery. `allowed_lateness`
-needs `axis="event"`; an unknown axis or a negative lateness raises
+`allowed_lateness` needs `axis="event"`; an unknown axis or a negative lateness raises
 `SagaDefinitionError`. The memory, SQLite, PostgreSQL and unified-log states keep
 event-time deadlines (an `event_due_at` column, added to existing tables on open; a
 deadline stored before reads as processing time). `begin()` refuses an event-time
 deadline on a custom `ParticipantState` that does not implement `deadline()` and
 `claim_deadline()`.
+
+### The deadline policy per transaction and per engine
+
+A transaction can choose its own policy, and an engine can give one to all its
+participants (#818):
+
+```python
+await orders.begin(
+    "order.created", data, deadline=30,
+    deadline_policy=DeadlinePolicy.event_time(allowed_lateness=10),  # this transaction only
+)
+
+engine = ChoreographyEngine(bus, deadline_policy=DeadlinePolicy.event_time(allowed_lateness=10))
+```
+
+The policy of a deadline is, in this order:
+
+1. `begin(deadline_policy=...)`, for that transaction;
+2. the participant's `deadline_policy`, if its class (or instance) declares one. A
+   declared `DeadlinePolicy()` counts: it keeps processing time under an engine whose
+   default is event time;
+3. the engine's `deadline_policy`;
+4. processing time, the default when none is given anywhere.
+
+The policy is decided once, at `begin()`, and kept with the deadline in the owner's
+state: `event_due_at` is set for an event-time deadline and empty for a processing-time
+one, so a restart or another replica measures it as it was begun. An event-time
+deadline travels with the events as above, whichever level chose it, so participants
+that did not opt in judge it from the envelope, without a lookup.
+
+The owner looks a deadline up in its state only for an event that does not carry one
+(relayed by a participant before #817, or with `shared_deadlines=False`), and only if it
+may own an event-time deadline: its declared or engine policy is event time, or it began
+one with `begin(deadline_policy=...)` in this process. A participant that only uses
+processing-time deadlines never pays a lookup. After a restart, an owner that began
+event-time deadlines only through `begin(deadline_policy=...)` judges envelopes that lost
+the deadline again once it begins another one; until then its watcher still compensates
+the transaction when the deadline plus the allowed lateness passed. Give the policy to
+the participant or the engine when old participants may relay its events.
+
+`deadline_policy` must be a `DeadlinePolicy` (`TypeError` otherwise), and
+`begin(deadline_policy=...)` needs `deadline=` (`SagaDefinitionError`). A state that
+cannot keep event-time deadlines refuses an event-time policy from any level at
+`begin()`; a processing-time override lets it begin a deadline on an event-time
+participant.
 
 The tracker can also report transactions that have stopped moving, without
 compensating them:
