@@ -74,6 +74,10 @@ _FIELDS: dict[str, list[tuple[str, Any, Any, bool]]] = {
             },
             False,
         ),
+        # No recorded_at (#747): it is set only on an event read back from a store,
+        # never on one being published, so it never reaches a bus. Adding it would
+        # change every registered envelope, and fail serializers that do not
+        # auto-register; Event.to_dict leaves it out while it is None.
     ],
 }
 

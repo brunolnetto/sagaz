@@ -12,6 +12,7 @@ and writes them into the unified tables of the same database (or of
 *target_url*). The old tables are left untouched. Running it again changes
 nothing: transactions are inserted once, activities and snapshots are upserted,
 deliveries are claimed once, and a transaction's log is only filled while empty.
+Copied events keep ``occurred_at``; their ``recorded_at`` (#747) is the copy's time.
 """
 
 from __future__ import annotations

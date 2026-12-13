@@ -3,8 +3,10 @@
 A choreographed transaction runs across services with different clocks. Sagaz keeps two
 times for each event and states which one each decision uses (#628). This page is the
 contract. The issues that implement it are #747 (recording time), #748 (causal order),
-#749 (allowed lateness) and #750 (arrival delay). Causal order (#748) has shipped; until
-each of the others ships, its part of this page describes intended behaviour.
+#749 (allowed lateness) and #750 (arrival delay). Recording time (#747, see
+[Recording time in the stores](#recording-time-in-the-stores)) and causal order (#748) have
+shipped; until each of the others ships, its part of this page describes intended
+behaviour.
 
 ## The two axes
 
@@ -24,9 +26,33 @@ each of the others ships, its part of this page describes intended behaviour.
   from different clocks, the value includes clock skew and can be negative. It is a
   measure of lateness, not of order.
 
-`Event` gains an optional `recorded_at`. It is `None` on an event being published, and set
+`Event` has an optional `recorded_at`. It is `None` on an event being published, and set
 on an event read back from a store. An envelope without it, written before this field
 existed, reads as `None`.
+
+## Recording time in the stores
+
+- **The saga log** sets `LogEvent.recorded_at` when it appends an entry. A writer cannot
+  choose it: a value on the entry being written is ignored. `write()` returns the stored
+  entries with it, and `events()` and the exporters' `read_committed()` read it back.
+  - PostgreSQL: the `recorded_at TIMESTAMPTZ` column defaults to `now()`, the database's
+    clock when the write's transaction began. Every service writing to the log shares
+    that one clock, and all the entries of one write get the same time.
+  - SQLite and memory: the store's clock, once per write.
+- **A choreography event** read back from the log (`from_log_event`, as the tracker's
+  status projection does) carries the entry's `recorded_at`. `to_log_event` does not copy
+  an event's own `recorded_at` into the log: the log records its own. `Event.to_dict()`
+  includes `recorded_at` only when it is set, so a published envelope is unchanged and
+  the schema registry envelope has no such field.
+- **A participant's delivery record** (`saga_delivery`) keeps its recording time in
+  `consumed_at`: when that participant recorded the delivery (and, after it was handled,
+  when it finished); the participant state stores of the classic layout call it
+  `handled_at`. The columns keep their names.
+- **Exports.** The PostgreSQL and SQLite exporter reads and the CDC reader carry
+  `recorded_at` in each `LogEvent`. The Fluss table, and so its Iceberg tier, the Flink
+  SQL reports and the Iceberg metrics, does not have the column yet: adding it to a table
+  created by an earlier release needs a schema migration. The DuckDB analytics tables are
+  built from the tracker's records and stay in event time.
 
 ## Order is causal
 
@@ -109,8 +135,11 @@ with its event time and its recording time.
 
 ## Compatibility
 
-- Stores written before #747 have no `recorded_at`. Reading them gives `None`, and
-  migrations add the column without rewriting old rows.
+- Stores written before #747 have no `recorded_at`. Opening one adds the column
+  (`ADD COLUMN IF NOT EXISTS` on PostgreSQL, the same on SQLite) without rewriting old
+  rows: they are not backfilled from `occurred_at`, which is the other axis, so reading
+  them gives `None`. Events copied by `unify()` from the old layout are recorded when the
+  copy appends them.
 - Envelopes without `recorded_at` stay valid. Publishers do not set it.
 - Deadlines default to processing time. Event-time deadlines and allowed lateness are
   opt-in.

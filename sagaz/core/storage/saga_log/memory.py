@@ -96,7 +96,8 @@ class InMemorySagaLogStore(SagaLogStore):
                 )
             if batch.status is not None:
                 self._apply_status(tenant, batch)
-            stored = [self._append(tenant, event) for event in batch.events]
+            recorded_at = datetime.now(UTC)  # the store's clock (time-axes.md)
+            stored = [self._append(tenant, event, recorded_at) for event in batch.events]
             for activity in batch.activities:
                 self._upsert_activity(tenant, activity)
             self._apply_deadlines(tenant, batch)
@@ -160,9 +161,9 @@ class InMemorySagaLogStore(SagaLogStore):
             updated_at=datetime.now(UTC),
         )
 
-    def _append(self, tenant: str, event: LogEvent) -> LogEvent:
+    def _append(self, tenant: str, event: LogEvent, recorded_at: datetime) -> LogEvent:
         stream = self._events.setdefault((tenant, event.transaction_id), [])
-        stored = replace(event, tenant_id=tenant, sequence=len(stream) + 1)
+        stored = replace(event, tenant_id=tenant, sequence=len(stream) + 1, recorded_at=recorded_at)
         stream.append(stored)
         self._log.append(stored)
         self._event_ids.add(stored.event_id)

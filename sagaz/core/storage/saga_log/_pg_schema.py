@@ -95,6 +95,13 @@ ALTER TABLE saga_log_event
     ADD COLUMN IF NOT EXISTS writer_xid xid8 NOT NULL DEFAULT pg_current_xact_id();
 CREATE INDEX IF NOT EXISTS idx_saga_log_event_export
     ON saga_log_event (writer_xid, tenant_id, transaction_id, sequence);
+-- Recording time (#747): when this log appended the entry, on the database's clock,
+-- the one clock every writer shares. Added nullable, then given its default, so
+-- the entries recorded before it stay NULL (unknown) instead of all taking the
+-- migration's time; occurred_at is the event time, another axis, so it is not
+-- copied in either.
+ALTER TABLE saga_log_event ADD COLUMN IF NOT EXISTS recorded_at TIMESTAMPTZ;
+ALTER TABLE saga_log_event ALTER COLUMN recorded_at SET DEFAULT now();
 
 CREATE TABLE IF NOT EXISTS saga_export_cursor (
     name        TEXT        PRIMARY KEY,
@@ -116,7 +123,7 @@ CREATE TABLE IF NOT EXISTS saga_delivery (
     tenant_id    TEXT        NOT NULL DEFAULT 'default',
     participant  TEXT        NOT NULL,
     event_id     TEXT        NOT NULL,
-    consumed_at  TIMESTAMPTZ NOT NULL,
+    consumed_at  TIMESTAMPTZ NOT NULL,  -- recording time at this participant (#747)
     claimed_until TIMESTAMPTZ,  -- reserved while handled; NULL: consumed for good (#561)
     PRIMARY KEY (tenant_id, participant, event_id)
 );

@@ -82,6 +82,8 @@ _INSERT_OUTBOX = (
 _INSERT_EVENT = (
     f"INSERT INTO saga_log_event ({', '.join(codec.EVENT_COLUMNS)})"  # nosec B608 - only constant SQL fragments are interpolated; values are bound parameters
     f" VALUES ({_cast(codec.EVENT_COLUMNS)})"
+    # The column's default: the database clock when the write's transaction began (#747).
+    f" RETURNING {codec.RECORDED_AT}"
 )
 
 
@@ -246,8 +248,12 @@ class PostgreSQLSagaLogStore(PostgreSQLDeliveryMixin, PostgreSQLExportMixin, Sag
                     tid,
                 )
             last[tid] += 1
-            await conn.execute(_INSERT_EVENT, *codec.event_values(event, tenant, last[tid]))
-            stored.append(replace(event, tenant_id=tenant, sequence=last[tid]))
+            recorded_at = await conn.fetchval(
+                _INSERT_EVENT, *codec.event_values(event, tenant, last[tid])
+            )
+            stored.append(
+                replace(event, tenant_id=tenant, sequence=last[tid], recorded_at=recorded_at)
+            )
         return stored
 
     async def register_participant(self, participant: Participant) -> None:

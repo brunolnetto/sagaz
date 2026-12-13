@@ -93,7 +93,13 @@ class Activity:
 
 @dataclass(frozen=True)
 class LogEvent:
-    """An entry of a transaction's append-only log; ``sequence`` is set on write."""
+    """An entry of a transaction's append-only log; ``sequence`` is set on write.
+
+    Two times (docs/reference/time-axes.md): ``occurred_at`` is the event time, set
+    by the publisher on its clock; ``recorded_at`` is the recording time, set by the
+    store when it appends the entry, on the store's clock. ``recorded_at`` is
+    ``None`` on an entry being written, and on entries stored before #747.
+    """
 
     transaction_id: str
     event_type: str
@@ -106,6 +112,7 @@ class LogEvent:
     sequence: int = 0
     event_version: int = 1
     tenant_id: str = "default"
+    recorded_at: datetime | None = None
 
 
 @dataclass(frozen=True)

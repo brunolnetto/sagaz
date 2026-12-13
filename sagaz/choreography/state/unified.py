@@ -49,7 +49,10 @@ def _kind(event_type: str) -> EventKind:
 
 
 def to_log_event(event: Event) -> LogEvent:
-    """A choreography event as a saga log entry."""
+    """A choreography event as a saga log entry.
+
+    Its ``recorded_at`` is not carried over: the log sets its own when it appends.
+    """
     return LogEvent(
         transaction_id=event.saga_id or "",
         event_type=event.event_type,
@@ -74,6 +77,7 @@ def from_log_event(entry: LogEvent) -> Event:
         tenant_id=entry.tenant_id,
         causation_id=entry.causation_id,
         source=entry.source,
+        recorded_at=entry.recorded_at,
     )  # the log keeps the cause, not the lineage: the outbox message carries that
 
 
