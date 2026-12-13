@@ -8,7 +8,7 @@ Wraps ``TransferService`` to provide a migration-oriented API with:
 
 Usage::
 
-    from sagaz.storage.migration import SagaStorageMigrator
+    from sagaz.core.storage.migration import SagaStorageMigrator
 
     migrator = SagaStorageMigrator(source_manager, dest_manager)
     result = await migrator.migrate(dry_run=False, batch_size=500)
@@ -28,20 +28,20 @@ from typing import TYPE_CHECKING, Any
 
 from sagaz.core.storage.canonical import canonical_value as _canonical_checksum_value
 from sagaz.core.storage.interfaces.saga import implements
-from sagaz.storage.transfer.service import (
+from sagaz.core.storage.transfer.service import (
     TransferResult,
     transfer_data,
 )
 
 if TYPE_CHECKING:
-    from sagaz.core.storage.interfaces import SagaStorage
-    from sagaz.storage.manager import StorageManager
+    from sagaz.core.storage._manager_base import BaseStorageManager
+    from sagaz.core.storage.interfaces import OutboxStorage, SagaStorage
 
 logger = logging.getLogger(__name__)
 
 
 async def _storage_checksum(
-    storage: SagaStorage,
+    storage: SagaStorage | OutboxStorage,
     *,
     ignored_fields: frozenset[str] = frozenset(),
 ) -> tuple[int, str]:
@@ -186,7 +186,7 @@ class SagaStorageMigrator:
         StorageManager open against the destination backend.
     """
 
-    def __init__(self, source: StorageManager, destination: StorageManager) -> None:
+    def __init__(self, source: BaseStorageManager, destination: BaseStorageManager) -> None:
         self._source = source
         self._destination = destination
 
@@ -268,24 +268,24 @@ class SagaStorageMigrator:
         vr = VerificationResult()
 
         try:
-            if callable(getattr(self._source.saga, "export_all", None)):
+            if implements(self._source.saga, "export_all"):
                 vr.source_sagas, vr.source_saga_checksum = await _storage_checksum(
                     self._source.saga,
                     ignored_fields=frozenset({"created_at", "updated_at"}),
                 )
             else:
-                vr.source_sagas = (await self._source.saga.get_statistics()).total_records
+                vr.source_sagas = await self._source.saga.count()
         except Exception:
             vr.source_sagas = -1
 
         try:
-            if callable(getattr(self._destination.saga, "export_all", None)):
+            if implements(self._destination.saga, "export_all"):
                 vr.dest_sagas, vr.dest_saga_checksum = await _storage_checksum(
                     self._destination.saga,
                     ignored_fields=frozenset({"created_at", "updated_at"}),
                 )
             else:
-                vr.dest_sagas = (await self._destination.saga.get_statistics()).total_records
+                vr.dest_sagas = await self._destination.saga.count()
         except Exception:
             vr.dest_sagas = -1
 
