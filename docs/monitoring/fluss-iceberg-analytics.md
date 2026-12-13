@@ -156,6 +156,14 @@ failure is counted, and the report's age keeps growing. `--days` limits the scan
 to recent day partitions. `--catalog-name` must equal Fluss's
 `datalake.iceberg.name`, because a SQL catalog files tables under it.
 
+Fluss tiers its primary-key table as upserts. When it redoes a tiering round, for
+instance after a tablet server restarts, it writes equality delete files, which
+pyiceberg cannot read. On such a table the report reads the data files directly
+and keeps one row per primary key `(dt, tenant_id, transaction_id, sequence)`.
+This is exact because a saga log row never changes for its key. Compacting the
+table (rewriting its data files) merges the deletes, and the normal scan applies
+again.
+
 | Metric | Labels |
 |--------|--------|
 | `sagaz_flow_transactions` | `coordination`, `flow`, `status`: completed, rolled_back, failed, in_flight (and `compensated`, rolled_back's name before 2.6.0, while `SAGAZ_METRICS_OLD_NAMES` is on) |

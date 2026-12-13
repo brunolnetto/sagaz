@@ -45,7 +45,6 @@ async def _run() -> None:
     from sagaz.core.triggers.registry import TriggerRegistry
     from sagaz.integrations.fastapi import (
         create_webhook_router,
-        get_webhook_status,
         sagaz_shutdown,
         sagaz_startup,
     )

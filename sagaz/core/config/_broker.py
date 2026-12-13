@@ -7,6 +7,8 @@ from various sources (environment, files, URLs).
 import logging
 from typing import TYPE_CHECKING, Protocol
 
+from sagaz.core._checks import one_of
+
 if TYPE_CHECKING:
     from sagaz.core.outbox.brokers.base import BaseBroker
 
@@ -41,7 +43,8 @@ class BrokerConfigManager:
         if broker_url:
             return cls._parse_broker_url(broker_url)
 
-        broker_type = env.get("SAGAZ_BROKER_TYPE", "")
+        broker_type = env.get("SAGAZ_BROKER_TYPE") or "memory"
+        one_of("SAGAZ_BROKER_TYPE", broker_type, ("kafka", "rabbitmq", "redis", "memory"))
         if broker_type == "kafka":
             host = env.get("SAGAZ_BROKER_HOST", "localhost")
             port = env.get("SAGAZ_BROKER_PORT", "9092")
@@ -72,8 +75,9 @@ class BrokerConfigManager:
         if not broker_data:
             return None
 
-        b_type = broker_data.get("type", "").lower()
-        conn = broker_data.get("connection", {})
+        b_type = str(broker_data.get("type") or "memory").lower()
+        one_of("broker.type", b_type, ("kafka", "redis", "rabbitmq", "amqp", "memory"))
+        conn = broker_data.get("connection") or {}
 
         if b_type == "kafka":
             from sagaz.core.outbox.brokers.kafka import KafkaBroker, KafkaBrokerConfig
@@ -105,7 +109,7 @@ class BrokerConfigManager:
             rmq_config = RabbitMQBrokerConfig(url=url)
             return RabbitMQBroker(rmq_config)
 
-        return None
+        return None  # memory: no broker
 
     @staticmethod
     def _parse_broker_url(url: str) -> "BaseBroker":

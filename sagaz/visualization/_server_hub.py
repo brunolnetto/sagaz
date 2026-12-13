@@ -91,6 +91,7 @@ class EventHub:
                     queue.get_nowait()
                     subscription.dropped += 1
                 except asyncio.QueueEmpty:
+                    # The consumer drained it meanwhile: there is room now.
                     pass
 
             try:

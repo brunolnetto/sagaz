@@ -12,6 +12,7 @@ from sagaz.core.decorators._steps import (
     ForwardRecoveryMetadata,
     StepMetadata,
 )
+from sagaz.core.decorators._validation import check_dependencies
 from sagaz.core.exceptions import SagaDefinitionError
 from sagaz.core.logger import get_logger
 
@@ -60,6 +61,8 @@ class DecoratorCollectionManager:
         self._collect_step_methods()
         self._attach_compensations()
         self._collect_forward_recovery_handlers()
+        if self.saga._steps:  # an unknown dependency or a cycle, when the saga is created
+            check_dependencies(self.saga._steps)
 
     def _decorated(self, marker: str) -> Iterator[Any]:
         """The saga's methods that carry *marker*, bound, whatever they are named (#656).
@@ -160,5 +163,11 @@ class DecoratorCollectionManager:
         """
         for attr in self._decorated("_saga_forward_recovery_meta"):
             meta: ForwardRecoveryMetadata = attr._saga_forward_recovery_meta
+            if meta.for_step not in self.saga._step_registry:
+                msg = (
+                    f"@forward_recovery({meta.for_step!r}) on {attr.__name__}() names no step; "
+                    f"steps: {sorted(self.saga._step_registry)}"
+                )
+                raise SagaDefinitionError(msg)
             self.saga._forward_recovery_handlers[meta.for_step] = attr
             logger.debug(f"Registered forward recovery handler for step: {meta.for_step}")

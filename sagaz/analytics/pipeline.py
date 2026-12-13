@@ -104,6 +104,7 @@ class SagaAnalyticsPipeline(_SilverLoaderMixin, _ChoreographyLoaderMixin):
         try:
             self._conn.close()
         except Exception:
+            # Closing is best effort: a connection already closed is fine.
             pass
 
     # ------------------------------------------------------------------

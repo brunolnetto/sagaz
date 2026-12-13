@@ -11,7 +11,7 @@ import asyncio
 import logging
 from datetime import datetime
 
-from sagaz.core.exceptions import SagaFailedError, SagaStepError
+from sagaz.core.exceptions import SagaFailedError
 from sagaz.examples.software_technology.ai.training.feature_store_saga import FeatureStoreSaga
 
 logging.basicConfig(

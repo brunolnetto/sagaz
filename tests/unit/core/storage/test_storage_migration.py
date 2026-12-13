@@ -28,11 +28,8 @@ def _async_records(records):
 
 def _mock_manager(saga_total: int = 5, event_count: int = 3) -> MagicMock:
     """Return a StorageManager mock with deterministic export streams."""
-    stats = MagicMock()
-    stats.total_records = saga_total
-
     saga = MagicMock()
-    saga.get_statistics = AsyncMock(return_value=stats)
+    saga.count = AsyncMock(return_value=saga_total)
     saga.export_all = MagicMock(
         return_value=_async_records(
             [
@@ -475,7 +472,7 @@ class TestVerifyWithoutExportAll:
         del manager.saga.export_all
         del manager.outbox.export_all
         if broken:
-            manager.saga.get_statistics = AsyncMock(side_effect=RuntimeError("down"))
+            manager.saga.count = AsyncMock(side_effect=RuntimeError("down"))
             manager.outbox.count = AsyncMock(side_effect=RuntimeError("down"))
         return manager
 
@@ -500,6 +497,34 @@ class TestVerifyWithoutExportAll:
 
         assert vr.source_sagas == vr.dest_sagas == -1
         assert vr.source_events == vr.dest_events == -1
+
+
+@pytest.mark.asyncio
+async def test_a_real_saga_storage_without_export_is_counted():
+    """A store that keeps SagaStorage's default export_all is counted, not reported as -1.
+
+    verify() used to call get_statistics(), which SagaStorage does not define, and
+    every store has an export_all attribute (the default raises), so such a store
+    ended in the checksum path, failed and was reported as -1.
+    """
+    from sagaz.core.storage.backends.memory.saga import InMemorySagaStorage
+    from sagaz.core.storage.interfaces.saga import SagaStorage
+    from sagaz.core.types import SagaStatus
+
+    class CountOnlyStorage(InMemorySagaStorage):
+        export_all = SagaStorage.export_all
+
+    store = CountOnlyStorage()
+    for index in range(3):
+        await store.save_saga_state(f"saga-{index}", "order", SagaStatus.COMPLETED, [], {})
+    source, dest = _mock_manager(3, 0), _mock_manager(3, 0)
+    source.saga = store
+    del dest.saga.export_all
+
+    vr = await SagaStorageMigrator(source, dest).verify()
+
+    assert (vr.source_sagas, vr.dest_sagas) == (3, 3)
+    assert vr.source_saga_checksum == ""
 
 
 @pytest.mark.asyncio

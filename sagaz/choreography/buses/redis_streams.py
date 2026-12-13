@@ -43,6 +43,7 @@ from datetime import UTC
 from typing import TYPE_CHECKING, Any
 
 from sagaz.choreography.events import AbstractEventBus, Event, HandlerT
+from sagaz.core import _checks
 from sagaz.core.exceptions import MissingDependencyError
 
 # mypy reads the imports alone: no ignore is needed with or without the dependency.
@@ -112,6 +113,12 @@ class RedisStreamsBusConfig:
     max_stream_length: int = 50_000
     read_count: int = 100
     serializer: Any = None
+
+    def __post_init__(self) -> None:
+        # 0 ms blocks until a message arrives, as XREADGROUP BLOCK 0 does (#731).
+        _checks.number("block_timeout_ms", self.block_timeout_ms, inclusive=True, integer=True)
+        _checks.number("max_stream_length", self.max_stream_length, integer=True)
+        _checks.number("read_count", self.read_count, integer=True)
 
     @classmethod
     def from_env(cls) -> RedisStreamsBusConfig:

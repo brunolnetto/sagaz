@@ -97,7 +97,7 @@ variable "worker_command" {
 }
 
 variable "worker_env" {
-  description = "Extra plain environment variables for the worker (e.g. BATCH_SIZE, POLL_INTERVAL, MAX_RETRIES, WORKER_ID, LOG_LEVEL)."
+  description = "Extra plain environment variables for the worker (e.g. OUTBOX_BATCH_SIZE, OUTBOX_POLL_INTERVAL, OUTBOX_MAX_RETRIES, WORKER_ID, LOG_LEVEL)."
   type        = map(string)
   default     = {}
 }

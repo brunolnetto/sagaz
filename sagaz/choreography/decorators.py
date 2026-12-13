@@ -9,6 +9,9 @@ import inspect
 from collections.abc import Callable, Iterable
 from typing import Any
 
+from sagaz.core import _checks
+from sagaz.core.exceptions import SagaDefinitionError
+
 _HANDLER_ATTR = "_choreography_event_type"
 _POLICY_ATTR = "_choreography_retry_policy"
 _EMITS_ATTR = "_choreography_emits"
@@ -16,6 +19,39 @@ _PIVOT_ATTR = "_choreography_pivot"
 
 #: A handler's ``(max_retries, timeout_seconds)``; ``None`` takes the engine's default.
 RetryPolicy = tuple[int | None, float | None]
+
+
+def declaration(
+    event_type: object,
+    *,
+    max_retries: object,
+    timeout_seconds: object,
+    emits: object = None,
+    **functions: object,
+) -> frozenset[str] | None:
+    """Check a handler's declaration; *emits* as a set (``None`` when not declared).
+
+    Raises ``SagaDefinitionError`` where the participant is written (#731): an empty
+    event type, a single string as *emits* (it would be read as its characters), a
+    negative *max_retries*, a *timeout_seconds* that is not positive, or *functions*
+    (``handler=``, ``compensation=``) that are not callable (a compensation may be
+    ``None``).
+    """
+    error = SagaDefinitionError
+    _checks.text("event_type", event_type, error=error)
+    where = f"handler of {event_type!r}:"
+    for role, fn in functions.items():
+        _checks.function(f"{where} {role}", fn, optional=role == "compensation", error=error)
+    _checks.number(
+        f"{where} max_retries",
+        max_retries,
+        inclusive=True,
+        integer=True,
+        optional=True,
+        error=error,
+    )
+    _checks.number(f"{where} timeout_seconds", timeout_seconds, optional=True, error=error)
+    return None if emits is None else frozenset(_checks.texts(f"{where} emits", emits, error=error))
 
 
 def on_event(
@@ -59,6 +95,10 @@ def on_event(
                 ...
     """
 
+    declared = declaration(
+        event_type, max_retries=max_retries, timeout_seconds=timeout_seconds, emits=emits
+    )
+
     def decorator(fn: Callable) -> Callable:
         setattr(fn, _HANDLER_ATTR, event_type)
 
@@ -68,8 +108,8 @@ def on_event(
 
         setattr(wrapper, _HANDLER_ATTR, event_type)
         setattr(wrapper, _POLICY_ATTR, (max_retries, timeout_seconds))
-        if emits is not None:
-            setattr(wrapper, _EMITS_ATTR, frozenset(emits))
+        if declared is not None:
+            setattr(wrapper, _EMITS_ATTR, declared)
         setattr(wrapper, _PIVOT_ATTR, pivot)
         return wrapper
 
@@ -126,6 +166,8 @@ def compensate(
             @compensate("inventory.reserved")
             async def refund(self, event: Event) -> None: ...
     """
+
+    declaration(event_type, max_retries=max_retries, timeout_seconds=timeout_seconds)
 
     def decorator(fn: Callable) -> Callable:
         setattr(fn, _COMPENSATES_ATTR, event_type)

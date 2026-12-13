@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from sagaz.choreography._attempts import DEFAULT_RETRY_BACKOFF_BASE, attempt
-from sagaz.choreography._begin import claim_correlation_id, set_deadline
+from sagaz.choreography._begin import claim_correlation_id, first_event, set_deadline
 from sagaz.choreography._compensation import compensate_all
 from sagaz.choreography._identity import finish, identify, was_compensated
 from sagaz.choreography._observe import Listeners, span, with_trace_context
@@ -26,6 +26,7 @@ from sagaz.choreography._tenancy import Tenancy
 from sagaz.choreography.decorators import (
     RetryPolicy,
     call_maybe_async,
+    declaration,
     get_compensated_event_type,
     get_emits,
     get_event_type,
@@ -35,7 +36,6 @@ from sagaz.choreography.decorators import (
 from sagaz.choreography.events import Event
 from sagaz.choreography.state import InMemoryParticipantState, ParticipantState
 from sagaz.core.exceptions import SagaDefinitionError
-from sagaz.core.storage._reserved import RESERVED_SAGA_PREFIX
 
 if TYPE_CHECKING:
     from sagaz.core.tenant import TenantContext
@@ -75,7 +75,7 @@ class ChoreographedSaga:
         self, saga_id: str | None = None, name: str | None = None, formerly: Iterable[str] = ()
     ) -> None:
         self.saga_id: str = saga_id or str(uuid4())
-        self.name, self.formerly = identify(name or type(self).__name__, formerly)
+        self.name, self.formerly = identify(type(self).__name__ if name is None else name, formerly)
         self._events_handled: list[Event] = []
         self._handlers: dict[str, Any] = {}  # event_type → bound method
         self._compensators: dict[str, Any] = {}  # event_type → bound undo method
@@ -161,13 +161,22 @@ class ChoreographedSaga:
             msg = f"{self.name} is registered with an engine: add handlers before registering"
             raise SagaDefinitionError(msg)
 
+        declared = declaration(
+            event_type,
+            max_retries=max_retries,
+            timeout_seconds=timeout_seconds,
+            emits=emits,
+            handler=handler,
+            compensation=compensation,
+        )
+
         async def run(event: Event) -> object:
             return await call_maybe_async(handler, event, self)
 
         self._add_handler(event_type, run, getattr(handler, "__name__", repr(handler)))
         self._policies[event_type] = (max_retries, timeout_seconds)
-        if emits is not None:
-            self._emits[event_type] = frozenset(emits)
+        if declared is not None:
+            self._emits[event_type] = declared
         if pivot:
             self._pivots.add(event_type)
         if compensation is not None:
@@ -318,7 +327,6 @@ class ChoreographedSaga:
         """
         from sagaz.core.tenant import (
             TenantContext,
-            current_tenant_id,
             tenant_argument,
             tenant_scope,
         )
@@ -327,14 +335,7 @@ class ChoreographedSaga:
         if self._publish is None:
             msg = f"{self.name} is not registered with a ChoreographyEngine"
             raise RuntimeError(msg)
-        event = Event(
-            event_type,
-            dict(data or {}),
-            saga_id=correlation_id or str(uuid4()),
-            tenant_id=(given.tenant_id if isinstance(given, TenantContext) else given)
-            or current_tenant_id(),
-            source=self.name,
-        )
+        event = first_event(self.name, event_type, data, correlation_id, given, deadline)
         # A refused tenant, or one over its quota, raises before the id is claimed (#564).
         tenant = self._tenancy.resolve(
             given if isinstance(given, TenantContext) else event.tenant_id

@@ -47,7 +47,7 @@ class OrderSaga(Saga):
 | `failure_grace_period` | `float` | `2.0` | Seconds `FAIL_FAST_WITH_GRACE` gives the steps still running to finish |
 | `extra_listeners` | `list` | `[]` | Listeners added to the logging, metrics, tracing and outbox ones (a saga class's `listeners` attribute replaces them all instead; `saga.add_listener()` adds to one saga) |
 | `listener_timeout` | `float \| None` | `5.0` | Seconds an async listener call may take before it is cancelled, logged and skipped; `None` waits as long as it takes |
-| `tolerate_persistence_errors` | `bool` | `False` | `False`: a failure to save the saga state raises `SagaPersistenceError` (the saga stops and compensates what ran). `True`: log it and go on |
+| `tolerate_persistence_errors` | `bool` | `False` | `False`: a failure to save the saga state, or to record a transition on the unified saga log, raises `SagaPersistenceError` (the saga stops and compensates what ran). `True`: log it and go on |
 
 ---
 
@@ -196,9 +196,20 @@ configure(config)
 |----------|---------|-------------|
 | `SAGAZ_STORAGE_URL` | `postgresql://localhost/db` | Storage connection string |
 | `SAGAZ_BROKER_URL` | `kafka://localhost:9092` | Broker connection string |
-| `SAGAZ_METRICS` | `true` / `false` | Enable metrics |
-| `SAGAZ_TRACING` | `true` / `false` | Enable tracing |
-| `SAGAZ_LOGGING` | `true` / `false` | Enable logging |
+| `SAGAZ_METRICS` (or `SAGAZ_METRICS_ENABLED`) | `true` / `false` | Enable metrics |
+| `SAGAZ_TRACING` (or `SAGAZ_TRACING_ENABLED`) | `true` / `false` | Enable tracing |
+| `SAGAZ_LOGGING` (or `SAGAZ_LOGGING_ENABLED`) | `true` / `false` | Enable logging |
+| `SAGAZ_STORAGE_TYPE` | `postgresql` / `redis` / `memory` | Storage, when no URL is set |
+| `SAGAZ_BROKER_TYPE` | `kafka` / `rabbitmq` / `redis` / `memory` | Broker, when no URL is set |
+| `SAGAZ_DEFAULT_TIMEOUT` | `60` | Default step timeout (seconds, > 0) |
+| `SAGAZ_DEFAULT_MAX_RETRIES` | `3` | Default retry count (integer, >= 0) |
+| `SAGAZ_FAILURE_STRATEGY` | `FAIL_FAST_WITH_GRACE` | `WAIT_ALL`, `FAIL_FAST` or `FAIL_FAST_WITH_GRACE` |
+| `SAGAZ_FAILURE_GRACE_PERIOD` | `2` | Grace period of `FAIL_FAST_WITH_GRACE` (seconds, >= 0) |
+| `SAGAZ_LISTENER_TIMEOUT` | `5` | Seconds an async listener call may take (> 0) |
+
+Booleans are `true`/`false`, `1`/`0`, `yes`/`no` or `on`/`off`. A value that cannot be
+read, such as `SAGAZ_METRICS=maybe` or `SAGAZ_DEFAULT_TIMEOUT=abc`, raises `ValueError`
+naming the variable instead of falling back to the default (#730).
 
 ### URL Schemes
 

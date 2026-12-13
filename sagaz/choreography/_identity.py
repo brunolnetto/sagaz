@@ -21,6 +21,7 @@ from uuid import uuid4
 
 from sagaz.choreography.events import PARTICIPANT, AbstractEventBus, Event
 from sagaz.choreography.state import ParticipantState
+from sagaz.core import _checks
 from sagaz.core.exceptions import SagaDefinitionError
 from sagaz.core.storage._reserved import RESERVED_SAGA_PREFIX
 
@@ -37,7 +38,8 @@ class Named(Protocol):
 
 def identify(name: str, formerly: Iterable[str] = ()) -> tuple[str, tuple[str, ...]]:
     """*name* and the names the participant had before, checked."""
-    former = tuple(dict.fromkeys(formerly))
+    _checks.text("name", name, error=SagaDefinitionError)
+    former = tuple(dict.fromkeys(_checks.texts("formerly", formerly, error=SagaDefinitionError)))
     for each in (name, *former):
         if each.startswith(RESERVED_SAGA_PREFIX):
             msg = f"participant names starting with {RESERVED_SAGA_PREFIX!r} are reserved"

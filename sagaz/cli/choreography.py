@@ -90,7 +90,7 @@ def choreography_cli() -> None:
 @click.option("--events", "show_events", is_flag=True, help="List every event seen.")
 @click.option(
     "--stall-after",
-    type=float,
+    type=click.FloatRange(min=0),
     metavar="SECONDS",
     help="Report an executing transaction with no event for this long as stalled.",
 )

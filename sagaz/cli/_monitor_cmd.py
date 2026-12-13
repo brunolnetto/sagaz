@@ -82,7 +82,56 @@ def _url_host(host: str) -> str:
     "--unsafe-expose",
     is_flag=True,
     help=(
-        "Required when binding to a non-loopback address. Read endpoints remain unauthenticated."
+        "Required when binding to a non-loopback address. It is an acknowledgement, "
+        "not access control: configure --read-token as well."
+    ),
+)
+@click.option(
+    "--read-token",
+    envvar="SAGAZ_VISUALIZATION_READ_TOKEN",
+    default=None,
+    metavar="TOKEN",
+    help=(
+        "Require this token to read the dashboard, REST and SSE (web: sign in at /login "
+        "or send 'Authorization: Bearer TOKEN'; gradio: the login password). Required "
+        "beyond loopback. Prefer the env var: SAGAZ_VISUALIZATION_READ_TOKEN."
+    ),
+)
+@click.option(
+    "--session-secret",
+    envvar="SAGAZ_VISUALIZATION_SESSION_SECRET",
+    default=None,
+    metavar="SECRET",
+    help=(
+        "Key that signs web session cookies (default: random per process, so a restart "
+        "signs everyone out). Rotating it, or the read token, ends every session. "
+        "Env: SAGAZ_VISUALIZATION_SESSION_SECRET."
+    ),
+)
+@click.option(
+    "--session-ttl",
+    envvar="SAGAZ_VISUALIZATION_SESSION_TTL",
+    type=click.IntRange(min=60),
+    default=12 * 60 * 60,
+    show_default=True,
+    metavar="SECONDS",
+    help="Lifetime of a web session cookie. Env: SAGAZ_VISUALIZATION_SESSION_TTL.",
+)
+@click.option(
+    "--secure-cookie",
+    is_flag=True,
+    envvar="SAGAZ_VISUALIZATION_SECURE_COOKIE",
+    help=(
+        "Always mark the session cookie Secure (it is already when the request came over "
+        "HTTPS). Use behind a TLS-terminating proxy. Env: SAGAZ_VISUALIZATION_SECURE_COOKIE."
+    ),
+)
+@click.option(
+    "--insecure-no-read-auth",
+    is_flag=True,
+    help=(
+        "INSECURE: serve read endpoints without authentication on a non-loopback bind. "
+        "Only for a network that is already access-controlled (e.g. an authenticating proxy)."
     ),
 )
 def monitor_cmd(
@@ -94,6 +143,11 @@ def monitor_cmd(
     unsafe_expose: bool,
     storage_url: str | None = None,
     saga_log: str | None = None,
+    read_token: str | None = None,
+    session_secret: str | None = None,
+    session_ttl: int = 12 * 60 * 60,
+    secure_cookie: bool = False,
+    insecure_no_read_auth: bool = False,
 ) -> None:
     """Start the Saga visualization dashboard, the asset monitor, or open Grafana."""
     import os
@@ -105,25 +159,45 @@ def monitor_cmd(
         _maybe_open_browser(grafana_url, no_browser, announce=False)
         return
     if ui == "gradio":
-        _gradio_monitor(host, port, unsafe_expose, no_browser, saga_log, storage_url)
+        _gradio_monitor(
+            host,
+            port,
+            unsafe_expose,
+            no_browser,
+            saga_log,
+            storage_url,
+            read_token=read_token,
+            insecure_no_read_auth=insecure_no_read_auth,
+        )
         return
 
     _require_safe_bind(host, unsafe_expose)
+    _require_read_auth(host, read_token, insecure_no_read_auth)
 
     # Import here so the core CLI remains usable without visualization extras.
-    from sagaz.visualization.server import run_server
+    from sagaz.visualization.server import ReadAuth, run_server
 
     configured_token = os.environ.get("SAGAZ_VISUALIZATION_TOKEN")
     token = configured_token or secrets.token_urlsafe(32)
     dashboard_url = f"http://{_browser_host(host)}:{port}/"
 
-    if not _is_loopback(host):
+    read_auth = None
+    if read_token:
+        read_auth = ReadAuth(
+            read_token,
+            session_secret=session_secret,
+            session_ttl=session_ttl,
+            secure_cookie=secure_cookie,
+        )
+    elif not _is_loopback(host):
         click.echo(
-            "WARNING: Read endpoints (dashboard, SSE stream, REST) are unauthenticated. "
-            "Do not expose this server to untrusted networks without additional controls."
+            "WARNING: --insecure-no-read-auth: read endpoints (dashboard, SSE stream, REST) "
+            "are unauthenticated. Anyone who can reach this address can read saga runs."
         )
 
     click.echo(f"Sagaz visualization dashboard: {dashboard_url}")
+    if read_auth is not None:
+        click.echo("Read authentication is on: sign in with the read token at /login.")
 
     if configured_token:
         click.echo(
@@ -134,15 +208,33 @@ def monitor_cmd(
         _echo_worker_setup(host, port, advertise_host, token)
 
     _maybe_open_browser(dashboard_url, no_browser)
-    run_server(host=host, port=port, event_token=token, analytics_storage_url=storage_url)
+    run_server(
+        host=host,
+        port=port,
+        event_token=token,
+        analytics_storage_url=storage_url,
+        read_auth=read_auth,
+        allow_unauthenticated_reads=insecure_no_read_auth,
+    )
 
 
 def _require_safe_bind(host: str, unsafe_expose: bool) -> None:
     if not _is_loopback(host) and not unsafe_expose:
         msg = (
-            f"Binding to {host!r} exposes the dashboard beyond loopback. "
-            "Read endpoints (dashboard, SSE stream, REST) are unauthenticated. "
-            "Pass --unsafe-expose to acknowledge this limitation."
+            f"Binding to {host!r} exposes the monitor beyond loopback. "
+            "Pass --unsafe-expose to acknowledge it, and protect reads with --read-token "
+            "(SAGAZ_VISUALIZATION_READ_TOKEN)."
+        )
+        raise click.UsageError(msg)
+
+
+def _require_read_auth(host: str, read_token: str | None, insecure_no_read_auth: bool) -> None:
+    """Beyond loopback, reads need a token unless the operator opts out explicitly."""
+    if not _is_loopback(host) and not read_token and not insecure_no_read_auth:
+        msg = (
+            f"Refusing to serve unauthenticated read endpoints on {host!r}. "
+            "Set SAGAZ_VISUALIZATION_READ_TOKEN (or --read-token), or pass "
+            "--insecure-no-read-auth to accept open read access (insecure)."
         )
         raise click.UsageError(msg)
 
@@ -188,12 +280,16 @@ def _gradio_monitor(
     no_browser: bool,
     saga_log: str | None,
     storage_url: str | None,
+    *,
+    read_token: str | None = None,
+    insecure_no_read_auth: bool = False,
 ) -> None:
     """Serve the Gradio asset monitor (ADR-039) over a saga log or a saga storage."""
     if not saga_log and not storage_url:
         msg = "the gradio monitor reads --saga-log-url URL (or --storage-url URL)"
         raise click.UsageError(msg)
     _require_safe_bind(host, unsafe_expose)
+    _require_read_auth(host, read_token, insecure_no_read_auth)
     import importlib.util
 
     if importlib.util.find_spec("gradio") is None:
@@ -203,4 +299,15 @@ def _gradio_monitor(
 
     source = {"saga_log": saga_log} if saga_log else {"storage": storage_url}
     click.echo(f"Sagaz asset monitor: http://{_browser_host(host)}:{port}/")
-    launch(**source, host=host, port=port, open_browser=not no_browser)
+    if read_token:
+        click.echo("Read authentication is on: sign in with any username and the read token.")
+    elif not _is_loopback(host):
+        click.echo("WARNING: --insecure-no-read-auth: the asset monitor is unauthenticated.")
+    launch(
+        **source,
+        host=host,
+        port=port,
+        open_browser=not no_browser,
+        read_token=read_token or None,
+        allow_unauthenticated=insecure_no_read_auth,
+    )

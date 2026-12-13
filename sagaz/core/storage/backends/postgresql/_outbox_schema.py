@@ -87,4 +87,25 @@ ALTER TABLE saga_outbox_archive ADD COLUMN IF NOT EXISTS routing_key VARCHAR(255
 ALTER TABLE saga_outbox_archive ADD COLUMN IF NOT EXISTS partition_key VARCHAR(255);
 """
 
-OUTBOX_SCHEMA = _BASE_SCHEMA + OUTBOX_TENANCY_SCHEMA
+#: An event is processed once per tenant and consumer (#686). The inbox key was the
+#: event id alone: a second consumer of an event, or another tenant's event with the
+#: same id (hidden by RLS), was taken for a duplicate and skipped. Runs after the
+#: tenancy DDL, which adds ``tenant_id``.
+INBOX_KEY_SCHEMA = """
+DO $$
+DECLARE
+    pk record;
+BEGIN
+    SELECT conname, array_length(conkey, 1) AS width INTO pk
+    FROM pg_constraint
+    WHERE conrelid = 'consumer_inbox'::regclass AND contype = 'p';
+    IF pk.width IS DISTINCT FROM 3 THEN
+        IF pk.conname IS NOT NULL THEN
+            EXECUTE format('ALTER TABLE consumer_inbox DROP CONSTRAINT %I', pk.conname);
+        END IF;
+        ALTER TABLE consumer_inbox ADD PRIMARY KEY (tenant_id, consumer_name, event_id);
+    END IF;
+END $$;
+"""
+
+OUTBOX_SCHEMA = _BASE_SCHEMA + OUTBOX_TENANCY_SCHEMA + INBOX_KEY_SCHEMA

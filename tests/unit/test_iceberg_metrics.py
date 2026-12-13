@@ -81,6 +81,39 @@ def tier(catalog, rows: list[dict]) -> None:
     table.append(pa.Table.from_pylist(rows, schema=_arrow_schema()))
 
 
+def retier(catalog, rows: list[dict]) -> None:
+    """A tiering round redone after an outage: delete *rows* by key, write them again.
+
+    Fluss writes the deletes as an equality delete file, which pyiceberg refuses to read.
+    """
+    from pathlib import Path
+
+    import pyarrow.parquet as pq
+    from pyiceberg.manifest import DataFile, DataFileContent, FileFormat
+    from pyiceberg.typedef import Record
+
+    from sagaz.integrations.fluss import PRIMARY_KEY
+
+    table = catalog.load_table("sagaz.saga_log_event")
+    path = Path(table.location().removeprefix("file://")) / "data" / f"eq-{uuid4().hex}.parquet"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    keys = pa.Table.from_pylist(rows, schema=_arrow_schema()).select(list(PRIMARY_KEY))
+    pq.write_table(keys, path)
+    deletes = DataFile.from_args(
+        content=DataFileContent.EQUALITY_DELETES,
+        file_path=f"file://{path}",
+        file_format=FileFormat.PARQUET,
+        partition=Record(),
+        record_count=len(rows),
+        file_size_in_bytes=path.stat().st_size,
+        equality_ids=[table.schema().find_field(name).field_id for name in PRIMARY_KEY],
+    )
+    deletes.spec_id = table.spec().spec_id
+    with table.transaction() as tx, tx.update_snapshot().fast_append() as append:
+        append.append_data_file(deletes)
+    table.append(pa.Table.from_pylist(rows, schema=_arrow_schema()))
+
+
 def _without_timings(rows: list[dict]) -> list[dict]:
     return [{k: v for k, v in r.items() if "duration" not in k} for r in rows]
 
@@ -108,6 +141,38 @@ class TestFlowSummary:
             pa.Table.from_pylist(old, schema=_arrow_schema())
         )
         assert len(IcebergLogSource(catalog, days=30).read()) == len(old)
+
+    async def test_a_table_with_equality_deletes(self, log, catalog):
+        """A redone tiering round leaves equality deletes; each row is read once (#614)."""
+        rows = await exported(log)
+        tier(catalog, rows)
+        retier(catalog, rows[:5])
+        table = catalog.load_table("sagaz.saga_log_event")
+        with pytest.raises(ValueError, match="equality deletes"):
+            table.scan().to_arrow()  # what pyiceberg does by itself
+
+        source = IcebergLogSource(catalog)
+        assert source.read().num_rows == len(rows)
+        assert _without_timings(flow_summary(source.read())) == _without_timings(
+            flow_summary(pa.Table.from_pylist(rows, schema=_arrow_schema()))
+        )
+
+    async def test_equality_deletes_and_days(self, log, catalog):
+        rows = await exported(log)
+        tier(catalog, rows)
+        retier(catalog, rows[:3])
+        old = {**rows[0], "transaction_id": "old", "dt": "2001-01-01"}
+        catalog.load_table("sagaz.saga_log_event").append(
+            pa.Table.from_pylist([old], schema=_arrow_schema())
+        )
+        assert IcebergLogSource(catalog).read().num_rows == len(rows) + 1
+        assert IcebergLogSource(catalog, days=1).read().num_rows == len(rows)
+
+    def test_the_primary_key_matches_the_fluss_table(self):
+        from sagaz.integrations import iceberg_metrics
+        from sagaz.integrations.fluss import PRIMARY_KEY
+
+        assert iceberg_metrics._PRIMARY_KEY == PRIMARY_KEY
 
     def test_a_catalog_from_properties(self, tmp_path, catalog):
         tier(catalog, [])

@@ -14,6 +14,8 @@ import logging
 from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
+from sagaz.core import _checks
+
 if TYPE_CHECKING:
     from sagaz.core.listeners._base import SagaListener
 
@@ -39,7 +41,7 @@ class Listeners:
         timeout: float | None = DEFAULT_LISTENER_TIMEOUT,
     ) -> None:
         self.items: list[SagaListener] = list(items)
-        self.timeout = timeout
+        self.timeout = _checks.number("listener_timeout", timeout, optional=True)
 
     def __bool__(self) -> bool:
         return bool(self.items)

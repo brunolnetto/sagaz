@@ -7,7 +7,7 @@ import copy
 from collections.abc import Collection
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from sagaz.core.storage._tenancy import scoped_tenant, write_tenant
 from sagaz.core.storage.saga_log._base import SagaLogStore

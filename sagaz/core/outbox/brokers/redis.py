@@ -20,6 +20,7 @@ import os
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from sagaz.core import _checks
 from sagaz.core.exceptions import MissingDependencyError
 from sagaz.core.outbox.brokers.base import (
     BaseBroker,
@@ -73,6 +74,15 @@ class RedisBrokerConfig(BrokerConfig):
     # SSL/TLS options
     ssl: bool = False
     ssl_cert_reqs: str = "required"  # "required", "optional", "none"
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        _checks.text("RedisBrokerConfig.url", self.url)
+        _checks.number("RedisBrokerConfig.max_stream_length", self.max_stream_length, integer=True)
+        _checks.number("RedisBrokerConfig.block_timeout_ms", self.block_timeout_ms, integer=True)
+        _checks.one_of(
+            "RedisBrokerConfig.ssl_cert_reqs", self.ssl_cert_reqs, ("required", "optional", "none")
+        )
 
     @classmethod
     def from_env(cls) -> "RedisBrokerConfig":

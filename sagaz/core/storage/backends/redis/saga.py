@@ -14,6 +14,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from sagaz.core.exceptions import MissingDependencyError
+from sagaz.core.storage import _checks as checks
 from sagaz.core.storage._tenancy import TENANT_FIELD, write_tenant
 from sagaz.core.storage._tenant_records import record_tenant_scope
 from sagaz.core.storage.backends.redis._saga_maintenance import _RedisSagaMaintenanceMixin
@@ -90,9 +91,9 @@ class RedisSagaStorage(_RedisSagaQueryMixin, _RedisSagaMaintenanceMixin, SagaSto
             msg = "redis"
             raise MissingDependencyError(msg, "Redis storage backend")
 
-        self.redis_url = redis_url
+        self.redis_url = checks.url("RedisSagaStorage redis_url", redis_url, checks.REDIS_SCHEMES)
         self.key_prefix = key_prefix
-        self.default_ttl = default_ttl
+        self.default_ttl = checks.ttl("RedisSagaStorage default_ttl", default_ttl)
         self.redis_kwargs = redis_kwargs
         self._redis: Any = None
         self._lock = asyncio.Lock()
@@ -262,6 +263,7 @@ class RedisSagaStorage(_RedisSagaQueryMixin, _RedisSagaMaintenanceMixin, SagaSto
         offset: int = 0,
     ) -> list[dict[str, Any]]:
         """List sagas with filtering"""
+        checks.page(limit, offset)
         if is_system_scope():
             per_tenant = await self._for_each_tenant(
                 self.list_sagas, status, saga_name, limit=offset + limit
@@ -272,12 +274,7 @@ class RedisSagaStorage(_RedisSagaQueryMixin, _RedisSagaMaintenanceMixin, SagaSto
 
         redis_client = await self._get_redis()
         saga_ids = await self._get_filtered_saga_ids(redis_client, status, saga_name)
-
-        # Apply pagination
-        saga_id_list = list(saga_ids)[offset : offset + limit]
-
-        # Load and build summaries
-        results = await self._build_saga_summaries(saga_id_list)
+        results = await self._build_saga_summaries(list(saga_ids)[offset : offset + limit])
 
         # Sort by created_at (newest first)
         results.sort(key=lambda x: x["created_at"], reverse=True)

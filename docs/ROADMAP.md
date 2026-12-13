@@ -13,7 +13,7 @@ summarizes it.
 **"The open-source distributed transaction platform that just works."**
 
 Sagaz competes with AWS Step Functions, Temporal, and Azure Durable Functions by offering:
-- ✅ **Exactly-once guarantees** (they don't have this)
+- ✅ **Transactional consistency**: state, events and consumer deduplication commit in one database transaction ([execution guarantees](reference/execution-guarantees.md))
 - ✅ **Transactional outbox pattern** (they don't have this)
 - ✅ **True code-first Python** (not JSON/YAML)
 - ✅ **No vendor lock-in**

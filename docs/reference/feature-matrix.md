@@ -3,7 +3,8 @@
 Which capability each saga mode has: orchestrated (a coordinator runs the steps) or
 choreographed (participants react to events). Each cell is backed by a test
 (`scripts/check_feature_matrix.py` fails if a cited test disappears). Gaps link to their
-issue.
+issue. What each configuration guarantees once it runs (atomicity, delivery,
+deduplication, recovery, tenant isolation) is in [Execution guarantees](execution-guarantees.md).
 
 > **Audited**: 2026-11-27 | **Version**: v2.6.0 | **Revision**: `6b16e4c495e77ed0fedd0477bc4d6c0511ff98e5`
 
@@ -54,8 +55,10 @@ Legend: ✅ supported · ⚠️ partial · ❌ missing · — does not apply to 
 |---|---|---|
 | Event sourcing | ⚠️ a saga that stops after a pivot is recorded as rolled back or failed ([#673]) `tests/unit/core/test_event_sourcing.py::TestEventSourcedSaga::test_completed_run` | — its history is the tracker or the log |
 | Unified saga log | ✅ `tests/unit/core/test_unified_orchestration.py::TestDeclarative::test_completed` | ✅ `tests/unit/test_choreography_unified.py::TestFlows::test_a_completed_order` |
+| A failed log write stops the saga | ✅ compensates what ran `tests/unit/core/test_unified_log_required_writes.py::TestDeclarativeUnified::test_a_failed_step_record_stops_and_compensates` | ✅ the handler fails `tests/unit/test_choreography_unified.py::TestAtomicity::test_a_failed_write_records_neither_state_nor_event` |
 | Log export (Fluss, Iceberg, CDC) | ✅ `tests/unit/test_fluss_export.py::TestExport::test_every_event_once` | ✅ `tests/unit/analytics/test_unified_analytics.py::TestUnifiedSource::test_one_summary_for_both_coordination_styles` |
-| Transactional outbox | ⚠️ listener, not atomic with the state `tests/unit/core/test_saga_durability.py::TestOutboxStorageIsInitialized::test_the_listener_initializes_its_storage_once` | ✅ atomic on the log `tests/unit/test_choreography_unified.py::TestAtomicity::test_a_failed_write_records_neither_state_nor_event` |
+| Transactional outbox | ✅ unified layout: the events a `Publication` selects, atomic on the log `tests/unit/core/test_orchestration_publication.py::TestAtomicity::test_a_failed_write_commits_neither_the_transition_nor_its_message`; classic: the listener, not atomic | ✅ atomic on the log `tests/unit/test_choreography_unified.py::TestAtomicity::test_a_failed_write_records_neither_state_nor_event` |
+| Consumer inbox | ✅ the claim commits with the handler's writes `tests/unit/core/outbox/test_consumer_inbox_transactions.py::TestProcessInTransaction::test_a_failed_handler_leaves_no_claim_and_runs_again` | ✅ same `ConsumerInbox` (consumer side, either mode) `tests/unit/core/outbox/test_consumer_inbox_transactions.py::TestProcessInTransaction::test_a_committed_event_is_a_duplicate` |
 | Schema registry | ✅ outbox brokers `tests/unit/test_schema_registry.py::TestOutbox::test_a_broker_publishes_registry_encoded_envelopes` | ✅ Kafka, RabbitMQ and Redis Streams buses `tests/unit/test_bus_serializers.py::TestRedisStreams::test_with_a_serializer_one_field_holds_the_envelope` |
 | Tenancy: scope | ✅ `tests/unit/core/tenant/test_tenant_execution.py::TestSagaRunAsTenant::test_steps_run_in_the_tenant_scope_and_context_names_it` | ✅ checked against the registry `tests/unit/test_choreography_tenancy.py::TestDeliveries::test_an_unknown_tenant_is_refused_and_compensated` |
 | Tenancy: quotas, registry | ✅ `tests/unit/core/tenant/test_tenant_execution.py::TestQuotasDuringExecution::test_concurrent_sagas_beyond_the_quota_are_refused` | ✅ a delivery waits for a slot `tests/unit/test_choreography_tenancy.py::TestDeliveries::test_a_delivery_over_the_quota_waits_for_a_slot` |
@@ -66,7 +69,7 @@ Legend: ✅ supported · ⚠️ partial · ❌ missing · — does not apply to 
 | Analytics pipeline | ⚠️ the reports do not count `partially_committed` nor `forward_recovery` ([#673]) `tests/unit/analytics/test_storage_pipeline.py` | ⚠️ the same ([#673]) `tests/unit/analytics/test_choreography_analytics.py::TestPipeline::test_summary_per_flow` |
 | Mermaid diagram | ✅ `tests/unit/core/test_mermaid.py` | ✅ from declared `emits=` `tests/unit/test_choreography_diagram.py::TestTheGraph::test_events_flow_through_the_participants_that_handle_and_emit_them` |
 | Gradio monitor | ✅ `tests/unit/visualization/test_gradio_monitor.py` | ✅ causation graph `tests/unit/visualization/test_gradio_monitor.py` |
-| `sagaz saga show` | ✅ `tests/unit/test_small_dx_fixes.py::test_saga_show` | ⚠️ tracker records only |
+| `sagaz saga show` | ✅ `tests/unit/test_small_dx_fixes.py::test_saga_show` | ⚠️ tracker records only `tests/unit/cli/test_cli_choreography.py::test_saga_show_reads_a_tracker_record` |
 | `sagaz event-log` | ✅ `tests/unit/cli/test_cli_event_log.py::test_timeline` | ✅ `tests/unit/test_choreography_unified.py::test_event_log_reads_a_choreographed_transaction`; also `sagaz choreography status` |
 | Triggers and web framework helpers | ✅ `tests/unit/core/triggers/test_triggers.py` | — `@on_event` and `begin()` are its triggers |
 | Storage for its state | memory, SQLite, PostgreSQL, Redis `tests/unit/core/test_saga_durability.py` | memory, SQLite, PostgreSQL, unified log `tests/unit/test_choreography_state.py::TestFactory::test_urls` |

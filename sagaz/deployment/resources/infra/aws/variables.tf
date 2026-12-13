@@ -113,21 +113,21 @@ variable "worker_environment" {
 }
 
 variable "batch_size" {
-  description = "Outbox events fetched per batch (BATCH_SIZE)."
+  description = "Outbox events fetched per batch (OUTBOX_BATCH_SIZE)."
   type        = number
   default     = 100
 }
 
 variable "poll_interval" {
-  description = "Seconds between outbox polls (POLL_INTERVAL)."
+  description = "Seconds between outbox polls (OUTBOX_POLL_INTERVAL)."
   type        = number
   default     = 1
 }
 
 variable "max_retries" {
-  description = "Publish attempts before an event is dead-lettered (MAX_RETRIES)."
+  description = "Publish attempts before an event is dead-lettered (OUTBOX_MAX_RETRIES)."
   type        = number
-  default     = 5
+  default     = 10
 }
 
 variable "log_retention_days" {

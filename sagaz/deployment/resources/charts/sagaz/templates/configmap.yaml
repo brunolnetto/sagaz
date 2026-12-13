@@ -14,9 +14,9 @@ data:
   {{- if eq .Values.broker.type "rabbitmq" }}
   RABBITMQ_EXCHANGE: {{ .Values.broker.rabbitmq.exchange | quote }}
   {{- end }}
-  BATCH_SIZE: {{ .Values.outbox.batchSize | int | quote }}
-  POLL_INTERVAL: {{ .Values.outbox.pollInterval | quote }}
-  MAX_RETRIES: {{ .Values.outbox.maxRetries | int | quote }}
+  OUTBOX_BATCH_SIZE: {{ .Values.outbox.batchSize | int | quote }}
+  OUTBOX_POLL_INTERVAL: {{ .Values.outbox.pollInterval | quote }}
+  OUTBOX_MAX_RETRIES: {{ .Values.outbox.maxRetries | int | quote }}
   SAGAZ_OUTBOX_MODE: {{ .Values.outbox.mode | quote }}
   {{- if eq .Values.outbox.mode "cdc" }}
   {{- with .Values.outbox.cdc }}

@@ -584,6 +584,30 @@ On the in-memory `EventBus`, wildcard subscribers such as the tracker run before
 event's handlers, so they see each event before its effects. Across services, events
 of one transaction can still arrive out of causal order ([#628]).
 
+## Invalid input is refused
+
+A mistake raises where it is written, with a message naming the parameter and the
+value, instead of misbehaving later (#731):
+
+- **Participants** raise `SagaDefinitionError`: an empty `name=`, a single string as
+  `formerly=`; in `on()`, `@on_event` and `@compensate`, an empty event type, a handler
+  or compensation that is not callable, a single string as `emits=` (write
+  `emits=["stock.reserved"]`), a negative or boolean `max_retries`, or a
+  `timeout_seconds` that is not positive.
+- **Events** raise when they are made: an empty `event_type` (`ValueError`), `data`
+  that is not a dict (`TypeError`), and a `tenant_id` that is not a valid tenant id
+  (`InvalidTenantIdError`, the rule every tenant id follows). `begin()` refuses a
+  `deadline` that is not a positive number of seconds or `timedelta`, before it
+  claims the correlation id.
+- **Options** raise `ValueError`: a single string as `completion_events` (engine and
+  tracker); a `deadline_poll_interval`, `deadline_lease`, `relay_interval`,
+  `default_timeout`, `delivery_lease` or `listener_timeout` that is not positive; a
+  negative `default_max_retries`, `retry_backoff_base` or tracker `stall_after`
+  (`stall_after=0` reports anything still executing as stalled; a backoff of 0 retries
+  at once); an `InMemoryParticipantState` limit below 1; and a
+  `RedisStreamsBusConfig` with a negative `block_timeout_ms` (0 blocks until a
+  message arrives) or a `max_stream_length` or `read_count` below 1.
+
 ## Performance
 
 With the in-memory bus on a laptop, the engine dispatched about 24,800 events/s with

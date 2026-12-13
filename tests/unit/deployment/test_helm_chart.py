@@ -160,9 +160,9 @@ def test_worker_runs_the_outbox_entry_point_with_its_pod_name_as_id() -> None:
 
     env = _env(objs)
     assert env["WORKER_ID"] == {"fieldRef": {"fieldPath": "metadata.name"}}
-    assert env["BATCH_SIZE"] == "100"
-    assert env["POLL_INTERVAL"] == "1"
-    assert env["MAX_RETRIES"] == "5"
+    assert env["OUTBOX_BATCH_SIZE"] == "100"
+    assert env["OUTBOX_POLL_INTERVAL"] == "1"
+    assert env["OUTBOX_MAX_RETRIES"] == "10"
     assert env["LOG_LEVEL"] == "INFO"
     assert env["SAGAZ_OUTBOX_MODE"] == "polling"
     assert not any(name.startswith("SAGAZ_CDC_") for name in env)

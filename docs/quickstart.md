@@ -84,8 +84,13 @@ Before any step runs, `run()` may also raise:
 | Exception | When |
 |---|---|
 | `SagaAlreadyExistsError` | The `saga_id` already ran, so the same order is not charged twice. Pass `allow_rerun=True` to run it again on purpose. |
-| `SagaDefinitionError` | A `depends_on` names no step, or the dependencies form a cycle. A `@compensate` of a missing step, or two steps with one name, raise it when the saga is created. |
+| `SagaDefinitionError` | The definition cannot be right, and it is raised when the saga is created or the step added, before any step runs. Cases: a `depends_on` that names no step, or a single string instead of a list; a dependency cycle; a `@compensate` or `@forward_recovery` of a missing step; two steps with one name; an empty step name; a step function that is not callable; a negative timeout or retry count; an invalid `deadline` or `retry_backoff_base` class attribute. |
 | `SagaPersistenceError` | The saga's state could not be saved. Set `SagaConfig(tolerate_persistence_errors=True)` to only log it. |
+
+`run()` raises `ValueError` for a `saga_id` that is not a non-empty string. A step returns
+a dict, which is merged into the context, or `None`. Any other value, or a dict that
+replaces the run's `saga_id` or `tenant_id`, fails the step with a `SagaDefinitionError`:
+the step ran, so it is compensated with the others.
 
 A step's timeout raises `SagaTimeoutError`, which is also a `TimeoutError`; it is the
 `__cause__` of the `SagaFailedError`. Steps and compensations can be `async def` or

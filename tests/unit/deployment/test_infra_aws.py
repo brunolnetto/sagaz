@@ -156,7 +156,10 @@ def test_secrets_injected_not_plain_env():
     worker = (MODULE_DIR / "worker.tf").read_text()
     assert '{ name = "DATABASE_URL", valueFrom' in worker
     assert '{ name = "REDIS_URL", valueFrom' in worker
-    assert 'BROKER_TYPE   = "redis"' in worker
+    assert re.search(r'BROKER_TYPE\s*=\s*"redis"', worker)
+    # The worker reads the OUTBOX_* names (#773).
+    for name in ("OUTBOX_BATCH_SIZE", "OUTBOX_POLL_INTERVAL", "OUTBOX_MAX_RETRIES"):
+        assert re.search(rf"\b{name}\s*=\s*tostring\(var\.", worker), name
 
 
 def test_cost_schema():

@@ -26,12 +26,12 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime
+from os import PathLike
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
-    import aiosqlite as aiosqlite_types
 
 # mypy reads the imports alone: no ignore is needed with or without the dependency.
 if TYPE_CHECKING:
@@ -47,7 +47,9 @@ else:
         AIOSQLITE_AVAILABLE = False
         aiosqlite = None
 
+from sagaz.core._checks import text
 from sagaz.core.exceptions import MissingDependencyError
+from sagaz.core.storage import _checks as checks
 from sagaz.core.storage._tenancy import TENANT_FIELD, write_tenant
 from sagaz.core.storage._tenant_records import record_tenant_scope
 from sagaz.core.storage.backends.sqlite._saga_maintenance import _SQLiteSagaMaintenanceMixin
@@ -97,7 +99,9 @@ class SQLiteSagaStorage(_SQLiteSagaMaintenanceMixin, SagaStorage):
             msg = "aiosqlite"
             raise MissingDependencyError(msg, "SQLite storage")
 
-        self.db_path = db_path
+        self.db_path = (
+            db_path if isinstance(db_path, PathLike) else text("SQLiteSagaStorage db_path", db_path)
+        )
         self._conn: aiosqlite.Connection | None = None
         self._initialized = False
 
@@ -282,6 +286,7 @@ class SQLiteSagaStorage(_SQLiteSagaMaintenanceMixin, SagaStorage):
         offset: int = 0,
     ) -> list[dict[str, Any]]:
         """List sagas with optional filtering."""
+        checks.page(limit, offset)
         conn = await self._get_connection()
 
         clause, params = tenant_filter()
