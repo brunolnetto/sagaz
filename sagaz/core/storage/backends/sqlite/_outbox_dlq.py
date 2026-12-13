@@ -1,5 +1,6 @@
 """
-Dead-letter queue operations for ``SQLiteOutboxStorage``.
+Dead-letter queue operations for ``SQLiteOutboxStorage``, and the backlog the
+worker's metrics poll reads.
 """
 
 from __future__ import annotations
@@ -10,6 +11,28 @@ from sagaz.core.outbox.types import OutboxEvent, OutboxStatus, ReplayLoopError
 from sagaz.core.storage.backends.sqlite._outbox_base import SQLiteOutboxMixinBase
 from sagaz.core.storage.backends.sqlite._outbox_rows import SQLiteOutboxRowMappingMixin
 from sagaz.core.storage.backends.sqlite._outbox_tenancy import TENANT_FILTER, tenant_params
+from sagaz.core.storage.interfaces.outbox import OutboxBacklog
+
+#: Timestamps are ISO-8601 text, possibly with different offsets: ``julianday()``
+#: compares them as instants. ``idx_outbox_status`` restricts each side (#736).
+_BACKLOG_QUERY = f"""
+    SELECT
+        (SELECT MIN(julianday(created_at)) FROM outbox_events
+         WHERE status = 'pending' AND {TENANT_FILTER}),
+        COUNT(*),
+        MIN(julianday(COALESCE(NULLIF(dead_letter_at, ''), created_at)))
+    FROM outbox_events
+    WHERE status = 'dead_letter' AND {TENANT_FILTER}
+"""  # nosec B608 - only constant SQL fragments are interpolated; values are bound parameters
+
+#: The Julian day of the Unix epoch.
+_UNIX_EPOCH_JULIAN_DAY = 2440587.5
+
+
+def _from_julian_day(value: float | None) -> datetime | None:
+    if value is None:
+        return None
+    return datetime.fromtimestamp((value - _UNIX_EPOCH_JULIAN_DAY) * 86400.0, UTC)
 
 
 class SQLiteOutboxDeadLetterMixin(SQLiteOutboxRowMappingMixin, SQLiteOutboxMixinBase):
@@ -31,6 +54,19 @@ class SQLiteOutboxDeadLetterMixin(SQLiteOutboxRowMappingMixin, SQLiteOutboxMixin
         rows = await cursor.fetchall()
 
         return [self._row_to_event(row) for row in rows]
+
+    async def get_backlog(self) -> OutboxBacklog:
+        """The oldest pending event and the dead letter queue's size and age."""
+        conn = await self._get_connection()
+        cursor = await conn.execute(_BACKLOG_QUERY, (*tenant_params(), *tenant_params()))
+        row = await cursor.fetchone()
+        if row is None:  # pragma: no cover - an aggregate always returns a row
+            return OutboxBacklog()
+        return OutboxBacklog(
+            oldest_pending_at=_from_julian_day(row[0]),
+            dead_letter_count=int(row[1]),
+            oldest_dead_letter_at=_from_julian_day(row[2]),
+        )
 
     async def requeue_dead_letter_event(self, event_id: str, force: bool = False) -> OutboxEvent:
         """Move a DLQ event back to PENDING for replay."""

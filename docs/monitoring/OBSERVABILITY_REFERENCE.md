@@ -47,6 +47,17 @@ All metrics require `prometheus-client` to be installed (`pip install prometheus
 | `sagaz_outbox_batch_size` | Gauge | `worker_id` | Size of last processed batch |
 | `sagaz_outbox_events_by_state` | Gauge | `state` | Events per state (pending/processing/sent/failed) |
 | `sagaz_outbox_publish_duration_seconds` | Histogram | `worker_id`, `event_type` | Time to publish event to broker |
+| `sagaz_outbox_lag_seconds` | Gauge | - | Seconds since the oldest pending event was created (0 when none); read from storage by the worker's health poll, so it grows while nothing is published (#736) |
+| `sagaz_dlq_depth` | Gauge | - | Events in the dead letter queue, read from storage by the health poll: falls on replay and purge, survives restarts |
+| `sagaz_dlq_oldest_message_age_seconds` | Gauge | - | Seconds since the oldest DLQ event entered the queue (`dead_letter_at`, else `created_at`); 0 when empty |
+| `sagaz_broker_connection_errors_total` | Counter | `broker`, `operation` | Outbox broker connection errors: failed connects, publishes while disconnected, failed health-check probes |
+| `sagaz_cdc_connector_status` | Gauge | `source`, `connector` | 1 while the CDC source runs (`pg_logical`: the stream is consumed; `debezium`: Kafka Connect reports it `RUNNING`), 0 otherwise |
+
+The storage-derived gauges (`sagaz_outbox_lag_seconds`, `sagaz_dlq_depth`,
+`sagaz_dlq_oldest_message_age_seconds`) are set every `OUTBOX_METRICS_INTERVAL`
+seconds (30 by default) by every worker replica, which all report the same value:
+aggregate them with `max`, never `sum`. See
+[Observability signals](observability-signals.md).
 
 **Source:** `sagaz/outbox/worker.py`
 

@@ -33,6 +33,7 @@ Complete reference of all configuration options for Sagaz.
 | `OUTBOX_OPTIMISTIC_TIMEOUT_MS` | Timeout of that publish | `500` | `200` |
 | `OUTBOX_ARCHIVE_DAYS` | Days to keep sent events | `7` | `30` |
 | `SAGAZ_CDC_SWEEP_INTERVAL` / `SAGAZ_CDC_SWEEP_MIN_AGE` | CDC mode sweep (seconds; interval `0` disables it) | `30` / `30` | `60` / `120` |
+| `OUTBOX_METRICS_INTERVAL` | Seconds between the health poll's reads of the backlog (outbox lag, DLQ age and depth); `0` disables it | `30` | `15` |
 
 The worker and `OutboxConfig.from_env()` read the same variables (#773). `BATCH_SIZE`,
 `POLL_INTERVAL` and `MAX_RETRIES`, the names the worker read before 2.6.1, still work
@@ -165,6 +166,7 @@ OutboxConfig(batch_size=0)
 | `SagaConfig.replay_config` | a `ReplayConfig`; enabling snapshots needs `snapshot_storage` |
 | `OutboxConfig.batch_size`, `poll_interval_seconds`, `claim_timeout_seconds` | > 0 |
 | `OutboxConfig.max_retries`, `archive_after_days`, `cdc_sweep_min_age_seconds` | >= 0 |
+| `OutboxConfig.metrics_poll_interval_seconds` | > 0, or `None` (no health poll) |
 | `BrokerConfig.retry_count`, `retry_backoff_seconds` | >= 0; the timeouts > 0 |
 | `KafkaBrokerConfig.linger_ms` | an integer >= 0 |
 | `RabbitMQBrokerConfig.prefetch_count`, `heartbeat` | an integer >= 0 (0: no limit, no heartbeat) |

@@ -143,12 +143,29 @@ Thresholds are starting points; tune them to your sagas. Notes on the expression
   test across backends, and `sagaz_db_pool_available` / `sagaz_db_pool_max` for each
   asyncpg pool; removes `sagaz_db_pool_available` from `NOT_EMITTED_YET`; re-adds
   `SagaStorageErrors`.
-- **#736** registers `sagaz_dlq_oldest_message_age_seconds` and `sagaz_outbox_lag_seconds`
-  in the outbox worker's poll, `sagaz_cdc_connector_status` and
-  `sagaz_broker_connection_errors_total`, and removes their entries from
-  `NOT_EMITTED_YET`. `sagaz_dlq_depth` is incremented in process and never decremented
-  when an event is replayed or purged; computing it from storage in the same poll would
-  make it agree with the age.
+- **#736** (done) registers `sagaz_dlq_oldest_message_age_seconds` and
+  `sagaz_outbox_lag_seconds` in the outbox worker's poll, `sagaz_cdc_connector_status` and
+  `sagaz_broker_connection_errors_total`, removes their entries from `NOT_EMITTED_YET`,
+  and derives `sagaz_dlq_depth` from storage in the same poll:
+  - The outbox worker's health poll (`sagaz/core/outbox/_worker_health.py`) runs beside
+    `OutboxWorker.start()`, in polling and CDC mode, every `OUTBOX_METRICS_INTERVAL`
+    seconds (`OutboxConfig.metrics_poll_interval_seconds`, 30 by default, 0 off). It reads
+    `OutboxStorage.get_backlog()` once, in the system scope: one aggregate query on
+    PostgreSQL (`idx_outbox_pending`, and `idx_outbox_dead_letter`, added idempotently)
+    and SQLite, the in-memory store, and Redis, whose dead letters are indexed in a sorted
+    set (`{tp}:dlq:index`) since Redis has no index by status. A saga log's
+    `log.outbox_storage()` is one of these backends. A custom backend that does not
+    implement `get_backlog()` returns `None` and the gauges stay unset.
+  - `sagaz_dlq_depth` keeps its name and type (a gauge without labels), but is now set by
+    the same poll instead of being incremented in process: it falls on replay and purge
+    and survives restarts. `DLQMessagesPresent` and `SagazDLQDepthHigh` take its `max`.
+  - `sagaz_cdc_connector_status`: `pg_logical` is set by the worker around the stream it
+    consumes (`connector` is the slot). Debezium is polled from Kafka Connect when the
+    worker knows where it is (`SAGAZ_CDC_CONNECT_URL`, connector `SAGAZ_CDC_CONNECTOR`,
+    default `sagaz-outbox`); without it there is no Debezium series.
+  - `sagaz_broker_connection_errors_total` is counted in the Kafka, RabbitMQ, Redis and
+    in-memory outbox brokers, where they raise `BrokerConnectionError` (connect, publish)
+    and where a health-check probe fails. The choreography buses are not counted.
 - **#737** checks that `NOT_EMITTED_YET` is empty and every rule queries an emitted
   metric, reconciles the two `OutboxHighLag` rules and the copy of the rules in
   `docs/monitoring/alertmanager-rules.yml`, and updates the runbooks.

@@ -62,6 +62,11 @@ affected.
 | `sagaz_outbox_batch_size` | Gauge | `worker_id` | Batch Processing Metrics | - |
 | `sagaz_outbox_events_by_state` | Gauge | `state` | Events by State | - |
 | `sagaz_outbox_publish_duration_seconds` | Histogram | `worker_id`, `event_type` | Publish Latency Distribution | - |
+| `sagaz_outbox_lag_seconds` | Gauge | - | - | OutboxHighLag (`alertmanager-rules.yml`) |
+| `sagaz_dlq_depth` | Gauge | - | - | DLQMessagesPresent, SagazDLQDepthHigh |
+| `sagaz_dlq_oldest_message_age_seconds` | Gauge | - | - | DLQStaleMessages |
+| `sagaz_broker_connection_errors_total` | Counter | `broker`, `operation` | - | BrokerConnectionIssues |
+| `sagaz_cdc_connector_status` | Gauge | `source`, `connector` | - | CDCConnectorDown |
 
 **Source:** `sagaz/outbox/worker.py`
 

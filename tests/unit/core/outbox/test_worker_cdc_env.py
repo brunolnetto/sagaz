@@ -17,6 +17,8 @@ CDC_VARS = (
     "KAFKA_BOOTSTRAP_SERVERS",
     "SAGAZ_CDC_TOPIC_PREFIX",
     "SAGAZ_CDC_GROUP_ID",
+    "SAGAZ_CDC_CONNECT_URL",
+    "SAGAZ_CDC_CONNECTOR",
     "SAGAZ_CDC_SWEEP_INTERVAL",
     "SAGAZ_CDC_SWEEP_MIN_AGE",
 )
@@ -60,6 +62,19 @@ def test_debezium_source(monkeypatch):
 
     assert isinstance(source, DebeziumKafkaSource)
     assert source.topic == "shop.public.saga_outbox"
+    assert source.connect_url is None  # no connector status without Kafka Connect
+
+
+def test_debezium_connector_status_settings(monkeypatch):
+    """The worker polls this connector for sagaz_cdc_connector_status (#736)."""
+    monkeypatch.setenv("SAGAZ_OUTBOX_MODE", "cdc")
+    monkeypatch.setenv("SAGAZ_CDC_SOURCE", "debezium")
+    monkeypatch.setenv("SAGAZ_CDC_CONNECT_URL", "http://connect:8083")
+    monkeypatch.setenv("SAGAZ_CDC_CONNECTOR", "orders-outbox")
+
+    source = get_cdc_source()
+
+    assert (source.connect_url, source.connector_name) == ("http://connect:8083", "orders-outbox")
 
 
 @pytest.mark.parametrize(

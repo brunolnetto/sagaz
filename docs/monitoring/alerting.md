@@ -38,7 +38,7 @@ All alert names follow the `Sagaz<Condition>` convention.
 | `SagazSagaFailureRateHigh` | critical | > 1 % failure rate | 15 min |
 | `SagazSagaNeedsAttention` | warning | any saga ended `partially_committed` or `forward_recovery` in 15 min | at once |
 | `SagazExecutionLatencyHigh` | warning | p99 > 5 s | 5 min |
-| `SagazDLQDepthHigh` | warning | DLQ depth > 100 | 2 min |
+| `SagazDLQDepthHigh` | warning | DLQ depth > 100 (`max(sagaz_dlq_depth)`) | 2 min |
 | `SagazOutboxLagHigh` | warning | pending events > 500 | 10 min |
 
 Every alert carries three annotations that AlertManager templating can use:
@@ -148,8 +148,14 @@ Resuming a compensation (`resume_compensation()`) is not a new start.
 
 ## DLQ alerts
 
-The `SagazDLQDepthHigh` alert fires when the `sagaz_dlq_depth` gauge
-(incremented by `OutboxWorker` each time an event is dead-lettered) exceeds 100.
+The `SagazDLQDepthHigh` alert fires when the `sagaz_dlq_depth` gauge exceeds 100.
+The outbox worker reads the gauge from storage every `OUTBOX_METRICS_INTERVAL`
+seconds (30 by default), so it falls when events are replayed or purged and
+survives a restart (#736); before, it was only incremented in process. Every
+replica reports the same value: the rule takes the `max`.
+
+`DLQStaleMessages` (Kubernetes rules) fires when the oldest event has been in the
+queue for more than a day: `max(sagaz_dlq_oldest_message_age_seconds) > 86400`.
 
 When this alert fires:
 

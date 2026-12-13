@@ -11,6 +11,7 @@ from typing import Any
 
 from sagaz.core.outbox.types import OutboxEvent, OutboxStatus
 from sagaz.core.storage._outbox_tenancy import resolve_event_tenant
+from sagaz.core.storage.backends.redis._outbox_backlog import RedisOutboxBacklogMixin
 from sagaz.core.storage.backends.redis._outbox_claiming import RedisOutboxClaimingMixin
 from sagaz.core.storage.backends.redis._outbox_dlq import RedisOutboxDeadLetterMixin
 from sagaz.core.storage.backends.redis._outbox_pending import RedisOutboxPendingCountMixin
@@ -31,6 +32,7 @@ class RedisOutboxStorage(
     RedisOutboxStatusUpdatesMixin,
     RedisOutboxClaimingMixin,
     RedisOutboxDeadLetterMixin,
+    RedisOutboxBacklogMixin,
     RedisOutboxPendingCountMixin,
     RedisOutboxTransferMixin,
     RedisOutboxSerializationMixin,
@@ -49,6 +51,7 @@ class RedisOutboxStorage(
         {tp}:events           - Main stream of pending events
         {tp}:processing       - Hash of events being processed
         {tp}:dlq              - Stream of dead-letter events
+        {tp}:dlq:index        - Sorted set of dead-lettered ids by dead_letter_at
         {tp}:meta:{id}        - Hash with full event metadata
         {prefix}:tenants      - Set of non-default tenants with outbox data
 
@@ -234,6 +237,9 @@ class RedisOutboxStorage(
         previous = await self._redis.hget(meta_key, "status")
 
         await self._redis.hset(meta_key, mapping=updates)
+        await self._track_dead_letter(
+            event_id, status, self._decode_status(previous), updates.get("dead_letter_at", now)
+        )
 
         # The delivery is finished: ack it so the consumer group's pending list
         # only holds in-flight claims, then drop it from the processing hash.
