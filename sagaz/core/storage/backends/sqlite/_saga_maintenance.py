@@ -2,16 +2,27 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from sagaz.core.storage._reserved import RESERVED_SAGA_LIKE
+from sagaz.core.storage._saga_idle import ACTIVE_STATUSES_SQL, SagaIdleRow
 from sagaz.core.storage.backends.sqlite._saga_schema import tenant_filter
 from sagaz.core.types import SagaStatus
 
 if TYPE_CHECKING:
-    from datetime import datetime
-
     import aiosqlite
+
+# One aggregate over the active sagas, served by idx_sagas_active (a partial index on
+# them). ``updated_at`` is an ISO-8601 UTC string, so it compares as text.
+_IDLE_SUMMARY = f"""
+    SELECT saga_name, status, MIN(updated_at) AS oldest,
+           SUM(CASE WHEN updated_at < ? THEN 1 ELSE 0 END) AS stalled
+    FROM sagas
+    WHERE status IN {ACTIVE_STATUSES_SQL} AND saga_name NOT LIKE ? ESCAPE '\\'{{clause}}
+    GROUP BY saga_name, status
+    ORDER BY saga_name, status
+"""  # nosec B608 - only constant SQL fragments are interpolated; values are bound parameters
 
 
 class _SQLiteSagaMaintenanceMixin:
@@ -56,6 +67,25 @@ class _SQLiteSagaMaintenanceMixin:
                 "executing": row["executing"] or 0,
             },
         }
+
+    async def saga_idle_summary(self, stall_after: float) -> list[SagaIdleRow]:
+        """Idle time of the active sagas per name and status, in one query (#734)."""
+        conn = await self._get_connection()
+        now = datetime.now(UTC)
+        cutoff = (now - timedelta(seconds=stall_after)).isoformat()
+        clause, params = tenant_filter()
+        cursor = await conn.execute(
+            _IDLE_SUMMARY.format(clause=clause), (cutoff, RESERVED_SAGA_LIKE, *params)
+        )
+        return [
+            SagaIdleRow(
+                row["saga_name"],
+                row["status"],
+                max(0.0, (now - datetime.fromisoformat(row["oldest"])).total_seconds()),
+                int(row["stalled"]),
+            )
+            for row in await cursor.fetchall()
+        ]
 
     async def cleanup_completed_sagas(
         self,
