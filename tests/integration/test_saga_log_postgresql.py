@@ -30,13 +30,14 @@ from tests.unit.core.test_saga_log import (
     tx,
 )
 from tests.unit.core.test_saga_log_export import TestExportContract, read_all
+from tests.unit.core.test_saga_log_recorded_at import TestRecordedAtContract
 
 asyncpg = pytest.importorskip("asyncpg")
 
 pytestmark = [pytest.mark.integration, pytest.mark.xdist_group(name="postgres")]
 
 # The shared contracts, on PostgreSQL
-__all__ = ["TestContract", "TestExportContract", "TestGuardsAndOutbox"]
+__all__ = ["TestContract", "TestExportContract", "TestGuardsAndOutbox", "TestRecordedAtContract"]
 
 TABLES = (
     "saga_transaction, saga_activity, saga_log_event, saga_snapshot,"
@@ -259,6 +260,30 @@ async def test_upgrading_adds_the_export_order(store, database_url):
     try:
         with system_scope():
             assert [e.event.event_type for e in await read_all(upgraded)] == ["SagaStarted"]
+    finally:
+        await upgraded.close()
+
+
+async def test_upgrading_adds_the_recording_time(store, database_url):
+    """A log from before #747 gets recorded_at; its old entries stay NULL (read as None)."""
+    await store.write(LogWrite(transaction=tx("t-1"), events=[event("t-1")]))
+    async with store._pool.acquire() as conn:
+        await conn.execute("ALTER TABLE saga_log_event DROP COLUMN recorded_at")
+        await conn.execute("DELETE FROM sagaz_schema_version WHERE component = 'saga_log'")
+        await conn.execute(
+            "INSERT INTO saga_log_event (tenant_id, transaction_id, sequence, event_id,"
+            " event_type, kind, occurred_at) VALUES ('default', 't-1', 2, 'old-2',"
+            " 'StepExecuted', 'lifecycle', now())"
+        )
+    upgraded = PostgreSQLSagaLogStore(database_url)
+    try:
+        new = await upgraded.write(LogWrite(events=[event("t-1", "SagaCompleted")]))
+        assert new[0].recorded_at is not None
+        events = await upgraded.events("t-1")
+        assert [e.recorded_at for e in events] == [None, None, new[0].recorded_at]
+        with system_scope():
+            exported = await read_all(upgraded)
+        assert [e.event.recorded_at for e in exported] == [None, None, new[0].recorded_at]
     finally:
         await upgraded.close()
 

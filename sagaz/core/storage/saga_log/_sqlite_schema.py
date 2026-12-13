@@ -1,5 +1,12 @@
 """SQLite DDL of the unified saga log (ADR-041): same model as PostgreSQL, no RLS."""
 
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from aiosqlite import Connection
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS saga_participant (
     tenant_id TEXT NOT NULL, name TEXT NOT NULL, region TEXT, owner TEXT, db_role TEXT,
@@ -23,7 +30,7 @@ CREATE TABLE IF NOT EXISTS saga_log_event (
     tenant_id TEXT NOT NULL, transaction_id TEXT NOT NULL, sequence INTEGER NOT NULL,
     event_id TEXT NOT NULL UNIQUE, event_type TEXT NOT NULL, kind TEXT NOT NULL,
     source TEXT, causation_id TEXT, payload TEXT NOT NULL DEFAULT '{}',
-    occurred_at TEXT NOT NULL, event_version INTEGER NOT NULL DEFAULT 1,
+    occurred_at TEXT NOT NULL, event_version INTEGER NOT NULL DEFAULT 1, recorded_at TEXT,
     PRIMARY KEY (tenant_id, transaction_id, sequence)
 );
 CREATE TABLE IF NOT EXISTS saga_snapshot (
@@ -45,3 +52,15 @@ CREATE TABLE IF NOT EXISTS saga_export_cursor (
     name TEXT PRIMARY KEY, position TEXT NOT NULL, updated_at TEXT NOT NULL
 );
 """
+
+
+async def migrate_events(conn: Connection) -> None:
+    """Add ``recorded_at`` to a ``saga_log_event`` table created before #747.
+
+    The store sets it on every append (SQLite cannot default a column added later
+    to the current time). Entries recorded before it stay ``NULL``, read as ``None``:
+    their recording time is unknown, and ``occurred_at`` is another axis.
+    """
+    cursor = await conn.execute("PRAGMA table_info(saga_log_event)")
+    if "recorded_at" not in {row[1] for row in await cursor.fetchall()}:
+        await conn.execute("ALTER TABLE saga_log_event ADD COLUMN recorded_at TEXT")

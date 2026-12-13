@@ -39,6 +39,11 @@ PIVOTED = "choreography.pivoted"
 PARTICIPANT = "choreography.participant"
 
 
+def _utc(value: str) -> datetime:
+    parsed = datetime.fromisoformat(value)
+    return parsed.astimezone(UTC) if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
 @dataclass(frozen=True)
 class Event:
     """
@@ -73,6 +78,11 @@ class Event:
         participant that handled it and emitted the next one (the last hop is
         ``(causation_id, source)``). ``caused_by`` builds it. It tells a participant
         which of its actions led to a pivot (#571); it grows by one hop per step.
+    recorded_at:
+        Recording time: when a store recorded the event, on the store's clock
+        (``created_at`` is the event time, on the publisher's). ``None`` on an event
+        being published; set on an event read back from the saga log (#747). See
+        ``docs/reference/time-axes.md``.
     """
 
     event_type: str
@@ -85,6 +95,7 @@ class Event:
     source: str | None = None
     trace_context: dict[str, str] = field(default_factory=dict)
     lineage: tuple[tuple[str, str | None], ...] = ()
+    recorded_at: datetime | None = None
 
     def __post_init__(self) -> None:
         # Refused when the event is made, not in a handler or a serializer (#731).
@@ -118,8 +129,12 @@ class Event:
         )
 
     def to_dict(self) -> dict[str, Any]:
-        """JSON-ready representation used by the distributed buses."""
-        return {
+        """JSON-ready representation used by the distributed buses.
+
+        ``recorded_at`` is included only when set: a published event has none, so its
+        envelope is the same as before #747.
+        """
+        envelope: dict[str, Any] = {
             "event_type": self.event_type,
             "data": self.data,
             "event_id": self.event_id,
@@ -131,23 +146,26 @@ class Event:
             "trace_context": dict(self.trace_context),
             "lineage": [list(hop) for hop in self.lineage],
         }
+        if self.recorded_at is not None:
+            envelope["recorded_at"] = self.recorded_at.isoformat()
+        return envelope
 
     @classmethod
     def from_dict(cls, payload: dict[str, Any]) -> Event:
         """Inverse of :meth:`to_dict`; fields added later are optional."""
-        raw_dt = datetime.fromisoformat(payload["created_at"])
-        created_at = raw_dt.astimezone(UTC) if raw_dt.tzinfo else raw_dt.replace(tzinfo=UTC)
         return cls(
             event_type=payload["event_type"],
             data=payload.get("data") or {},
             event_id=payload["event_id"],
             saga_id=payload.get("saga_id") or None,
-            created_at=created_at,
+            created_at=_utc(payload["created_at"]),
             tenant_id=payload.get("tenant_id") or "default",
             causation_id=payload.get("causation_id") or None,
             source=payload.get("source") or None,
             trace_context=dict(payload.get("trace_context") or {}),
             lineage=tuple((hop[0], hop[1]) for hop in payload.get("lineage") or ()),
+            # Absent from published envelopes and from those written before #747.
+            recorded_at=_utc(payload["recorded_at"]) if payload.get("recorded_at") else None,
         )
 
     def __repr__(self) -> str:

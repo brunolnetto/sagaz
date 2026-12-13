@@ -31,7 +31,7 @@ from sagaz.core.storage.saga_log._model import (
 )
 from sagaz.core.storage.saga_log._sqlite_delivery import SQLiteDeliveryMixin, migrate_deliveries
 from sagaz.core.storage.saga_log._sqlite_export import SQLiteExportMixin
-from sagaz.core.storage.saga_log._sqlite_schema import SCHEMA
+from sagaz.core.storage.saga_log._sqlite_schema import SCHEMA, migrate_events
 
 # mypy reads the imports alone: no ignore is needed with or without the dependency.
 if TYPE_CHECKING:
@@ -154,6 +154,7 @@ class SQLiteSagaLogStore(SQLiteDeliveryMixin, SQLiteExportMixin, SagaLogStore):
                     conn.row_factory = aiosqlite.Row
                     await conn.executescript(SCHEMA)
                     await migrate_deliveries(conn)
+                    await migrate_events(conn)
                     await conn.commit()
                     await self._init_outbox(conn)
                     self._conn = conn
@@ -203,6 +204,7 @@ class SQLiteSagaLogStore(SQLiteDeliveryMixin, SQLiteExportMixin, SagaLogStore):
         if batch.status is not None:
             await self._apply_status(conn, tenant, batch)
         stored = []
+        recorded_at = datetime.now(UTC)  # the store's clock (#747)
         for event in batch.events:
             cursor = await conn.execute(
                 "SELECT COALESCE(MAX(sequence), 0) FROM saga_log_event"
@@ -211,13 +213,15 @@ class SQLiteSagaLogStore(SQLiteDeliveryMixin, SQLiteExportMixin, SagaLogStore):
             )
             row = await cursor.fetchone()  # an aggregate: always one row
             last = row[0] if row else 0
-            columns = codec.EVENT_COLUMNS
+            columns = (*codec.EVENT_COLUMNS, codec.RECORDED_AT)
             await conn.execute(
                 f"INSERT INTO saga_log_event ({', '.join(columns)})"  # nosec B608 - only constant SQL fragments are interpolated; values are bound parameters
                 f" VALUES ({', '.join('?' for _ in columns)})",
-                _row(codec.event_values(event, tenant, last + 1)),
+                _row([*codec.event_values(event, tenant, last + 1), recorded_at]),
             )
-            stored.append(replace(event, tenant_id=tenant, sequence=last + 1))
+            stored.append(
+                replace(event, tenant_id=tenant, sequence=last + 1, recorded_at=recorded_at)
+            )
         await _write_activities(conn, tenant, batch)
         await _write_deadlines(conn, tenant, batch)
         await _write_outbox(conn, tenant, batch)

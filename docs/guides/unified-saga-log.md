@@ -16,7 +16,7 @@ Milestone: v2.1.0.
 |---|---|---|
 | `saga_transaction` | distributed transaction: `coordination` is `orchestrated` or `choreographed`, plus its `flow`, `status`, `initiator`, and `version` for optimistic concurrency | `sagas`, the tracker's `choreography` records |
 | `saga_activity` | unit of work of one participant: a step, or a handled event with a compensation. `__transaction__` rows mark a participant's end of a transaction, and the compensation tombstone | `saga_steps`, `choreography_actions`, `choreography_transactions` |
-| `saga_log_event` | log entry, **append-only**, numbered per transaction (`sequence`), with `kind`, `source`, `causation_id` and `payload` | `saga_events`, the events inside tracker records |
+| `saga_log_event` | log entry, **append-only**, numbered per transaction (`sequence`), with `kind`, `source`, `causation_id`, `payload`, its event time `occurred_at` (the publisher's) and its recording time `recorded_at` (when the log appended it; see [time axes](../reference/time-axes.md)) | `saga_events`, the events inside tracker records |
 | `saga_snapshot` | projection or replay snapshot | `saga_event_snapshots`, `saga_snapshots` |
 | `saga_participant` | service, with the database role it writes as | — |
 | `saga_delivery` | event consumed by a participant | `choreography_deliveries`, `consumer_inbox` |

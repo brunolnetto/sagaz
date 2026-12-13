@@ -27,10 +27,14 @@ ACTIVITY_COLUMNS = (
     "tenant_id", "transaction_id", "activity_id", "participant", "name", "status", "attempt",
     "region", "triggered_by", "result", "error", "started_at", "ended_at", "duration_ms",
 )  # fmt: skip
+#: The columns a writer supplies. ``recorded_at`` is not one of them: the store sets it
+#: when it appends (PostgreSQL from the database clock, SQLite at write), and it is read
+#: back with the rest of the row (#747).
 EVENT_COLUMNS = (
     "tenant_id", "transaction_id", "sequence", "event_id", "event_type", "kind", "source",
     "causation_id", "payload", "occurred_at", "event_version",
 )  # fmt: skip
+RECORDED_AT = "recorded_at"
 JSON_COLUMNS = frozenset({"context", "result", "payload", "state"})
 
 
@@ -125,6 +129,7 @@ def to_event(row: Row) -> LogEvent:
         sequence=row["sequence"],
         event_version=row["event_version"],
         tenant_id=row["tenant_id"],
+        recorded_at=as_datetime(row[RECORDED_AT]),  # NULL on rows stored before #747
     )
 
 

@@ -14,6 +14,10 @@ This module turns those records into two Silver tables:
 
 The *flow* of a transaction is the type of its first business event, such as
 ``order.created``. It plays the role of the saga name in orchestration.
+
+The tables are in event time (``occurred_at`` is the event's ``created_at``). The
+log's recording time, ``recorded_at`` (#747), is not loaded: the tracker records
+these rows come from do not keep it. Arrival delay is #750's.
 """
 
 from __future__ import annotations

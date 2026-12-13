@@ -61,6 +61,8 @@ def log_event_from_row(row: Mapping[str, Any]) -> LogEvent:
             sequence=int(row["sequence"]),
             event_version=int(row.get("event_version") or 1),
             tenant_id=row.get("tenant_id") or "default",
+            # Absent from a row of a table not yet migrated, NULL on rows before #747.
+            recorded_at=parse_timestamp(row.get("recorded_at")),
         )
     except (KeyError, ValueError) as exc:
         msg = f"cannot map a saga_log_event row: {exc}"
