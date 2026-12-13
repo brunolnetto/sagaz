@@ -8,8 +8,11 @@ Extends [ADR-029](adr-029-saga-choreography.md). Design input for the epic #626 
 #755 to #758), and a dependency of #627 (map across services) and #672 (signed events).
 
 Decisions confirmed by the owner on 2026-12-08: role scripts are skeletons without business
-logic (option a), and every event carries the choreography name and version (the event
-stamp, section 4).
+logic (option a), every event carries the choreography name and version (the event stamp,
+section 4), a script method receives the `Event`, and removing a `formerly` entry is a
+**major** change. The remaining answers to the former open questions (payload schemas, one
+version per engine, `Role.formerly`, a method that returns `None`) were adopted on the same
+date and are recorded in the sections below.
 
 > The number 044 is the next free one on `develop` (ADR-043 is the latest). Renumber it if
 > another branch took it.
@@ -71,8 +74,9 @@ checkout = Choreography(
     version="1.2.0",
     completion_events={"order.completed"},
     roles={
-        "orders": Role(emits={"order.created"}, handles={"payment.done"}),
-        "inventory": Role(handles={"order.created"}, emits={"stock.reserved"},
+        "orders": Role(emits={"order.created"},  # entry point: not a reaction to an event
+                       handles={"payment.done": {"order.completed"}}),
+        "inventory": Role(handles={"order.created": {"stock.reserved"}},
                           compensates={"order.created"}),
     },
 )
@@ -86,7 +90,16 @@ checkout = Choreography(
   the bus extras (`kafka`, `redis`, `rabbitmq`), so that CI of the shared package and a
   non-Python consumer can read it. `tests/unit/test_import_hygiene.py` should cover it.
 - A role name is the participant name (ADR-029, #571): state and lineage are kept under it.
-  A rename is declared with `formerly`, as for participants.
+  `Role.formerly` mirrors `ChoreographedSaga(formerly=...)`: a participant reads its state,
+  and recognises itself in a lineage, under any name it had. Renaming a role with `formerly`
+  declared is a **minor** change; removing a `formerly` entry is **major**, because
+  transactions started under the old name may still be in flight.
+
+**Payload schemas are not part of the blueprint** (decided 2026-12-08). They live in the
+schema registry (ADR-014), keyed by event type, with their own compatibility rules. The
+blueprint declares event types only, so there is a single source for payload contracts. The
+shared package's CI may verify that every event type of the blueprint has a schema (see
+"The schema check in CI" in section 7).
 
 The blueprint carries the **protocol** layer of #626 only. Retries, timeouts, the state
 backend and listeners stay **local policy** and are not part of it. Public keys are not
@@ -102,17 +115,17 @@ the specific part.
 # shared package: checkout-choreography
 class InventoryScript(RoleScript, role="inventory"):
     @handles("order.created")
-    async def reserve(self, order: dict) -> dict: ...      # abstract: returns the stock.reserved payload
+    async def reserve(self, event: Event) -> dict: ...     # abstract: returns the stock.reserved payload
 
     @compensates("order.created")
-    async def release(self, order: dict) -> None: ...      # abstract
+    async def release(self, event: Event) -> None: ...     # abstract
 
 checkout_choreographer = Choreographer(checkout, scripts=[InventoryScript, ...])
 
 # inventory service
 class Inventory(checkout_choreographer.script("inventory")):
-    async def reserve(self, order): await stock.reserve(order["order_id"]); return order
-    async def release(self, order): await stock.release(order["order_id"])
+    async def reserve(self, event): await stock.reserve(event.data["order_id"]); return event.data
+    async def release(self, event): await stock.release(event.data["order_id"])
 
 engine = ChoreographyEngine(bus, choreography=checkout)
 engine.register(Inventory())
@@ -122,8 +135,9 @@ What the script does for every participant of the role:
 
 - binds each `@handles` / `@compensates` method as an ordinary handler and compensation
   (an engine sees a normal participant);
-- publishes the declared result event after the method returns (when the role emits one
-  type), or checks `self.emit()` against the role (when it emits several);
+- publishes the declared result event after the method returns (when the handled event
+  declares one emitted type), or checks `self.emit()` against the declaration (when it
+  declares several);
 - refuses at construction a script whose handled or compensated event types differ from
   its role. A script declares no emitted types (they come from the `Role`), so emission is
   checked when `emit()` runs (#757), not at construction.
@@ -131,6 +145,33 @@ What the script does for every participant of the role:
 `@handles` and `@compensates` carry only the event type. Everything else (what is emitted,
 the pivot flag) is read from the `Role`, so that the blueprint stays the single source and
 the script cannot contradict it silently.
+
+**Emission is declared per handled event** (decided 2026-12-08). `Role.handles` maps each
+handled event type to the set of types its handler may emit, and an empty set means the
+handler is terminal. `Role.emits` keeps only what a role emits on its own initiative, outside
+any handler (an entry point). A role-wide set cannot tell a terminal handler from one that
+forgot to publish, which is why the per-handler form replaces the `NO_EMIT` sentinel that an
+earlier draft proposed.
+
+#### What a script method receives and returns (decided 2026-12-08)
+
+- **It receives the `Event`**, the type every other sagaz handler already receives
+  (`@on_event`; `on()` adds the participant). The correlation id and the tenant are
+  `event.saga_id` and `event.tenant_id`; a compensation receives the original event. No new
+  context type is introduced, so there is nothing new to version. The cost is that a method
+  reads `event.data[...]`; typed payloads are left to the schema registry (section 2).
+- **It returns the payload** of the event the handled event declares, when it declares
+  exactly one emitted type. A handler that declares several types calls `self.emit()`, which
+  is checked against the declaration.
+- **Returning `None` from a handler that declares an emitted event is an error**, handled as
+  any handler failure (retries, then compensation). Otherwise the transaction would stop
+  without a trace: with the first prototype, a method that returned `None` published nothing
+  and the tracker, with `stall_after` set, reported the transaction as `stalled`.
+- **Publishing nothing on purpose** is written in the blueprint, not in the method: a
+  terminal handler declares an empty set and may return `None`. There is no sentinel. A
+  handler whose emission depends on the case declares every type it may emit and calls
+  `self.emit()` for the one that applies. Detecting a handler of that kind that emits none of
+  them is part of #757; the prototype did not exercise it.
 
 Rules, to keep this from becoming orchestration:
 
@@ -153,6 +194,7 @@ installed from a copy of `main` (`8266a82`). It uses only the public API. Observ
 | A script whose handled or compensated types differ from its role | Refused at `Choreographer(...)` with the difference in the message. Emitted types were not part of this check |
 | A service that forgets an abstract method | Refused at instantiation (`TypeError`), by `ABCMeta` |
 | The naive approach: `@on_event` on an abstract base, undecorated override | **The handler registration is lost** (`handles()` is `False` on the subclass, `True` on the base) |
+| A script method returns `None` (the prototype published nothing) | The transaction stopped after `reserve`; the tracker, with `stall_after` set, reported `stalled` |
 
 The mechanism that works: the script's `__init__` registers each binding through the public
 imperative `on()` (#560), resolving the method **by name on the instance**, so an override
@@ -160,12 +202,30 @@ wins. It needs no marker propagation and no change to `ChoreographedSaga`. The s
 registered handlers with `on()` after `super().__init__()`, which is allowed because the
 participant is not declarative and not yet registered.
 
+A second prototype (2026-12-08) changed the methods to receive the `Event`, moved emission
+to per-handler declarations, and ran against a **SQLite participant state** (URL
+`sqlite://<path>`), with retries and a pivot. Observed:
+
+| Question | Result |
+|---|---|
+| Happy path on durable state | `completed`; every effect ran once |
+| A method fails once and `max_retries` allows it | The retry succeeds; the next event was emitted **once** (no duplicate) |
+| A pivot role, then a later failure | `partially_committed`; the ancestors of the pivot are kept; steps before it are not compensated |
+| A failure after the process restarts with **new objects** over the same database file | The compensations run from the durable ledger; `rolled_back` |
+| A handler that declares an emitted event returns `None` | A `ContractViolation` is recorded and the transaction ends `rolled_back`, instead of stalling |
+| A terminal handler returns `None` | Fine; the transaction completes |
+
+One finding is about the engine, not about scripts: `ChoreographyEngine.stop()` closes the
+relay but **not** a participant state that the engine built from a URL, so the aiosqlite
+connection keeps the process alive after the work is done (25 s and killed in the spike,
+0.9 s once the state was closed explicitly). A service that builds the state itself closes
+it; a service that passes a URL currently cannot. This is outside this ADR and is #767.
+
 **Not validated, and so not promised by this ADR:**
 
-- Only the in-memory bus, one process, no durable state, no retries, no pivots.
-- The prototype passes the abstract method the event **payload** (`event.data`). A service
-  sometimes needs the correlation id or tenant. What the method receives (payload only, or
-  the `Event`, or a context object) is an open question.
+- PostgreSQL state, the unified saga log (`saga_log=`), several replicas of one role, a
+  pivot followed by a restart, deadlines, and the real brokers. Only SQLite and the
+  in-memory bus ran.
 - `emit()` of an undeclared event type only **logs a warning** today (observed). #757's
   "refuse" is therefore a behaviour change, and it must apply only when `choreography=` is
   set.
@@ -178,8 +238,8 @@ existing participant must do.
 | Class | Changes | Rollout |
 |---|---|---|
 | **Patch** | Documentation, descriptions, metadata | Any order |
-| **Minor** | Additive changes an older participant can ignore: a new role, a new handler for an existing event, a new event type nobody depends on for completion | Deploy **consumers before producers**: nothing emits an event before its handlers exist |
-| **Major** | Anything that changes an existing obligation: removing or renaming an event type, changing `completion_events`, changing who handles an event type, adding or removing a compensation or a pivot, a rename without `formerly` | All replicas of the affected participants move together |
+| **Minor** | Additive changes an older participant can ignore: a new role, a new handler for an existing event, a new event type nobody depends on for completion, a role rename declared with `formerly` | Deploy **consumers before producers**: nothing emits an event before its handlers exist |
+| **Major** | Anything that changes an existing obligation: removing or renaming an event type, changing `completion_events`, changing who handles an event type, adding or removing a compensation or a pivot, a rename without `formerly`, removing a `formerly` entry | All replicas of the affected participants move together |
 
 Notes:
 
@@ -207,6 +267,17 @@ invariant is weaker:
 - A strict mode that requires an identical `version` and `digest` is opt-in, for teams that
   deploy in lockstep.
 
+#### One engine serves one blueprint version (decided 2026-12-08)
+
+An engine is bound to a single blueprint version. Serving two at once would mean two sets of
+handlers for one participant name over the same state, the mixed-replica hazard that makes a
+changed compensation a major change. Minor and patch differences already coexist across
+processes through the rule above.
+
+A **major** migration runs the new choreography in parallel under a new name (for example
+`checkout-v2`, with its own event types), and the old one is drained through its completion
+events and deadlines. This is the supported path and should be documented as such.
+
 #### The event stamp (decided 2026-12-08)
 
 Every event published through an engine bound to a blueprint carries an optional field
@@ -219,7 +290,9 @@ Every event published through an engine bound to a blueprint carries an optional
   is handled as before.
 - The change is wire-compatible: `Event.from_dict` already tolerates fields added later, and
   `to_dict` gains one key. Serializers that declare a schema (the schema registry
-  integration, ADR-014) need the optional field added.
+  integration, ADR-014) need the field added as **optional with a null default**, which is
+  expected to keep BACKWARD compatibility (the registry's default mode). To be confirmed by
+  the tests of #758.
 - A participant compares the **major** of the stamp with that of its own blueprint, only when
   the names match. A different major is reported (below). A different minor or patch is not:
   it is a normal rollout.
@@ -275,6 +348,21 @@ causation chain stays as the last line.
   ephemeral and expires by heartbeat; a key is durable and carries trust. If a manifest
   could write a key, anyone able to publish a manifest could register a key for a
   participant they want to impersonate, and the signatures of #672 would prove nothing.
+- **Signatures under a former name** (decided 2026-12-08). A rename declared with
+  `Role.formerly` (section 2) must not break verification while old and new participants
+  run together, so the key registry of #725 reads the blueprint's `formerly` as aliases:
+  - during the overlap, a key registered for `P` verifies events whose `source` is `P` or any
+    of its `formerly` names, and events emitted under the former name by a participant that
+    has not been redeployed;
+  - the alias grants no rights beyond the role's: it never lets a name verify as a role other
+    than the one that lists it;
+  - a former name that equals the current name of another role is refused when the
+    blueprint is built, so a rename cannot be used to claim another participant's identity;
+  - removing the `formerly` entry ends the alias, and the blueprint treats that as major
+    (section 4), which is the moment the overlap is over;
+  - the aliases come from the signed blueprint, never from the key record, so publishing a
+    key cannot create one.
+  The rule is stated for #725; the exact key-record fields are decided there.
 - **Source authorization.** The blueprint says which role may emit which *business* event
   type. #727 can therefore check, besides the signature, that `source` is allowed to emit
   that type. This answers "which event types and in whose name" for business events. It
@@ -282,8 +370,28 @@ causation chain stays as the last line.
   participant may publish; those rely on the signature alone.
 - **The envelope field.** Events carry the choreography name and version (the event stamp,
   section 4). The field must be part of the canonical bytes that #724 defines, or it can be
-  altered unnoticed. It must therefore be defined **before** #724 freezes the canonical form. `Event.from_dict` already tolerates fields added later, so the change is
-  wire-compatible.
+  altered unnoticed. It must therefore be defined **before** #724 freezes the canonical form. `Event.from_dict`
+  already tolerates fields added later, so the change is wire-compatible in memory. On the
+  Avro envelope it is added to `_FIELDS["choreography"]` as nullable with a null default,
+  the precedent of `trace_context` and `lineage`. Tested with fastavro (2026-12-08): data
+  written without the field is read by the new schema with `None` (BACKWARD), data written
+  with it is read by the old schema, which ignores it (FORWARD), and the JSON Schema
+  envelope does not restrict extra keys. **One trap:** an envelope schema that does not yet
+  carry the field **silently drops** the stamp at serialization, with no error. Producers
+  that stamp events must therefore not be deployed before the serializer's envelope
+  includes the field; #758 should test it.
+- **The schema check in CI** (decided 2026-12-08). The shared package may check offline that
+  every business event type of the blueprint is a key of the serializer's `payload_schemas`,
+  failing the build otherwise. It needs no registry connection, only the blueprint and the
+  mapping. It stays a **later phase**, after #755 and #757, and applies only to services
+  that publish through the Kafka bus with a registry, which is the only wiring of the
+  registry in choreography today. **A prior gap it exposes:** the Kafka bus passes every
+  event, control events included, through the serializer, and `choreography.compensate`,
+  `.compensated` and `.pivoted` have no schema, so with the default `on_missing="error"` a
+  registry-backed Kafka deployment fails to serialize them (checked on the serializer with
+  confluent installed; the bus was read, not run against a broker). The check must exclude
+  control events only after they are given schemas or `on_missing="json"` is documented for
+  them; this is #768.
 - The shared package is code that every service executes. Pinning and verifying the
   package is a supply-chain concern outside sagaz; the signed events of #672 protect the
   bus, not the package.
@@ -321,31 +429,64 @@ causation chain stays as the last line.
 
 ## Phases
 
-1. **#755**: `Choreography`, `Role`, `version`, `digest`, serialization, and the
-   `Choreographer` and `RoleScript` contracts (no execution).
+1. **#755**: `Choreography`, `Role` (with `formerly`), `version`, `digest`, serialization, and
+   the `Choreographer` and `RoleScript` contracts (no execution).
 2. **#756**: validation, run in the shared package's CI.
 3. **#757**: `register()` / `emit()` enforcement, and scripts registering as ordinary
    participants through `on()`. Refusing an undeclared `emit()` changes today's warning, so
-   it applies only when `choreography=` is set. The spike suggests the binding is small;
-   split it into a child of its own only if it grows beyond M.
+   it applies only when `choreography=` is set. A method receives the `Event`; returning
+   `None` where the handled event declares an emission is an error, and a terminal handler
+   declares an empty set. The binding is tested with a durable state, retries and a pivot
+   (the second spike ran these on SQLite; the issue repeats them as tests, and adds
+   PostgreSQL). Split it into a child of its own only if it grows beyond M.
 4. **#758**: the rules of section 4, the event stamp and the mismatch warning, the
-   `completion_events=` deprecation and the release diff. The stamp must land before #724
-   freezes the canonical form.
+   `completion_events=` deprecation and the release diff. It also covers removing a `formerly`
+   entry as a major change, the migration of a major through a new choreography name, and
+   the optional, null-default stamp in schemas, with a test that an envelope without the field
+   does not silently drop it for a stamping producer. The stamp must land before #724 freezes
+   the canonical form.
 5. Dependants: #752 (manifests carry name, version, digest), #753 (drift rules), #724
    (canonical bytes include the envelope field), #727 (source authorization).
+   #725 also takes the alias rule for former names (section 7).
+6. Later: the offline schema check in the shared package's CI (section 7), after phases 1
+   to 3.
 
 ## Open questions
 
-1. *Decided:* the event stamp (section 4). Its field name, `choreography`, is settled in #758.
-2. *Resolved for the in-memory bus:* binding by name through `on()` (see the spike). To be
-   re-checked with a durable state, retries and pivots.
-3. *Answered:* one storage mechanism, two record kinds with separate write rights (section 7).
-4. What does a script method receive: the payload, the `Event`, or a context object? Passing
-   only the payload hides the correlation id and the tenant.
-5. Are payload schemas part of the blueprint? There is a schema-registry integration
-   (ADR-014) but #626 does not declare payloads.
-6. Can one engine serve two blueprint versions during a migration?
-7. Is `Role.formerly` the right shape for renames?
+**Decided on 2026-12-08**
+
+1. The event stamp, `choreography: "<name>@<version>"` (section 4). The field name is settled
+   in #758.
+2. Binding by name through `on()` (see the spike).
+3. Manifests and keys: one storage mechanism, two record kinds with separate write rights
+   (section 7).
+4. A script method receives the `Event` (section 3).
+5. Payload schemas stay in the schema registry, not in the blueprint (section 2).
+6. One engine serves one blueprint version; a major migration runs a new choreography name
+   in parallel (section 4).
+7. `Role.formerly` mirrors the participant's; adding it is minor, removing it is major
+   (sections 2 and 4).
+8. A script method that returns `None` where the handled event declares an emitted event is
+   an error; publishing nothing is written in the blueprint (section 3).
+9. Binding with a durable state, retries and a pivot: validated on SQLite with a second
+   prototype (section 3). PostgreSQL, the unified log and replicas stay untested.
+10. Signatures under a former name: the key registry reads `Role.formerly` as aliases for
+    the overlap (section 7).
+11. No `NO_EMIT` sentinel: emission is declared per handled event, and an empty set marks a
+    terminal handler (section 3). This replaces the sentinel an earlier draft proposed.
+12. The schema check in CI is an offline comparison of the blueprint's business event types
+    with the serializer's schemas, in a later phase (section 7).
+
+**Still open**
+
+1. **Control-event schemas.** `choreography.compensate`, `.compensated` and `.pivoted` have no
+   schema, so a Kafka deployment with a registry and `on_missing="error"` cannot publish them.
+   Whether to ship their schemas with sagaz or to document `on_missing="json"` is decided
+   outside this ADR (#768).
+2. **Participant state lifecycle.** `ChoreographyEngine.stop()` does not close a state the
+   engine built from a URL. The fix is outside this ADR (#767).
+3. **Untested configurations.** PostgreSQL state, the unified saga log, several replicas of a
+   role and a pivot followed by a restart have not been run with script-bound handlers.
 
 ## References
 
