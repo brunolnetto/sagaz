@@ -2,7 +2,20 @@
 
 ## Overview
 
-The consumer inbox pattern ensures exactly-once message processing on the consumer side, even with at-least-once delivery guarantees from message brokers. This is the complementary pattern to the transactional outbox.
+A broker delivers each message **at least once**. The consumer inbox records, per
+tenant, consumer and event id, the events a consumer has processed, so that a
+redelivery is skipped. It is the consumer-side complement of the transactional outbox.
+
+What it guarantees depends on where the handler's writes go (#686):
+
+| Method | The handler's database writes | A handler that fails | A redelivery after the commit |
+|---|---|---|---|
+| `process_in_transaction` | In the inbox's transaction: committed with the claim, or not at all | Leaves no claim: the redelivery runs it again | Skipped; its writes exist once |
+| `process_idempotent` | Outside it (the handler gets the payload only) | Leaves no claim: the redelivery runs it again | Skipped. A crash between the handler's own commit and the claim's runs it again: at least once |
+
+Neither method makes effects outside the database exactly once: an HTTP call, an email
+or a message to another broker cannot join the transaction, and needs its own
+idempotency key or outbox.
 
 ## Problem Statement
 
@@ -17,29 +30,25 @@ Message brokers typically provide **at-least-once delivery**:
 - Double inventory deductions
 - Inconsistent state
 
-**With inbox:** Duplicates are automatically detected and skipped.
+**With inbox:** a processed event is recognized and skipped.
 
 ## How It Works
 
 ```
-Traditional Flow (Not Idempotent):
 1. Receive message from broker
-2. Process business logic
-3. Ack message
-❌ If #2 crashes, message redelivered and processed again
-
-Inbox Flow (Exactly-Once):
-1. Receive message from broker
-2. Check inbox: "Have I seen this message_id before?"
-   - If YES: Skip processing, ack message ✅
-   - If NO: Continue to #3
-3. Begin database transaction:
-   a. Insert message_id into inbox table
-   b. Execute business logic
-   c. Commit transaction
-4. Ack message
-✅ Duplicate messages automatically skipped
+2. Begin a database transaction
+   a. Claim the event: INSERT INTO consumer_inbox ... ON CONFLICT DO NOTHING
+      - no row inserted: already processed → skip
+      - a concurrent delivery of the same event waits here for the first one's outcome
+   b. Run the handler, writing through the same connection
+   c. Commit: the claim and the handler's writes together
+3. Ack the message to the broker, only now
 ```
+
+A failure in 2b or 2c rolls the claim back with everything else, so the redelivery is
+processed. A crash after 2c but before 3 is a lost ack: the redelivery finds the claim
+and is skipped. Sagaz cannot commit a broker offset and a database transaction
+atomically; acking after the commit is what makes the pair safe.
 
 ## Usage
 
@@ -49,53 +58,60 @@ Inbox Flow (Exactly-Once):
 from sagaz.core.outbox import ConsumerInbox
 from sagaz.core.storage.backends.postgresql import PostgreSQLOutboxStorage
 
-# Initialize storage
 storage = PostgreSQLOutboxStorage("postgresql://localhost/db")
 await storage.initialize()
 
-# Create inbox for this consumer service
-inbox = ConsumerInbox(
-    storage=storage,
-    consumer_name="order-service"  # Unique per microservice
-)
+inbox = ConsumerInbox(storage=storage, consumer_name="order-service")  # one per service
 ```
 
 ### Processing Messages
 
 ```python
-# Define your business logic
-async def process_order(payload: dict):
-    order_id = payload['order_id']
-    amount = payload['amount']
-    
-    # Your business logic here
-    order = await create_order_in_db(order_id, amount)
-    await send_confirmation_email(order_id)
-    
-    return {"order_id": order.id, "status": "created"}
-
-# In your Kafka consumer loop
-async for message in consumer:
-    # Extract event ID from message headers
-    event_id = message.headers.get('message_id') or message.key
-    
-    # Process idempotently
-    result = await inbox.process_idempotent(
-        event_id=event_id,              # Unique event ID
-        source_topic=message.topic,      # For tracking
-        event_type="OrderCreated",       # For metrics
-        payload=message.value,           # Event payload
-        handler=process_order            # Your business logic
+async def create_order(payload: dict, conn) -> dict:
+    # Write through `conn`: it is the inbox's transaction.
+    await conn.execute(
+        "INSERT INTO orders (id, amount) VALUES ($1, $2)",
+        payload["order_id"], payload["amount"],
     )
-    
+    return {"order_id": payload["order_id"], "status": "created"}
+
+async for message in consumer:
+    event_id = message.headers.get("message_id") or message.key
+
+    result = await inbox.process_in_transaction(
+        event_id=event_id,
+        source_topic=message.topic,
+        event_type="OrderCreated",
+        payload=message.value,
+        handler=create_order,
+    )
     if result is None:
         logger.info(f"Duplicate message {event_id}, skipped")
-    else:
-        logger.info(f"Processed message {event_id}: {result}")
-    
-    # Ack message
-    await consumer.commit()
+
+    await consumer.commit()  # ack after the database commit, never before
 ```
+
+To commit the claim with work of your own, pass the connection whose transaction you
+manage; the inbox then neither opens nor commits one:
+
+```python
+async with pool.acquire() as conn, conn.transaction():
+    await inbox.process_in_transaction(
+        event_id, topic, "OrderCreated", payload, create_order, connection=conn
+    )
+    await conn.execute("UPDATE consumer_offsets SET ...")  # committed with the claim
+```
+
+`process_idempotent(event_id, topic, type, payload, handler)` keeps the 2.x signature:
+the handler gets the payload only. Its claim is still held in a transaction and
+committed after the handler succeeds, so a failed handler is retried; but the
+handler's own writes are not in that transaction, so it may run more than once. Make
+it idempotent.
+
+The transactional path needs a storage with `inbox_transaction()`:
+`PostgreSQLOutboxStorage`. `process_in_transaction` refuses another storage with a
+`TypeError`; `process_idempotent` on such a storage only deduplicates, and its claim is
+committed before the handler runs.
 
 ## Database Schema
 
@@ -103,13 +119,15 @@ The inbox uses a simple table for deduplication:
 
 ```sql
 CREATE TABLE consumer_inbox (
-    event_id            UUID PRIMARY KEY,           -- Deduplication key
+    event_id            UUID NOT NULL,              -- Producer's event id
     consumer_name       VARCHAR(255) NOT NULL,      -- Service name
     source_topic        VARCHAR(255) NOT NULL,      -- Message source
     event_type          VARCHAR(255) NOT NULL,      -- For metrics
     payload             JSONB NOT NULL,             -- Event data
     consumed_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    processing_duration_ms INTEGER                  -- Performance tracking
+    processing_duration_ms INTEGER,                 -- Performance tracking
+    tenant_id           TEXT NOT NULL DEFAULT 'default',
+    PRIMARY KEY (tenant_id, consumer_name, event_id) -- Deduplication key
 );
 
 -- Index for cleanup queries
@@ -222,20 +240,19 @@ GROUP BY consumer_name;
 
 ## Best Practices
 
-### 1. Include Inbox Check in Transaction
+### 1. Write Through the Inbox's Connection
 
 ```python
-# ✅ CORRECT - Inbox insert in same transaction as business logic
-async with db.transaction():
-    # Inbox insert happens here (inside transaction)
-    result = await inbox.process_idempotent(
-        event_id, topic, type, payload, handler
-    )
+# ✅ CORRECT - the handler's writes share the claim's transaction
+async def handler(payload, conn):
+    await conn.execute("INSERT INTO orders ...", payload["order_id"])
 
-# ❌ WRONG - Separate transactions
-is_duplicate = await check_inbox(event_id)  # Transaction 1
-if not is_duplicate:
-    await process(payload)  # Transaction 2 - Race condition!
+await inbox.process_in_transaction(event_id, topic, type, payload, handler)
+
+# ❌ WRONG - a transaction of your own around process_idempotent does not contain
+# its claim: the inbox uses its own connection
+async with db.transaction():
+    await inbox.process_idempotent(event_id, topic, type, payload, handler)
 ```
 
 ### 2. Use Stable Event IDs
@@ -454,7 +471,7 @@ LIMIT 10000;  -- Batch delete
 ## Summary
 
 **Key Points:**
-- ✅ Exactly-once processing guarantee
+- ✅ A failed handler leaves no claim; a processed event is skipped (claim and writes commit together with `process_in_transaction`)
 - ✅ Automatic duplicate detection
 - ✅ Database-backed idempotency
 - ✅ Works across consumer instances
