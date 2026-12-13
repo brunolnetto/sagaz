@@ -181,11 +181,7 @@ services:
   # Prometheus (Monitoring)
   # ============================================================================
   prometheus:
-<<<<<<< HEAD:sagaz/resources/local/postgres/docker-compose.yaml
-    image: prom/prometheus:v3.11.1
-=======
     image: prom/prometheus:v3.11.2
->>>>>>> develop:sagaz/deployment/resources/local/postgres/docker-compose.yaml
     container_name: sagaz-prometheus
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
@@ -203,11 +199,7 @@ services:
   # Grafana (Dashboards)
   # ============================================================================
   grafana:
-<<<<<<< HEAD:sagaz/resources/local/postgres/docker-compose.yaml
-    image: grafana/grafana:12.4.2
-=======
     image: grafana/grafana:13.0.0
->>>>>>> develop:sagaz/deployment/resources/local/postgres/docker-compose.yaml
     container_name: sagaz-grafana
     environment:
       - GF_AUTH_ANONYMOUS_ENABLED=true
