@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from sagaz.core.storage.interfaces.outbox import OutboxStorage
 
 from sagaz.core.config._broker import BrokerConfigManager, EnvLike
+from sagaz.core.config._outbox_storage import outbox_storage_from_file
 from sagaz.core.config._sources import section, settings_from_env, settings_from_file
 from sagaz.core.config._storage import StorageConfigManager
 from sagaz.core.config._validation import check
@@ -345,7 +346,14 @@ class SagaConfig:
 
             regions = coordinator_from_config(data["regions"])
 
-        return cls(storage=storage, broker=broker, regions=regions, **settings)
+        outbox_storage = outbox_storage_from_file(data)  # derived from storage when absent
+        return cls(
+            storage=storage,
+            outbox_storage=outbox_storage,
+            broker=broker,
+            regions=regions,
+            **settings,
+        )
 
     # Backward compatibility: delegate to submodule methods
     @staticmethod

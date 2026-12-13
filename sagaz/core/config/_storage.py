@@ -16,10 +16,10 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-def _sqlite_path(url: str) -> str:
+def sqlite_path(url: str, section: str = "storage") -> str:
     """The database path of ``sqlite:///./sagaz.db`` or ``sqlite://:memory:``."""
     if not url.startswith("sqlite://"):
-        msg = f"storage.connection.url must be a sqlite:// URL, not {url!r}"
+        msg = f"{section}.connection.url must be a sqlite:// URL, not {url!r}"
         raise ValueError(msg)
     return url.removeprefix("sqlite://").removeprefix("/")
 
@@ -197,7 +197,7 @@ class StorageConfigManager:
         if s_type == "sqlite":
             from sagaz.core.storage.backends.sqlite import SQLiteSagaStorage
 
-            return SQLiteSagaStorage(_sqlite_path(conn.get("url") or "sqlite://:memory:"))
+            return SQLiteSagaStorage(sqlite_path(conn.get("url") or "sqlite://:memory:"))
 
         return None  # memory: the default in-memory storage
 

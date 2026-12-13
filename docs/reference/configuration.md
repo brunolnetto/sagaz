@@ -176,6 +176,22 @@ OutboxConfig(batch_size=0)
 (`default_timout` → `execution.default_timeout`). Execution defaults go under
 `execution:` (or `config:`, as `sagaz init` writes them).
 
+A separate outbox store goes under `outbox_storage:`, in the shape of `storage:` (#807):
+
+```yaml
+storage:
+  type: postgresql
+  connection: {url: "postgresql://app@db/sagaz"}
+outbox_storage:            # optional: without it, the outbox uses the saga storage
+  type: postgresql         # postgresql, redis, sqlite or memory
+  connection: {url: "postgresql://app@outbox-db/outbox"}
+```
+
+Without the section, the outbox storage is derived from `storage:` and uses its
+database. Writing an event atomically with your own business data needs the outbox on
+that data's database, written with the same connection; a separate store cannot offer
+it. See [execution guarantees](execution-guarantees.md#what-commits-atomically).
+
 ---
 
 ## Resource Limits
