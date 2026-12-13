@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from statemachine.exceptions import TransitionNotAllowed
 
-from sagaz.core.exceptions import SagaCompensationError, SagaExecutionError
+from sagaz.core.exceptions import SagaCompensationError, SagaExecutionError, SagaPersistenceError
 from sagaz.core.types import SagaResult, SagaStatus
 
 if TYPE_CHECKING:
@@ -56,6 +56,8 @@ class _SagaExecutionMixin:
         async def _compensate_all(self) -> None: ...
 
         async def _es_finish(self, outcome: str) -> None: ...
+
+        def _es_note_unrecorded(self, error: BaseException | None) -> None: ...
 
     async def _execute_inner(self, start_time: datetime) -> SagaResult:
         """Inner execution logic."""
@@ -121,6 +123,7 @@ class _SagaExecutionMixin:
         """Execute in DAG/parallel mode."""
         logger.info(f"Executing saga {self.name} in DAG mode")
         result = await self._execute_dag()
+        self._es_note_unrecorded(result.error)
 
         if result.success:
             await self._state_machine.succeed()
@@ -157,7 +160,11 @@ class _SagaExecutionMixin:
             # Capture snapshot before step execution
             await self._capture_snapshot(step.name, i, before=True)
 
-            await self._execute_step_with_retry(step)
+            try:
+                await self._execute_step_with_retry(step)
+            except SagaPersistenceError:
+                self.completed_steps.append(step)  # it ran, unrecorded: compensate it (#688)
+                raise
             self.completed_steps.append(step)
             self._executed_step_keys.add(step.idempotency_key)
 
@@ -182,6 +189,14 @@ class _SagaExecutionMixin:
 
     async def _handle_execution_failure(self, error: Exception, start_time: datetime) -> SagaResult:
         """Handle execution failure with compensation."""
+        if isinstance(error, SagaPersistenceError) and self.status == SagaStatus.COMPLETED:
+            raise error  # every step ran, but the unified log missed the outcome (#688)
+        try:
+            return await self._handle_failure(error, start_time)
+        finally:
+            self._es_note_unrecorded(error)
+
+    async def _handle_failure(self, error: Exception, start_time: datetime) -> SagaResult:
         self.error = error
         logger.error(f"Saga {self.name} failed: {error}", exc_info=True)
 

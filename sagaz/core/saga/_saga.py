@@ -68,6 +68,7 @@ class Saga(
         saga_log: "SagaLogStore | str | None" = None,
         participant: str | None = None,
         use_step_statechart: bool | None = None,
+        tolerate_persistence_errors: bool = False,
     ) -> None:
         warnings.warn(
             "sagaz.core.saga.Saga is deprecated and will be removed in 3.0: use sagaz.Saga, "
@@ -106,7 +107,10 @@ class Saga(
 
         # Event sourcing (ADR-033, #450): record every state change in event_store
         # Unified saga log (ADR-041): saga_log takes precedence over event_store.
-        self._init_event_sourcing(event_store, snapshot_threshold, saga_log, participant)
+        # On the unified saga log a failed write fails the run, unless tolerated (#688).
+        self._init_event_sourcing(
+            event_store, snapshot_threshold, saga_log, participant, tolerate_persistence_errors
+        )
 
         # Executor instances
         self._dag_executor = DAGExecutor(self)

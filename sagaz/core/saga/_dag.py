@@ -12,6 +12,7 @@ import logging
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
+from sagaz.core.exceptions import SagaPersistenceError
 from sagaz.core.types import ParallelFailureStrategy, SagaResult, SagaStatus
 
 if TYPE_CHECKING:
@@ -207,15 +208,21 @@ class DAGExecutor:
 
         try:
             await strategy.execute_parallel_steps(batch_executors)
-            self._mark_batch_completed(batch, step_map)
-            await self._record_batch(batch_executors)
-            return None
-
         except Exception as batch_error:
             logger.error(f"Batch {batch_idx + 1} failed: {batch_error}")
             self._mark_completed_executors(batch_executors)
-            await self._record_batch(batch_executors)
+            try:
+                await self._record_batch(batch_executors)
+            except SagaPersistenceError as unrecorded:  # the step's failure stays the error
+                batch_error.add_note(f"sagaz: {unrecorded}")
             return batch_error
+
+        self._mark_batch_completed(batch, step_map)
+        try:
+            await self._record_batch(batch_executors)
+        except SagaPersistenceError as error:
+            return error  # the batch ran but the unified log missed it: compensate it (#688)
+        return None
 
     async def _record_batch(self, executors: list) -> None:
         """Record the batch's step outcomes (event sourcing, #450): successes first."""
