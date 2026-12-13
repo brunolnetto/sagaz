@@ -47,7 +47,7 @@ class OrderSaga(Saga):
 | `failure_grace_period` | `float` | `2.0` | Seconds `FAIL_FAST_WITH_GRACE` gives the steps still running to finish |
 | `extra_listeners` | `list` | `[]` | Listeners added to the logging, metrics, tracing and outbox ones (a saga class's `listeners` attribute replaces them all instead; `saga.add_listener()` adds to one saga) |
 | `listener_timeout` | `float \| None` | `5.0` | Seconds an async listener call may take before it is cancelled, logged and skipped; `None` waits as long as it takes |
-| `tolerate_persistence_errors` | `bool` | `False` | `False`: a failure to save the saga state raises `SagaPersistenceError` (the saga stops and compensates what ran). `True`: log it and go on |
+| `tolerate_persistence_errors` | `bool` | `False` | `False`: a failure to save the saga state, or to record a transition on the unified saga log, raises `SagaPersistenceError` (the saga stops and compensates what ran). `True`: log it and go on |
 
 ---
 

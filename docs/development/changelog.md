@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **An orchestrated saga on the unified log stops when the log cannot record it (#688). Behaviour change.** Under `storage_layout="unified"`, a failed write was logged and the saga went on: it could run every step and return success with nothing recorded. The log is now required persistence, for `sagaz.Saga` and the classic `sagaz.core.saga.Saga`:
+  - a failed `SagaStarted` runs no step;
+  - a failed `StepExecuted` stops the saga and compensates the steps that ran;
+  - a failed `SagaCompleted` raises `SagaPersistenceError` instead of returning success.
+
+  Writes that fail while a run is already failing are logged and added as notes to the error. `tolerate_persistence_errors=True` restores the old behavior, and ADR-033 event stores keep it. See "When a write fails" in the unified saga log guide.
 - **A step method named with a leading underscore is a step (#656).** `@action("charge") async def _charge(...)` was skipped without a word: the saga had no steps, `run()` returned at once and the saga was stored as `completed`. A method decorated with `@action`, `@step`, `@compensate` or `@forward_recovery` is now collected whatever its name, name-mangled ones (`__charge`) included. The decorators are looked up on the class, so creating a saga no longer reads its properties.
 - **A saga with no steps does not run (#656). Behaviour change.** `run()` raises `SagaDefinitionError` before anything is stored, instead of returning the context and storing a `completed` saga in which nothing ran.
 - **The release documents name the release that exists (#642).** The roadmap said the latest release was v2.2.0, the release plan v1.8.0, and the feature matrix was audited for v2.4.0. The three now say: latest v2.6.0, in development v2.6.1, next v2.7.0. The matrix records the date and the commit it was audited against, and how to refresh the audit. A new `scripts/check_release_docs.py`, run in CI, fails when one of the three names another released version than `pyproject.toml`, when the roadmap and the plan disagree on what comes next, or when the audit header has no full commit id. It checks metadata, not whether a claim is true.

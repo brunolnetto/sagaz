@@ -73,8 +73,36 @@ transaction.
 
 The unified layout includes event sourcing: there is no separate event store. The
 ADR-033 view reads the log, so projections, snapshots and `sagaz event-log --layout
-unified` work as before. As with the event store, a failed write is logged and counted
-and does not fail the saga.
+unified` work as before.
+
+### When a write fails
+
+The log is the saga's record, so a transition it could not record stops the run
+(#688). The write is atomic: a failed one commits neither its event, nor its activity,
+nor its status change.
+
+| The write that fails | What happens |
+|---|---|
+| `SagaStarted` | `SagaPersistenceError`; no step runs, no transaction exists |
+| `StepExecuted` | The step counts as failed: no later step runs, and the steps that ran (that one included) are compensated. `run()` raises `SagaFailedError` caused by the `SagaPersistenceError` |
+| `SagaCompleted` | `SagaPersistenceError`: every step ran, but the run does not report success, and no `on_saga_complete` listener is called |
+| An event of a failing run (`StepFailed`, `CompensationStarted`, `StepCompensated`, the outcome) | Logged, and added as a note to the error raised; the original failure stays the cause |
+
+The imperative `sagaz.core.saga.Saga` follows the same rules: `execute()` returns a
+failed `SagaResult` whose `error` is the `SagaPersistenceError`, and raises it for a
+failed `SagaCompleted`.
+
+Sagaz cannot undo a step's own effects through the log: an HTTP call or a write to
+another database is committed by the step, not by sagaz. What the rule guarantees is that
+sagaz never reports a durable success the log does not hold, and that the steps it ran
+are compensated.
+
+`SagaConfig(tolerate_persistence_errors=True)` (or `Saga(tolerate_persistence_errors=True)`
+for the imperative engine) restores the earlier behavior: a failed write is logged and
+counted (`sagaz_event_store_events_total{outcome="error"}`) and the saga goes on, so the
+log may miss transitions of a saga that completed. An ADR-033 event store
+(`storage_strategy="event_sourced"`) is an optional history and keeps that behavior
+always.
 
 Recording costs about the same as the ADR-033 event store: 0.93× per event on SQLite,
 where both are dominated by the commit to disk.
