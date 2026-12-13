@@ -9,6 +9,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
+from sagaz.core import _checks
 from sagaz.core.outbox.serialization import EventSerializer, JsonEventSerializer
 from sagaz.core.outbox.types import OutboxEvent
 
@@ -93,6 +94,14 @@ class BrokerConfig:
     publish_timeout_seconds: float = 10.0
     retry_count: int = 3
     retry_backoff_seconds: float = 1.0
+
+    def __post_init__(self) -> None:
+        """Refuse a value no broker can run with, naming the field (#730)."""
+        where = type(self).__name__
+        _checks.number(f"{where}.connection_timeout_seconds", self.connection_timeout_seconds)
+        _checks.number(f"{where}.publish_timeout_seconds", self.publish_timeout_seconds)
+        _checks.number(f"{where}.retry_count", self.retry_count, inclusive=True, integer=True)
+        _checks.number(f"{where}.retry_backoff_seconds", self.retry_backoff_seconds, inclusive=True)
 
 
 class BaseBroker(ABC):

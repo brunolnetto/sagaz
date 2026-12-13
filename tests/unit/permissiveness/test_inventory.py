@@ -48,4 +48,5 @@ def test_every_known_case_is_still_probed():
 
 def test_the_inventory_measures_something():
     assert len(CASES) > 60
-    assert KNOWN["configuration_fields"]
+    # every known invalid field value is refused now (#730): the probe must still run
+    assert "SagaConfig" in inventory.probed_classes()

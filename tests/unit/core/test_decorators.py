@@ -778,6 +778,7 @@ class TestDecoratorsMissingBranches:
         mock_storage = AsyncMock()
         mock_storage.create_saga_state = AsyncMock(side_effect=RuntimeError("db error"))
         mock_config = MagicMock()
+        mock_config.listener_timeout = None
         mock_config.storage = mock_storage
         mock_config.listeners = []
         mock_config.tolerate_persistence_errors = tolerate
@@ -812,6 +813,7 @@ class TestDecoratorsMissingBranches:
         mock_storage = AsyncMock()
         mock_storage.save_saga_state = AsyncMock(side_effect=RuntimeError("completion db error"))
         mock_config = MagicMock()
+        mock_config.listener_timeout = None
         mock_config.storage = mock_storage
         mock_config.listeners = []
         mock_config.tolerate_persistence_errors = tolerate
@@ -861,6 +863,7 @@ class TestDecoratorsMissingBranches:
         mock_storage = AsyncMock()
         mock_storage.save_saga_state = AsyncMock(side_effect=RuntimeError("db error"))
         mock_config = MagicMock()
+        mock_config.listener_timeout = None
         mock_config.storage = mock_storage
         mock_config.listeners = []
         saga._config = mock_config

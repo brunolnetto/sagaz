@@ -69,19 +69,15 @@ class TestSagaConfigCoverage:
 
     def test_config_derives_postgresql_outbox_without_conn_string(self):
         """Test config falls back to memory when PostgreSQL storage lacks conn string (line 144)."""
-        from unittest.mock import MagicMock
-
         from sagaz.core.outbox import InMemoryOutboxStorage
         from sagaz.core.outbox.brokers.memory import InMemoryBroker
+        from sagaz.core.storage.backends.memory.saga import InMemorySagaStorage
 
-        # Mock PostgreSQLSagaStorage without connection_string attribute
-        mock_storage = MagicMock()
-        mock_storage.__class__.__name__ = "PostgreSQLSagaStorage"
-        # Remove connection_string attribute
-        del mock_storage.connection_string
+        # A storage named PostgreSQLSagaStorage without a connection_string attribute
+        storage = type("PostgreSQLSagaStorage", (InMemorySagaStorage,), {})()
 
         config = SagaConfig(
-            storage=mock_storage,
+            storage=storage,
             broker=InMemoryBroker(),
         )
 

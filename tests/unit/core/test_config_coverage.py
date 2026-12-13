@@ -176,32 +176,20 @@ class TestSagaConfigFromFile:
         assert config.logging is False
 
     def test_from_file_unknown_storage_type(self, tmp_path):
-        """Test loading unknown storage type returns None (no default fallback in _build_storage_from_config)."""
-        config_data = {"storage": {"type": "unknown_db"}}
+        """An unknown storage type is refused, not replaced by memory storage (#730)."""
         config_file = tmp_path / "sagaz.yaml"
-        config_file.write_text(yaml.dump(config_data))
+        config_file.write_text(yaml.dump({"storage": {"type": "unknown_db"}}))
 
-        config = SagaConfig.from_file(str(config_file))
-        # _build_storage_from_config returns None for unknown types
-        # SagaConfig.storage defaults to InMemorySagaStorage if storage=True
-        # But from_file passes the result directly, so storage is None
-        # Actually checking the code - it passes the result of _build_storage_from_config directly
-        # So if it returns None, config.storage will be None
-        # But wait, looking at the test failure - it got InMemorySagaStorage
-        # Let me check if there's a default initialization
-        # The test showed storage is not None - it's memory storage
-        # This suggests there's a default somewhere
-        # For now, just test that it doesn't crash
-        assert config is not None
+        with pytest.raises(ValueError, match="storage.type must be one of"):
+            SagaConfig.from_file(str(config_file))
 
     def test_from_file_unknown_broker_type(self, tmp_path):
-        """Test loading unknown broker type returns None."""
-        config_data = {"broker": {"type": "unknown_broker"}}
+        """An unknown broker type is refused, not ignored (#730)."""
         config_file = tmp_path / "sagaz.yaml"
-        config_file.write_text(yaml.dump(config_data))
+        config_file.write_text(yaml.dump({"broker": {"type": "unknown_broker"}}))
 
-        config = SagaConfig.from_file(str(config_file))
-        assert config.broker is None
+        with pytest.raises(ValueError, match="broker.type must be one of"):
+            SagaConfig.from_file(str(config_file))
 
 
 class TestParseStorageUrl:
@@ -372,7 +360,10 @@ class TestFromFileSubstituteEnv:
     def test_from_file_no_env_substitution(self, tmp_path):
         """Line 426->432: substitute_env=False skips env substitution."""
         config_file = tmp_path / "sagaz.yaml"
-        config_file.write_text("metrics: true\n")
+        config_file.write_text("observability:\n  prometheus:\n    enabled: ${OFF}\n")
+        with pytest.raises(ValueError, match="must be true or false, not '\\$\\{OFF\\}'"):
+            SagaConfig.from_file(str(config_file), substitute_env=False)
+        config_file.write_text("observability:\n  prometheus:\n    enabled: true\n")
         config = SagaConfig.from_file(str(config_file), substitute_env=False)
         assert config is not None
 
