@@ -48,7 +48,12 @@ class ChoreographyEngine:
     completion_events:
         Event types that end a transaction successfully (e.g. ``"order.shipped"``);
         participants then forget what they would have compensated, and the
-        transaction's deadline is cleared.
+        transaction's deadline is cleared. A participant does not act on a
+        business event of a transaction it saw complete (#816): its handler does
+        not run, and it is counted with ``outcome="after_completion"``.
+    act_after_completion:
+        ``True`` keeps running handlers of business events that arrive after their
+        transaction completed, as releases before #816 did (nothing undoes what they do).
     state:
         Where registered participants keep their completed actions, tombstones
         and handled deliveries: a ``ParticipantState`` or a URL
@@ -137,6 +142,7 @@ class ChoreographyEngine:
         bus: AbstractEventBus,
         *,
         completion_events: Iterable[str] = (),
+        act_after_completion: bool = False,
         state: ParticipantState | str | None = None,
         deadline_poll_interval: float = 1.0,
         deadline_lease: float = 60.0,
@@ -181,7 +187,13 @@ class ChoreographyEngine:
             self.relay = ChoreographyRelay(
                 saga_log.outbox_storage(), bus, poll_interval=relay_interval
             )
-        self._dispatcher = Dispatcher(bus.publish, self._completion_events, defaults, self._tenancy)
+        self._dispatcher = Dispatcher(
+            bus.publish,
+            self._completion_events,
+            defaults,
+            self._tenancy,
+            act_after_completion=act_after_completion,
+        )
         self._sagas: dict[str, ChoreographedSaga] = {}
         self.identity = Identity(bus, service, lambda: self._sagas.values())
         self._running = False

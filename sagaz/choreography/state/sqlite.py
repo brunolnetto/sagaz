@@ -210,6 +210,15 @@ class SQLiteParticipantState(ParticipantState):
         )
         return await cursor.fetchone() is not None
 
+    async def ended(self, participant: str, correlation_id: str) -> str | None:
+        conn = await self._connection()
+        cursor = await conn.execute(
+            f"SELECT state FROM choreography_transactions WHERE {_KEY}",  # nosec B608 - constant SQL
+            (write_tenant(), participant, correlation_id),
+        )
+        row = await cursor.fetchone()
+        return None if row is None else str(row[0])
+
     async def first_delivery(self, participant: str, event_id: str) -> bool:
         conn = await self._connection()
         async with self._lock:

@@ -5,8 +5,8 @@ per transaction (correlation id):
 
 - the actions it completed that have a ``@compensate`` method;
 - whether the transaction is finished (completed or compensated), so late
-  actions are not remembered, and whether it was compensated (a tombstone:
-  later business events are not acted on, #446);
+  actions are not remembered and later business events are not acted on: a
+  tombstone, after a compensation (#446) or a completion (#816);
 - which deliveries (``event_id``) it already handled, and which it is
   handling now (a reservation that expires if the handler dies, #561).
 
@@ -69,6 +69,18 @@ class ParticipantState(ABC):
     @abstractmethod
     async def was_compensated(self, participant: str, correlation_id: str) -> bool:
         """True if *participant* compensated *correlation_id*."""
+
+    async def ended(self, participant: str, correlation_id: str) -> str | None:
+        """How *participant*'s part of *correlation_id* ended (#816).
+
+        ``COMPENSATED``, ``COMPLETED``, or ``None`` while it has not ended (or was
+        forgotten: pruned, or evicted from a bounded store).
+
+        This default knows compensations only (:meth:`was_compensated`): with a state
+        that does not implement it, participants keep acting on business events that
+        arrive after a completion, as before #816.
+        """
+        return COMPENSATED if await self.was_compensated(participant, correlation_id) else None
 
     @abstractmethod
     async def first_delivery(self, participant: str, event_id: str) -> bool:

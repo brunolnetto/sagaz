@@ -62,6 +62,9 @@ class InMemoryParticipantState(ParticipantState):
     async def was_compensated(self, participant: str, correlation_id: str) -> bool:
         return self._ended.get(self._key(participant, correlation_id)) == COMPENSATED
 
+    async def ended(self, participant: str, correlation_id: str) -> str | None:
+        return self._ended.get(self._key(participant, correlation_id))
+
     async def first_delivery(self, participant: str, event_id: str) -> bool:
         key = self._key(participant, event_id)
         if key in self._seen or key in self._leases:

@@ -13,6 +13,8 @@ import pytest
 
 from sagaz.choreography import COMPENSATE, Event
 from sagaz.choreography.state.postgresql import PostgreSQLParticipantState
+from tests.unit.test_choreography_after_completion import counted, run, shipped
+from tests.unit.test_choreography_after_completion import created as after_created
 from tests.unit.test_choreography_state import TestContract, created, run_inventory
 
 asyncpg = pytest.importorskip("asyncpg")
@@ -181,3 +183,16 @@ async def test_one_replica_claims_a_late_events_deadline(database_url, state):
         await other.close()
     claims = [bool(r) for r in results]
     assert claims.count(True) == 1
+
+
+async def test_a_late_event_after_completion_is_refused_across_restarts(database_url, state):
+    """#816: the completion tombstone is shared by replicas and survives a restart."""
+    where = {"state": database_url}
+    await run(where, after_created("t-done"), shipped("t-done"))
+    late = after_created("t-done", "late")
+    refused, duplicates = counted("after_completion"), counted("duplicate")
+    restarted = await run(where, late)
+    again = await run(where, late)
+    assert restarted.store.reserved == again.store.reserved == []
+    assert counted("after_completion") == refused + 1
+    assert counted("duplicate") == duplicates + 1
