@@ -5,9 +5,21 @@ from __future__ import annotations
 import re
 from unittest.mock import patch
 
+import pytest
 from click.testing import CliRunner
 
 from sagaz.cli.app import cli, monitor_cmd
+
+
+@pytest.fixture(autouse=True)
+def _no_read_auth_environment(monkeypatch):
+    for name in (
+        "SAGAZ_VISUALIZATION_READ_TOKEN",
+        "SAGAZ_VISUALIZATION_SESSION_SECRET",
+        "SAGAZ_VISUALIZATION_SESSION_TTL",
+        "SAGAZ_VISUALIZATION_SECURE_COOKIE",
+    ):
+        monkeypatch.delenv(name, raising=False)
 
 
 def test_monitor_defaults_to_web_dashboard(monkeypatch):
@@ -34,6 +46,8 @@ def test_monitor_defaults_to_web_dashboard(monkeypatch):
         port=7070,
         event_token=token,
         analytics_storage_url=None,
+        read_auth=None,
+        allow_unauthenticated_reads=False,
     )
 
 
@@ -47,7 +61,15 @@ def test_monitor_uses_existing_token_and_custom_port(monkeypatch):
     ):
         result = CliRunner().invoke(
             monitor_cmd,
-            ["--host", "0.0.0.0", "--port", "8123", "--no-browser", "--unsafe-expose"],
+            [
+                "--host",
+                "0.0.0.0",
+                "--port",
+                "8123",
+                "--no-browser",
+                "--unsafe-expose",
+                "--insecure-no-read-auth",
+            ],
         )
 
     assert result.exit_code == 0, result.output
@@ -61,6 +83,8 @@ def test_monitor_uses_existing_token_and_custom_port(monkeypatch):
         port=8123,
         event_token="existing-worker-token",
         analytics_storage_url=None,
+        read_auth=None,
+        allow_unauthenticated_reads=True,
     )
 
 
@@ -118,8 +142,8 @@ def test_monitor_nonloopback_without_unsafe_expose_fails():
     run_server.assert_not_called()
 
 
-def test_monitor_nonloopback_with_unsafe_expose_warns(monkeypatch):
-    """With --unsafe-expose, non-loopback binding must warn about unauthenticated read endpoints."""
+def test_monitor_nonloopback_without_read_auth_opt_out_warns(monkeypatch):
+    """Opting out of read auth beyond loopback must warn about unauthenticated read endpoints."""
     monkeypatch.delenv("SAGAZ_VISUALIZATION_TOKEN", raising=False)
 
     with (
@@ -128,7 +152,7 @@ def test_monitor_nonloopback_with_unsafe_expose_warns(monkeypatch):
     ):
         result = CliRunner().invoke(
             monitor_cmd,
-            ["--host", "0.0.0.0", "--unsafe-expose", "--no-browser"],
+            ["--host", "0.0.0.0", "--unsafe-expose", "--insecure-no-read-auth", "--no-browser"],
         )
 
     assert result.exit_code == 0, result.output
@@ -165,6 +189,7 @@ def test_monitor_advertise_host_overrides_worker_url(monkeypatch):
                 "--advertise-host",
                 "192.168.1.5",
                 "--unsafe-expose",
+                "--insecure-no-read-auth",
                 "--no-browser",
             ],
         )
@@ -183,7 +208,7 @@ def test_monitor_wildcard_binding_prints_advertise_host_note(monkeypatch):
     ):
         result = CliRunner().invoke(
             monitor_cmd,
-            ["--host", "0.0.0.0", "--unsafe-expose", "--no-browser"],
+            ["--host", "0.0.0.0", "--unsafe-expose", "--insecure-no-read-auth", "--no-browser"],
         )
 
     assert result.exit_code == 0, result.output
@@ -208,3 +233,56 @@ def test_monitor_reads_storage_url_from_environment(monkeypatch):
 
     assert result.exit_code == 0, result.output
     assert run_server.call_args.kwargs["analytics_storage_url"] == "postgresql://u@db/sagas"
+
+
+def test_monitor_nonloopback_without_read_token_refuses_to_start():
+    """--unsafe-expose is not access control: beyond loopback, reads need a token."""
+    with patch("sagaz.visualization.server.run_server") as run_server:
+        result = CliRunner().invoke(monitor_cmd, ["--host", "0.0.0.0", "--unsafe-expose"])
+
+    assert result.exit_code == 2
+    assert "SAGAZ_VISUALIZATION_READ_TOKEN" in result.output
+    assert "--insecure-no-read-auth" in result.output
+    run_server.assert_not_called()
+
+
+def test_monitor_read_token_from_environment_enables_read_auth(monkeypatch):
+    monkeypatch.setenv("SAGAZ_VISUALIZATION_READ_TOKEN", "read-secret")
+    monkeypatch.setenv("SAGAZ_VISUALIZATION_SESSION_SECRET", "signing-secret")
+    monkeypatch.setenv("SAGAZ_VISUALIZATION_SESSION_TTL", "600")
+    with patch("webbrowser.open"), patch("sagaz.visualization.server.run_server") as run_server:
+        result = CliRunner().invoke(
+            monitor_cmd, ["--host", "0.0.0.0", "--unsafe-expose", "--no-browser"]
+        )
+
+    assert result.exit_code == 0, result.output
+    assert "Read authentication is on" in result.output
+    assert "read-secret" not in result.output
+    assert "unauthenticated" not in result.output.lower()
+    kwargs = run_server.call_args.kwargs
+    auth = kwargs["read_auth"]
+    assert auth.read_token == "read-secret"
+    assert auth.session_secret == "signing-secret"
+    assert auth.session_ttl == 600
+    assert auth.secure_cookie is False
+    assert kwargs["allow_unauthenticated_reads"] is False
+
+
+def test_monitor_read_token_option_on_loopback_with_secure_cookie():
+    with patch("webbrowser.open"), patch("sagaz.visualization.server.run_server") as run_server:
+        result = CliRunner().invoke(
+            monitor_cmd, ["--no-browser", "--read-token", "cli-token", "--secure-cookie"]
+        )
+
+    assert result.exit_code == 0, result.output
+    auth = run_server.call_args.kwargs["read_auth"]
+    assert auth.read_token == "cli-token"
+    assert auth.secure_cookie is True
+
+
+def test_monitor_help_documents_read_auth_options():
+    result = CliRunner().invoke(cli, ["monitor", "--help"])
+
+    assert result.exit_code == 0
+    for option in ("--read-token", "--session-secret", "--session-ttl", "--insecure-no-read-auth"):
+        assert option in result.output

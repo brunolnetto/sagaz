@@ -194,6 +194,8 @@ class TestCli:
             "host": "127.0.0.1",
             "port": 7861,
             "open_browser": False,
+            "read_token": None,
+            "allow_unauthenticated": False,
         }
         exposed = CliRunner().invoke(cli, [*args, "--host", "0.0.0.0"])
         assert exposed.exit_code != 0  # needs --unsafe-expose
