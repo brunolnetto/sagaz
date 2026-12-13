@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from datetime import timedelta
+from typing import TYPE_CHECKING, Any, Protocol, cast
 from uuid import uuid4
 
+from sagaz.choreography._lateness import EVENT_TIME, DeadlinePolicy, supports_event_time
 from sagaz.choreography.events import Event
+from sagaz.core import _checks
 from sagaz.core.decorators._deadline import deadline_seconds
-from sagaz.core.exceptions import SagaAlreadyExistsError
+from sagaz.core.exceptions import SagaAlreadyExistsError, SagaDefinitionError
 from sagaz.core.storage._reserved import RESERVED_SAGA_PREFIX
 from sagaz.core.tenant import TenantContext, current_tenant_id, tenant_scope
 
@@ -53,17 +55,35 @@ async def claim_correlation_id(state: ParticipantState, event: Event) -> None:
         raise SagaAlreadyExistsError(correlation_id)
 
 
+class Owner(Protocol):
+    """What setting a deadline reads of a ``ChoreographedSaga`` (no import: no cycle)."""
+
+    name: str
+    _state: ParticipantState
+    _watch_deadlines: Callable[[], None] | None
+
+
 async def set_deadline(
-    state: ParticipantState,
-    participant: str,
-    event: Event,
-    deadline: timedelta | float,
-    watch: Callable[[], None] | None,
+    saga: Owner, event: Event, deadline: timedelta | float, policy: DeadlinePolicy
 ) -> None:
-    """Make *participant* own *event*'s transaction deadline (#449)."""
+    """Make *saga* own *event*'s transaction deadline (#449), on *policy*'s axis (#749)."""
     seconds = deadline.total_seconds() if isinstance(deadline, timedelta) else deadline
-    due_at = datetime.now(UTC) + timedelta(seconds=seconds)
+    due_at, event_due_at = policy.due(event, seconds)
+    correlation_id = event.saga_id or ""
     with tenant_scope(event.tenant_id):  # set before the transaction can finish
-        await state.set_deadline(participant, event.saga_id or "", due_at)
-    if watch is not None:
-        watch()
+        if event_due_at is None:  # as before #749, for states that predate it
+            await saga._state.set_deadline(saga.name, correlation_id, due_at)
+        else:
+            await saga._state.set_deadline(saga.name, correlation_id, due_at, event_due_at)
+    if saga._watch_deadlines is not None:
+        saga._watch_deadlines()
+
+
+def check_policy(state: ParticipantState, policy: object) -> DeadlinePolicy:
+    """*policy*, if it is a ``DeadlinePolicy`` that *state* can keep (#749)."""
+    _checks.instance("deadline_policy", policy, DeadlinePolicy)
+    checked = cast("DeadlinePolicy", policy)
+    if checked.axis == EVENT_TIME and not supports_event_time(state):
+        msg = f"{type(state).__name__} does not keep event-time deadlines (deadline_policy)"
+        raise SagaDefinitionError(msg)
+    return checked

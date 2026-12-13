@@ -106,7 +106,7 @@ store. No configuration makes an effect outside the database happen exactly once
 | A step or handler fails | ✅ it is retried up to its limit `tests/unit/core/test_declarative_retries.py::test_a_step_is_attempted_max_retries_plus_one_times`, then the saga compensates; a compensation is retried too `tests/unit/core/test_orchestrated_bug_fixes.py::TestCompensationRetries::test_a_flaky_compensation_is_retried` |
 | An orchestrated process dies while compensating | ✅ `resume_compensation(saga_id)` finishes from the stored state; compensations must be idempotent, because one may run again `tests/unit/core/test_statechart_phase3.py::TestResume::test_a_compensation_resumes_from_its_last_checkpoint` |
 | An orchestrated process dies during a step | ⚠️ the step is **in doubt**: its effect is unknown, so it is reported and never compensated automatically `tests/unit/core/test_statechart_phase3.py::TestResume::test_pending_compensations_leave_out_tainted_pivot_and_in_doubt_steps`. A step with an `idempotency_key` keeps the key in doubt until its effect is checked `tests/unit/core/test_step_idempotency_keys.py::TestInDoubt::test_a_cancelled_step_leaves_its_key_in_doubt` |
-| A participant replica dies | ✅ any replica sharing the state store compensates what it did `tests/unit/test_choreography_state.py::TestAcrossProcesses::test_a_restarted_participant_compensates_earlier_actions`; a deadline claimed by a dead replica is retried after its lease `tests/unit/test_choreography_deadlines.py::TestReplicas::test_an_unfinished_claim_is_retried_after_the_lease` |
+| A participant replica dies | ✅ any replica sharing the state store compensates what it did `tests/unit/test_choreography_state.py::TestAcrossProcesses::test_a_restarted_participant_compensates_earlier_actions`; a deadline claimed by a dead replica is retried after its lease `tests/unit/test_choreography_deadlines.py::TestReplicas::test_an_unfinished_claim_is_retried_after_the_lease`; an event-time deadline ([#749]) survives a restart `tests/unit/test_choreography_lateness.py::TestDurable::test_an_event_time_deadline_survives_a_restart`, and of a late event's claim and the watcher's, one compensates `tests/integration/test_choreography_state_postgresql.py::test_one_replica_claims_a_late_events_deadline` |
 | An orchestrated process dies after a transition, before any relay | ✅ with a `Publication`, the selected event's outbox row committed with the transition, so a worker started later publishes it `tests/integration/test_orchestration_outbox_postgresql.py::TestAtomicity::test_a_message_committed_with_its_transition_survives_a_crash`; with `OutboxSagaListener`, a crash between the transition and the listener's insert loses the message |
 | The unified log cannot record a transition | ✅ the saga stops and compensates what ran; it never reports a success the log does not hold `tests/unit/core/test_unified_log_required_writes.py::TestDeclarativeUnified::test_a_failed_step_record_stops_and_compensates`. See [When a write fails](../guides/unified-saga-log.md#when-a-write-fails) |
 
@@ -135,7 +135,10 @@ they are written ✅ `tests/unit/core/test_saga_log.py::TestContract::test_seque
 Concurrent writers never share one ✅ `tests/integration/test_saga_log_postgresql.py::test_concurrent_writers_never_share_a_sequence`.
 There is no order between transactions. Timestamps come from different machines' clocks
 and are not a causal order: use the sequence, or `causation_id`. Event time versus
-recording time is [#628].
+recording time is [#628]: a deadline is measured in processing time unless a participant
+opts into event time, where an event concluded before the deadline still counts when it
+arrives within the allowed lateness ✅ `tests/unit/test_choreography_lateness.py::TestEventTime::test_on_time_completion_arriving_within_the_lateness_completes`
+([time axes](time-axes.md#deadlines-and-allowed-lateness)).
 
 ## Where a guarantee is weaker
 
@@ -174,3 +177,4 @@ proves the new behavior. Issues expected to change it: [#544], [#569], [#628], [
 [#632]: https://github.com/brunolnetto/sagaz/issues/632
 [#637]: https://github.com/brunolnetto/sagaz/issues/637
 [#687]: https://github.com/brunolnetto/sagaz/issues/687
+[#749]: https://github.com/brunolnetto/sagaz/issues/749

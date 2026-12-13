@@ -17,9 +17,10 @@ from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from sagaz.choreography._attempts import DEFAULT_RETRY_BACKOFF_BASE, attempt
-from sagaz.choreography._begin import claim_correlation_id, first_event, set_deadline
+from sagaz.choreography._begin import check_policy, claim_correlation_id, first_event, set_deadline
 from sagaz.choreography._compensation import compensate_all
 from sagaz.choreography._identity import finish, identify, was_compensated
+from sagaz.choreography._lateness import DeadlinePolicy
 from sagaz.choreography._observe import Listeners, span, with_trace_context
 from sagaz.choreography._pivot import announce
 from sagaz.choreography._tenancy import Tenancy
@@ -246,6 +247,8 @@ class ChoreographedSaga:
 
     #: Transactions whose completed actions are remembered for compensation.
     max_tracked_transactions = 10_000
+    #: The axis ``begin(deadline=)`` is measured on, and its allowed lateness (#749).
+    deadline_policy = DeadlinePolicy()
 
     async def _remember(self, event: Event) -> None:
         """Record *event*'s action as completed, so it can be compensated later.
@@ -318,24 +321,23 @@ class ChoreographedSaga:
 
         With a *deadline* (a ``timedelta`` or seconds), this participant owns
         the transaction's time limit: if no completion event arrives in time,
-        its engine publishes ``choreography.compensate`` (#449).
+        its engine publishes ``choreography.compensate`` (#449). It is measured on this
+        participant's clock, unless its ``deadline_policy`` measures it in event time,
+        with an allowed lateness (#749, ``DeadlinePolicy``).
 
         The tenant is checked against the engine's tenant registry (#564): an unknown
         or suspended tenant raises ``TenantNotFoundError`` / ``TenantSuspendedError``,
         and one over its ``max_concurrent_sagas`` raises ``QuotaExceededError``, before
         anything is claimed or published.
         """
-        from sagaz.core.tenant import (
-            TenantContext,
-            tenant_argument,
-            tenant_scope,
-        )
+        from sagaz.core.tenant import TenantContext, tenant_argument, tenant_scope
 
         given = tenant_argument(f"{type(self).__name__}.begin", tenant, tenant_id=tenant_id)
         if self._publish is None:
             msg = f"{self.name} is not registered with a ChoreographyEngine"
             raise RuntimeError(msg)
         event = first_event(self.name, event_type, data, correlation_id, given, deadline)
+        policy = check_policy(self._state, self.deadline_policy)
         # A refused tenant, or one over its quota, raises before the id is claimed (#564).
         tenant = self._tenancy.resolve(
             given if isinstance(given, TenantContext) else event.tenant_id
@@ -344,7 +346,7 @@ class ChoreographedSaga:
             if correlation_id is not None and not allow_rerun:
                 await claim_correlation_id(self._state, event)
             if deadline is not None:
-                await set_deadline(self._state, self.name, event, deadline, self._watch_deadlines)
+                await set_deadline(self, event, deadline, policy)
             with tenant_scope(tenant), span(self.name, event, "begin", producer=True):
                 event = with_trace_context(event)
                 await self._state.publish(self.name, event, self._publish, begin=True)

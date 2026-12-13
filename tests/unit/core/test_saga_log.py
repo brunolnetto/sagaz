@@ -34,6 +34,7 @@ from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
 from sagaz.core.tenant import system_scope, tenant_scope
 
 T0 = datetime(2026, 11, 18, 12, 0, tzinfo=UTC)
+MINUTE = timedelta(seconds=60)
 
 
 @pytest.fixture(params=["memory", "sqlite"])
@@ -174,6 +175,31 @@ class TestContract:
         assert [
             d.transaction_id for d in await store.claim_due_deadlines({"orders"}, later, lease)
         ] == ["t-2"]
+
+    async def test_event_time_deadlines(self, store):
+        """#749: ``event_due_at`` is kept; one deadline is looked up and claimed once."""
+        due, event_due, lease = T0 + timedelta(seconds=40), T0 + timedelta(seconds=30), MINUTE
+        with tenant_scope("acme"):
+            await store.write(
+                LogWrite(deadline=Deadline("t-1", "orders", due, event_due_at=event_due))
+            )
+            await store.write(LogWrite(deadline=Deadline("t-2", "orders", due)))
+            found = await store.deadline("orders", "t-1")
+            assert (found.due_at, found.event_due_at, found.tenant_id) == (due, event_due, "acme")
+            assert (await store.deadline("orders", "t-2")).event_due_at is None
+            assert await store.deadline("payments", "t-1") is None
+            assert await store.claim_deadline("orders", "t-1", T0, lease)
+            assert not await store.claim_deadline("orders", "t-1", T0, lease)
+            assert not await store.claim_deadline("orders", "t-9", T0, lease)
+        with tenant_scope("globex"):
+            assert await store.deadline("orders", "t-1") is None
+        with system_scope():
+            claimed = await store.claim_due_deadlines({"orders"}, due, lease)
+            assert [d.transaction_id for d in claimed] == ["t-2"]
+            (retried,) = await store.claim_due_deadlines(
+                {"orders"}, T0 + lease + timedelta(seconds=1), lease
+            )
+        assert retried.event_due_at == event_due
 
     async def test_participants(self, store):
         await store.register_participant(Participant("inventory", region="us-east-1"))

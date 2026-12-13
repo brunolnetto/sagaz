@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from sagaz.choreography import COMPENSATE, ChoreographyEngine, Event, EventBus
 from sagaz.choreography.state import InMemoryParticipantState, create_participant_state
 from sagaz.choreography.state.sqlite import SQLiteParticipantState
-from sagaz.core.tenant import tenant_scope
+from sagaz.core.tenant import system_scope, tenant_scope
 from tests.unit.test_choreography_compensation import Inventory
 
 
@@ -66,6 +66,35 @@ class TestContract:
             assert await state.first_delivery("inventory", "e-1")
         with tenant_scope("acme"):
             assert len(await state.finish("inventory", "t-1", compensated=True)) == 1
+
+    async def test_event_time_deadlines_are_kept_and_claimed_once(self, state):
+        """#749: the event-time deadline comes back; a claim holds against the watcher."""
+        now = datetime.now(UTC).replace(microsecond=0)
+        due, event_due = now + timedelta(seconds=40), now + timedelta(seconds=30)
+        lease = timedelta(seconds=60)
+        with tenant_scope("acme"):
+            await state.set_deadline("orders", "t-1", due, event_due)
+            await state.set_deadline("orders", "t-2", due)  # processing time
+            found = await state.deadline("orders", "t-1")
+            assert (found.due_at, found.event_due_at, found.claimed_until) == (due, event_due, None)
+            assert (await state.deadline("orders", "t-2")).event_due_at is None
+            assert await state.deadline("payments", "t-1") is None
+            assert await state.claim_deadline("orders", "t-1", now, lease)
+            assert not await state.claim_deadline("orders", "t-1", now, lease)  # held
+            assert not await state.claim_deadline("orders", "t-9", now, lease)  # none
+        with tenant_scope("globex"):
+            assert await state.deadline("orders", "t-1") is None
+        with system_scope():  # the claim holds against the watcher too, until it expires
+            assert [
+                d.correlation_id for d in await state.claim_due_deadlines({"orders"}, due, lease)
+            ] == ["t-2"]
+            (retried,) = await state.claim_due_deadlines(
+                {"orders"}, now + lease + timedelta(seconds=1), lease
+            )
+        assert (retried.correlation_id, retried.event_due_at) == ("t-1", event_due)
+        with tenant_scope("acme"):
+            await state.finish("orders", "t-1", compensated=True)
+            assert await state.deadline("orders", "t-1") is None
 
     async def test_prune(self, state):
         await state.finish("inventory", "t-1", compensated=True)

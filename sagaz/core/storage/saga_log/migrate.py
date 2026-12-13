@@ -281,6 +281,7 @@ class Unifier:
                 row["correlation_id"],
                 row["participant"],
                 codec.as_datetime(row["due_at"]),  # type: ignore[arg-type]
+                event_due_at=codec.as_datetime(row.get("event_due_at")),  # #749
             )
             await self._write(row["tenant_id"], LogWrite(deadline=deadline), "deadlines")
 

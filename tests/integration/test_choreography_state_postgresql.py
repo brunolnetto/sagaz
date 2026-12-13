@@ -130,3 +130,54 @@ async def test_replicas_claim_each_due_deadline_once(database_url, state):
     claimed = [d.correlation_id for batch in batches for d in batch]
     assert len(claimed) == len(set(claimed)) == 20
     assert {d.tenant_id for batch in batches for d in batch} == {"acme", "globex"}
+
+
+async def test_a_deadline_stored_before_749_reads_as_processing_time(database_url, state):
+    """Opening a table without ``event_due_at`` adds it; old rows read as processing time."""
+    from datetime import UTC, datetime
+
+    await state.deadline("orders", "t-init")  # creates the schema
+    due = datetime(2026, 1, 1, tzinfo=UTC)
+    admin = await asyncpg.connect(database_url)
+    try:  # the table as releases before #749 made it
+        await admin.execute("ALTER TABLE choreography_deadlines DROP COLUMN event_due_at")
+        await admin.execute(
+            "INSERT INTO choreography_deadlines (participant, correlation_id, due_at)"
+            " VALUES ('orders', 't-old', $1)",
+            due,
+        )
+        await admin.execute(
+            "DELETE FROM sagaz_schema_version WHERE component = 'choreography_state'"
+        )
+    finally:
+        await admin.close()
+    reopened = PostgreSQLParticipantState(database_url)
+    try:
+        deadline = await reopened.deadline("orders", "t-old")
+        assert (deadline.due_at, deadline.event_due_at) == (due, None)
+        await reopened.set_deadline("orders", "t-new", due, due.replace(hour=1))
+        assert (await reopened.deadline("orders", "t-new")).event_due_at == due.replace(hour=1)
+    finally:
+        await reopened.close()
+
+
+async def test_one_replica_claims_a_late_events_deadline(database_url, state):
+    """A late event's claim (#749) and the watcher's race: one of them wins."""
+    from datetime import UTC, datetime, timedelta
+
+    from sagaz.core.tenant import system_scope
+
+    now = datetime.now(UTC)
+    await state.set_deadline("orders", "t-late", now, now - timedelta(seconds=10))
+    other = PostgreSQLParticipantState(database_url)
+    lease = timedelta(seconds=60)
+    try:
+        with system_scope():
+            watcher = other.claim_due_deadlines({"orders"}, now, lease)
+            results = await asyncio.gather(
+                watcher, *(state.claim_deadline("orders", "t-late", now, lease) for _ in range(4))
+            )
+    finally:
+        await other.close()
+    claims = [bool(r) for r in results]
+    assert claims.count(True) == 1

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Collection
+from collections.abc import Collection, Mapping
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -57,8 +57,10 @@ CREATE TABLE IF NOT EXISTS choreography_deadlines (
     correlation_id TEXT        NOT NULL,
     due_at         TIMESTAMPTZ NOT NULL,
     claimed_until  TIMESTAMPTZ,
+    event_due_at   TIMESTAMPTZ,  -- an event-time deadline (#749); NULL: processing time
     PRIMARY KEY (tenant_id, participant, correlation_id)
 );
+ALTER TABLE choreography_deadlines ADD COLUMN IF NOT EXISTS event_due_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS idx_choreography_deadlines_due ON choreography_deadlines (due_at);
 CREATE TABLE IF NOT EXISTS choreography_deliveries (
     tenant_id   TEXT        NOT NULL DEFAULT 'default',
@@ -95,6 +97,14 @@ _FINISH = (
     " ON CONFLICT (tenant_id, participant, event_id) DO UPDATE SET"
     " handled_at = EXCLUDED.handled_at, claimed_until = NULL"
 )
+
+
+_KEY = "tenant_id = $1 AND participant = $2 AND correlation_id = $3"
+_DEADLINE = "tenant_id, participant, correlation_id, due_at, event_due_at, claimed_until"
+
+
+def _deadline(row: Mapping[str, Any]) -> Deadline:
+    return Deadline(**{column: row[column] for column in _DEADLINE.split(", ")})
 
 
 def _json(value: Any) -> Any:
@@ -234,24 +244,58 @@ class PostgreSQLParticipantState(ParticipantState):
         async with acquire_scoped(pool) as conn:
             await conn.execute(_FINISH, write_tenant(), participant, event_id, datetime.now(UTC))
 
-    async def set_deadline(self, participant: str, correlation_id: str, due_at: datetime) -> None:
+    async def set_deadline(
+        self,
+        participant: str,
+        correlation_id: str,
+        due_at: datetime,
+        event_due_at: datetime | None = None,
+    ) -> None:
         tenant = write_tenant()
         pool = await self._get_pool()
         async with acquire_scoped(pool) as conn, conn.transaction():
             await conn.execute(_TX_LOCK, tenant, participant, correlation_id)
             await conn.execute(
                 "INSERT INTO choreography_deadlines"
-                " (tenant_id, participant, correlation_id, due_at)"
-                " SELECT $1, $2, $3, $4 WHERE NOT EXISTS ("
-                "  SELECT 1 FROM choreography_transactions"
-                "  WHERE tenant_id = $1 AND participant = $2 AND correlation_id = $3)"
-                " ON CONFLICT (tenant_id, participant, correlation_id)"
-                " DO UPDATE SET due_at = EXCLUDED.due_at, claimed_until = NULL",
+                " (tenant_id, participant, correlation_id, due_at, event_due_at)"
+                " SELECT $1, $2, $3, $4, $5 WHERE NOT EXISTS ("
+                f"  SELECT 1 FROM choreography_transactions WHERE {_KEY})"  # nosec B608 - constant SQL
+                " ON CONFLICT (tenant_id, participant, correlation_id) DO UPDATE SET"
+                " due_at = EXCLUDED.due_at, event_due_at = EXCLUDED.event_due_at,"
+                " claimed_until = NULL",
                 tenant,
                 participant,
                 correlation_id,
                 due_at,
+                event_due_at,
             )
+
+    async def deadline(self, participant: str, correlation_id: str) -> Deadline | None:
+        pool = await self._get_pool()
+        async with acquire_scoped(pool) as conn:
+            row = await conn.fetchrow(
+                f"SELECT {_DEADLINE} FROM choreography_deadlines WHERE {_KEY}",  # nosec B608 - constant SQL
+                write_tenant(),
+                participant,
+                correlation_id,
+            )
+        return None if row is None else _deadline(row)
+
+    async def claim_deadline(
+        self, participant: str, correlation_id: str, now: datetime, lease: timedelta
+    ) -> bool:
+        pool = await self._get_pool()
+        async with acquire_scoped(pool) as conn:
+            claimed = await conn.fetchval(
+                f"UPDATE choreography_deadlines SET claimed_until = $5 WHERE {_KEY}"  # nosec B608 - constant SQL
+                " AND (claimed_until IS NULL OR claimed_until <= $4) RETURNING 1",
+                write_tenant(),
+                participant,
+                correlation_id,
+                now,
+                now + lease,
+            )
+        return claimed is not None
 
     async def claim_due_deadlines(
         self, participants: Collection[str], now: datetime, lease: timedelta, limit: int = 100
@@ -267,16 +311,14 @@ class PostgreSQLParticipantState(ParticipantState):
                 "  ORDER BY due_at LIMIT $4 FOR UPDATE SKIP LOCKED) due"
                 " WHERE d.tenant_id = due.tenant_id AND d.participant = due.participant"
                 " AND d.correlation_id = due.correlation_id"
-                " RETURNING d.tenant_id, d.participant, d.correlation_id, d.due_at",
+                " RETURNING d.tenant_id, d.participant, d.correlation_id, d.due_at,"
+                " d.event_due_at, NULL::timestamptz AS claimed_until",
                 list(participants),
                 now,
                 now + lease,
                 limit,
             )
-        return [
-            Deadline(r["tenant_id"], r["participant"], r["correlation_id"], r["due_at"])
-            for r in sorted(rows, key=lambda r: r["due_at"])
-        ]
+        return [_deadline(r) for r in sorted(rows, key=lambda r: r["due_at"])]
 
     async def prune(self, older_than: timedelta) -> int:
         cutoff = datetime.now(UTC) - older_than

@@ -4,9 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from collections.abc import Collection
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from sagaz.core.exceptions import MissingDependencyError
@@ -20,7 +19,6 @@ from sagaz.core.storage.saga_log._model import (
     TRANSACTION_MARKER,
     Activity,
     ConcurrencyError,
-    Deadline,
     LogEvent,
     LogWrite,
     Participant,
@@ -28,6 +26,7 @@ from sagaz.core.storage.saga_log._model import (
     SnapshotKind,
     Transaction,
 )
+from sagaz.core.storage.saga_log._pg_deadline import PostgreSQLDeadlineMixin, write_deadlines
 from sagaz.core.storage.saga_log._pg_delivery import PostgreSQLDeliveryMixin
 from sagaz.core.storage.saga_log._pg_export import PostgreSQLExportMixin
 from sagaz.core.storage.saga_log._pg_schema import SCHEMA_SQL
@@ -87,7 +86,9 @@ _INSERT_EVENT = (
 )
 
 
-class PostgreSQLSagaLogStore(PostgreSQLDeliveryMixin, PostgreSQLExportMixin, SagaLogStore):
+class PostgreSQLSagaLogStore(
+    PostgreSQLDeadlineMixin, PostgreSQLDeliveryMixin, PostgreSQLExportMixin, SagaLogStore
+):
     def __init__(
         self,
         connection_string: str,
@@ -150,25 +151,7 @@ class PostgreSQLSagaLogStore(PostgreSQLDeliveryMixin, PostgreSQLExportMixin, Sag
             stored = await self._append(conn, tenant, batch.events)
             for activity in batch.activities:
                 await conn.execute(_UPSERT_ACTIVITY, *codec.activity_values(activity, tenant))
-            if batch.deadline is not None:
-                d = batch.deadline
-                await conn.execute(
-                    "INSERT INTO saga_deadline (tenant_id, transaction_id, owner, due_at)"
-                    " VALUES ($1, $2, $3, $4) ON CONFLICT (tenant_id, transaction_id, owner)"
-                    " DO UPDATE SET due_at = EXCLUDED.due_at, claimed_until = NULL",
-                    tenant,
-                    d.transaction_id,
-                    d.owner,
-                    d.due_at,
-                )
-            for transaction_id, owner in batch.clear_deadlines:
-                await conn.execute(
-                    "DELETE FROM saga_deadline"
-                    " WHERE tenant_id = $1 AND transaction_id = $2 AND owner = $3",
-                    tenant,
-                    transaction_id,
-                    owner,
-                )
+            await write_deadlines(conn, tenant, batch)
             for message in batch.publish:
                 await conn.execute(
                     _INSERT_OUTBOX,
@@ -299,28 +282,6 @@ class PostgreSQLSagaLogStore(PostgreSQLDeliveryMixin, PostgreSQLExportMixin, Sag
                 codec.dumps(snapshot.state),
                 snapshot.created_at,
             )
-
-    async def claim_due_deadlines(
-        self, owners: Collection[str], now: datetime, lease: timedelta, limit: int = 100
-    ) -> list[Deadline]:
-        """Claim due deadlines in every tenant (call in ``system_scope()`` under RLS)."""
-        pool = await self._get_pool()
-        async with acquire_scoped(pool) as conn:
-            rows = await conn.fetch(
-                "UPDATE saga_deadline d SET claimed_until = $3"
-                " FROM (SELECT tenant_id, transaction_id, owner FROM saga_deadline"
-                "  WHERE owner = ANY($1::text[]) AND due_at <= $2"
-                "  AND (claimed_until IS NULL OR claimed_until <= $2)"
-                "  ORDER BY due_at LIMIT $4 FOR UPDATE SKIP LOCKED) due"
-                " WHERE d.tenant_id = due.tenant_id AND d.transaction_id = due.transaction_id"
-                " AND d.owner = due.owner"
-                " RETURNING d.tenant_id, d.transaction_id, d.owner, d.due_at, NULL AS claimed_until",
-                list(owners),
-                now,
-                now + lease,
-                limit,
-            )
-        return sorted((codec.to_deadline(r) for r in rows), key=lambda d: d.due_at)
 
     # -- reads -------------------------------------------------------------------
 

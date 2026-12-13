@@ -14,9 +14,11 @@ from collections.abc import Awaitable, Callable, Iterable
 from datetime import UTC, datetime, timedelta
 
 from sagaz.choreography import _dispatch
+from sagaz.choreography._lateness import EVENT_TIME
 from sagaz.choreography.events import COMPENSATE, Event
 from sagaz.choreography.saga import ChoreographedSaga
 from sagaz.choreography.state import ParticipantState
+from sagaz.choreography.state._base import Deadline
 from sagaz.core._poller import Poller
 from sagaz.core.tenant import system_scope, tenant_scope
 
@@ -24,6 +26,28 @@ logger = logging.getLogger(__name__)
 
 #: ``reason`` of the compensation published when a deadline expires.
 DEADLINE_EXCEEDED = "deadline exceeded"
+
+
+def compensation_request(deadline: Deadline) -> Event:
+    """The ``choreography.compensate`` an expired *deadline* publishes.
+
+    For an event-time deadline (#749), ``deadline`` is the deadline in event time and
+    ``allowed_lateness_until`` when the engine stopped waiting, on its clock.
+    """
+    data = {"participant": deadline.participant, "reason": DEADLINE_EXCEEDED}
+    if deadline.event_due_at is None:
+        data["deadline"] = deadline.due_at.isoformat()
+    else:
+        data["deadline"] = deadline.event_due_at.isoformat()
+        data["deadline_axis"] = EVENT_TIME
+        data["allowed_lateness_until"] = deadline.due_at.isoformat()
+    return Event(
+        COMPENSATE,
+        data,
+        saga_id=deadline.correlation_id,
+        tenant_id=deadline.tenant_id,
+        source=deadline.participant,
+    )
 
 
 class DeadlineWatcher:
@@ -69,17 +93,7 @@ class DeadlineWatcher:
             with system_scope():  # deadlines of every tenant
                 due = await state.claim_due_deadlines(names, now, self.lease)
             for deadline in due:
-                event = Event(
-                    COMPENSATE,
-                    {
-                        "participant": deadline.participant,
-                        "reason": DEADLINE_EXCEEDED,
-                        "deadline": deadline.due_at.isoformat(),
-                    },
-                    saga_id=deadline.correlation_id,
-                    tenant_id=deadline.tenant_id,
-                    source=deadline.participant,
-                )
+                event = compensation_request(deadline)
                 logger.warning(
                     "Transaction %s exceeded its deadline (%s); compensating",
                     deadline.correlation_id,

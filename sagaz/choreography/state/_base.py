@@ -29,12 +29,20 @@ COMPLETED, COMPENSATED = "completed", "compensated"
 
 @dataclass(frozen=True)
 class Deadline:
-    """A transaction that *participant* wants completed by *due_at* (#449)."""
+    """A transaction that *participant* wants completed by *due_at* (#449).
+
+    *due_at* is when the engine compensates, on its clock. *event_due_at* is set for an
+    event-time deadline (#749): the deadline events' ``created_at`` is judged against,
+    *due_at* being that plus the allowed lateness. ``None`` (every deadline stored before
+    #749) is a processing-time deadline. *claimed_until* is the current claim, if any.
+    """
 
     tenant_id: str
     participant: str
     correlation_id: str
     due_at: datetime
+    event_due_at: datetime | None = None
+    claimed_until: datetime | None = None
 
 
 class ParticipantState(ABC):
@@ -83,8 +91,35 @@ class ParticipantState(ABC):
         """Mark *event_id* handled by *participant* for good: it is never claimed again."""
 
     @abstractmethod
-    async def set_deadline(self, participant: str, correlation_id: str, due_at: datetime) -> None:
-        """Expect *correlation_id* to finish by *due_at* (ignored if it already ended)."""
+    async def set_deadline(
+        self,
+        participant: str,
+        correlation_id: str,
+        due_at: datetime,
+        event_due_at: datetime | None = None,
+    ) -> None:
+        """Expect *correlation_id* to finish by *due_at* (ignored if it already ended).
+
+        *event_due_at* makes it an event-time deadline (#749, see :class:`Deadline`).
+        """
+
+    async def deadline(self, participant: str, correlation_id: str) -> Deadline | None:
+        """*participant*'s deadline for *correlation_id*, if it has one (#749).
+
+        This default has none: a state without it supports processing-time deadlines only,
+        and ``begin()`` refuses an event-time deadline on it.
+        """
+        return None
+
+    async def claim_deadline(
+        self, participant: str, correlation_id: str, now: datetime, lease: timedelta
+    ) -> bool:
+        """Claim *participant*'s deadline for *correlation_id* for *lease* (#749).
+
+        True if it exists and no claim holds it at *now*: the caller then publishes the
+        compensation, as :meth:`claim_due_deadlines` claimers do.
+        """
+        return False
 
     @abstractmethod
     async def claim_due_deadlines(

@@ -161,4 +161,5 @@ def to_deadline(row: Row) -> Deadline:
         due_at=as_datetime(row["due_at"]),  # type: ignore[arg-type]
         claimed_until=as_datetime(row["claimed_until"]),
         tenant_id=row["tenant_id"],
+        event_due_at=as_datetime(row["event_due_at"]),  # NULL: processing time (#749)
     )

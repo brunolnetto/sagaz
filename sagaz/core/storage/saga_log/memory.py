@@ -213,6 +213,19 @@ class InMemorySagaLogStore(SagaLogStore):
             claimed.append(deadline)
         return claimed
 
+    async def deadline(self, owner: str, transaction_id: str) -> Deadline | None:
+        return self._deadlines.get((write_tenant(), transaction_id, owner))
+
+    async def claim_deadline(
+        self, owner: str, transaction_id: str, now: datetime, lease: timedelta
+    ) -> bool:
+        key = (write_tenant(), transaction_id, owner)
+        found = self._deadlines.get(key)
+        if found is None or (found.claimed_until is not None and found.claimed_until > now):
+            return False
+        self._deadlines[key] = replace(found, claimed_until=now + lease)
+        return True
+
     # -- reads -------------------------------------------------------------------
 
     def _visible(self, tenant: str) -> bool:

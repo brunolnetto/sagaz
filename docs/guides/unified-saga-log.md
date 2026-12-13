@@ -20,7 +20,7 @@ Milestone: v2.1.0.
 | `saga_snapshot` | projection or replay snapshot | `saga_event_snapshots`, `saga_snapshots` |
 | `saga_participant` | service, with the database role it writes as | — |
 | `saga_delivery` | event consumed by a participant | `choreography_deliveries`, `consumer_inbox` |
-| `saga_deadline` | time limit owned by a participant, with its lease | `choreography_deadlines` |
+| `saga_deadline` | time limit owned by a participant, with its lease; `event_due_at` for an event-time deadline (#749) | `choreography_deadlines` |
 
 Every table is tenant-scoped (ADR-020). `saga_outbox` gains `log_event_id`.
 
