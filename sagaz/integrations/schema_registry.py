@@ -74,6 +74,16 @@ _FIELDS: dict[str, list[tuple[str, Any, Any, bool]]] = {
             },
             False,
         ),
+        # The transaction's event-time deadline (#817), as a map of strings (axis, owner,
+        # deadline, allowed_lateness_until): it travels between services, so it is in
+        # the envelope. Optional with a null default, like the above: a reader of the
+        # older envelope skips it, and this one reads older messages as without one.
+        (
+            "deadline",
+            ["null", {"type": "map", "values": "string"}],
+            {"type": ["object", "null"], "additionalProperties": {"type": "string"}},
+            False,
+        ),
         # No recorded_at (#747): it is set only on an event read back from a store,
         # never on one being published, so it never reaches a bus. Adding it would
         # change every registered envelope, and fail serializers that do not
