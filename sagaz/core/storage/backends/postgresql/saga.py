@@ -24,7 +24,7 @@ from sagaz.core.storage.backends.postgresql._saga_query import (
 )
 from sagaz.core.storage.backends.postgresql._saga_rows import _PostgreSQLSagaRowMixin
 from sagaz.core.storage.backends.postgresql._saga_schema import SAGA_TABLES_SQL
-from sagaz.core.storage.backends.postgresql._schema_version import apply_schema
+from sagaz.core.storage.backends.postgresql._schema_version import apply_schema, close_quietly
 from sagaz.core.storage.backends.postgresql._tenancy import POOL_OPTIONS, acquire_scoped
 from sagaz.core.storage.base import (
     SagaStorage,
@@ -105,23 +105,34 @@ class PostgreSQLSagaStorage(
         self._lock = asyncio.Lock()
 
     async def _get_pool(self) -> "asyncpg.Pool":
-        """Get connection pool, creating if necessary"""
-        if self._pool is None:
-            try:
-                self._pool = await asyncpg.create_pool(
-                    self.connection_string,
-                    min_size=self.pool_min_size,
-                    max_size=self.pool_max_size,
-                    **{**POOL_OPTIONS, **self.pool_kwargs},
-                )
+        """Get the connection pool, creating it and its schema on first use.
 
-                # Initialize (and upgrade) the database schema
-                async with self._pool.acquire() as conn:  # type: ignore[attr-defined]
-                    await apply_schema(conn, "saga", self.CREATE_TABLES_SQL)
-
-            except Exception as e:
-                msg = f"Failed to connect to PostgreSQL: {e}"
-                raise SagaStorageConnectionError(msg) from e
+        The lock makes concurrent first calls share one pool: without it each
+        would create its own and the losers would leak their connections. The
+        pool is published only once its schema is in place.
+        """
+        if self._pool is not None:
+            return self._pool
+        async with self._lock:
+            if self._pool is None:
+                try:
+                    pool = await asyncpg.create_pool(
+                        self.connection_string,
+                        min_size=self.pool_min_size,
+                        max_size=self.pool_max_size,
+                        **{**POOL_OPTIONS, **self.pool_kwargs},
+                    )
+                    try:
+                        # Initialize (and upgrade) the database schema
+                        async with pool.acquire() as conn:
+                            await apply_schema(conn, "saga", self.CREATE_TABLES_SQL)
+                    except BaseException:
+                        await close_quietly(pool)
+                        raise
+                    self._pool = pool
+                except Exception as e:
+                    msg = f"Failed to connect to PostgreSQL: {e}"
+                    raise SagaStorageConnectionError(msg) from e
 
         return self._pool
 
