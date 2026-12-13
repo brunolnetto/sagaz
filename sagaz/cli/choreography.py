@@ -87,7 +87,9 @@ def choreography_cli() -> None:
     "--tenant", default=DEFAULT_TENANT, show_default=True, help="Tenant of the transaction."
 )
 @click.option("--json", "as_json", is_flag=True, help="Print the full status as JSON.")
-@click.option("--events", "show_events", is_flag=True, help="List every event seen.")
+@click.option(
+    "--events", "show_events", is_flag=True, help="List every event seen, in causal order."
+)
 @click.option(
     "--stall-after",
     type=click.FloatRange(min=0),
@@ -122,5 +124,7 @@ def status_cmd(
     for line in _describe(status):
         click.echo(line)
     if show_events:
-        for event in status.events:
-            click.echo(f"    {event['at']}  {event['event_type']}  ({event.get('source') or '-'})")
+        for event in status.events:  # in causal order (#748)
+            pending = "  [cause pending]" if event.get("cause_pending") else ""
+            source = event.get("source") or "-"
+            click.echo(f"    {event['at']}  {event['event_type']}  ({source}){pending}")
