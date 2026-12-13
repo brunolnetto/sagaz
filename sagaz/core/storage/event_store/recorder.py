@@ -5,8 +5,11 @@ event-sourced saga and hands it each lifecycle event. The recorder appends
 the event, keeps the run's projection current and, every
 ``snapshot_threshold`` events, saves that projection as a snapshot.
 
-Recording never fails a saga: like the snapshot storage writes, an append that
-fails is logged and counted (``outcome="error"``), and the saga goes on.
+An append that fails is logged and counted (``outcome="error"``). On an optional
+event store (ADR-033) the saga goes on, as with the snapshot storage writes. A
+recorder created with ``required=True`` (the unified saga log, ADR-041) raises
+:class:`~sagaz.core.exceptions.SagaPersistenceError` instead: the saga must not go
+on, or report success, without its record (#688). Snapshots stay best effort.
 """
 
 from __future__ import annotations
@@ -17,6 +20,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from sagaz.core.events import SagaEvent
+from sagaz.core.exceptions import SagaPersistenceError
 from sagaz.core.storage._tenancy import write_tenant
 from sagaz.core.storage.event_store._base import SagaEventStore, SagaSnapshot
 from sagaz.projections.summary import SagaSummaryProjection, load_projection
@@ -73,6 +77,8 @@ class SagaEventRecorder:
         saga_id: str,
         saga_name: str,
         snapshot_threshold: int = DEFAULT_SNAPSHOT_THRESHOLD,
+        *,
+        required: bool = False,
     ) -> None:
         if snapshot_threshold < 1:
             msg = f"snapshot_threshold must be at least 1, got {snapshot_threshold}"
@@ -81,6 +87,8 @@ class SagaEventRecorder:
         self.saga_id = saga_id
         self.saga_name = saga_name
         self.snapshot_threshold = snapshot_threshold
+        self.required = required
+        """Raise :class:`SagaPersistenceError` when an append fails (#688)."""
         self.tenant_id = write_tenant()
         self.projection = SagaSummaryProjection(saga_id)
         self._lock = asyncio.Lock()
@@ -102,6 +110,9 @@ class SagaEventRecorder:
         """Append ``event`` (stamped with this run's saga and tenant).
 
         Returns the stored event, or ``None`` when the append failed.
+
+        Raises:
+            SagaPersistenceError: the append failed and the recorder is ``required``.
         """
         event = replace(
             event, saga_id=self.saga_id, saga_name=self.saga_name, tenant_id=self.tenant_id
@@ -119,6 +130,10 @@ class SagaEventRecorder:
                     event_type=event.event_type,
                     outcome="error",
                 )
+                if self.required:
+                    raise SagaPersistenceError(
+                        self.saga_id, f"record {event.event_type}", error
+                    ) from error
                 return None
             _count(
                 EVENT_STORE_EVENTS,
@@ -167,6 +182,17 @@ def _as_store(value: SagaEventStore | str) -> SagaEventStore:
             _stores_by_url[value] = create_event_store(value)
         return _stores_by_url[value]
     return value
+
+
+def recording_required(store: SagaEventStore, config: object) -> bool:
+    """Whether a run must stop when ``store`` cannot record one of its events (#688).
+
+    Required on an authoritative store (the unified saga log), unless ``config``
+    sets ``tolerate_persistence_errors``; never on an optional ADR-033 event store.
+    """
+    if getattr(store, "authoritative", False) is not True:
+        return False
+    return getattr(config, "tolerate_persistence_errors", False) is not True
 
 
 def event_sourcing_settings(saga: object) -> tuple[SagaEventStore, int] | None:

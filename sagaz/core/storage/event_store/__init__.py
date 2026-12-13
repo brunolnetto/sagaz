@@ -19,6 +19,7 @@ from sagaz.core.storage.event_store.recorder import (
     SNAPSHOT,
     SagaEventRecorder,
     event_sourcing_settings,
+    recording_required,
 )
 
 __all__ = [
@@ -31,4 +32,5 @@ __all__ = [
     "SagaSnapshot",
     "create_event_store",
     "event_sourcing_settings",
+    "recording_required",
 ]

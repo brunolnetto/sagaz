@@ -126,6 +126,7 @@ class _EngineStepChartMixin:
         async def _compensate(self) -> None: ...
         async def _persist(self, status: SagaStatus, phase: str | None = None) -> None: ...
         def _elapsed_ms(self, since: float | None = None) -> float: ...
+        def _raise_unrecorded(self) -> None: ...
 
     # The chart's guards read these from its host, the engine.
     @property
@@ -252,6 +253,7 @@ class _EngineStepChartMixin:
         else:
             await self._record(SagaRolledBack, duration_ms=self._elapsed_ms())
         await self._persist(status)
+        self._raise_unrecorded()  # a compensation the unified log missed (#688)
         return status
 
     def _compensable(self, step_id: str) -> bool:

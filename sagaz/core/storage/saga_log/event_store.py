@@ -104,6 +104,8 @@ class SagaLogEventStore(SagaEventStore):
             events' ``source``): the service name. Defaults to ``"orchestrator"``.
     """
 
+    authoritative = True  # the saga's record of truth: a failed write fails the saga (#688)
+
     def __init__(self, log: SagaLogStore, participant: str = ORCHESTRATOR) -> None:
         self.log = log
         self.participant = participant
