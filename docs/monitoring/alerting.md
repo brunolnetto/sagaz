@@ -170,4 +170,6 @@ receivers:
 - [Dead Letter Queue pattern](../patterns/dead-letter-queue.md)
 - [Outbox pattern](../patterns/optimistic-sending.md)
 - [Observability reference](OBSERVABILITY_REFERENCE.md)
+- [Observability signals contract](observability-signals.md): the metrics the remaining
+  alerts need, and the issue that adds each
 - [AlertManager rules file](alertmanager-rules.yml)
