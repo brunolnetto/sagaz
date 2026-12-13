@@ -221,16 +221,5 @@
     "TransferConfig.retry_delay_seconds=-1",
     "TransferConfig.retry_delay_seconds=True"
   ],
-  "cli_options": [
-    "cli analytics-cli export --metrics-port",
-    "cli analytics-cli export --poll-interval",
-    "cli analytics-cli metrics --days",
-    "cli analytics-cli metrics --port",
-    "cli analytics-cli metrics --refresh",
-    "cli choreography status --stall-after",
-    "cli dlq list --limit",
-    "cli migrate run --batch-size",
-    "cli region list --listen",
-    "cli replay list-changes --limit/-l"
-  ]
+  "cli_options": []
 }

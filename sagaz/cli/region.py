@@ -100,7 +100,13 @@ def region_cli() -> None:
 
 @region_cli.command("list")
 @CONFIG_OPTION
-@click.option("--listen", default=3.0, show_default=True, help="Seconds to wait for heartbeats.")
+@click.option(
+    "--listen",
+    default=3.0,
+    show_default=True,
+    type=click.FloatRange(min=0, min_open=True),
+    help="Seconds to wait for heartbeats.",
+)
 @click.option("--json", "as_json", is_flag=True, help="Print JSON.")
 def list_cmd(config_path: str, listen: float, as_json: bool) -> None:
     """Show each region and whether its workers are sending heartbeats."""

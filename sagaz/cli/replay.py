@@ -304,7 +304,7 @@ def time_travel_command(
 @click.option(
     "--limit",
     "-l",
-    type=int,
+    type=click.IntRange(min=1),
     default=100,
     help="Maximum number of changes to show",
 )

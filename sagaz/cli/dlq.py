@@ -112,7 +112,13 @@ def dlq_cli() -> None:
 
 
 @dlq_cli.command(name="list")
-@click.option("--limit", default=100, show_default=True, help="Maximum events to display.")
+@click.option(
+    "--limit",
+    default=100,
+    show_default=True,
+    type=click.IntRange(min=1),
+    help="Maximum events to display.",
+)
 @click.option(
     "--format",
     "output_format",
