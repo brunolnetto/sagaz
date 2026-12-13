@@ -65,3 +65,16 @@ async def apply_schema(conn: Connection, component: str, sql: str) -> bool:
             version,
         )
     return True
+
+
+async def close_quietly(pool: Any) -> None:
+    """Close a pool whose schema could not be applied, keeping the original error.
+
+    A store publishes its pool only once the schema is in place; on failure the
+    half-initialised pool is closed here so its connections are not leaked, and
+    any error from closing it is dropped in favour of the one being raised.
+    """
+    try:
+        await pool.close()
+    except Exception:  # the schema error is the one to report
+        return
