@@ -85,6 +85,11 @@ ALTER TABLE saga_outbox ADD COLUMN IF NOT EXISTS routing_key VARCHAR(255);
 ALTER TABLE saga_outbox ADD COLUMN IF NOT EXISTS partition_key VARCHAR(255);
 ALTER TABLE saga_outbox_archive ADD COLUMN IF NOT EXISTS routing_key VARCHAR(255);
 ALTER TABLE saga_outbox_archive ADD COLUMN IF NOT EXISTS partition_key VARCHAR(255);
+
+-- Index for the dead letter queue's size and age (the worker's metrics, #736)
+CREATE INDEX IF NOT EXISTS idx_outbox_dead_letter
+    ON saga_outbox ((COALESCE(dead_letter_at, created_at)))
+    WHERE status = 'dead_letter';
 """
 
 #: An event is processed once per tenant and consumer (#686). The inbox key was the

@@ -116,6 +116,7 @@ class TestOutboxConfig:
             ("archive_after_days", -1),
             ("cdc_sweep_interval_seconds", 0),
             ("cdc_sweep_min_age_seconds", -1),
+            ("metrics_poll_interval_seconds", 0),
             ("max_retries", "3"),
         ],
     )
@@ -131,6 +132,7 @@ class TestOutboxConfig:
             archive_after_days=0,
             cdc_sweep_interval_seconds=None,
             cdc_sweep_min_age_seconds=0,
+            metrics_poll_interval_seconds=None,
         )
         assert config.max_retries == 0
 

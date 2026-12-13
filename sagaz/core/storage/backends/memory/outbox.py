@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from sagaz.core.storage._outbox_tenancy import event_visible, resolve_event_tenant
-from sagaz.core.storage.interfaces.outbox import OutboxStorage, OutboxStorageError
+from sagaz.core.storage.interfaces.outbox import OutboxBacklog, OutboxStorage, OutboxStorageError
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
@@ -190,6 +190,18 @@ class InMemoryOutboxStorage(OutboxStorage):
         return [
             e for e in self._visible_events()[:limit] if e.status == outbox_status_cls.DEAD_LETTER
         ]
+
+    async def get_backlog(self) -> OutboxBacklog:
+        """The oldest pending event and the dead letter queue's size and age."""
+        status = _get_outbox_status()
+        events = self._visible_events()
+        pending = [e.created_at for e in events if e.status == status.PENDING]
+        dead = [e.dead_letter_at or e.created_at for e in events if e.status == status.DEAD_LETTER]
+        return OutboxBacklog(
+            oldest_pending_at=min(pending, default=None),
+            dead_letter_count=len(dead),
+            oldest_dead_letter_at=min(dead, default=None),
+        )
 
     def clear(self) -> None:
         """Clear all events (for testing)."""

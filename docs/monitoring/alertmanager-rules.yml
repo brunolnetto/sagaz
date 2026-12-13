@@ -92,7 +92,7 @@ groups:
     interval: 1m
     rules:
       - alert: SagazDLQDepthHigh
-        expr: sagaz_dlq_depth > 100
+        expr: max(sagaz_dlq_depth) > 100
         for: 2m
         labels:
           severity: warning

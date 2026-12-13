@@ -95,7 +95,12 @@ def test_the_library_registers_every_outbox_and_inbox_metric_as_sagaz():
     import sagaz.core.outbox.worker  # noqa: F401 - registers the worker's metrics
 
     names = {metric.name for metric in REGISTRY.collect()}
+    # Metrics added after the rename have no old name (#736).
+    added_later = {"sagaz_outbox_lag_seconds"}
+    assert added_later <= names
+    assert "outbox_lag_seconds" not in names
     new = {name for name in names if name.startswith(("sagaz_outbox_", "sagaz_inbox_"))}
+    new -= added_later
     assert len(new) == 18
     old = {name for name in names if name.startswith(("outbox_", "consumer_inbox_"))}
     assert old == {

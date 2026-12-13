@@ -1,8 +1,8 @@
 """A minimal in-process stand-in for ``redis.asyncio.Redis``.
 
-Implements only the commands ``RedisOutboxStorage`` uses (hashes, sets, scan,
-streams with consumer groups, XPENDING with IDLE, XINFO GROUPS with lag,
-pipelines and WATCH), returning ``bytes`` like a
+Implements only the commands ``RedisOutboxStorage`` uses (hashes, sets, sorted
+sets, scan, streams with consumer groups, XPENDING with IDLE, XINFO GROUPS with
+lag, pipelines and WATCH), returning ``bytes`` like a
 client created without ``decode_responses``. It lets the outbox contract tests
 run against the Redis backend without a container.
 """
@@ -56,6 +56,7 @@ class FakeRedis:
         self.hashes: dict[bytes, dict[bytes, bytes]] = {}
         self.sets: dict[bytes, set[bytes]] = {}
         self.streams: dict[bytes, _Stream] = {}
+        self.zsets: dict[bytes, dict[bytes, float]] = {}
 
     # ── generic ──
 
@@ -69,7 +70,7 @@ class FakeRedis:
         return None
 
     def _keys(self) -> list[bytes]:
-        return [*self.hashes, *self.sets, *self.streams]
+        return [*self.hashes, *self.sets, *self.streams, *self.zsets]
 
     async def exists(self, *keys: Any) -> int:
         return sum(1 for key in keys if _b(key) in self._keys())
@@ -77,7 +78,7 @@ class FakeRedis:
     async def delete(self, *keys: Any) -> int:
         removed = 0
         for key in map(_b, keys):
-            for store in (self.hashes, self.sets, self.streams):
+            for store in (self.hashes, self.sets, self.streams, self.zsets):
                 if store.pop(key, None) is not None:
                     removed += 1
         return removed
@@ -103,6 +104,10 @@ class FakeRedis:
     async def hget(self, key: Any, field: Any) -> bytes | None:
         return self.hashes.get(_b(key), {}).get(_b(field))
 
+    async def hmget(self, key: Any, *fields: Any) -> list[bytes | None]:
+        target = self.hashes.get(_b(key), {})
+        return [target.get(_b(field)) for field in fields]
+
     async def hgetall(self, key: Any) -> dict[bytes, bytes]:
         return dict(self.hashes.get(_b(key), {}))
 
@@ -120,6 +125,34 @@ class FakeRedis:
 
     async def smembers(self, key: Any) -> set[bytes]:
         return set(self.sets.get(_b(key), set()))
+
+    # ── sorted sets ──
+
+    async def zadd(self, key: Any, mapping: dict) -> int:
+        target = self.zsets.setdefault(_b(key), {})
+        added = sum(1 for member in mapping if _b(member) not in target)
+        target.update({_b(member): float(score) for member, score in mapping.items()})
+        return added
+
+    async def zrem(self, key: Any, *members: Any) -> int:
+        target = self.zsets.get(_b(key), {})
+        return sum(1 for member in members if target.pop(_b(member), None) is not None)
+
+    async def zcard(self, key: Any) -> int:
+        return len(self.zsets.get(_b(key), {}))
+
+    async def zrange(self, key: Any, start: int, end: int, withscores: bool = False):
+        ranked = sorted(self.zsets.get(_b(key), {}).items(), key=lambda item: item[1])
+        window = ranked[start : None if end == -1 else end + 1]
+        return window if withscores else [member for member, _ in window]
+
+    async def zremrangebyscore(self, key: Any, low: Any, high: Any) -> int:
+        target = self.zsets.get(_b(key), {})
+        low_score = float("-inf") if low == "-inf" else float(low)
+        doomed = [m for m, score in target.items() if low_score <= score <= float(high)]
+        for member in doomed:
+            del target[member]
+        return len(doomed)
 
     # ── streams ──
 

@@ -25,9 +25,13 @@ correctly through all storage backends.
 | Metric | Type | Description |
 |--------|------|-------------|
 | `sagaz_dlq_depth` | Gauge | Current number of events sitting in the DLQ |
+| `sagaz_dlq_oldest_message_age_seconds` | Gauge | Seconds since the oldest DLQ event entered the queue (`dead_letter_at`, else `created_at`); 0 when empty |
+| `sagaz_outbox_dead_letter_events_total` | Counter | Events moved to the DLQ (`worker_id`, `event_type`, `error_type`) |
 
-The gauge is incremented each time `OutboxWorker._move_to_dead_letter` fires
-and should be scraped alongside the existing outbox counters.
+The two gauges are read from storage (`OutboxStorage.get_backlog()`) by the outbox
+worker every `OUTBOX_METRICS_INTERVAL` seconds (30 by default), so they fall when
+events are replayed or purged and survive a restart (#736). Every worker replica
+reports the same value: aggregate with `max`.
 
 ## Architecture
 
@@ -112,12 +116,11 @@ by_cause = Counter((e.error_classification, e.error_fingerprint) for e in dead)
 
 ### Prometheus Metrics
 
-```python
-# Automatically exposed by sagaz
-sagaz_dlq_messages_total{topic="saga_events_dlq", error_type="DatabaseError"}
-sagaz_dlq_processing_duration_seconds{action="republish"}
-sagaz_dlq_queue_depth{topic="saga_events_dlq"}
-sagaz_dlq_oldest_message_age_seconds{topic="saga_events_dlq"}
+```promql
+# Exposed by the outbox worker
+sagaz_outbox_dead_letter_events_total{event_type="order.created", error_type="ConnectionError"}
+sagaz_dlq_depth
+sagaz_dlq_oldest_message_age_seconds
 ```
 
 ### Grafana Dashboard
@@ -128,19 +131,19 @@ sagaz_dlq_oldest_message_age_seconds{topic="saga_events_dlq"}
   "panels": [
     {
       "title": "DLQ Message Rate",
-      "query": "rate(sagaz_dlq_messages_total[5m])"
+      "query": "sum(rate(sagaz_outbox_dead_letter_events_total[5m]))"
     },
     {
       "title": "DLQ Queue Depth",
-      "query": "sagaz_dlq_queue_depth"
+      "query": "max(sagaz_dlq_depth)"
     },
     {
       "title": "Oldest DLQ Message Age",
-      "query": "sagaz_dlq_oldest_message_age_seconds"
+      "query": "max(sagaz_dlq_oldest_message_age_seconds)"
     },
     {
       "title": "DLQ by Error Type",
-      "query": "sum by (error_type) (sagaz_dlq_messages_total)"
+      "query": "sum by (error_type) (sagaz_outbox_dead_letter_events_total)"
     }
   ]
 }

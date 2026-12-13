@@ -2,6 +2,7 @@
 In-Memory Message Broker - For testing and development.
 """
 
+from sagaz.core.outbox.brokers._metrics import record_connection_error
 from sagaz.core.outbox.brokers.base import BaseBroker, BrokerConfig, BrokerConnectionError
 
 
@@ -39,6 +40,7 @@ class InMemoryBroker(BaseBroker):
         """Publish message to in-memory storage."""
         if not self._connected:
             msg = "Broker not connected"
+            record_connection_error("memory", "publish")
             raise BrokerConnectionError(msg)
 
         if topic not in self._messages:
