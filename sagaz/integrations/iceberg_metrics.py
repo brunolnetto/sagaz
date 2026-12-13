@@ -33,6 +33,8 @@ from sagaz.observability._renamed import emit_old_names
 
 if TYPE_CHECKING:
     from pyarrow import Table
+    from pyiceberg.table import Table as IcebergTable
+    from pyiceberg.table.snapshots import Snapshot
 
 logger = logging.getLogger(__name__)
 
@@ -108,6 +110,8 @@ _COLUMNS = (
     "payload",
     "occurred_at_ms",
 )
+# A row's identity in the Fluss table (sagaz.integrations.fluss.PRIMARY_KEY).
+_PRIMARY_KEY = ("dt", "tenant_id", "transaction_id", "sequence")
 _STATUSES = ("completed", "rolled_back", "failed", "in_flight")
 
 
@@ -167,11 +171,67 @@ class IcebergLogSource:
     def read(self) -> Any:
         """The table's rows (the columns the report needs) as an Arrow table."""
         table = self._load_catalog().load_table(self.table)
+        since = None
         scan: dict[str, Any] = {"selected_fields": _COLUMNS}
         if self.days is not None:  # prunes day partitions
             since = (datetime.now(UTC) - timedelta(days=self.days)).strftime("%Y-%m-%d")
             scan["row_filter"] = f"dt >= '{since}'"
-        return table.scan(**scan).to_arrow()
+        try:
+            return table.scan(**scan).to_arrow()
+        except ValueError as exc:
+            if "equality deletes" not in str(exc):
+                raise
+        return _read_upserted(table, since)
+
+
+def _read_upserted(table: IcebergTable, since: str | None) -> Table:
+    """The rows of a table with equality deletes, which pyiceberg cannot read (#614).
+
+    Fluss tiers its primary-key table as upserts: when a tiering round is redone
+    (after a tablet server restarts, say), it deletes rows by key and writes them
+    again. Every saga log row is written with the same content for its key, so the
+    table's rows are its data files' rows, each key once; this reads them so,
+    ignoring the delete files.
+    """
+    import duckdb
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    snapshot = table.current_snapshot()
+    files = [] if snapshot is None else _data_files(table, snapshot)
+    columns = sorted({*_COLUMNS, *_PRIMARY_KEY})
+    parts = []
+    for path in files:
+        with table.io.new_input(path).open() as stream:
+            parts.append(pq.read_table(stream, columns=columns))
+    if not parts:
+        return table.schema().as_arrow().empty_table().select(list(_COLUMNS))
+    rows = pa.concat_tables(parts, promote_options="default")
+    where = "" if since is None else f"WHERE dt >= '{since}'"
+    conn = duckdb.connect()
+    try:
+        conn.register("tiered", rows)
+        selected = ", ".join(f'"{c}"' for c in _COLUMNS)
+        key = ", ".join(f'"{c}"' for c in _PRIMARY_KEY)
+        query = (
+            f"SELECT {selected} FROM tiered {where} "  # nosec B608 - constant column names
+            f"QUALIFY row_number() OVER (PARTITION BY {key}) = 1"
+        )
+        return conn.execute(query).fetch_arrow_table()
+    finally:
+        conn.close()
+
+
+def _data_files(table: IcebergTable, snapshot: Snapshot) -> list[str]:
+    """The live data files of *snapshot* (not its delete files)."""
+    from pyiceberg.manifest import DataFileContent
+
+    return [
+        entry.data_file.file_path
+        for manifest in snapshot.manifests(table.io)
+        for entry in manifest.fetch_manifest_entry(table.io, discard_deleted=True)
+        if entry.data_file.content == DataFileContent.DATA
+    ]
 
 
 class IcebergFlowCollector:
