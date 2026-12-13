@@ -832,6 +832,27 @@ class TestPivotBranches:
         result = tracker.can_compensate("pivot1")
         assert result is True
 
+    def test_can_compensate_all_step_states(self):
+        """Pin can_compensate for tainted, incomplete pivot, completed pivot, and ordinary steps."""
+        from sagaz.core.execution.pivot import TaintPropagator
+
+        tracker = TaintPropagator(
+            step_names={"tainted_ancestor", "completed_pivot", "incomplete_pivot", "ordinary"},
+            dependencies={
+                "tainted_ancestor": set(),
+                "completed_pivot": {"tainted_ancestor"},
+                "incomplete_pivot": set(),
+                "ordinary": {"completed_pivot"},
+            },
+            pivots={"completed_pivot", "incomplete_pivot"},
+        )
+        tracker.propagate_taint("completed_pivot")
+
+        assert tracker.can_compensate("tainted_ancestor") is False
+        assert tracker.can_compensate("incomplete_pivot") is True
+        assert tracker.can_compensate("completed_pivot") is True
+        assert tracker.can_compensate("ordinary") is True
+
 
 # ==========================================================================
 # monitoring/logging.py  – 292-295

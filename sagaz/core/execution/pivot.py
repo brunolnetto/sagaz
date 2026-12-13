@@ -252,13 +252,9 @@ class TaintPropagator:
         Returns:
             True if compensation is allowed for this step
         """
-        # Cannot compensate tainted steps
-        if step_name in self._tainted:
-            return False
-        # Cannot compensate incomplete pivots
-        if step_name in self.pivots and step_name not in self.completed_pivots:
-            return True  # Can still compensate if pivot didn't complete
-        return True
+        # Cannot compensate tainted steps; non-tainted steps (including
+        # incomplete pivots) remain compensable.
+        return step_name not in self._tainted
 
 
 __all__ = [
