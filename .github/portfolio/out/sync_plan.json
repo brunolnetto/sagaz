@@ -1,0 +1,464 @@
+{
+  "schema_version": "1.0.0",
+  "generated_from_snapshot": "2026-12-13T11:49:07+00:00",
+  "mode": "dry_run",
+  "applied": false,
+  "labels_to_create": [
+    {
+      "name": "epic",
+      "color": "5319e7",
+      "description": "Coordination issue; work happens in its sub-issues",
+      "approval": "HD-08",
+      "approved": true,
+      "apply_to": [
+        626,
+        627,
+        628,
+        629,
+        632,
+        637,
+        660,
+        672,
+        673,
+        675,
+        677,
+        686,
+        687,
+        693,
+        696
+      ]
+    }
+  ],
+  "classification_labels": {
+    "proposed": false,
+    "reason": "Keep D/I in the manifests unless HD-08 says otherwise."
+  },
+  "sub_issues": [],
+  "blocked_by": [
+    {
+      "op": "add_blocked_by",
+      "blocked": 697,
+      "blocker": 641,
+      "blocker_database_id": 6558984323,
+      "edge": "E011",
+      "strength": "medium",
+      "group": "B_needs_decision",
+      "approval": "HD-07",
+      "approved": false,
+      "where": "#693 'Dependencies and sequencing' item 6",
+      "rationale_comment": "Its migration and deployment plan must account for ... the completed execution guarantee matrix (#641)"
+    }
+  ],
+  "milestones_to_create": [
+    {
+      "title": "v2.8.0: 3.0 Preparation",
+      "description": "Preparation for 3.0.0 that ships in 2.x: the private decorator bridge cleanup (#689), the public-API audit (#692), the deprecation warning for the former CLI spellings (#691), and the ADR-041 phase 5 migration design and hardening (#697, #698). The removals themselves stay in v3.0.0 (#693).",
+      "approval": "HD-03",
+      "approved": true
+    }
+  ],
+  "milestone_proposals": {
+    "approval": "HD-03",
+    "items": []
+  },
+  "conflicting_existing_relationships": [],
+  "decision_comments": [
+    {
+      "issue": 691,
+      "marker": "portfolio:HD-05",
+      "body": "Decision (maintainer, 2026-12-02): the former CLI spellings (`--saga-log`, `--store-url`) are removed in 3.0.0, as this issue proposes. This supersedes the \"Not removed in 3.0\" line in #630; the spellings belong in #630's table, with this issue as the owner of the removal.",
+      "approved": true
+    },
+    {
+      "issue": 630,
+      "marker": "portfolio:HD-05",
+      "body": "Decision (maintainer, 2026-12-02): the former CLI spellings (`--saga-log`, `--store-url`) **are** removed in 3.0.0 (#691). This supersedes the line \"Not removed in 3.0: the former CLI spellings\" below. Their 2.x deprecation warning is part of #691.",
+      "approved": true
+    },
+    {
+      "issue": 690,
+      "marker": "portfolio:HD-03-690",
+      "body": "Milestone (maintainer, 2026-12-02): v3.0.0, because the removal of the old names and labels belongs there. Land the preparation half early, in a 2.x release: the inventory, the canonical-only dashboards, alerts and docs, and the absence-of-old-series tests. Only the removal of `Both`, the old-name emission path, `SAGAZ_METRICS_OLD_NAMES` and the legacy label waits for 3.0.0.",
+      "approved": true
+    }
+  ],
+  "excluded_from_sync": [
+    {
+      "edge": "E015",
+      "src": 688,
+      "dst": 703,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E016",
+      "src": 697,
+      "dst": 698,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E017",
+      "src": 697,
+      "dst": 699,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E020",
+      "src": 699,
+      "dst": 701,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E021",
+      "src": 700,
+      "dst": 701,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E022",
+      "src": 702,
+      "dst": 703,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E023",
+      "src": 703,
+      "dst": 704,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E024",
+      "src": 703,
+      "dst": 705,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E025",
+      "src": 706,
+      "dst": 707,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E026",
+      "src": 707,
+      "dst": 708,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E027",
+      "src": 707,
+      "dst": 709,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E028",
+      "src": 710,
+      "dst": 711,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E029",
+      "src": 710,
+      "dst": 712,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E030",
+      "src": 711,
+      "dst": 713,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E031",
+      "src": 712,
+      "dst": 713,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E032",
+      "src": 713,
+      "dst": 714,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E033",
+      "src": 715,
+      "dst": 716,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E034",
+      "src": 716,
+      "dst": 717,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E035",
+      "src": 717,
+      "dst": 718,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E036",
+      "src": 719,
+      "dst": 720,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E037",
+      "src": 720,
+      "dst": 721,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E038",
+      "src": 720,
+      "dst": 722,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E039",
+      "src": 721,
+      "dst": 723,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E040",
+      "src": 722,
+      "dst": 723,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E041",
+      "src": 724,
+      "dst": 726,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E042",
+      "src": 725,
+      "dst": 727,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E043",
+      "src": 726,
+      "dst": 727,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E044",
+      "src": 728,
+      "dst": 729,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E045",
+      "src": 728,
+      "dst": 730,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E046",
+      "src": 728,
+      "dst": 731,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E047",
+      "src": 728,
+      "dst": 732,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E048",
+      "src": 733,
+      "dst": 734,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E049",
+      "src": 733,
+      "dst": 735,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E050",
+      "src": 733,
+      "dst": 736,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E051",
+      "src": 734,
+      "dst": 737,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E052",
+      "src": 735,
+      "dst": 737,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E053",
+      "src": 736,
+      "dst": 737,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E054",
+      "src": 742,
+      "dst": 743,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E055",
+      "src": 743,
+      "dst": 744,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E056",
+      "src": 744,
+      "dst": 745,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E057",
+      "src": 746,
+      "dst": 747,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E058",
+      "src": 746,
+      "dst": 748,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E059",
+      "src": 746,
+      "dst": 749,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E060",
+      "src": 747,
+      "dst": 750,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E061",
+      "src": 748,
+      "dst": 738,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E062",
+      "src": 749,
+      "dst": 750,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E063",
+      "src": 751,
+      "dst": 725,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E064",
+      "src": 751,
+      "dst": 752,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E065",
+      "src": 752,
+      "dst": 753,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E066",
+      "src": 753,
+      "dst": 754,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E067",
+      "src": 755,
+      "dst": 756,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E068",
+      "src": 755,
+      "dst": 757,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    },
+    {
+      "edge": "E069",
+      "src": 755,
+      "dst": 758,
+      "type": "blocks",
+      "reason": "excluded_inferred"
+    }
+  ],
+  "never": [
+    "remove an existing relationship",
+    "replace an existing parent",
+    "edit an issue body",
+    "close an issue or a milestone"
+  ]
+}

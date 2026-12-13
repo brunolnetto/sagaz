@@ -1,0 +1,540 @@
+{
+  "schema_version": "1.0.0",
+  "generated_from_snapshot": "2026-12-13T11:49:07+00:00",
+  "difficulty_impact_matrix": {
+    "unit": "atomic open issues",
+    "count": 87,
+    "rows": {
+      "D1": {
+        "I1": 6,
+        "I2": 3,
+        "I3": 1,
+        "I4": 0,
+        "I5": 0
+      },
+      "D2": {
+        "I1": 0,
+        "I2": 11,
+        "I3": 7,
+        "I4": 2,
+        "I5": 0
+      },
+      "D3": {
+        "I1": 0,
+        "I2": 8,
+        "I3": 21,
+        "I4": 14,
+        "I5": 1
+      },
+      "D4": {
+        "I1": 0,
+        "I2": 0,
+        "I3": 4,
+        "I4": 6,
+        "I5": 1
+      },
+      "D5": {
+        "I1": 0,
+        "I2": 0,
+        "I3": 0,
+        "I4": 0,
+        "I5": 0
+      }
+    }
+  },
+  "hierarchy_nodes": {
+    "epics": 15,
+    "tracking": [
+      630
+    ],
+    "roots": [
+      614,
+      626,
+      627,
+      628,
+      629,
+      630,
+      632,
+      637,
+      641,
+      643,
+      660,
+      665,
+      672,
+      673,
+      674,
+      675,
+      676,
+      677,
+      686,
+      687,
+      688,
+      693,
+      767,
+      768,
+      772,
+      773,
+      774,
+      775,
+      776,
+      777,
+      778,
+      779,
+      780,
+      781
+    ]
+  },
+  "by_domain": {
+    "analytics": 6,
+    "api": 3,
+    "choreography": 21,
+    "cli": 4,
+    "cross": 9,
+    "observability": 6,
+    "orchestration": 8,
+    "outbox": 9,
+    "security": 5,
+    "storage": 10,
+    "unclassified": 2,
+    "validation": 4
+  },
+  "by_readiness": {
+    "blocked": 27,
+    "in_review": 3,
+    "needs_clarification": 2,
+    "ready": 55
+  },
+  "by_effective_milestone": {
+    "(none)": 8,
+    "v2.6.1 — Distributed Correctness & Reliability": 40,
+    "v2.7.0: Choreography Protocol": 27,
+    "v2.8.0: 3.0 Preparation": 6,
+    "v3.0.0: Removals": 6
+  },
+  "high_difficulty_concentration": {
+    "#677": [
+      710,
+      711,
+      713
+    ],
+    "#693": [
+      698,
+      700
+    ],
+    "#641": [
+      641
+    ],
+    "#665": [
+      665
+    ],
+    "#676": [
+      676
+    ],
+    "#688": [
+      688
+    ],
+    "#632": [
+      741
+    ],
+    "#627": [
+      751
+    ]
+  },
+  "analysis": {
+    "committed": {
+      "critical_path": {
+        "weight": 10,
+        "issues": [
+          665,
+          710
+        ],
+        "weights": "D1=1 D2=2 D3=3 D4=5 D5=8 (relative effort, not time)"
+      },
+      "bottlenecks": [
+        {
+          "issue": 758,
+          "transitive_dependents": 10,
+          "difficulty": "D3",
+          "impact": "I4"
+        },
+        {
+          "issue": 757,
+          "transitive_dependents": 10,
+          "difficulty": "D3",
+          "impact": "I3"
+        },
+        {
+          "issue": 756,
+          "transitive_dependents": 10,
+          "difficulty": "D2",
+          "impact": "I3"
+        },
+        {
+          "issue": 755,
+          "transitive_dependents": 10,
+          "difficulty": "D3",
+          "impact": "I4"
+        },
+        {
+          "issue": 750,
+          "transitive_dependents": 8,
+          "difficulty": "D2",
+          "impact": "I2"
+        },
+        {
+          "issue": 749,
+          "transitive_dependents": 8,
+          "difficulty": "D3",
+          "impact": "I3"
+        },
+        {
+          "issue": 748,
+          "transitive_dependents": 8,
+          "difficulty": "D3",
+          "impact": "I2"
+        },
+        {
+          "issue": 747,
+          "transitive_dependents": 8,
+          "difficulty": "D3",
+          "impact": "I4"
+        },
+        {
+          "issue": 746,
+          "transitive_dependents": 8,
+          "difficulty": "D3",
+          "impact": "I4"
+        },
+        {
+          "issue": 723,
+          "transitive_dependents": 5,
+          "difficulty": "D3",
+          "impact": "I3"
+        }
+      ],
+      "startable_now": [
+        641,
+        643,
+        676,
+        688,
+        689,
+        690,
+        691,
+        692,
+        694,
+        695,
+        697,
+        698,
+        699,
+        701,
+        702,
+        703,
+        704,
+        705,
+        706,
+        707,
+        708,
+        709,
+        719,
+        720,
+        721,
+        722,
+        723,
+        728,
+        729,
+        730,
+        731,
+        732,
+        733,
+        734,
+        735,
+        736,
+        737,
+        746,
+        747,
+        748,
+        749,
+        750,
+        756,
+        767,
+        768,
+        772,
+        773,
+        774,
+        775,
+        776,
+        777,
+        778,
+        779,
+        780,
+        781
+      ],
+      "edges": 112
+    },
+    "plus_pending_decisions": {
+      "critical_path": {
+        "weight": 13,
+        "issues": [
+          641,
+          697,
+          700
+        ],
+        "weights": "D1=1 D2=2 D3=3 D4=5 D5=8 (relative effort, not time)"
+      },
+      "bottlenecks": [
+        {
+          "issue": 758,
+          "transitive_dependents": 10,
+          "difficulty": "D3",
+          "impact": "I4"
+        },
+        {
+          "issue": 757,
+          "transitive_dependents": 10,
+          "difficulty": "D3",
+          "impact": "I3"
+        },
+        {
+          "issue": 756,
+          "transitive_dependents": 10,
+          "difficulty": "D2",
+          "impact": "I3"
+        },
+        {
+          "issue": 755,
+          "transitive_dependents": 10,
+          "difficulty": "D3",
+          "impact": "I4"
+        },
+        {
+          "issue": 750,
+          "transitive_dependents": 8,
+          "difficulty": "D2",
+          "impact": "I2"
+        },
+        {
+          "issue": 749,
+          "transitive_dependents": 8,
+          "difficulty": "D3",
+          "impact": "I3"
+        },
+        {
+          "issue": 748,
+          "transitive_dependents": 8,
+          "difficulty": "D3",
+          "impact": "I2"
+        },
+        {
+          "issue": 747,
+          "transitive_dependents": 8,
+          "difficulty": "D3",
+          "impact": "I4"
+        },
+        {
+          "issue": 746,
+          "transitive_dependents": 8,
+          "difficulty": "D3",
+          "impact": "I4"
+        },
+        {
+          "issue": 723,
+          "transitive_dependents": 5,
+          "difficulty": "D3",
+          "impact": "I3"
+        }
+      ],
+      "startable_now": [
+        641,
+        643,
+        676,
+        688,
+        689,
+        690,
+        691,
+        692,
+        694,
+        695,
+        698,
+        699,
+        701,
+        702,
+        703,
+        704,
+        705,
+        706,
+        707,
+        708,
+        709,
+        719,
+        720,
+        721,
+        722,
+        723,
+        728,
+        729,
+        730,
+        731,
+        732,
+        733,
+        734,
+        735,
+        736,
+        737,
+        746,
+        747,
+        748,
+        749,
+        750,
+        756,
+        767,
+        768,
+        772,
+        773,
+        774,
+        775,
+        776,
+        777,
+        778,
+        779,
+        780,
+        781
+      ],
+      "edges": 113
+    },
+    "plus_inferred": {
+      "critical_path": {
+        "weight": 23,
+        "issues": [
+          665,
+          710,
+          711,
+          713,
+          714
+        ],
+        "weights": "D1=1 D2=2 D3=3 D4=5 D5=8 (relative effort, not time)"
+      },
+      "bottlenecks": [
+        {
+          "issue": 755,
+          "transitive_dependents": 16,
+          "difficulty": "D3",
+          "impact": "I4"
+        },
+        {
+          "issue": 758,
+          "transitive_dependents": 13,
+          "difficulty": "D3",
+          "impact": "I4"
+        },
+        {
+          "issue": 757,
+          "transitive_dependents": 13,
+          "difficulty": "D3",
+          "impact": "I3"
+        },
+        {
+          "issue": 756,
+          "transitive_dependents": 13,
+          "difficulty": "D2",
+          "impact": "I3"
+        },
+        {
+          "issue": 746,
+          "transitive_dependents": 12,
+          "difficulty": "D3",
+          "impact": "I4"
+        },
+        {
+          "issue": 749,
+          "transitive_dependents": 9,
+          "difficulty": "D3",
+          "impact": "I3"
+        },
+        {
+          "issue": 747,
+          "transitive_dependents": 9,
+          "difficulty": "D3",
+          "impact": "I4"
+        },
+        {
+          "issue": 719,
+          "transitive_dependents": 9,
+          "difficulty": "D3",
+          "impact": "I4"
+        },
+        {
+          "issue": 750,
+          "transitive_dependents": 8,
+          "difficulty": "D2",
+          "impact": "I2"
+        },
+        {
+          "issue": 748,
+          "transitive_dependents": 8,
+          "difficulty": "D3",
+          "impact": "I2"
+        }
+      ],
+      "startable_now": [
+        641,
+        643,
+        676,
+        688,
+        689,
+        690,
+        691,
+        692,
+        694,
+        695,
+        702,
+        706,
+        719,
+        728,
+        733,
+        746,
+        767,
+        768,
+        772,
+        773,
+        774,
+        775,
+        776,
+        777,
+        778,
+        779,
+        780,
+        781
+      ],
+      "edges": 165
+    }
+  },
+  "external_dependencies": [
+    {
+      "issue": 614,
+      "dependency": "PyIceberg equality-delete support (apache/iceberg#6568)",
+      "evidence": "#614 comment 2026-11-22"
+    }
+  ],
+  "decisions_requiring_approval": [
+    {
+      "id": "HD-04",
+      "question": "Where does the participant key registry live: #626 (protocol), #627/#751 (map registry), or #725 alone? Should #725 be blocked by #751?",
+      "default": "ask"
+    },
+    {
+      "id": "HD-06",
+      "question": "Should #630 become a sub-issue of #693, and should removal issues be opened for the completion_events and classic Saga rows?",
+      "default": "ask"
+    },
+    {
+      "id": "HD-09",
+      "question": "Confirm the I5 reading (ecosystem commitments only: wire format, users' persisted data).",
+      "default": "ask"
+    },
+    {
+      "id": "HD-10",
+      "question": "Should #703 be blocked by #688 (required-write policy before the outbox joins the LogWrite)?",
+      "default": "ask"
+    }
+  ]
+}

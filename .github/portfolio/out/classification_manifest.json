@@ -1,0 +1,1936 @@
+{
+  "schema_version": "1.0.0",
+  "generated_from_snapshot": "2026-12-13T11:49:07+00:00",
+  "scales": {
+    "difficulty": {
+      "D1": "Trivial: isolated change, established pattern, negligible uncertainty",
+      "D2": "Bounded: one component or a small, well-understood interface",
+      "D3": "Subsystem: meaningful integration within an established capability boundary",
+      "D4": "Cross-cutting: crosses subsystem contracts, runtime boundaries or architectural interfaces",
+      "D5": "Program-level: several complex workstreams or staged research and validation"
+    },
+    "impact": {
+      "I1": "Local: one function or isolated component",
+      "I2": "Subsystem: one sagaz subsystem's internal behaviour or contract (CLI, tracker, metrics, config)",
+      "I3": "Cross-domain: a capability used across coordination modes (orchestration and choreography) or across storage/analytics/observability",
+      "I4": "Platform: a shared architectural contract (unified saga log schema, event envelope, outbox/inbox transaction contract, storage layout, choreography protocol, public API policy)",
+      "I5": "Ecosystem: a commitment external systems depend on and that a code upgrade alone cannot undo (wire format read by other services, migration of users' persisted data)"
+    },
+    "impact_calibration_note": "The mission's I5 says 'scientific/ecosystem'. Sagaz is a library with no scientific-evidence surface, so I5 is read as the ecosystem half only. Needs human confirmation (decision HD-09).",
+    "existing_scale_mapping": "Issues already carry an 'Implementation difficulty' section on a T-shirt scale (S/M/L/XL, N/A for epics). It is recorded as observed data. Rough correspondence: S~D1-D2, M~D2-D3, L~D3-D4, XL~D4-D5. The D scale is assigned independently and the two may disagree."
+  },
+  "entries": [
+    {
+      "number": 77,
+      "kind": "excluded",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "status": "not_applicable",
+      "basis": "Renovate 'Dependency Dashboard': bot-maintained, not engineering scope."
+    },
+    {
+      "number": 614,
+      "kind": "atomic",
+      "existing_triage": {
+        "level": "M — Medium",
+        "confidence": "Low",
+        "work_type": "CI integration-test diagnosis and flaky lakehouse release-gate correction"
+      },
+      "provenance": "agent_inference",
+      "difficulty": "D3",
+      "impact": "I3",
+      "work_types": [
+        "bug",
+        "testing",
+        "infrastructure"
+      ],
+      "confidence": "medium",
+      "domain": "analytics",
+      "component": "lakehouse/iceberg",
+      "risk": "medium",
+      "basis": "Cause found (comment 2026-11-22): PyIceberg cannot read tables with equality deletes, so it affects users' IcebergLogSource too, not only CI. The fix needs a choice between three options.",
+      "status": "classified",
+      "decomposition_note": "The CI release-gate flake and the user-facing IcebergLogSource read failure are two scopes. Consider splitting them."
+    },
+    {
+      "number": 626,
+      "kind": "epic",
+      "existing_triage": {
+        "level": "N/A — Epic / coordination item",
+        "aggregate_risk": "XL — Extra Large"
+      },
+      "provenance": "agent_inference",
+      "status": "aggregate",
+      "aggregate": {
+        "leaves": 4,
+        "max_difficulty": "D3",
+        "max_impact": "I4",
+        "difficulty_weight_sum": 11,
+        "domains": [
+          "choreography"
+        ]
+      },
+      "basis": "Epics are not scored on D/I; the figures aggregate their leaves."
+    },
+    {
+      "number": 627,
+      "kind": "epic",
+      "existing_triage": {
+        "level": "N/A — Epic / coordination item",
+        "aggregate_risk": "XL — Extra Large"
+      },
+      "provenance": "agent_inference",
+      "status": "aggregate",
+      "aggregate": {
+        "leaves": 4,
+        "max_difficulty": "D4",
+        "max_impact": "I4",
+        "difficulty_weight_sum": 13,
+        "domains": [
+          "choreography",
+          "cli"
+        ]
+      },
+      "basis": "Epics are not scored on D/I; the figures aggregate their leaves."
+    },
+    {
+      "number": 628,
+      "kind": "epic",
+      "existing_triage": {
+        "level": "N/A — Epic / coordination item",
+        "aggregate_risk": "XL — Extra Large"
+      },
+      "provenance": "agent_inference",
+      "status": "aggregate",
+      "aggregate": {
+        "leaves": 5,
+        "max_difficulty": "D3",
+        "max_impact": "I4",
+        "difficulty_weight_sum": 14,
+        "domains": [
+          "analytics",
+          "choreography",
+          "storage"
+        ]
+      },
+      "basis": "Epics are not scored on D/I; the figures aggregate their leaves."
+    },
+    {
+      "number": 629,
+      "kind": "epic",
+      "existing_triage": {
+        "level": "N/A — Epic / coordination item",
+        "aggregate_risk": "XL — Extra Large"
+      },
+      "provenance": "agent_inference",
+      "status": "aggregate",
+      "aggregate": {
+        "leaves": 4,
+        "max_difficulty": "D3",
+        "max_impact": "I3",
+        "difficulty_weight_sum": 12,
+        "domains": [
+          "choreography"
+        ]
+      },
+      "basis": "Epics are not scored on D/I; the figures aggregate their leaves."
+    },
+    {
+      "number": 630,
+      "kind": "tracking",
+      "existing_triage": {
+        "level": "N/A — Not an implementation task",
+        "confidence": "High",
+        "work_type": "Release compatibility checklist / deprecation registry"
+      },
+      "provenance": "agent_inference",
+      "status": "not_applicable",
+      "basis": "3.0.0 deprecation registry. Its own triage: 'Not an implementation task'."
+    },
+    {
+      "number": 632,
+      "kind": "epic",
+      "existing_triage": {
+        "level": "N/A — Epic / coordination item",
+        "aggregate_risk": "XL — Extra Large"
+      },
+      "provenance": "agent_inference",
+      "status": "aggregate",
+      "aggregate": {
+        "leaves": 4,
+        "max_difficulty": "D4",
+        "max_impact": "I3",
+        "difficulty_weight_sum": 14,
+        "domains": [
+          "choreography"
+        ]
+      },
+      "basis": "Epics are not scored on D/I; the figures aggregate their leaves."
+    },
+    {
+      "number": 637,
+      "kind": "epic",
+      "existing_triage": {
+        "level": "N/A — Epic / coordination item",
+        "aggregate_risk": "XL — Extra Large"
+      },
+      "provenance": "agent_inference",
+      "status": "aggregate",
+      "aggregate": {
+        "leaves": 5,
+        "max_difficulty": "D3",
+        "max_impact": "I2",
+        "difficulty_weight_sum": 13,
+        "domains": [
+          "observability"
+        ]
+      },
+      "basis": "Epics are not scored on D/I; the figures aggregate their leaves."
+    },
+    {
+      "number": 641,
+      "kind": "atomic",
+      "existing_triage": {
+        "level": "L — Large",
+        "confidence": "High",
+        "work_type": "Architecture documentation backed by executable guarantee evidence"
+      },
+      "provenance": "agent_inference",
+      "difficulty": "D4",
+      "impact": "I4",
+      "work_types": [
+        "documentation",
+        "testing",
+        "architecture"
+      ],
+      "confidence": "high",
+      "domain": "cross",
+      "component": "guarantee-matrix",
+      "risk": "medium",
+      "basis": "Reconciles modes, layouts, stores and brokers with executable evidence. The existing triage says L.",
+      "status": "classified",
+      "decomposition_note": "Several independent work types."
+    },
+    {
+      "number": 643,
+      "kind": "atomic",
+      "existing_triage": {
+        "level": "L — Large",
+        "confidence": "Medium",
+        "work_type": "Read-side security boundary for HTTP, SSE and local monitoring"
+      },
+      "provenance": "agent_inference",
+      "difficulty": "D3",
+      "impact": "I3",
+      "work_types": [
+        "feature",
+        "architecture"
+      ],
+      "confidence": "medium",
+      "domain": "security",
+      "component": "visualization-server",
+      "risk": "high",
+      "basis": "One server subsystem, but REST, two SSE route families and Gradio need one auth policy and the EventSource mechanism is a design choice. The existing triage says L.",
+      "status": "classified"
+    },
+    {
+      "number": 660,
+      "kind": "epic",
+      "existing_triage": {
+        "level": "N/A — Epic / coordination item",
+        "aggregate_risk": "XL — Extra Large"
+      },
+      "provenance": "agent_inference",
+      "status": "aggregate",
+      "aggregate": {
+        "leaves": 5,
+        "max_difficulty": "D2",
+        "max_impact": "I2",
+        "difficulty_weight_sum": 9,
+        "domains": [
+          "cli",
+          "validation"
+        ]
+      },
+      "basis": "Epics are not scored on D/I; the figures aggregate their leaves."
+    },
+    {
+      "number": 665,
+      "kind": "atomic",
+      "existing_triage": {
+        "level": "L — Large",
+        "confidence": "Medium",
+        "work_type": "Participant-level forward-recovery policy and distributed status propagation"
+      },
+      "provenance": "agent_inference",
+      "difficulty": "D4",
+      "impact": "I3",
+      "work_types": [
+        "feature",
+        "architecture"
+      ],
+      "confidence": "medium",
+      "domain": "choreography",
+      "component": "dispatcher/recovery",
+      "risk": "high",
+      "basis": "Per-participant recovery policy plus durable status propagation through the tracker and unified log. The issue itself says not to start while the action semantics are ambiguous.",
+      "status": "classified"
+    },
+    {
+      "number": 672,
+      "kind": "epic",
+      "existing_triage": {
+        "level": "N/A — Epic / coordination item",
+        "aggregate_risk": "XL — Extra Large"
+      },
+      "provenance": "agent_inference",
+      "status": "aggregate",
+      "aggregate": {
+        "leaves": 4,
+        "max_difficulty": "D3",
+        "max_impact": "I5",
+        "difficulty_weight_sum": 12,
+        "domains": [
+          "security"
+        ]
+      },
+      "basis": "Epics are not scored on D/I; the figures aggregate their leaves."
+    },
+    {
+      "number": 673,
+      "kind": "epic",
+      "existing_triage": {
+        "level": "N/A — Epic / coordination item",
+        "aggregate_risk": "XL — Extra Large"
+      },
+      "provenance": "agent_inference",
+      "status": "aggregate",
+      "aggregate": {
+        "leaves": 5,
+        "max_difficulty": "D3",
+        "max_impact": "I4",
+        "difficulty_weight_sum": 14,
+        "domains": [
+          "analytics",
+          "cross",
+          "storage"
+        ]
+      },
+      "basis": "Epics are not scored on D/I; the figures aggregate their leaves."
+    },
+    {
+      "number": 674,
+      "kind": "atomic",
+      "existing_triage": {
+        "level": "M — Medium",
+        "confidence": "High",
+        "work_type": "Operator-facing CLI queries over orchestration and choreography state"
+      },
+      "provenance": "agent_inference",
+      "difficulty": "D3",
+      "impact": "I2",
+      "work_types": [
+        "feature"
+      ],
+      "confidence": "medium",
+      "domain": "cli",
+      "component": "cli/saga,cli/choreography",
+      "risk": "low",
+      "basis": "The orchestration list exists; the choreography list query is new. The existing triage says M.",
+      "status": "classified"
+    },
+    {
+      "number": 675,
+      "kind": "epic",
+      "existing_triage": {
+        "level": "N/A — Epic / coordination item",
+        "aggregate_risk": "XL — Extra Large"
+      },
+      "provenance": "agent_inference",
+      "status": "aggregate",
+      "aggregate": {
+        "leaves": 4,
+        "max_difficulty": "D3",
+        "max_impact": "I3",
+        "difficulty_weight_sum": 11,
+        "domains": [
+          "orchestration"
+        ]
+      },
+      "basis": "Epics are not scored on D/I; the figures aggregate their leaves."
+    },
+    {
+      "number": 676,
+      "kind": "atomic",
+      "existing_triage": {
+        "level": "L — Large",
+        "confidence": "High",
+        "work_type": "Distributed race handling and durable participant-state transition"
+      },
+      "provenance": "agent_inference",
+      "difficulty": "D4",
+      "impact": "I3",
+      "work_types": [
+        "bug"
+      ],
+      "confidence": "high",
+      "domain": "choreography",
+      "component": "participant-state",
+      "risk": "high",
+      "basis": "An atomic check-and-record operation must be added in every participant-state backend, then integrated into the dispatcher. The existing triage says L.",
+      "status": "classified"
+    },
+    {
+      "number": 677,
+      "kind": "epic",
+      "existing_triage": {
+        "level": "N/A — Epic / coordination item",
+        "aggregate_risk": "XL — Extra Large"
+      },
+      "provenance": "agent_inference",
+      "status": "aggregate",
+      "aggregate": {
+        "leaves": 5,
+        "max_difficulty": "D4",
+        "max_impact": "I4",
+        "difficulty_weight_sum": 21,
+        "domains": [
+          "choreography",
+          "cross",
+          "orchestration"
+        ]
+      },
+      "basis": "Epics are not scored on D/I; the figures aggregate their leaves."
+    },
+    {
+      "number": 686,
+      "kind": "epic",
+      "existing_triage": {
+        "level": "N/A — Epic / coordination item",
+        "confidence": "High",
+        "aggregate_risk": "XL — Extra Large",
+        "work_type": "Multi-workstream implementation program"
+      },
+      "provenance": "agent_inference",
+      "status": "aggregate",
+      "aggregate": {
+        "leaves": 4,
+        "max_difficulty": "D3",
+        "max_impact": "I4",
+        "difficulty_weight_sum": 10,
+        "domains": [
+          "outbox"
+        ]
+      },
+      "basis": "Epics are not scored on D/I; the figures aggregate their leaves."
+    },
+    {
+      "number": 687,
+      "kind": "epic",
+      "existing_triage": {
+        "level": "N/A — Epic / coordination item",
+        "confidence": "High",
+        "aggregate_risk": "XL — Extra Large",
+        "work_type": "Multi-workstream implementation program"
+      },
+      "provenance": "agent_inference",
+      "status": "aggregate",
+      "aggregate": {
+        "leaves": 4,
+        "max_difficulty": "D3",
+        "max_impact": "I4",
+        "difficulty_weight_sum": 10,
+        "domains": [
+          "outbox"
+        ]
+      },
+      "basis": "Epics are not scored on D/I; the figures aggregate their leaves."
+    },
+    {
+      "number": 688,
+      "kind": "atomic",
+      "existing_triage": {
+        "level": "L — Large",
+        "confidence": "High",
+        "work_type": "Persistence-failure policy and execution-path correctness"
+      },
+      "provenance": "agent_inference",
+      "difficulty": "D4",
+      "impact": "I4",
+      "work_types": [
+        "bug",
+        "architecture"
+      ],
+      "confidence": "high",
+      "domain": "storage",
+      "component": "event-store recorder",
+      "risk": "high",
+      "basis": "Required versus best-effort write policy threaded through both engines and the unified log. The existing triage says L.",
+      "status": "classified"
+    },
+    {
+      "number": 689,
+      "kind": "atomic",
+      "existing_triage": {
+        "level": "M — Medium",
+        "confidence": "High",
+        "work_type": "Internal refactor with test-boundary cleanup"
+      },
+      "provenance": "agent_inference",
+      "difficulty": "D2",
+      "impact": "I2",
+      "work_types": [
+        "refactoring"
+      ],
+      "confidence": "high",
+      "domain": "orchestration",
+      "component": "core/decorators",
+      "risk": "low",
+      "basis": "A private mixin removal after a call-site audit. The existing triage says M.",
+      "status": "classified"
+    },
+    {
+      "number": 690,
+      "kind": "atomic",
+      "existing_triage": {
+        "level": "L — Large",
+        "confidence": "High",
+        "work_type": "Cross-cutting telemetry-contract retirement"
+      },
+      "provenance": "agent_inference",
+      "difficulty": "D3",
+      "impact": "I3",
+      "work_types": [
+        "refactoring",
+        "maintenance"
+      ],
+      "confidence": "high",
+      "domain": "observability",
+      "component": "metrics compatibility",
+      "risk": "medium",
+      "basis": "Removing metric aliases touches exporters, dashboards and alerts. The existing triage says L.",
+      "status": "classified"
+    },
+    {
+      "number": 691,
+      "kind": "atomic",
+      "existing_triage": {
+        "level": "M — Medium",
+        "confidence": "Medium",
+        "work_type": "CLI compatibility refactor"
+      },
+      "provenance": "agent_inference",
+      "difficulty": "D2",
+      "impact": "I2",
+      "work_types": [
+        "refactoring"
+      ],
+      "confidence": "medium",
+      "domain": "cli",
+      "component": "cli options",
+      "risk": "low",
+      "basis": "Four flag pairs. Click alias detection is the hard part. The existing triage says M.",
+      "status": "classified"
+    },
+    {
+      "number": 692,
+      "kind": "atomic",
+      "existing_triage": {
+        "level": "M — Medium",
+        "confidence": "Medium",
+        "work_type": "API inventory and architecture review; implementation only if a concrete rename is approved"
+      },
+      "provenance": "agent_inference",
+      "difficulty": "D2",
+      "impact": "I4",
+      "work_types": [
+        "research",
+        "architecture"
+      ],
+      "confidence": "medium",
+      "domain": "api",
+      "component": "public exports",
+      "risk": "low",
+      "basis": "The audit is small, but its output is the 3.0 public-API migration policy. The existing triage says M.",
+      "status": "classified"
+    },
+    {
+      "number": 693,
+      "kind": "epic",
+      "existing_triage": {
+        "level": "N/A — Epic / coordination item",
+        "confidence": "High",
+        "aggregate_implementation_risk": "XL — Extra Large",
+        "work_type": "Release-program coordination across compatibility contracts"
+      },
+      "provenance": "agent_inference",
+      "status": "aggregate",
+      "aggregate": {
+        "leaves": 11,
+        "max_difficulty": "D4",
+        "max_impact": "I5",
+        "difficulty_weight_sum": 31,
+        "domains": [
+          "analytics",
+          "api",
+          "cli",
+          "observability",
+          "orchestration",
+          "storage"
+        ]
+      },
+      "basis": "Epics are not scored on D/I; the figures aggregate their leaves."
+    },
+    {
+      "number": 694,
+      "kind": "atomic",
+      "existing_triage": {
+        "level": "S — Small",
+        "confidence": "High",
+        "work_type": "Bounded public-signature deprecation removal"
+      },
+      "provenance": "agent_inference",
+      "difficulty": "D1",
+      "impact": "I3",
+      "work_types": [
+        "refactoring"
+      ],
+      "confidence": "high",
+      "domain": "api",
+      "component": "tenant keyword",
+      "risk": "low",
+      "basis": "Removes keywords centralised in tenant_argument(). Three public entry points across both modes. The existing triage says S.",
+      "status": "classified"
+    },
+    {
+      "number": 695,
+      "kind": "atomic",
+      "existing_triage": {
+        "level": "L — Large",
+        "confidence": "High",
+        "work_type": "Cross-engine analytical schema migration"
+      },
+      "provenance": "agent_inference",
+      "difficulty": "D3",
+      "impact": "I3",
+      "work_types": [
+        "refactoring"
+      ],
+      "confidence": "high",
+      "domain": "analytics",
+      "component": "report schemas",
+      "risk": "medium",
+      "basis": "The same column is removed across DuckDB, Flink SQL and Iceberg outputs. The existing triage says L.",
+      "status": "classified"
+    },
+    {
+      "number": 696,
+      "kind": "epic",
+      "existing_triage": {
+        "level": "N/A — Epic / coordination item",
+        "confidence": "High",
+        "aggregate_risk": "XL — Extra Large",
+        "work_type": "Multi-workstream implementation program"
+      },
+      "provenance": "agent_inference",
+      "status": "aggregate",
+      "aggregate": {
+        "leaves": 5,
+        "max_difficulty": "D4",
+        "max_impact": "I5",
+        "difficulty_weight_sum": 18,
+        "domains": [
+          "storage"
+        ]
+      },
+      "basis": "Epics are not scored on D/I; the figures aggregate their leaves."
+    },
+    {
+      "number": 697,
+      "kind": "atomic",
+      "existing_triage": {
+        "target": "S/M — bounded implementation issue"
+      },
+      "provenance": "agent_inference",
+      "difficulty": "D3",
+      "impact": "I4",
+      "work_types": [
+        "research",
+        "architecture"
+      ],
+      "confidence": "medium",
+      "domain": "storage",
+      "component": "ADR-041 phase 5",
+      "risk": "medium",
+      "basis": "Compatibility matrix and migration design for persisted layouts. No code change.",
+      "status": "classified"
+    },
+    {
+      "number": 698,
+      "kind": "atomic",
+      "existing_triage": {
+        "target": "S/M — bounded implementation issue"
+      },
+      "provenance": "agent_inference",
+      "difficulty": "D4",
+      "impact": "I4",
+      "work_types": [
+        "feature"
+      ],
+      "confidence": "medium",
+      "domain": "storage",
+      "component": "migrate unify",
+      "risk": "high",
+      "basis": "Batched, resumable migration that preserves identity, sequence, deliveries and outbox across backends.",
+      "status": "classified"
+    },
+    {
+      "number": 699,
+      "kind": "atomic",
+      "existing_triage": {
+        "target": "S/M — bounded implementation issue"
+      },
+      "provenance": "agent_inference",
+      "difficulty": "D2",
+      "impact": "I4",
+      "work_types": [
+        "feature"
+      ],
+      "confidence": "medium",
+      "domain": "storage",
+      "component": "SagaConfig default",
+      "risk": "medium",
+      "basis": "A small code change to a platform default.",
+      "status": "classified"
+    },
+    {
+      "number": 700,
+      "kind": "atomic",
+      "existing_triage": {
+        "target": "S/M — bounded implementation issue"
+      },
+      "provenance": "agent_inference",
+      "difficulty": "D4",
+      "impact": "I5",
+      "work_types": [
+        "refactoring"
+      ],
+      "confidence": "medium",
+      "domain": "storage",
+      "component": "classic persistence",
+      "risk": "high",
+      "basis": "Removes support for users' existing classic databases.",
+      "status": "classified"
+    },
+    {
+      "number": 701,
+      "kind": "atomic",
+      "existing_triage": {
+        "target": "S/M — bounded implementation issue"
+      },
+      "provenance": "agent_inference",
+      "difficulty": "D3",
+      "impact": "I4",
+      "work_types": [
+        "testing"
+      ],
+      "confidence": "medium",
+      "domain": "storage",
+      "component": "migration drills",
+      "risk": "medium",
+      "basis": "Migration and restore drills across PostgreSQL and SQLite.",
+      "status": "classified"
+    },
+    {
+      "number": 702,
+      "kind": "atomic",
+      "existing_triage": {
+        "target": "S/M — bounded implementation issue"
+      },
+      "provenance": "agent_inference",
+      "difficulty": "D3",
+      "impact": "I4",
+      "work_types": [
+        "architecture"
+      ],
+      "confidence": "medium",
+      "domain": "outbox",
+      "component": "orchestration outbox mapping",
+      "risk": "medium",
+      "basis": "Defines which lifecycle events become public messages: a new public contract.",
+      "status": "classified"
+    },
+    {
+      "number": 703,
+      "kind": "atomic",
+      "existing_triage": {
+        "target": "S/M — bounded implementation issue"
+      },
+      "provenance": "agent_inference",
+      "difficulty": "D3",
+      "impact": "I4",
+      "work_types": [
+        "feature"
+      ],
+      "confidence": "medium",
+      "domain": "outbox",
+      "component": "unified LogWrite",
+      "risk": "high",
+      "basis": "Extends the orchestration adapter's atomic write.",
+      "status": "classified"
+    },
+    {
+      "number": 704,
+      "kind": "atomic",
+      "existing_triage": {
+        "target": "S/M — bounded implementation issue"
+      },
+      "provenance": "agent_inference",
+      "difficulty": "D2",
+      "impact": "I3",
+      "work_types": [
+        "integration"
+      ],
+      "confidence": "medium",
+      "domain": "outbox",
+      "component": "OutboxWorker/CDC",
+      "risk": "low",
+      "basis": "Verifies the existing relay paths. No new relay.",
+      "status": "classified"
+    },
+    {
+      "number": 705,
+      "kind": "atomic",
+      "existing_triage": {
+        "target": "S/M — bounded implementation issue"
+      },
+      "provenance": "agent_inference",
+      "difficulty": "D2",
+      "impact": "I3",
+      "work_types": [
+        "testing",
+        "documentation"
+      ],
+      "confidence": "medium",
+      "domain": "outbox",
+      "component": "integration tests",
+      "risk": "low",
+      "basis": "Rollback and crash tests plus docs.",
+      "status": "classified"
+    },
+    {
+      "number": 706,
+      "kind": "atomic",
+      "existing_triage": {
+        "target": "S/M — bounded implementation issue"
+      },
+      "provenance": "agent_inference",
+      "difficulty": "D3",
+      "impact": "I4",
+      "work_types": [
+        "architecture"
+      ],
+      "confidence": "medium",
+      "domain": "outbox",
+      "component": "ConsumerInbox API",
+      "risk": "medium",
+      "basis": "A transaction-aware public consumer contract.",
+      "status": "classified"
+    },
+    {
+      "number": 707,
+      "kind": "atomic",
+      "existing_triage": {
+        "target": "S/M — bounded implementation issue"
+      },
+      "provenance": "agent_inference",
+      "difficulty": "D3",
+      "impact": "I4",
+      "work_types": [
+        "feature",
+        "bug"
+      ],
+      "confidence": "medium",
+      "domain": "outbox",
+      "component": "InboxStorage PostgreSQL",
+      "risk": "high",
+      "basis": "Makes the claim and the handler effect share one transaction.",
+      "status": "classified"
+    },
+    {
+      "number": 708,
+      "kind": "atomic",
+      "existing_triage": {
+        "target": "S/M — bounded implementation issue"
+      },
+      "provenance": "agent_inference",
+      "difficulty": "D2",
+      "impact": "I3",
+      "work_types": [
+        "testing"
+      ],
+      "confidence": "medium",
+      "domain": "outbox",
+      "component": "inbox tests",
+      "risk": "low",
+      "basis": "Three named PostgreSQL scenarios.",
+      "status": "classified"
+    },
+    {
+      "number": 709,
+      "kind": "atomic",
+      "existing_triage": {
+        "target": "S/M — bounded implementation issue"
+      },
+      "provenance": "agent_inference",
+      "difficulty": "D2",
+      "impact": "I3",
+      "work_types": [
+        "documentation"
+      ],
+      "confidence": "medium",
+      "domain": "outbox",
+      "component": "consumer-inbox guide",
+      "risk": "medium",
+      "basis": "Corrects published guarantee claims.",
+      "status": "classified"
+    },
+    {
+      "number": 710,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D4",
+      "impact": "I4",
+      "work_types": [
+        "architecture"
+      ],
+      "confidence": "medium",
+      "domain": "cross",
+      "component": "nested saga contract",
+      "risk": "high",
+      "basis": "Identity, lineage and outcome mapping for both coordination modes.",
+      "status": "classified"
+    },
+    {
+      "number": 711,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D4",
+      "impact": "I3",
+      "work_types": [
+        "feature"
+      ],
+      "confidence": "low",
+      "domain": "choreography",
+      "component": "participant/nested saga",
+      "risk": "high",
+      "basis": "Durable nested lifecycle inside a participant, with redelivery.",
+      "status": "classified"
+    },
+    {
+      "number": 712,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D3",
+      "impact": "I3",
+      "work_types": [
+        "feature"
+      ],
+      "confidence": "low",
+      "domain": "orchestration",
+      "component": "step/nested saga",
+      "risk": "medium",
+      "basis": "Child invocation inside a declarative step.",
+      "status": "classified"
+    },
+    {
+      "number": 713,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D4",
+      "impact": "I4",
+      "work_types": [
+        "feature"
+      ],
+      "confidence": "low",
+      "domain": "cross",
+      "component": "compensation of completed sagas",
+      "risk": "high",
+      "basis": "A new completed->compensating transition visible in metrics, the event stream and reports (#677 decisions).",
+      "status": "classified"
+    },
+    {
+      "number": 714,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D3",
+      "impact": "I3",
+      "work_types": [
+        "testing"
+      ],
+      "confidence": "medium",
+      "domain": "cross",
+      "component": "nested saga tests",
+      "risk": "medium",
+      "basis": "Restart, redelivery, multi-pivot and DAG scenarios.",
+      "status": "classified"
+    },
+    {
+      "number": 715,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D3",
+      "impact": "I3",
+      "work_types": [
+        "architecture"
+      ],
+      "confidence": "medium",
+      "domain": "orchestration",
+      "component": "forward-recovery model",
+      "risk": "medium",
+      "basis": "Same-run resume transition model.",
+      "status": "classified"
+    },
+    {
+      "number": 716,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D3",
+      "impact": "I3",
+      "work_types": [
+        "feature"
+      ],
+      "confidence": "medium",
+      "domain": "orchestration",
+      "component": "execution engine",
+      "risk": "high",
+      "basis": "Durable continuation from a persisted step chart.",
+      "status": "classified"
+    },
+    {
+      "number": 717,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D2",
+      "impact": "I3",
+      "work_types": [
+        "feature"
+      ],
+      "confidence": "medium",
+      "domain": "orchestration",
+      "component": "recovery API",
+      "risk": "medium",
+      "basis": "Public entry point and pending_steps projection.",
+      "status": "classified"
+    },
+    {
+      "number": 718,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D3",
+      "impact": "I3",
+      "work_types": [
+        "testing"
+      ],
+      "confidence": "medium",
+      "domain": "orchestration",
+      "component": "recovery tests",
+      "risk": "medium",
+      "basis": "Restart and idempotency across both layouts.",
+      "status": "classified"
+    },
+    {
+      "number": 719,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D3",
+      "impact": "I4",
+      "work_types": [
+        "architecture"
+      ],
+      "confidence": "medium",
+      "domain": "cross",
+      "component": "lifecycle events",
+      "risk": "medium",
+      "basis": "Event names and the transition table of the shared log.",
+      "status": "classified"
+    },
+    {
+      "number": 720,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D3",
+      "impact": "I4",
+      "work_types": [
+        "feature"
+      ],
+      "confidence": "medium",
+      "domain": "storage",
+      "component": "unified log constraints/migrations",
+      "risk": "high",
+      "basis": "Schema constraints and migrations, with old-row reads.",
+      "status": "classified"
+    },
+    {
+      "number": 721,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D2",
+      "impact": "I3",
+      "work_types": [
+        "feature"
+      ],
+      "confidence": "medium",
+      "domain": "analytics",
+      "component": "projections",
+      "risk": "low",
+      "basis": "Summary projections and status reporting.",
+      "status": "classified"
+    },
+    {
+      "number": 722,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D3",
+      "impact": "I3",
+      "work_types": [
+        "feature",
+        "integration"
+      ],
+      "confidence": "medium",
+      "domain": "analytics",
+      "component": "DuckDB/Flink/Iceberg",
+      "risk": "medium",
+      "basis": "Three engines kept in parity.",
+      "status": "classified"
+    },
+    {
+      "number": 723,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D3",
+      "impact": "I3",
+      "work_types": [
+        "testing"
+      ],
+      "confidence": "medium",
+      "domain": "analytics",
+      "component": "parity tests",
+      "risk": "medium",
+      "basis": "Migration fixtures and cross-engine parity.",
+      "status": "classified"
+    },
+    {
+      "number": 724,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D3",
+      "impact": "I5",
+      "work_types": [
+        "architecture"
+      ],
+      "confidence": "medium",
+      "domain": "security",
+      "component": "event envelope",
+      "risk": "high",
+      "basis": "Canonical bytes and signature format that other services must read.",
+      "status": "classified"
+    },
+    {
+      "number": 725,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D3",
+      "impact": "I4",
+      "work_types": [
+        "feature",
+        "architecture"
+      ],
+      "confidence": "low",
+      "domain": "security",
+      "component": "key registry",
+      "risk": "high",
+      "basis": "Registration, rotation and revocation. Where the registry lives is unsettled (see HD-04).",
+      "status": "classified"
+    },
+    {
+      "number": 726,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D3",
+      "impact": "I4",
+      "work_types": [
+        "integration"
+      ],
+      "confidence": "medium",
+      "domain": "security",
+      "component": "bus serializers",
+      "risk": "medium",
+      "basis": "Kafka, Redis Streams and RabbitMQ serializers.",
+      "status": "classified"
+    },
+    {
+      "number": 727,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D3",
+      "impact": "I3",
+      "work_types": [
+        "feature"
+      ],
+      "confidence": "medium",
+      "domain": "security",
+      "component": "delivery claim",
+      "risk": "high",
+      "basis": "Report-only mode, then enforcement before the inbox or lease claim.",
+      "status": "classified"
+    },
+    {
+      "number": 728,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D2",
+      "impact": "I2",
+      "work_types": [
+        "testing",
+        "research"
+      ],
+      "confidence": "medium",
+      "domain": "validation",
+      "component": "permissiveness corpus",
+      "risk": "low",
+      "basis": "Classifies the 76-case corpus that #661 already made executable.",
+      "status": "classified",
+      "overlap_with_delivered": 661
+    },
+    {
+      "number": 729,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D2",
+      "impact": "I2",
+      "work_types": [
+        "feature",
+        "bug"
+      ],
+      "confidence": "medium",
+      "domain": "validation",
+      "component": "saga definitions",
+      "risk": "medium",
+      "basis": "Named rules applied by __init_subclass__ and decorators (#660 proposal).",
+      "status": "classified"
+    },
+    {
+      "number": 730,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D2",
+      "impact": "I2",
+      "work_types": [
+        "feature",
+        "bug"
+      ],
+      "confidence": "medium",
+      "domain": "validation",
+      "component": "config/storage factories",
+      "risk": "medium",
+      "basis": "Validating descriptors on the config dataclasses.",
+      "status": "classified"
+    },
+    {
+      "number": 731,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D2",
+      "impact": "I2",
+      "work_types": [
+        "feature",
+        "bug"
+      ],
+      "confidence": "medium",
+      "domain": "validation",
+      "component": "choreography constructors",
+      "risk": "medium",
+      "basis": "Constructor checks.",
+      "status": "classified"
+    },
+    {
+      "number": 732,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D1",
+      "impact": "I2",
+      "work_types": [
+        "feature",
+        "bug"
+      ],
+      "confidence": "high",
+      "domain": "cli",
+      "component": "click ranges",
+      "risk": "low",
+      "basis": "click.IntRange/FloatRange, an established pattern.",
+      "status": "classified"
+    },
+    {
+      "number": 733,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D2",
+      "impact": "I2",
+      "work_types": [
+        "architecture"
+      ],
+      "confidence": "medium",
+      "domain": "observability",
+      "component": "signal contracts",
+      "risk": "low",
+      "basis": "An implement-or-remove decision per alert.",
+      "status": "classified"
+    },
+    {
+      "number": 734,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D3",
+      "impact": "I2",
+      "work_types": [
+        "feature"
+      ],
+      "confidence": "medium",
+      "domain": "observability",
+      "component": "stalled gauges",
+      "risk": "medium",
+      "basis": "Tenant-safe current-state gauges without polling the full table.",
+      "status": "classified"
+    },
+    {
+      "number": 735,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D3",
+      "impact": "I2",
+      "work_types": [
+        "feature"
+      ],
+      "confidence": "medium",
+      "domain": "observability",
+      "component": "storage metrics",
+      "risk": "low",
+      "basis": "Parity across backends.",
+      "status": "classified"
+    },
+    {
+      "number": 736,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D3",
+      "impact": "I2",
+      "work_types": [
+        "feature"
+      ],
+      "confidence": "medium",
+      "domain": "observability",
+      "component": "DLQ/outbox/CDC/broker metrics",
+      "risk": "low",
+      "basis": "Four owning components.",
+      "status": "classified"
+    },
+    {
+      "number": 737,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D2",
+      "impact": "I2",
+      "work_types": [
+        "testing"
+      ],
+      "confidence": "high",
+      "domain": "observability",
+      "component": "NOT_EMITTED_YET",
+      "risk": "low",
+      "basis": "Shrinks an allowlist and checks alerts.",
+      "status": "classified"
+    },
+    {
+      "number": 738,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D3",
+      "impact": "I2",
+      "work_types": [
+        "refactoring"
+      ],
+      "confidence": "medium",
+      "domain": "choreography",
+      "component": "tracker fold",
+      "risk": "medium",
+      "basis": "Incremental fold replacing O(n^2) repeated folds.",
+      "status": "classified"
+    },
+    {
+      "number": 739,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D3",
+      "impact": "I2",
+      "work_types": [
+        "feature"
+      ],
+      "confidence": "medium",
+      "domain": "choreography",
+      "component": "tracker retention",
+      "risk": "medium",
+      "basis": "Eviction policy with grace for late events.",
+      "status": "classified"
+    },
+    {
+      "number": 740,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D3",
+      "impact": "I2",
+      "work_types": [
+        "feature"
+      ],
+      "confidence": "medium",
+      "domain": "choreography",
+      "component": "listener dispatch",
+      "risk": "medium",
+      "basis": "Backpressure semantics for listeners.",
+      "status": "classified"
+    },
+    {
+      "number": 741,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D4",
+      "impact": "I3",
+      "work_types": [
+        "feature",
+        "research"
+      ],
+      "confidence": "low",
+      "domain": "choreography",
+      "component": "broker partitioning",
+      "risk": "high",
+      "basis": "Broker-specific key semantics plus benchmarks.",
+      "status": "classified"
+    },
+    {
+      "number": 742,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D3",
+      "impact": "I3",
+      "work_types": [
+        "architecture"
+      ],
+      "confidence": "medium",
+      "domain": "choreography",
+      "component": "join model",
+      "risk": "medium",
+      "basis": "Claim model for alternative and convergent entries.",
+      "status": "classified"
+    },
+    {
+      "number": 743,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D3",
+      "impact": "I3",
+      "work_types": [
+        "feature"
+      ],
+      "confidence": "medium",
+      "domain": "choreography",
+      "component": "join persistence",
+      "risk": "high",
+      "basis": "Four participant-state backends with concurrent duplicate protection.",
+      "status": "classified"
+    },
+    {
+      "number": 744,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D3",
+      "impact": "I3",
+      "work_types": [
+        "feature"
+      ],
+      "confidence": "medium",
+      "domain": "choreography",
+      "component": "join execution",
+      "risk": "high",
+      "basis": "Run once, plus event-time expiry and compensation.",
+      "status": "classified"
+    },
+    {
+      "number": 745,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D3",
+      "impact": "I3",
+      "work_types": [
+        "testing"
+      ],
+      "confidence": "medium",
+      "domain": "choreography",
+      "component": "join tests",
+      "risk": "medium",
+      "basis": "Arrival orders, redelivery and restart.",
+      "status": "classified"
+    },
+    {
+      "number": 746,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D3",
+      "impact": "I4",
+      "work_types": [
+        "architecture"
+      ],
+      "confidence": "medium",
+      "domain": "choreography",
+      "component": "time semantics",
+      "risk": "medium",
+      "basis": "event_time/recorded_at semantics shared by the envelope and the log.",
+      "status": "classified"
+    },
+    {
+      "number": 747,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D3",
+      "impact": "I4",
+      "work_types": [
+        "feature"
+      ],
+      "confidence": "medium",
+      "domain": "storage",
+      "component": "envelope/log timestamps",
+      "risk": "high",
+      "basis": "Envelope fields plus PostgreSQL/SQLite migrations.",
+      "status": "classified"
+    },
+    {
+      "number": 748,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D3",
+      "impact": "I2",
+      "work_types": [
+        "feature"
+      ],
+      "confidence": "medium",
+      "domain": "choreography",
+      "component": "tracker ordering",
+      "risk": "medium",
+      "basis": "Causal fold by causation_id.",
+      "status": "classified"
+    },
+    {
+      "number": 749,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D3",
+      "impact": "I3",
+      "work_types": [
+        "feature"
+      ],
+      "confidence": "medium",
+      "domain": "choreography",
+      "component": "lateness policy",
+      "risk": "medium",
+      "basis": "Event-time lateness alongside processing-time deadlines.",
+      "status": "classified"
+    },
+    {
+      "number": 750,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D2",
+      "impact": "I2",
+      "work_types": [
+        "feature",
+        "testing"
+      ],
+      "confidence": "medium",
+      "domain": "analytics",
+      "component": "arrival delay",
+      "risk": "low",
+      "basis": "A metric plus clock-skew tests.",
+      "status": "classified"
+    },
+    {
+      "number": 751,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D4",
+      "impact": "I4",
+      "work_types": [
+        "architecture",
+        "research"
+      ],
+      "confidence": "low",
+      "domain": "choreography",
+      "component": "shared registry",
+      "risk": "high",
+      "basis": "Chooses a registry store visible to every service.",
+      "status": "classified"
+    },
+    {
+      "number": 752,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D3",
+      "impact": "I3",
+      "work_types": [
+        "feature"
+      ],
+      "confidence": "medium",
+      "domain": "choreography",
+      "component": "manifests",
+      "risk": "medium",
+      "basis": "Heartbeats, expiry and rolling deploys.",
+      "status": "classified"
+    },
+    {
+      "number": 753,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D3",
+      "impact": "I3",
+      "work_types": [
+        "feature"
+      ],
+      "confidence": "medium",
+      "domain": "choreography",
+      "component": "map/drift",
+      "risk": "medium",
+      "basis": "Cross-service graph and global cycle check.",
+      "status": "classified"
+    },
+    {
+      "number": 754,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D2",
+      "impact": "I2",
+      "work_types": [
+        "feature"
+      ],
+      "confidence": "medium",
+      "domain": "cli",
+      "component": "map views",
+      "risk": "low",
+      "basis": "CLI, monitor API and Mermaid rendering.",
+      "status": "classified"
+    },
+    {
+      "number": 755,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D3",
+      "impact": "I4",
+      "work_types": [
+        "architecture",
+        "feature"
+      ],
+      "confidence": "medium",
+      "domain": "choreography",
+      "component": "Choreography/Role types",
+      "risk": "medium",
+      "basis": "The new public protocol definition.",
+      "status": "classified"
+    },
+    {
+      "number": 756,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D2",
+      "impact": "I3",
+      "work_types": [
+        "feature"
+      ],
+      "confidence": "medium",
+      "domain": "choreography",
+      "component": "graph validation",
+      "risk": "low",
+      "basis": "Reachability and DAG checks on a declared graph.",
+      "status": "classified"
+    },
+    {
+      "number": 757,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D3",
+      "impact": "I3",
+      "work_types": [
+        "feature"
+      ],
+      "confidence": "medium",
+      "domain": "choreography",
+      "component": "role enforcement",
+      "risk": "medium",
+      "basis": "Registration-time and emit-time enforcement.",
+      "status": "classified"
+    },
+    {
+      "number": 758,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D3",
+      "impact": "I4",
+      "work_types": [
+        "feature",
+        "maintenance"
+      ],
+      "confidence": "medium",
+      "domain": "choreography",
+      "component": "protocol versioning",
+      "risk": "medium",
+      "basis": "Version rules plus the completion_events deprecation listed in #630.",
+      "status": "classified"
+    },
+    {
+      "number": 767,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "status": "unresolved",
+      "basis": "no classification recorded in curation.json"
+    },
+    {
+      "number": 768,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "status": "unresolved",
+      "basis": "no classification recorded in curation.json"
+    },
+    {
+      "number": 772,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D1",
+      "impact": "I2",
+      "work_types": [
+        "bug"
+      ],
+      "confidence": "high",
+      "domain": "storage",
+      "component": "postgresql/pool",
+      "risk": "low",
+      "basis": "Unused asyncio.Lock in two _get_pool methods; the fix copies the locked pattern already used by three other PostgreSQL stores.",
+      "status": "classified"
+    },
+    {
+      "number": 773,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D2",
+      "impact": "I2",
+      "work_types": [
+        "bug",
+        "documentation"
+      ],
+      "confidence": "high",
+      "domain": "outbox",
+      "component": "outbox/config",
+      "risk": "medium",
+      "basis": "Two env loaders with different names and a different max_retries default; renaming needs deprecation aliases and Helm/docs updates.",
+      "status": "classified"
+    },
+    {
+      "number": 774,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D1",
+      "impact": "I1",
+      "work_types": [
+        "bug",
+        "refactoring"
+      ],
+      "confidence": "high",
+      "domain": "storage",
+      "component": "storage/migration",
+      "risk": "low",
+      "basis": "Three import lines and a docstring in one module.",
+      "status": "classified"
+    },
+    {
+      "number": 775,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D1",
+      "impact": "I2",
+      "work_types": [
+        "maintenance"
+      ],
+      "confidence": "high",
+      "domain": "api",
+      "component": "storage/shims",
+      "risk": "low",
+      "basis": "Add DeprecationWarning to three re-export shims and list them for 3.0 removal.",
+      "status": "classified"
+    },
+    {
+      "number": 776,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D3",
+      "impact": "I3",
+      "work_types": [
+        "refactoring",
+        "architecture"
+      ],
+      "confidence": "medium",
+      "domain": "cross",
+      "component": "core/layering",
+      "risk": "medium",
+      "basis": "Nine core modules import choreography/projections/observability; moving the bus protocol and constants into core must keep public paths via re-exports.",
+      "status": "classified"
+    },
+    {
+      "number": 777,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D1",
+      "impact": "I1",
+      "work_types": [
+        "refactoring"
+      ],
+      "confidence": "high",
+      "domain": "cross",
+      "component": "package-imports",
+      "risk": "low",
+      "basis": "Three import lines; one cycle (core/triggers) is order-dependent.",
+      "status": "classified"
+    },
+    {
+      "number": 778,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D1",
+      "impact": "I1",
+      "work_types": [
+        "documentation"
+      ],
+      "confidence": "high",
+      "domain": "orchestration",
+      "component": "decorators/steps",
+      "risk": "low",
+      "basis": "Move one attribute docstring.",
+      "status": "classified"
+    },
+    {
+      "number": 779,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D1",
+      "impact": "I1",
+      "work_types": [
+        "refactoring",
+        "testing"
+      ],
+      "confidence": "medium",
+      "domain": "orchestration",
+      "component": "execution/pivot",
+      "risk": "low",
+      "basis": "Dead branch plus tests; needs a one-line decision on incomplete-pivot semantics (ADR-023 suggests compensable).",
+      "status": "classified"
+    },
+    {
+      "number": 780,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D1",
+      "impact": "I1",
+      "work_types": [
+        "maintenance",
+        "infrastructure"
+      ],
+      "confidence": "high",
+      "domain": "cross",
+      "component": "github/templates",
+      "risk": "low",
+      "basis": "Move or drop one template file; check gitflow-compliance still passes bot PRs.",
+      "status": "classified"
+    },
+    {
+      "number": 781,
+      "kind": "atomic",
+      "existing_triage": null,
+      "provenance": "agent_inference",
+      "difficulty": "D1",
+      "impact": "I1",
+      "work_types": [
+        "documentation"
+      ],
+      "confidence": "high",
+      "domain": "cross",
+      "component": "github/copilot-instructions",
+      "risk": "low",
+      "basis": "Rewrite or shrink one stale instructions file.",
+      "status": "classified"
+    }
+  ]
+}

@@ -1,0 +1,2510 @@
+{
+  "schema_version": "1.0.0",
+  "generated_from_snapshot": "2026-12-13T11:49:07+00:00",
+  "note": "A derived projection. GitHub's open/closed state stays authoritative.",
+  "states": [
+    {
+      "number": 614,
+      "kind": "atomic",
+      "state": "needs_clarification",
+      "github_state": "open",
+      "reasons": [
+        "Cause found, but the remedy is a choice between three options (2026-11-22 comment) and no decision is recorded."
+      ],
+      "open_blockers": [],
+      "caveats": [],
+      "evidence": [
+        {
+          "kind": "merged_pr_cross_reference",
+          "prs": [
+            615
+          ],
+          "note": "A cross-reference only; it does not establish delivery of this issue's scope."
+        }
+      ],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 626,
+      "kind": "epic",
+      "state": "in_progress",
+      "github_state": "open",
+      "reasons": [
+        "aggregated from 4 children"
+      ],
+      "open_blockers": [],
+      "caveats": [],
+      "evidence": [
+        {
+          "kind": "merged_pr_cross_reference",
+          "prs": [
+            631,
+            636,
+            667,
+            668,
+            765
+          ],
+          "note": "A cross-reference only; it does not establish delivery of this issue's scope."
+        }
+      ],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00",
+      "children_states": {
+        "in_review": 3,
+        "ready": 1
+      }
+    },
+    {
+      "number": 627,
+      "kind": "epic",
+      "state": "blocked",
+      "github_state": "open",
+      "reasons": [
+        "open predecessor(s): #626 (self)"
+      ],
+      "open_blockers": [
+        {
+          "blocker": 626,
+          "edge": "E004",
+          "via": "self",
+          "strength": "high"
+        }
+      ],
+      "caveats": [],
+      "evidence": [
+        {
+          "kind": "merged_pr_cross_reference",
+          "prs": [
+            631,
+            636,
+            765
+          ],
+          "note": "A cross-reference only; it does not establish delivery of this issue's scope."
+        }
+      ],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00",
+      "children_states": {
+        "blocked": 4
+      }
+    },
+    {
+      "number": 628,
+      "kind": "epic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "aggregated from 5 children"
+      ],
+      "open_blockers": [],
+      "caveats": [],
+      "evidence": [
+        {
+          "kind": "merged_pr_cross_reference",
+          "prs": [
+            631,
+            664
+          ],
+          "note": "A cross-reference only; it does not establish delivery of this issue's scope."
+        }
+      ],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00",
+      "children_states": {
+        "ready": 5
+      }
+    },
+    {
+      "number": 629,
+      "kind": "epic",
+      "state": "blocked",
+      "github_state": "open",
+      "reasons": [
+        "open predecessor(s): #628 (self)"
+      ],
+      "open_blockers": [
+        {
+          "blocker": 628,
+          "edge": "E008",
+          "via": "self",
+          "strength": "high"
+        }
+      ],
+      "caveats": [],
+      "evidence": [
+        {
+          "kind": "merged_pr_cross_reference",
+          "prs": [
+            631
+          ],
+          "note": "A cross-reference only; it does not establish delivery of this issue's scope."
+        }
+      ],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00",
+      "children_states": {
+        "blocked": 4
+      }
+    },
+    {
+      "number": 630,
+      "kind": "tracking",
+      "state": "blocked",
+      "github_state": "open",
+      "reasons": [
+        "open predecessor(s): #626 (self)"
+      ],
+      "open_blockers": [
+        {
+          "blocker": 626,
+          "edge": "E005",
+          "via": "self",
+          "strength": "high"
+        }
+      ],
+      "caveats": [],
+      "evidence": [
+        {
+          "kind": "merged_pr_cross_reference",
+          "prs": [
+            631,
+            657,
+            658
+          ],
+          "note": "A cross-reference only; it does not establish delivery of this issue's scope."
+        }
+      ],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 632,
+      "kind": "epic",
+      "state": "blocked",
+      "github_state": "open",
+      "reasons": [
+        "open predecessor(s): #628 (self)"
+      ],
+      "open_blockers": [
+        {
+          "blocker": 628,
+          "edge": "E009",
+          "via": "self",
+          "strength": "high"
+        }
+      ],
+      "caveats": [],
+      "evidence": [
+        {
+          "kind": "merged_pr_cross_reference",
+          "prs": [
+            631
+          ],
+          "note": "A cross-reference only; it does not establish delivery of this issue's scope."
+        }
+      ],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00",
+      "children_states": {
+        "blocked": 4
+      }
+    },
+    {
+      "number": 637,
+      "kind": "epic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "aggregated from 5 children"
+      ],
+      "open_blockers": [],
+      "caveats": [],
+      "evidence": [
+        {
+          "kind": "merged_pr_cross_reference",
+          "prs": [
+            639
+          ],
+          "note": "A cross-reference only; it does not establish delivery of this issue's scope."
+        }
+      ],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00",
+      "children_states": {
+        "ready": 5
+      }
+    },
+    {
+      "number": 641,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [],
+      "evidence": [
+        {
+          "kind": "merged_pr_cross_reference",
+          "prs": [
+            682
+          ],
+          "note": "A cross-reference only; it does not establish delivery of this issue's scope."
+        }
+      ],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 643,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 660,
+      "kind": "epic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "aggregated from 5 children"
+      ],
+      "open_blockers": [],
+      "caveats": [],
+      "evidence": [
+        {
+          "kind": "merged_pr_cross_reference",
+          "prs": [
+            661,
+            682,
+            683
+          ],
+          "note": "A cross-reference only; it does not establish delivery of this issue's scope."
+        }
+      ],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00",
+      "children_states": {
+        "ready": 5
+      }
+    },
+    {
+      "number": 665,
+      "kind": "atomic",
+      "state": "needs_clarification",
+      "github_state": "open",
+      "reasons": [
+        "Issue: 'Do not start implementation while the action semantics remain ambiguous'. Retry/alternate/skip/manual meanings are open."
+      ],
+      "open_blockers": [],
+      "caveats": [],
+      "evidence": [
+        {
+          "kind": "merged_pr_cross_reference",
+          "prs": [
+            666,
+            668
+          ],
+          "note": "A cross-reference only; it does not establish delivery of this issue's scope."
+        }
+      ],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 672,
+      "kind": "epic",
+      "state": "blocked",
+      "github_state": "open",
+      "reasons": [
+        "open predecessor(s): #626 (self)"
+      ],
+      "open_blockers": [
+        {
+          "blocker": 626,
+          "edge": "E006",
+          "via": "self",
+          "strength": "high"
+        }
+      ],
+      "caveats": [],
+      "evidence": [
+        {
+          "kind": "merged_pr_cross_reference",
+          "prs": [
+            765
+          ],
+          "note": "A cross-reference only; it does not establish delivery of this issue's scope."
+        }
+      ],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00",
+      "children_states": {
+        "blocked": 4
+      }
+    },
+    {
+      "number": 673,
+      "kind": "epic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "aggregated from 5 children"
+      ],
+      "open_blockers": [],
+      "caveats": [],
+      "evidence": [
+        {
+          "kind": "merged_pr_cross_reference",
+          "prs": [
+            682
+          ],
+          "note": "A cross-reference only; it does not establish delivery of this issue's scope."
+        }
+      ],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00",
+      "children_states": {
+        "ready": 5
+      }
+    },
+    {
+      "number": 674,
+      "kind": "atomic",
+      "state": "blocked",
+      "github_state": "open",
+      "reasons": [
+        "open predecessor(s): #673 (self)"
+      ],
+      "open_blockers": [
+        {
+          "blocker": 673,
+          "edge": "E013",
+          "via": "self",
+          "strength": "high"
+        }
+      ],
+      "caveats": [],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 675,
+      "kind": "epic",
+      "state": "blocked",
+      "github_state": "open",
+      "reasons": [
+        "open predecessor(s): #673 (self)"
+      ],
+      "open_blockers": [
+        {
+          "blocker": 673,
+          "edge": "E014",
+          "via": "self",
+          "strength": "high"
+        }
+      ],
+      "caveats": [],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00",
+      "children_states": {
+        "blocked": 4
+      }
+    },
+    {
+      "number": 676,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 677,
+      "kind": "epic",
+      "state": "blocked",
+      "github_state": "open",
+      "reasons": [
+        "open predecessor(s): #665 (self)"
+      ],
+      "open_blockers": [
+        {
+          "blocker": 665,
+          "edge": "E012",
+          "via": "self",
+          "strength": "high"
+        }
+      ],
+      "caveats": [],
+      "evidence": [
+        {
+          "kind": "merged_pr_cross_reference",
+          "prs": [
+            684
+          ],
+          "note": "A cross-reference only; it does not establish delivery of this issue's scope."
+        }
+      ],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00",
+      "children_states": {
+        "blocked": 5
+      }
+    },
+    {
+      "number": 686,
+      "kind": "epic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "aggregated from 4 children"
+      ],
+      "open_blockers": [],
+      "caveats": [],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00",
+      "children_states": {
+        "ready": 4
+      }
+    },
+    {
+      "number": 687,
+      "kind": "epic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "aggregated from 4 children"
+      ],
+      "open_blockers": [],
+      "caveats": [],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00",
+      "children_states": {
+        "ready": 4
+      }
+    },
+    {
+      "number": 688,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 689,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 690,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 691,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 692,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 693,
+      "kind": "epic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "aggregated from 7 children"
+      ],
+      "open_blockers": [],
+      "caveats": [],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00",
+      "children_states": {
+        "ready": 7
+      }
+    },
+    {
+      "number": 694,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 695,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 696,
+      "kind": "epic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "aggregated from 5 children"
+      ],
+      "open_blockers": [],
+      "caveats": [],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00",
+      "children_states": {
+        "blocked": 1,
+        "ready": 4
+      }
+    },
+    {
+      "number": 697,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [
+        {
+          "code": "PENDING_DECISION_PREDECESSOR",
+          "issues": [
+            641
+          ],
+          "detail": "A written but medium-strength prerequisite awaiting human approval."
+        },
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 698,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [
+        {
+          "code": "INFERRED_PREDECESSOR_OPEN",
+          "issues": [
+            697
+          ]
+        },
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 699,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [
+        {
+          "code": "INFERRED_PREDECESSOR_OPEN",
+          "issues": [
+            697
+          ]
+        },
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 700,
+      "kind": "atomic",
+      "state": "blocked",
+      "github_state": "open",
+      "reasons": [
+        "open predecessor(s): #697 (self), #698 (self)"
+      ],
+      "open_blockers": [
+        {
+          "blocker": 697,
+          "edge": "E018",
+          "via": "self",
+          "strength": "high"
+        },
+        {
+          "blocker": 698,
+          "edge": "E019",
+          "via": "self",
+          "strength": "high"
+        }
+      ],
+      "caveats": [
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 701,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [
+        {
+          "code": "INFERRED_PREDECESSOR_OPEN",
+          "issues": [
+            699,
+            700
+          ]
+        },
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 702,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 703,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [
+        {
+          "code": "INFERRED_PREDECESSOR_OPEN",
+          "issues": [
+            688,
+            702
+          ]
+        },
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 704,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [
+        {
+          "code": "INFERRED_PREDECESSOR_OPEN",
+          "issues": [
+            703
+          ]
+        },
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 705,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [
+        {
+          "code": "INFERRED_PREDECESSOR_OPEN",
+          "issues": [
+            703
+          ]
+        },
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 706,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 707,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [
+        {
+          "code": "INFERRED_PREDECESSOR_OPEN",
+          "issues": [
+            706
+          ]
+        },
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 708,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [
+        {
+          "code": "INFERRED_PREDECESSOR_OPEN",
+          "issues": [
+            707
+          ]
+        },
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 709,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [
+        {
+          "code": "INFERRED_PREDECESSOR_OPEN",
+          "issues": [
+            707
+          ]
+        },
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 710,
+      "kind": "atomic",
+      "state": "blocked",
+      "github_state": "open",
+      "reasons": [
+        "open predecessor(s): #665 (ancestor_#677)"
+      ],
+      "open_blockers": [
+        {
+          "blocker": 665,
+          "edge": "E012",
+          "via": "ancestor_#677",
+          "strength": "high"
+        }
+      ],
+      "caveats": [
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 711,
+      "kind": "atomic",
+      "state": "blocked",
+      "github_state": "open",
+      "reasons": [
+        "open predecessor(s): #665 (ancestor_#677)"
+      ],
+      "open_blockers": [
+        {
+          "blocker": 665,
+          "edge": "E012",
+          "via": "ancestor_#677",
+          "strength": "high"
+        }
+      ],
+      "caveats": [
+        {
+          "code": "INFERRED_PREDECESSOR_OPEN",
+          "issues": [
+            710
+          ]
+        },
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        },
+        {
+          "code": "LOW_SCOPE_CONFIDENCE"
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 712,
+      "kind": "atomic",
+      "state": "blocked",
+      "github_state": "open",
+      "reasons": [
+        "open predecessor(s): #665 (ancestor_#677)"
+      ],
+      "open_blockers": [
+        {
+          "blocker": 665,
+          "edge": "E012",
+          "via": "ancestor_#677",
+          "strength": "high"
+        }
+      ],
+      "caveats": [
+        {
+          "code": "INFERRED_PREDECESSOR_OPEN",
+          "issues": [
+            710
+          ]
+        },
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        },
+        {
+          "code": "LOW_SCOPE_CONFIDENCE"
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 713,
+      "kind": "atomic",
+      "state": "blocked",
+      "github_state": "open",
+      "reasons": [
+        "open predecessor(s): #665 (ancestor_#677)"
+      ],
+      "open_blockers": [
+        {
+          "blocker": 665,
+          "edge": "E012",
+          "via": "ancestor_#677",
+          "strength": "high"
+        }
+      ],
+      "caveats": [
+        {
+          "code": "INFERRED_PREDECESSOR_OPEN",
+          "issues": [
+            711,
+            712
+          ]
+        },
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        },
+        {
+          "code": "LOW_SCOPE_CONFIDENCE"
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 714,
+      "kind": "atomic",
+      "state": "blocked",
+      "github_state": "open",
+      "reasons": [
+        "open predecessor(s): #665 (ancestor_#677)"
+      ],
+      "open_blockers": [
+        {
+          "blocker": 665,
+          "edge": "E012",
+          "via": "ancestor_#677",
+          "strength": "high"
+        }
+      ],
+      "caveats": [
+        {
+          "code": "INFERRED_PREDECESSOR_OPEN",
+          "issues": [
+            713
+          ]
+        },
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 715,
+      "kind": "atomic",
+      "state": "blocked",
+      "github_state": "open",
+      "reasons": [
+        "open predecessor(s): #673 (ancestor_#675)"
+      ],
+      "open_blockers": [
+        {
+          "blocker": 673,
+          "edge": "E014",
+          "via": "ancestor_#675",
+          "strength": "high"
+        }
+      ],
+      "caveats": [
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 716,
+      "kind": "atomic",
+      "state": "blocked",
+      "github_state": "open",
+      "reasons": [
+        "open predecessor(s): #673 (ancestor_#675)"
+      ],
+      "open_blockers": [
+        {
+          "blocker": 673,
+          "edge": "E014",
+          "via": "ancestor_#675",
+          "strength": "high"
+        }
+      ],
+      "caveats": [
+        {
+          "code": "INFERRED_PREDECESSOR_OPEN",
+          "issues": [
+            715
+          ]
+        },
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 717,
+      "kind": "atomic",
+      "state": "blocked",
+      "github_state": "open",
+      "reasons": [
+        "open predecessor(s): #673 (ancestor_#675)"
+      ],
+      "open_blockers": [
+        {
+          "blocker": 673,
+          "edge": "E014",
+          "via": "ancestor_#675",
+          "strength": "high"
+        }
+      ],
+      "caveats": [
+        {
+          "code": "INFERRED_PREDECESSOR_OPEN",
+          "issues": [
+            716
+          ]
+        },
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 718,
+      "kind": "atomic",
+      "state": "blocked",
+      "github_state": "open",
+      "reasons": [
+        "open predecessor(s): #673 (ancestor_#675)"
+      ],
+      "open_blockers": [
+        {
+          "blocker": 673,
+          "edge": "E014",
+          "via": "ancestor_#675",
+          "strength": "high"
+        }
+      ],
+      "caveats": [
+        {
+          "code": "INFERRED_PREDECESSOR_OPEN",
+          "issues": [
+            717
+          ]
+        },
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 719,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 720,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [
+        {
+          "code": "INFERRED_PREDECESSOR_OPEN",
+          "issues": [
+            719
+          ]
+        },
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 721,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [
+        {
+          "code": "INFERRED_PREDECESSOR_OPEN",
+          "issues": [
+            720
+          ]
+        },
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 722,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [
+        {
+          "code": "INFERRED_PREDECESSOR_OPEN",
+          "issues": [
+            720
+          ]
+        },
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 723,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [
+        {
+          "code": "INFERRED_PREDECESSOR_OPEN",
+          "issues": [
+            721,
+            722
+          ]
+        },
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 724,
+      "kind": "atomic",
+      "state": "blocked",
+      "github_state": "open",
+      "reasons": [
+        "open predecessor(s): #626 (ancestor_#672)"
+      ],
+      "open_blockers": [
+        {
+          "blocker": 626,
+          "edge": "E006",
+          "via": "ancestor_#672",
+          "strength": "high"
+        }
+      ],
+      "caveats": [
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "merged_pr_cross_reference",
+          "prs": [
+            765
+          ],
+          "note": "A cross-reference only; it does not establish delivery of this issue's scope."
+        }
+      ],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 725,
+      "kind": "atomic",
+      "state": "blocked",
+      "github_state": "open",
+      "reasons": [
+        "open predecessor(s): #626 (ancestor_#672)"
+      ],
+      "open_blockers": [
+        {
+          "blocker": 626,
+          "edge": "E006",
+          "via": "ancestor_#672",
+          "strength": "high"
+        }
+      ],
+      "caveats": [
+        {
+          "code": "INFERRED_PREDECESSOR_OPEN",
+          "issues": [
+            751
+          ]
+        },
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        },
+        {
+          "code": "LOW_SCOPE_CONFIDENCE"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "merged_pr_cross_reference",
+          "prs": [
+            765
+          ],
+          "note": "A cross-reference only; it does not establish delivery of this issue's scope."
+        }
+      ],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 726,
+      "kind": "atomic",
+      "state": "blocked",
+      "github_state": "open",
+      "reasons": [
+        "open predecessor(s): #626 (ancestor_#672)"
+      ],
+      "open_blockers": [
+        {
+          "blocker": 626,
+          "edge": "E006",
+          "via": "ancestor_#672",
+          "strength": "high"
+        }
+      ],
+      "caveats": [
+        {
+          "code": "INFERRED_PREDECESSOR_OPEN",
+          "issues": [
+            724
+          ]
+        },
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 727,
+      "kind": "atomic",
+      "state": "blocked",
+      "github_state": "open",
+      "reasons": [
+        "open predecessor(s): #626 (ancestor_#672)"
+      ],
+      "open_blockers": [
+        {
+          "blocker": 626,
+          "edge": "E006",
+          "via": "ancestor_#672",
+          "strength": "high"
+        }
+      ],
+      "caveats": [
+        {
+          "code": "INFERRED_PREDECESSOR_OPEN",
+          "issues": [
+            725,
+            726
+          ]
+        },
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 728,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        },
+        {
+          "code": "OVERLAPS_DELIVERED",
+          "issues": [
+            661
+          ]
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 729,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [
+        {
+          "code": "INFERRED_PREDECESSOR_OPEN",
+          "issues": [
+            728
+          ]
+        },
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 730,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [
+        {
+          "code": "INFERRED_PREDECESSOR_OPEN",
+          "issues": [
+            728
+          ]
+        },
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 731,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [
+        {
+          "code": "INFERRED_PREDECESSOR_OPEN",
+          "issues": [
+            728
+          ]
+        },
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 732,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [
+        {
+          "code": "INFERRED_PREDECESSOR_OPEN",
+          "issues": [
+            728
+          ]
+        },
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 733,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 734,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [
+        {
+          "code": "INFERRED_PREDECESSOR_OPEN",
+          "issues": [
+            733
+          ]
+        },
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 735,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [
+        {
+          "code": "INFERRED_PREDECESSOR_OPEN",
+          "issues": [
+            733
+          ]
+        },
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 736,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [
+        {
+          "code": "INFERRED_PREDECESSOR_OPEN",
+          "issues": [
+            733
+          ]
+        },
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 737,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [
+        {
+          "code": "INFERRED_PREDECESSOR_OPEN",
+          "issues": [
+            734,
+            735,
+            736
+          ]
+        },
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 738,
+      "kind": "atomic",
+      "state": "blocked",
+      "github_state": "open",
+      "reasons": [
+        "open predecessor(s): #628 (ancestor_#632)"
+      ],
+      "open_blockers": [
+        {
+          "blocker": 628,
+          "edge": "E009",
+          "via": "ancestor_#632",
+          "strength": "high"
+        }
+      ],
+      "caveats": [
+        {
+          "code": "INFERRED_PREDECESSOR_OPEN",
+          "issues": [
+            748
+          ]
+        },
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 739,
+      "kind": "atomic",
+      "state": "blocked",
+      "github_state": "open",
+      "reasons": [
+        "open predecessor(s): #628 (ancestor_#632)"
+      ],
+      "open_blockers": [
+        {
+          "blocker": 628,
+          "edge": "E009",
+          "via": "ancestor_#632",
+          "strength": "high"
+        }
+      ],
+      "caveats": [
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 740,
+      "kind": "atomic",
+      "state": "blocked",
+      "github_state": "open",
+      "reasons": [
+        "open predecessor(s): #628 (ancestor_#632)"
+      ],
+      "open_blockers": [
+        {
+          "blocker": 628,
+          "edge": "E009",
+          "via": "ancestor_#632",
+          "strength": "high"
+        }
+      ],
+      "caveats": [
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 741,
+      "kind": "atomic",
+      "state": "blocked",
+      "github_state": "open",
+      "reasons": [
+        "open predecessor(s): #628 (ancestor_#632)"
+      ],
+      "open_blockers": [
+        {
+          "blocker": 628,
+          "edge": "E009",
+          "via": "ancestor_#632",
+          "strength": "high"
+        }
+      ],
+      "caveats": [
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        },
+        {
+          "code": "LOW_SCOPE_CONFIDENCE"
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 742,
+      "kind": "atomic",
+      "state": "blocked",
+      "github_state": "open",
+      "reasons": [
+        "open predecessor(s): #626 (self), #628 (ancestor_#629)"
+      ],
+      "open_blockers": [
+        {
+          "blocker": 626,
+          "edge": "E007",
+          "via": "self",
+          "strength": "high"
+        },
+        {
+          "blocker": 628,
+          "edge": "E008",
+          "via": "ancestor_#629",
+          "strength": "high"
+        }
+      ],
+      "caveats": [
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 743,
+      "kind": "atomic",
+      "state": "blocked",
+      "github_state": "open",
+      "reasons": [
+        "open predecessor(s): #628 (ancestor_#629)"
+      ],
+      "open_blockers": [
+        {
+          "blocker": 628,
+          "edge": "E008",
+          "via": "ancestor_#629",
+          "strength": "high"
+        }
+      ],
+      "caveats": [
+        {
+          "code": "INFERRED_PREDECESSOR_OPEN",
+          "issues": [
+            742
+          ]
+        },
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 744,
+      "kind": "atomic",
+      "state": "blocked",
+      "github_state": "open",
+      "reasons": [
+        "open predecessor(s): #628 (self)"
+      ],
+      "open_blockers": [
+        {
+          "blocker": 628,
+          "edge": "E010",
+          "via": "self",
+          "strength": "high"
+        }
+      ],
+      "caveats": [
+        {
+          "code": "INFERRED_PREDECESSOR_OPEN",
+          "issues": [
+            743
+          ]
+        },
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 745,
+      "kind": "atomic",
+      "state": "blocked",
+      "github_state": "open",
+      "reasons": [
+        "open predecessor(s): #628 (ancestor_#629)"
+      ],
+      "open_blockers": [
+        {
+          "blocker": 628,
+          "edge": "E008",
+          "via": "ancestor_#629",
+          "strength": "high"
+        }
+      ],
+      "caveats": [
+        {
+          "code": "INFERRED_PREDECESSOR_OPEN",
+          "issues": [
+            744
+          ]
+        },
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 746,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 747,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [
+        {
+          "code": "INFERRED_PREDECESSOR_OPEN",
+          "issues": [
+            746
+          ]
+        },
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 748,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [
+        {
+          "code": "INFERRED_PREDECESSOR_OPEN",
+          "issues": [
+            746
+          ]
+        },
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 749,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [
+        {
+          "code": "INFERRED_PREDECESSOR_OPEN",
+          "issues": [
+            746
+          ]
+        },
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 750,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [
+        {
+          "code": "INFERRED_PREDECESSOR_OPEN",
+          "issues": [
+            747,
+            749
+          ]
+        },
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 751,
+      "kind": "atomic",
+      "state": "blocked",
+      "github_state": "open",
+      "reasons": [
+        "open predecessor(s): #626 (ancestor_#627)"
+      ],
+      "open_blockers": [
+        {
+          "blocker": 626,
+          "edge": "E004",
+          "via": "ancestor_#627",
+          "strength": "high"
+        }
+      ],
+      "caveats": [
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        },
+        {
+          "code": "LOW_SCOPE_CONFIDENCE"
+        }
+      ],
+      "evidence": [
+        {
+          "kind": "merged_pr_cross_reference",
+          "prs": [
+            765
+          ],
+          "note": "A cross-reference only; it does not establish delivery of this issue's scope."
+        }
+      ],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 752,
+      "kind": "atomic",
+      "state": "blocked",
+      "github_state": "open",
+      "reasons": [
+        "open predecessor(s): #626 (ancestor_#627)"
+      ],
+      "open_blockers": [
+        {
+          "blocker": 626,
+          "edge": "E004",
+          "via": "ancestor_#627",
+          "strength": "high"
+        }
+      ],
+      "caveats": [
+        {
+          "code": "INFERRED_PREDECESSOR_OPEN",
+          "issues": [
+            751
+          ]
+        },
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 753,
+      "kind": "atomic",
+      "state": "blocked",
+      "github_state": "open",
+      "reasons": [
+        "open predecessor(s): #626 (ancestor_#627)"
+      ],
+      "open_blockers": [
+        {
+          "blocker": 626,
+          "edge": "E004",
+          "via": "ancestor_#627",
+          "strength": "high"
+        }
+      ],
+      "caveats": [
+        {
+          "code": "INFERRED_PREDECESSOR_OPEN",
+          "issues": [
+            752
+          ]
+        },
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 754,
+      "kind": "atomic",
+      "state": "blocked",
+      "github_state": "open",
+      "reasons": [
+        "open predecessor(s): #626 (ancestor_#627)"
+      ],
+      "open_blockers": [
+        {
+          "blocker": 626,
+          "edge": "E004",
+          "via": "ancestor_#627",
+          "strength": "high"
+        }
+      ],
+      "caveats": [
+        {
+          "code": "INFERRED_PREDECESSOR_OPEN",
+          "issues": [
+            753
+          ]
+        },
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 755,
+      "kind": "atomic",
+      "state": "in_review",
+      "github_state": "open",
+      "reasons": [
+        "open PR(s): #766"
+      ],
+      "open_blockers": [],
+      "caveats": [],
+      "evidence": [
+        {
+          "kind": "merged_pr_cross_reference",
+          "prs": [
+            765
+          ],
+          "note": "A cross-reference only; it does not establish delivery of this issue's scope."
+        }
+      ],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 756,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [
+        {
+          "code": "INFERRED_PREDECESSOR_OPEN",
+          "issues": [
+            755
+          ]
+        },
+        {
+          "code": "ACCEPTANCE_GENERIC",
+          "detail": "The acceptance criteria are template bullets (finding F-04)."
+        }
+      ],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 757,
+      "kind": "atomic",
+      "state": "in_review",
+      "github_state": "open",
+      "reasons": [
+        "open PR(s): #766"
+      ],
+      "open_blockers": [],
+      "caveats": [],
+      "evidence": [
+        {
+          "kind": "merged_pr_cross_reference",
+          "prs": [
+            765
+          ],
+          "note": "A cross-reference only; it does not establish delivery of this issue's scope."
+        }
+      ],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 758,
+      "kind": "atomic",
+      "state": "in_review",
+      "github_state": "open",
+      "reasons": [
+        "open PR(s): #766"
+      ],
+      "open_blockers": [],
+      "caveats": [],
+      "evidence": [
+        {
+          "kind": "merged_pr_cross_reference",
+          "prs": [
+            765
+          ],
+          "note": "A cross-reference only; it does not establish delivery of this issue's scope."
+        }
+      ],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 767,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 768,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 772,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 773,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 774,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 775,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 776,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 777,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 778,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 779,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 780,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    },
+    {
+      "number": 781,
+      "kind": "atomic",
+      "state": "ready",
+      "github_state": "open",
+      "reasons": [
+        "no open explicit or native predecessor"
+      ],
+      "open_blockers": [],
+      "caveats": [],
+      "evidence": [],
+      "derived": true,
+      "derived_at": "2026-12-13T11:49:07+00:00"
+    }
+  ]
+}
