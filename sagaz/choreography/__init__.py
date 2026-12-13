@@ -55,6 +55,7 @@ from typing import TYPE_CHECKING
 
 from sagaz.choreography._diagram import choreography_mermaid
 from sagaz.choreography._lateness import EVENT_TIME, LATE_EVENT, PROCESSING_TIME, DeadlinePolicy
+from sagaz.choreography._shared_deadline import SharedDeadline
 from sagaz.choreography.buses import BusBackend, create_event_bus
 from sagaz.choreography.decorators import compensate, on_event
 from sagaz.choreography.engine import ChoreographyEngine
@@ -98,6 +99,7 @@ __all__ = [
     "RabbitMQEventBusConfig",
     "RedisStreamsBusConfig",
     "RedisStreamsEventBus",
+    "SharedDeadline",
     "TransactionStatus",
     "choreography_mermaid",
     "compensate",

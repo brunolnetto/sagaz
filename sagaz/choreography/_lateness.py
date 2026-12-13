@@ -10,10 +10,14 @@ it recorded the transaction (#449). A participant whose ``deadline_policy`` is
 - the engine compensates once the deadline plus the allowed lateness passed on its clock
   and no completion concluded before the deadline arrived.
 
-The owner judges each event of the transaction it receives (its handlers' and the
-completion events): one concluded at or after the deadline, or arriving after the
-allowed lateness, is not acted on (its handler does not run, a completion does not clear
-the deadline) and the transaction is compensated with ``reason="late event"``.
+Every participant judges each event of the transaction it receives (its handlers' and
+the completion events): one concluded at or after the deadline, or arriving after the
+allowed lateness, is not acted on (its handler does not run, a completion does not make
+it forget its actions). The deadline travels with the transaction's events (#817,
+``SharedDeadline``), so judging needs no store lookup. The owner then claims the deadline
+in its state and, if no claim held it, compensates the transaction with
+``reason="late event"``: once, across its replicas. An event without the deadline (from a
+publisher before #817) is judged by the owner alone, from its state, as before.
 """
 
 from __future__ import annotations
@@ -24,17 +28,14 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
+from sagaz.choreography._shared_deadline import EVENT_TIME, PROCESSING_TIME, SharedDeadline
 from sagaz.choreography.events import COMPENSATE, Event
-from sagaz.choreography.state._base import Deadline, ParticipantState
+from sagaz.choreography.state._base import ParticipantState
 from sagaz.core import _checks
 from sagaz.core.exceptions import SagaDefinitionError
 
 logger = logging.getLogger("sagaz.choreography")
 
-#: A deadline measured on the owner's clock, from when it recorded the transaction.
-PROCESSING_TIME = "processing"
-#: A deadline measured from the first event's ``created_at``, with an allowed lateness.
-EVENT_TIME = "event"
 #: ``reason`` of the compensation published when a late event arrives.
 LATE_EVENT = "late event"
 
@@ -43,6 +44,8 @@ class Judge(Protocol):
     """What lateness reads of a ``ChoreographedSaga`` (no import: no cycle)."""
 
     name: str
+    formerly: tuple[str, ...]
+    deadline_policy: DeadlinePolicy
     _state: ParticipantState
 
 
@@ -129,15 +132,41 @@ def arrival(event: Event) -> Arrival:
 
 @dataclass(frozen=True)
 class Late:
-    """An event the deadline's owner does not act on: it came too late (#749).
+    """An event a participant does not act on: it came too late (#749, #817).
 
-    *compensating* is True when this call claimed the deadline and asked for compensation;
-    False when a claim already held it (the deadline expired, or another late event).
+    *owner* is True when the participant owns the deadline. *compensating* is True when
+    this call claimed the deadline and asked for compensation; False when a claim already
+    held it (the deadline expired, or another late event), or for any other participant:
+    only the owner compensates.
     """
 
     arrival: Arrival
-    deadline: Deadline
+    deadline: SharedDeadline
     compensating: bool
+    owner: bool = True
+
+
+def owns(saga: Judge, deadline: SharedDeadline) -> bool:
+    """True if *saga* owns *deadline*, under its name or one it had (#571)."""
+    return deadline.owner == saga.name or deadline.owner in saga.formerly
+
+
+async def deadline_of(saga: Judge, event: Event, *, shared: bool = True) -> SharedDeadline | None:
+    """The event-time deadline *saga* judges *event* against, if any.
+
+    The one *event* carries (#817), unless *shared* is False; otherwise, for the owner of
+    one (its ``deadline_policy`` is event time), the one in its state, as before #817:
+    an event from a publisher that predates #817 does not carry it.
+    """
+    carried = event.deadline
+    if shared and carried is not None:
+        return carried if carried.axis == EVENT_TIME else None  # an axis added later
+    if saga.deadline_policy.axis != EVENT_TIME or not event.saga_id:
+        return None
+    stored = await saga._state.deadline(saga.name, event.saga_id)
+    if stored is None or stored.event_due_at is None:
+        return None
+    return SharedDeadline(saga.name, stored.event_due_at, stored.due_at)
 
 
 async def judge(
@@ -146,35 +175,30 @@ async def judge(
     publish: Callable[[Event], Awaitable[None]],
     lease: timedelta,
     seen: Arrival | None = None,
+    *,
+    shared: bool = True,
 ) -> Late | None:
-    """Judge *event* against *saga*'s event-time deadline for its transaction.
+    """Judge *event* against its transaction's event-time deadline.
 
-    ``None`` when it is on time, or the transaction has no event-time deadline of
-    *saga*'s. Otherwise the event is late: unless a claim already holds the deadline,
-    this claims it for *lease* and publishes ``choreography.compensate``. *seen* is the
-    event's arrival here, when the caller already took it (the dispatcher, #750).
+    ``None`` when it is on time, or the transaction has no event-time deadline *saga*
+    knows of (:func:`deadline_of`). Otherwise the event is late. If *saga* owns the
+    deadline, unless a claim already holds it in its state, this claims it for *lease*
+    and publishes ``choreography.compensate``. *seen* is the event's arrival here, when
+    the caller already took it (the dispatcher, #750).
     """
     if not event.saga_id:
         return None
-    deadline = await saga._state.deadline(saga.name, event.saga_id)
-    if deadline is None or deadline.event_due_at is None:
+    deadline = await deadline_of(saga, event, shared=shared)
+    if deadline is None:
         return None
     seen = seen or arrival(event)
-    if seen.event_time < deadline.event_due_at and seen.recorded_at < deadline.due_at:
+    if not deadline.late(seen.event_time, seen.recorded_at):
         return None  # concluded before the deadline, arrived within the allowed lateness
-    claimed = await saga._state.claim_deadline(saga.name, event.saga_id, seen.recorded_at, lease)
-    logger.warning(
-        "%s does not act on late %r in %s: event time %s, recorded at %s;"
-        " deadline %s (event time), allowed lateness until %s%s",
-        saga.name,
-        event.event_type,
-        event.saga_id,
-        seen.event_time.isoformat(),
-        seen.recorded_at.isoformat(),
-        deadline.event_due_at.isoformat(),
-        deadline.due_at.isoformat(),
-        "; compensating" if claimed else "",
+    owner = owns(saga, deadline)
+    claimed = owner and await saga._state.claim_deadline(
+        deadline.owner, event.saga_id, seen.recorded_at, lease
     )
+    _log(saga, event, seen, deadline, "; compensating" if claimed else "")
     if claimed:
         data = {
             "participant": saga.name,
@@ -188,4 +212,20 @@ async def judge(
         }
         request = Event(COMPENSATE, data, source=saga.name).caused_by(event)
         await saga._state.publish(saga.name, request, publish)  # in dispatch's tenant scope
-    return Late(seen, deadline, claimed)
+    return Late(seen, deadline, claimed, owner)
+
+
+def _log(saga: Judge, event: Event, seen: Arrival, deadline: SharedDeadline, then: str) -> None:
+    logger.warning(
+        "%s does not act on late %r in %s: event time %s, recorded at %s;"
+        " deadline %s (event time), allowed lateness until %s (owner %s)%s",
+        saga.name,
+        event.event_type,
+        event.saga_id,
+        seen.event_time.isoformat(),
+        seen.recorded_at.isoformat(),
+        deadline.event_due_at.isoformat(),
+        deadline.due_at.isoformat(),
+        deadline.owner,
+        then,
+    )

@@ -18,6 +18,7 @@ from sagaz.choreography._attempts import (
 )
 from sagaz.choreography._deadlines import DeadlineWatcher
 from sagaz.choreography._dispatch import Dispatcher, RetryDefaults
+from sagaz.choreography._holds import DEFAULT_HOLD, Holds
 from sagaz.choreography._identity import Identity, claim
 from sagaz.choreography._observe import DEFAULT_LISTENER_TIMEOUT, Listeners
 from sagaz.choreography._pivot import fragile
@@ -54,6 +55,14 @@ class ChoreographyEngine:
     act_after_completion:
         ``True`` keeps running handlers of business events that arrive after their
         transaction completed, as releases before #816 did (nothing undoes what they do).
+    shared_deadlines / late_completion_hold:
+        A transaction begun with an event-time deadline (#749) carries it on its events,
+        so every participant judges lateness (#817): a late event is not acted on
+        (``outcome="late"``), and a late completion does not make a participant forget
+        its actions. It holds them until the owner's compensation arrives, or for
+        ``late_completion_hold`` seconds (default 300; ``None``: until it arrives), then
+        forgets them, as the owner judged the completion on time. ``shared_deadlines=False``
+        ignores the deadline events carry: only the owner judges, as before #817.
     state:
         Where registered participants keep their completed actions, tombstones
         and handled deliveries: a ``ParticipantState`` or a URL
@@ -143,6 +152,8 @@ class ChoreographyEngine:
         *,
         completion_events: Iterable[str] = (),
         act_after_completion: bool = False,
+        shared_deadlines: bool = True,
+        late_completion_hold: float | None = DEFAULT_HOLD,
         state: ParticipantState | str | None = None,
         deadline_poll_interval: float = 1.0,
         deadline_lease: float = 60.0,
@@ -193,7 +204,10 @@ class ChoreographyEngine:
             defaults,
             self._tenancy,
             act_after_completion=act_after_completion,
+            shared_deadlines=shared_deadlines,
         )
+        #: Late completions the participants hold until the owner compensates (#817).
+        self.holds = self._dispatcher.holds = Holds(late_completion_hold, deadline_poll_interval)
         self._sagas: dict[str, ChoreographedSaga] = {}
         self.identity = Identity(bus, service, lambda: self._sagas.values())
         self._running = False
@@ -227,6 +241,7 @@ class ChoreographyEngine:
     async def stop(self) -> None:
         """Deregister all sagas and shut down the engine."""
         await self.deadlines.stop()
+        await self.holds.stop()
         await self.identity.stop()
         if self.relay is not None:
             await self.relay.close()

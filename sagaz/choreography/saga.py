@@ -346,7 +346,7 @@ class ChoreographedSaga:
             if correlation_id is not None and not allow_rerun:
                 await claim_correlation_id(self._state, event)
             if deadline is not None:
-                await set_deadline(self, event, deadline, policy)
+                event = await set_deadline(self, event, deadline, policy)
             with tenant_scope(tenant), span(self.name, event, "begin", producer=True):
                 event = with_trace_context(event)
                 await self._state.publish(self.name, event, self._publish, begin=True)

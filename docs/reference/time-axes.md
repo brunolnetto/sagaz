@@ -3,7 +3,8 @@
 A choreographed transaction runs across services with different clocks. Sagaz keeps two
 times for each event and states which one each decision uses (#628). This page is the
 contract, and it describes shipped behaviour: recording time (#747), causal order (#748),
-allowed lateness (#749), arrival delay (#750) and the completion tombstone (#816). The
+allowed lateness (#749), arrival delay (#750), the completion tombstone (#816) and the
+deadline every participant shares (#817). The
 one exception is the [join window](#a-joins-window-629), which #629 will implement.
 
 ## The two axes
@@ -137,9 +138,10 @@ await orders.begin("order.created", data, deadline=30)
   the engine compensates (`due_at`, the deadline plus the allowed lateness). Memory,
   SQLite, PostgreSQL and the unified saga log keep both, so the deadline survives
   restarts and replicas share it as before.
-- The owner judges every event of the transaction that it receives: its handlers' events
-  and the completion events. Other participants do not know the deadline and handle
-  events as before.
+- Every participant judges every event of the transaction that it receives: its handlers'
+  events and the completion events. The deadline travels with the transaction's events
+  (#817, see [Sharing the deadline](#sharing-the-deadline)), so judging needs no store
+  lookup.
 - The watcher's request carries `reason="deadline exceeded"`, `deadline` (in event time),
   `deadline_axis: "event"` and `allowed_lateness_until`.
 
@@ -152,8 +154,8 @@ What happens to an event depends first on the transaction's state, then on its e
 | Rolled back (compensated by this participant) | any | Not acted on (#446): its handler does not run. Recorded in the participant's delivery record (its recording time), counted with `outcome="after_compensation"`, and logged with its event time and recording time |
 | Completed (this participant received a completion event) | any business event but a completion event | Not acted on (#816): its handler does not run. Recorded in the participant's delivery record, counted with `outcome="after_completion"`, and logged with its event time and recording time. `ChoreographyEngine(act_after_completion=True)` runs the handler instead, as releases before #816 did |
 | Executing, event-time deadline | Event time before the deadline, arrives within the allowed lateness | Accepted, handled normally |
-| Executing, event-time deadline | Event time at or after the deadline, or arrives after the allowed lateness | Not acted on by the owner: its handler does not run, a completion does not clear the deadline. The transaction is compensated with `reason="late event"`, as if the deadline expired |
-| Executing, processing-time deadline (the default) | any | Handled normally until the deadline fires, as before |
+| Executing, event-time deadline | Event time at or after the deadline, or arrives after the allowed lateness | Not acted on by any participant: its handler does not run, a completion does not clear the deadline nor make a participant forget its actions (it holds them). The owner compensates the transaction with `reason="late event"`, as if the deadline expired |
+| Executing, processing-time deadline (the default) | any | Handled normally until the deadline fires, as before. A completion that races the deadline is a completion to the participants that receive it first (see [Sharing the deadline](#sharing-the-deadline)) |
 
 A late event is never silently dropped: when it is not acted on, it is still recorded,
 with its event time and its recording time.
@@ -170,10 +172,57 @@ For an event that is late for an event-time deadline:
   `created_at`) and `recorded_at` (when the owner recorded it, on its clock).
 - **Once.** The owner claims the deadline before publishing, as the watcher does. A late
   event that finds the deadline already claimed (it is expiring, or another late event
-  came first) is not acted on and asks for nothing more.
+  came first) is not acted on and asks for nothing more. Other participants never
+  publish a compensation for it.
+- **Order of checks.** The delivery's claim (a duplicate is never late), the compensation
+  tombstone (an undone transaction refuses the event as `after_compensation`, without
+  claiming the deadline again), lateness, then the completion tombstone: a late
+  completion does not complete the transaction, so a business event after it is judged
+  late, not `after_completion`.
 - **Counted and logged.** `sagaz_choreography_events_total{outcome="late"}`, and
   `sagaz_choreography_deadlines_expired_total` when it asked for compensation. The labels
   stay low-cardinality; the two times go to the warning log line and to the request.
+
+### Sharing the deadline
+
+`begin()` puts an event-time deadline on the first event, as `Event.deadline` (a
+`SharedDeadline`), and `caused_by` copies it from cause to effect, as it does the trace
+context (#563). On the wire it is an optional envelope field, a map of strings:
+
+```json
+"deadline": {"axis": "event", "owner": "orders",
+             "deadline": "2026-01-01T00:00:30+00:00",
+             "allowed_lateness_until": "2026-01-01T00:00:40+00:00"}
+```
+
+- `deadline` is in event time, the same for every participant: an event concluded at or
+  after it is late everywhere. `allowed_lateness_until` is on the owner's clock; each
+  participant compares its own recording time with it, so with arrivals at different
+  moments (or clock skew), participants can disagree about an event that arrives near it.
+- A participant that judges a completion late **holds** its actions: it does not forget
+  them, nor remember the transaction as completed. The owner's compensation settles the
+  hold (the actions are undone), and so does an on-time completion of the same
+  transaction (they are forgotten). If neither comes within
+  `ChoreographyEngine(late_completion_hold=...)` seconds (300 by default; on the
+  participant's clock, from when it recorded the late completion), the owner judged the
+  completion on time and the participant forgets its actions. `None` waits for the
+  compensation however long it takes. Holds live in the engine's process: one pending
+  when it stops is not settled after a restart (its actions stay in a durable state
+  until a compensation arrives).
+- Only the owner (`owner`, or a name it had: `formerly=`) claims the deadline in its state,
+  which stays the source of truth for claiming, and compensates. It judges with the
+  deadline the event carries, without a lookup on time; an event without one (from a
+  publisher before #817, or relayed by one) is judged from its state, as before.
+- `ChoreographyEngine(shared_deadlines=False)` ignores the deadline on events: only the
+  owner judges, from its state, as before #817.
+
+A **processing-time deadline does not travel**, and still races a completion. Whether
+the owner's watcher fired before the completion reached the owner is known only on the
+owner's clock; a participant receiving the completion first cannot tell, so it forgets
+its actions as before. Closing that race would need every participant to hold every
+completion near the deadline until the owner announces the outcome, a new event per
+transaction. An event-time deadline (with `allowed_lateness=0` for the same bound)
+closes it.
 
 For an event that arrives after the transaction ended (completed or rolled back):
 
@@ -303,6 +352,14 @@ The late-event rules above apply to contributions, and so does the clock-skew ri
 - Envelopes without `recorded_at` stay valid. Publishers do not set it.
 - Deadlines default to processing time. Event-time deadlines and allowed lateness are
   opt-in, per participant (`deadline_policy`).
+- The envelope's `deadline` (#817) is left out when there is none, so events without an
+  event-time deadline have the envelope they had. An envelope without it reads as an
+  event without a deadline; keys added to it later are ignored. A participant on a
+  release before #817 ignores the field, and drops it from the events it emits: the
+  owner then judges those from its state. The schema registry's choreography envelope
+  gets an optional `deadline` field (a map of strings, `null` by default), compatible
+  both ways; serializers that do not auto-register need the new envelope registered.
+  Redis Streams without a serializer adds a `deadline` stream field when there is one.
 - The deadline tables (`choreography_deadlines`, `saga_deadline`) get a nullable
   `event_due_at` column when a store opens them (`ADD COLUMN IF NOT EXISTS` on
   PostgreSQL, a checked `ADD COLUMN` on SQLite). A deadline stored before reads as
