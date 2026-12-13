@@ -22,6 +22,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A choreography refuses invalid input where it is written (#731). Behaviour change.** These were accepted, and failed later or did something else in silence. Each now raises with a message naming the parameter and the value:
+  - participants (`SagaDefinitionError`): an empty `name=`, which became the class name; a single string as `formerly=`; and in `on()`, `@on_event` and `@compensate`, an empty event type, a handler or compensation that is not callable, a single string as `emits=` (read as its characters), a negative or boolean `max_retries` or a `timeout_seconds` that is not positive;
+  - events: an empty `event_type` (`ValueError`), `data` that is not a dict (`TypeError`), and a `tenant_id` the rest of sagaz refuses (`InvalidTenantIdError`); `begin()` refuses a `deadline` that is not positive (it compensated the transaction at once) before it claims the correlation id;
+  - `ChoreographyEngine` and `ChoreographyTracker` (`ValueError`): a single string as `completion_events`, with which no transaction ever completed; a negative or zero `deadline_poll_interval`, `deadline_lease`, `relay_interval`, `default_timeout`, `delivery_lease` or `listener_timeout`; a negative `default_max_retries`, `retry_backoff_base` or `stall_after`. Zero stays valid for the last three;
+  - an `InMemoryParticipantState` limit below 1, which remembered nothing; a `RedisStreamsBusConfig` with a negative `block_timeout_ms`, or a `max_stream_length` or `read_count` below 1.
+
+  An event read from a bus with an invalid type, payload or tenant id is now logged and dropped by the bus's reader, where it used to fail in the handler.
+
 - **A saga definition is checked where it is written (#729). Behaviour change.** These were accepted, and failed later or did something else in silence. They now raise `SagaDefinitionError` when the saga is created or the step added:
   - an empty step name, or a function that is not callable;
   - a single string as `depends_on`, which used to be iterated as its characters;

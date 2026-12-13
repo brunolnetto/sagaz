@@ -24,6 +24,7 @@ from sagaz.choreography._pivot import commit, lost_lineage
 from sagaz.choreography._tenancy import REFUSED, Tenancy
 from sagaz.choreography.events import COMPENSATE, COMPENSATED, PIVOTED, Event
 from sagaz.choreography.saga import ChoreographedSaga, current_cause
+from sagaz.core import _checks
 from sagaz.core.tenant import tenant_scope
 
 if TYPE_CHECKING:
@@ -102,6 +103,12 @@ class RetryDefaults:
     timeout_seconds: float | None = DEFAULT_TIMEOUT
     retry_backoff_base: float = DEFAULT_RETRY_BACKOFF_BASE
     delivery_lease: float | None = None
+
+    def __post_init__(self) -> None:
+        _checks.number("default_max_retries", self.max_retries, inclusive=True, integer=True)
+        _checks.number("default_timeout", self.timeout_seconds, optional=True)
+        _checks.number("retry_backoff_base", self.retry_backoff_base, inclusive=True)
+        _checks.number("delivery_lease", self.delivery_lease, optional=True)
 
     def lease(self, max_retries: int, timeout_seconds: float | None) -> timedelta:
         """How long a delivery stays reserved: long enough for all its attempts."""
