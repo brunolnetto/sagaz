@@ -10,6 +10,7 @@ import sys
 from typing import TYPE_CHECKING
 
 from sagaz.core.outbox._worker_logging import logger
+from sagaz.core.outbox.types import OutboxConfig
 
 if TYPE_CHECKING:
     from sagaz.core.outbox.brokers.base import BaseBroker
@@ -143,9 +144,12 @@ def get_cdc_source() -> "CDCSource | None":
 
 
 def cdc_config_from_env() -> dict:
-    """``OutboxConfig`` overrides for the CDC sweep (seconds; ``0`` disables the sweep)."""
-    interval = float(os.getenv("SAGAZ_CDC_SWEEP_INTERVAL", "30"))
+    """``OutboxConfig`` overrides for the CDC sweep (seconds; ``0`` disables the sweep).
+
+    Read by :meth:`OutboxConfig.from_env`, which the worker uses (#773).
+    """
+    config = OutboxConfig.from_env()
     return {
-        "cdc_sweep_interval_seconds": interval or None,
-        "cdc_sweep_min_age_seconds": float(os.getenv("SAGAZ_CDC_SWEEP_MIN_AGE", "30")),
+        "cdc_sweep_interval_seconds": config.cdc_sweep_interval_seconds,
+        "cdc_sweep_min_age_seconds": config.cdc_sweep_min_age_seconds,
     }

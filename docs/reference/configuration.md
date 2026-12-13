@@ -25,9 +25,18 @@ Complete reference of all configuration options for Sagaz.
 | Variable | Description | Default | Example |
 |----------|-------------|---------|---------|
 | `WORKER_ID` | Unique worker identifier | Auto-generated | `worker-001` |
-| `BATCH_SIZE` | Events per batch | `100` | `500` |
-| `POLL_INTERVAL` | Seconds between polls | `1.0` | `0.5` |
-| `MAX_RETRIES` | Max publish retries | `5` | `10` |
+| `OUTBOX_BATCH_SIZE` | Events per batch | `100` | `500` |
+| `OUTBOX_POLL_INTERVAL` | Seconds between polls | `1.0` | `0.5` |
+| `OUTBOX_MAX_RETRIES` | Publish attempts before an event is dead-lettered | `10` | `5` |
+| `OUTBOX_CLAIM_TIMEOUT` | Seconds before a claimed event is considered stuck | `300` | `120` |
+| `OUTBOX_OPTIMISTIC` | Publish right after the commit | `true` | `false` |
+| `OUTBOX_OPTIMISTIC_TIMEOUT_MS` | Timeout of that publish | `500` | `200` |
+| `OUTBOX_ARCHIVE_DAYS` | Days to keep sent events | `7` | `30` |
+| `SAGAZ_CDC_SWEEP_INTERVAL` / `SAGAZ_CDC_SWEEP_MIN_AGE` | CDC mode sweep (seconds; interval `0` disables it) | `30` / `30` | `60` / `120` |
+
+The worker and `OutboxConfig.from_env()` read the same variables (#773). `BATCH_SIZE`,
+`POLL_INTERVAL` and `MAX_RETRIES`, the names the worker read before 2.6.1, still work
+with a deprecation warning until 3.0.
 
 ### Logging
 
@@ -58,22 +67,15 @@ metadata:
   name: outbox-worker-config
   namespace:sagaz
 data:
-  # Worker configuration
-  WORKER_BATCH_SIZE: "100"
-  WORKER_POLL_INTERVAL_SECONDS: "1.0"
-  WORKER_TIMEOUT_SECONDS: "30.0"
-  
-  # Retry configuration
-  MAX_RETRY_ATTEMPTS: "10"
-  INITIAL_RETRY_DELAY_SECONDS: "2"
-  MAX_RETRY_DELAY_SECONDS: "3600"
-  
-  # Stuck claim timeout
-  STUCK_CLAIM_TIMEOUT_SECONDS: "300"
-  
-  # Optimistic sending
-  ENABLE_OPTIMISTIC_SEND: "true"
-  OPTIMISTIC_SEND_TIMEOUT_SECONDS: "0.5"
+  # Outbox worker (OutboxConfig.from_env, #773)
+  OUTBOX_BATCH_SIZE: "100"
+  OUTBOX_POLL_INTERVAL: "1.0"
+  OUTBOX_MAX_RETRIES: "10"
+  # Seconds before a claimed event is considered stuck
+  OUTBOX_CLAIM_TIMEOUT: "300"
+  # Optimistic publish right after the commit
+  OUTBOX_OPTIMISTIC: "true"
+  OUTBOX_OPTIMISTIC_TIMEOUT_MS: "500"
   
   # Logging
   LOG_LEVEL: "INFO"
@@ -168,24 +170,24 @@ resources:
 ```yaml
 # configmap.yaml
 data:
-  WORKER_BATCH_SIZE: "500"
-  WORKER_POLL_INTERVAL_SECONDS: "0.5"
+  OUTBOX_BATCH_SIZE: "500"
+  OUTBOX_POLL_INTERVAL: "0.5"
 ```
 
 ### Low Latency
 
 ```yaml
 data:
-  WORKER_BATCH_SIZE: "10"
-  WORKER_POLL_INTERVAL_SECONDS: "0.1"
+  OUTBOX_BATCH_SIZE: "10"
+  OUTBOX_POLL_INTERVAL: "0.1"
 ```
 
 ### Resource Conservation
 
 ```yaml
 data:
-  WORKER_BATCH_SIZE: "50"
-  WORKER_POLL_INTERVAL_SECONDS: "5.0"
+  OUTBOX_BATCH_SIZE: "50"
+  OUTBOX_POLL_INTERVAL: "5.0"
 ```
 
 ---

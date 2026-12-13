@@ -52,9 +52,9 @@ for both (and for the CDC DSN, if used), the chart creates no Secret.
 | `broker.type` | `kafka` | `redis`, `kafka` or `rabbitmq` (`BROKER_TYPE`) |
 | `broker.rabbitmq.exchange` | `saga-events` | `RABBITMQ_EXCHANGE` |
 | `outbox.mode` | `polling` | `polling` or `cdc` (`SAGAZ_OUTBOX_MODE`) |
-| `outbox.batchSize` | `100` | `BATCH_SIZE` |
-| `outbox.pollInterval` | `1.0` | `POLL_INTERVAL` (seconds) |
-| `outbox.maxRetries` | `5` | `MAX_RETRIES` |
+| `outbox.batchSize` | `100` | `OUTBOX_BATCH_SIZE` |
+| `outbox.pollInterval` | `1.0` | `OUTBOX_POLL_INTERVAL` (seconds) |
+| `outbox.maxRetries` | `10` | `OUTBOX_MAX_RETRIES` |
 | `outbox.cdc.source` | `pg_logical` | `pg_logical` or `debezium` (`SAGAZ_CDC_SOURCE`) |
 | `outbox.cdc.sweepInterval` / `sweepMinAge` | `30` / `30` | `SAGAZ_CDC_SWEEP_INTERVAL` / `SAGAZ_CDC_SWEEP_MIN_AGE` |
 | `outbox.cdc.pgLogical.slot` / `publication` | `sagaz_outbox` / `sagaz_outbox_pub` | `SAGAZ_CDC_SLOT` / `SAGAZ_CDC_PUBLICATION` |

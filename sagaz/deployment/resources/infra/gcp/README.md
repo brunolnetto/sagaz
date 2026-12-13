@@ -79,8 +79,8 @@ on `$PORT`) so the startup probe passes.
   secret): use a remote backend with restricted access (for example a GCS bucket).
 
 Worker environment: `BROKER_TYPE=redis`, `REDIS_SSL`, `SAGAZ_OUTBOX_MODE`, the two
-secrets, and anything in `worker_env` (e.g. `BATCH_SIZE`, `POLL_INTERVAL`,
-`MAX_RETRIES`, `WORKER_ID`, `LOG_LEVEL`). `worker_env` cannot override
+secrets, and anything in `worker_env` (e.g. `OUTBOX_BATCH_SIZE`, `OUTBOX_POLL_INTERVAL`,
+`OUTBOX_MAX_RETRIES`, `WORKER_ID`, `LOG_LEVEL`). `worker_env` cannot override
 `DATABASE_URL` or `REDIS_URL`.
 
 `DATABASE_URL` is `postgresql://sagaz:…@<private-ip>:5432/sagaz?sslmode=require`

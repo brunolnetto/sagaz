@@ -42,7 +42,7 @@ The task definition sets the command to `python -m sagaz.core.outbox.worker`
 | `outbox_mode` | `polling` | `polling` or `cdc` (see [CDC](#cdc-mode)) |
 | `vpc_id` / `subnet_ids` | `null` | Deploy into an existing VPC (see [Networking](#networking)) |
 | `worker_assign_public_ip` | `true` | Public IP on worker tasks (needed without a NAT gateway) |
-| `batch_size` / `poll_interval` / `max_retries` | `100` / `1` / `5` | Worker tuning (`BATCH_SIZE`, `POLL_INTERVAL`, `MAX_RETRIES`) |
+| `batch_size` / `poll_interval` / `max_retries` | `100` / `1` / `10` | Worker tuning (`OUTBOX_BATCH_SIZE`, `OUTBOX_POLL_INTERVAL`, `OUTBOX_MAX_RETRIES`) |
 | `worker_environment` | `{}` | Extra non-secret environment variables |
 | `log_retention_days` | `30` | CloudWatch Logs retention |
 | `secret_recovery_window_days` | `0` | `0` deletes secrets immediately on destroy so the same name can be redeployed |
