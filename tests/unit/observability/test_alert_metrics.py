@@ -45,8 +45,7 @@ EXTERNAL = {
 #: removes the rule. Each value names the rule and the issue that adds the metric, as
 #: docs/monitoring/observability-signals.md defines it (#733). This list only shrinks
 #: (see the last tests).
-NOT_EMITTED_YET = {
-}
+NOT_EMITTED_YET = {}
 SIGNALS_DOC = ROOT / "docs" / "monitoring" / "observability-signals.md"
 
 #: Modules that create sagaz's metrics when imported.
