@@ -3,8 +3,8 @@
 A choreographed transaction runs across services with different clocks. Sagaz keeps two
 times for each event and states which one each decision uses (#628). This page is the
 contract, and it describes shipped behaviour: recording time (#747), causal order (#748),
-allowed lateness (#749) and arrival delay (#750). The one exception is the
-[join window](#a-joins-window-629), which #629 will implement.
+allowed lateness (#749), arrival delay (#750) and the completion tombstone (#816). The
+one exception is the [join window](#a-joins-window-629), which #629 will implement.
 
 ## The two axes
 
@@ -149,14 +149,16 @@ What happens to an event depends first on the transaction's state, then on its e
 
 | The transaction is | The event | What happens |
 |---|---|---|
-| Rolled back (compensated by this participant) | any | Not acted on (#446). Recorded in the participant's delivery record (its recording time), counted with `outcome="after_compensation"`, and logged with its event time and recording time |
-| Completed | any | As before #749: each participant forgot what it would have undone when the completion arrived, so nothing a later event does is remembered for compensation |
+| Rolled back (compensated by this participant) | any | Not acted on (#446): its handler does not run. Recorded in the participant's delivery record (its recording time), counted with `outcome="after_compensation"`, and logged with its event time and recording time |
+| Completed (this participant received a completion event) | any business event but a completion event | Not acted on (#816): its handler does not run. Recorded in the participant's delivery record, counted with `outcome="after_completion"`, and logged with its event time and recording time. `ChoreographyEngine(act_after_completion=True)` runs the handler instead, as releases before #816 did |
 | Executing, event-time deadline | Event time before the deadline, arrives within the allowed lateness | Accepted, handled normally |
 | Executing, event-time deadline | Event time at or after the deadline, or arrives after the allowed lateness | Not acted on by the owner: its handler does not run, a completion does not clear the deadline. The transaction is compensated with `reason="late event"`, as if the deadline expired |
 | Executing, processing-time deadline (the default) | any | Handled normally until the deadline fires, as before |
 
 A late event is never silently dropped: when it is not acted on, it is still recorded,
 with its event time and its recording time.
+
+For an event that is late for an event-time deadline:
 
 - **Why the handler of a late event does not run.** The transaction is being
   compensated. An action taken now would race the compensation: recorded after this
@@ -173,6 +175,32 @@ with its event time and its recording time.
   `sagaz_choreography_deadlines_expired_total` when it asked for compensation. The labels
   stay low-cardinality; the two times go to the warning log line and to the request.
 
+For an event that arrives after the transaction ended (completed or rolled back):
+
+- **The tombstone.** Each participant remembers how its part of each transaction ended,
+  compensated or completed. The memory state keeps the last `max_tracked_transactions`
+  (10,000); SQLite and PostgreSQL keep it in `choreography_transactions`, and the unified
+  saga log in the participant's `__transaction__` marker activity, until pruned. These
+  records exist since #448, so stores written by earlier releases need no migration, and
+  restarted replicas sharing the store refuse the same events. A compensated transaction
+  stays compensated.
+- **Duplicates first.** A delivery the participant already handled (the same
+  `event_id`), including a redelivered completion event, is counted as `duplicate`,
+  never as late. A completion event with a new `event_id` is not refused either: its
+  handler runs, as before.
+- **A compensation after a completion** (`choreography.compensate`) runs as it always
+  did: the participant forgot its actions when the transaction completed, so it undoes
+  nothing and reports `choreography.compensated` with empty `undone`, `failed` and
+  `kept`. Its tombstone becomes compensated, and later business events are counted
+  `after_compensation`. A pivot changes nothing here: it keeps actions done, and none
+  are left to keep.
+- **Fan-out on the in-process bus.** The `EventBus` delivers depth first: if one
+  participant publishes the completion event while handling an event that other
+  participants have not received yet, they receive it after the completion, and do not
+  act on it. Publish the completion event once every branch is done.
+- **Custom states.** A `ParticipantState` that does not implement `ended()` knows
+  compensations only: its participants keep acting on events after a completion.
+
 ## Arrival delay
 
 The arrival delay of one hop is `recorded_at − created_at`: when a participant recorded
@@ -187,7 +215,7 @@ choreography metrics:
 
 - **Labels:** `participant` (the one receiving the event), `event_type` and `outcome`,
   the outcome of the delivery as `sagaz_choreography_events_total` counts it: `handled`,
-  `failed`, `late`, `after_compensation` or `tenant_refused`. No ids or timestamps.
+  `failed`, `late`, `after_compensation`, `after_completion` or `tenant_refused`. No ids or timestamps.
 - **Buckets** (seconds): 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30,
   60, 300, 900, 3600: from an in-process hop to a consumer catching up on a backlog.
 - **The recording time** is the engine's clock (`_lateness.utcnow`) when the participant
@@ -279,6 +307,11 @@ The late-event rules above apply to contributions, and so does the clock-skew ri
   `event_due_at` column when a store opens them (`ADD COLUMN IF NOT EXISTS` on
   PostgreSQL, a checked `ADD COLUMN` on SQLite). A deadline stored before reads as
   processing time. `unify()` copies the column when the old table has it.
+- The completion tombstone (#816) needs no storage change: it reads how each
+  participant's part of a transaction ended, which `choreography_transactions` and the
+  log's `__transaction__` marker have kept since #448 and ADR-041. Refusing events after
+  a completion is the new default; `ChoreographyEngine(act_after_completion=True)` keeps
+  the old behaviour.
 - The tracker's event dicts get a `recorded_at` (#750); a status stored before has none,
   and the analytics columns it feeds are `NULL`. `fact_choreography_event` gets
   `recorded_at` and `arrival_delay_ms` (`ADD COLUMN IF NOT EXISTS`).

@@ -167,8 +167,18 @@ business events: they are counted with `outcome="after_compensation"` and logged
 their handlers do not run. A late event can come from another partition, a
 redelivery or a slow producer. Without this rule it would perform an action that
 nothing will undo. With it, compensating before or after an event leads to the same
-state: compensation is commutative, as distributed sagas require. Each participant
-remembers its last `max_tracked_transactions` compensated transactions.
+state: compensation is commutative, as distributed sagas require.
+
+The same holds once a participant has received a completion event: later business
+events of that transaction are counted with `outcome="after_completion"` and logged
+with their event time and recording time, and their handlers do not run, since no
+compensation will come to undo them (#816). A completion event itself is not refused,
+and a redelivery is counted as a duplicate first. A `choreography.compensate` after a
+completion still runs, and undoes nothing: the actions were forgotten. Before #816,
+handlers ran after a completion; `ChoreographyEngine(..., act_after_completion=True)`
+keeps that behaviour. Each participant remembers its last `max_tracked_transactions`
+ended transactions in memory; durable states keep them until pruned. See
+[late events](../reference/time-axes.md#late-events).
 
 You can still model failures as domain events, for example a `payment.failed`
 handled with `@on_event` as in ADR-029. The engine adds the generic path for
@@ -580,7 +590,7 @@ serves the same reports at `/api/v1/analytics/choreography*`.
 
 | Metric | Labels |
 |---|---|
-| `sagaz_choreography_events_total` | `participant`, `event_type`, `outcome` (`handled`, `failed`, `duplicate`, `after_compensation`, `late`: [late for an event-time deadline](#event-time-deadlines-and-allowed-lateness), `tenant_refused`) |
+| `sagaz_choreography_events_total` | `participant`, `event_type`, `outcome` (`handled`, `failed`, `duplicate`, `after_compensation`, `after_completion`, `late`: [late for an event-time deadline](#event-time-deadlines-and-allowed-lateness), `tenant_refused`) |
 | `sagaz_choreography_arrival_delay_seconds` | `participant`, `event_type`, `outcome` (as above, without `duplicate`). Histogram of each delivery's `recorded_at − created_at`, observed once per delivery the participant acts on or refuses; a negative delay (clock skew) is observed as 0. See [Arrival delay](../reference/time-axes.md#arrival-delay) |
 | `sagaz_choreography_arrivals_skewed_total` | `participant`, `source` (the publisher). Deliveries recorded before their event time: the publisher's clock is ahead |
 | `sagaz_choreography_handler_seconds` | `participant`, `event_type` |

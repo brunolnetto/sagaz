@@ -24,6 +24,7 @@ from sagaz.choreography._lateness import EVENT_TIME, Arrival, arrival, judge
 from sagaz.choreography._observe import listener_context, notify, span, with_trace_context
 from sagaz.choreography._pivot import commit, lost_lineage
 from sagaz.choreography._tenancy import REFUSED, Tenancy
+from sagaz.choreography._tombstone import refusal
 from sagaz.choreography.events import COMPENSATE, COMPENSATED, PIVOTED, Event
 from sagaz.choreography.saga import ChoreographedSaga, current_cause
 from sagaz.core import _checks
@@ -128,8 +129,9 @@ class Dispatcher:
     A delivery is reserved while it is handled (a lease, #561): a duplicate
     arriving meanwhile is dropped, and a redelivery after a crash is handled
     once the reservation expired. When handled (or its failure reported), it
-    is done for good. Deduplication, completed actions and tombstones live in
-    the participant's state (#448), in the event's tenant scope.
+    is done for good. Deduplication comes first: a duplicate is never counted
+    as late. Deduplication, completed actions and tombstones live in the
+    participant's state (#448), in the event's tenant scope.
     """
 
     def __init__(
@@ -138,6 +140,8 @@ class Dispatcher:
         completion_events: frozenset[str],
         defaults: RetryDefaults | None = None,
         tenancy: Tenancy | None = None,
+        *,
+        act_after_completion: bool = False,
     ) -> None:
         self._publish = publish
         self._completion_events = completion_events
@@ -145,6 +149,8 @@ class Dispatcher:
         self._tenancy = tenancy or Tenancy()
         #: How long a claim on a deadline holds (the engine's ``deadline_lease``, #749).
         self.deadline_lease = timedelta(seconds=60)
+        #: Run handlers of business events after their transaction completed (#816).
+        self.act_after_completion = _checks.flag("act_after_completion", act_after_completion)
 
     async def dispatch(self, saga: ChoreographedSaga, event: Event) -> None:
         """Deliver *event* to *saga* as its tenant (#564).
@@ -222,9 +228,22 @@ class Dispatcher:
             await commit(saga, event)  # what this participant did so far stays done (#571)
 
     async def _act(self, saga: ChoreographedSaga, event: Event, seen: Arrival) -> str:
-        """Handle *event*, unless *saga* already compensated it; return the outcome."""
-        if await self._after_compensation(saga, event, seen):
-            return "after_compensation"
+        """Handle *event*, unless *saga*'s part of its transaction ended; return the outcome.
+
+        Compensated (#446) or completed (#816): acting on the event now would leave an
+        effect nothing will undo, so it is not handled. ``_tombstone`` logs it with both
+        its times (time-axes.md); the delivery record keeps it.
+        """
+        refused = await refusal(
+            saga,
+            event,
+            self._completion_events,
+            seen,
+            act_after_completion=self.act_after_completion,
+        )
+        if refused is not None:
+            _count(saga.name, event.event_type, refused)
+            return refused
         return await self._handle(saga, event)
 
     async def _late(self, saga: ChoreographedSaga, event: Event, seen: Arrival) -> bool:
@@ -245,27 +264,6 @@ class Dispatcher:
         _count(saga.name, event.event_type, "late")
         if late.compensating and CHOREOGRAPHY_DEADLINES is not None:
             CHOREOGRAPHY_DEADLINES.labels(saga.name).inc()  # as if the deadline expired
-        return True
-
-    @staticmethod
-    async def _after_compensation(saga: ChoreographedSaga, event: Event, seen: Arrival) -> bool:
-        """True (and counted) if *saga* already compensated *event*'s transaction.
-
-        Acting on such an event now would leave an effect nothing will undo, so
-        it is not handled: compensation commutes with late events (#446). It is
-        logged with both its times (time-axes.md); the delivery record keeps it.
-        """
-        if event.event_type == COMPENSATED or not await saga.was_compensated(event.saga_id):
-            return False
-        _count(saga.name, event.event_type, "after_compensation")
-        logger.warning(
-            "%s ignores %r: transaction %s was already compensated (event time %s, recorded at %s)",
-            saga.name,
-            event.event_type,
-            event.saga_id,
-            seen.event_time.isoformat(),
-            seen.recorded_at.isoformat(),
-        )
         return True
 
     async def _handle(self, saga: ChoreographedSaga, event: Event) -> str:

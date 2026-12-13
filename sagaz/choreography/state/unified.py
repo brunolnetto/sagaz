@@ -5,7 +5,7 @@ Replaces the ``choreography_*`` tables with the unified ones:
 - a completed action is a ``saga_activity`` of the participant (its triggering
   event kept as the activity's ``result``, for compensation);
 - the end of a participant's part of a transaction is its ``__transaction__``
-  marker activity (``completed`` or ``compensated``: the #446 tombstone);
+  marker activity (``completed`` or ``compensated``: the tombstone of #446 and #816);
 - handled deliveries are ``saga_delivery`` rows (reserved, with ``claimed_until``,
   while handled: #561), deadlines ``saga_deadline`` rows.
 
@@ -151,12 +151,14 @@ class UnifiedParticipantState(ParticipantState):
         return [Event.from_dict(a.result) for a in rows if a.result]
 
     async def was_compensated(self, participant: str, correlation_id: str) -> bool:
-        return any(
-            a.participant == participant
-            and a.name == TRANSACTION_MARKER
-            and a.status == COMPENSATED_STATUS
-            for a in await self.log.activities(correlation_id)
-        )
+        return await self.ended(participant, correlation_id) == COMPENSATED_STATUS
+
+    async def ended(self, participant: str, correlation_id: str) -> str | None:
+        # The participant's marker: completed, or compensated (it never goes back).
+        for a in await self.log.activities(correlation_id):
+            if a.participant == participant and a.name == TRANSACTION_MARKER:
+                return a.status if a.status in (COMPLETED, COMPENSATED_STATUS) else None
+        return None
 
     async def first_delivery(self, participant: str, event_id: str) -> bool:
         return await self.log.claim_delivery(participant, event_id)

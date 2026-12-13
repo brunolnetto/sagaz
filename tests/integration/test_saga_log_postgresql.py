@@ -332,3 +332,14 @@ async def test_a_log_deadline_stored_before_749_reads_as_processing_time(store, 
         assert (deadline.due_at, deadline.event_due_at) == (due, None)
     finally:
         await reopened.close()
+
+
+async def test_choreography_refuses_late_events_after_completion(store):
+    """#816 on the PostgreSQL saga log: the participant's completed marker is the tombstone."""
+    from tests.unit.test_choreography_after_completion import counted, created, run, shipped
+
+    await run({"saga_log": store}, created("t-done"), shipped("t-done"))
+    refused = counted("after_completion")
+    restarted = await run({"saga_log": store}, created("t-done", "late"))
+    assert restarted.store.reserved == []
+    assert counted("after_completion") == refused + 1

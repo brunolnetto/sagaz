@@ -217,6 +217,18 @@ class PostgreSQLParticipantState(ParticipantState):
                 )
             )
 
+    async def ended(self, participant: str, correlation_id: str) -> str | None:
+        pool = await self._get_pool()
+        async with acquire_scoped(pool) as conn:
+            state = await conn.fetchval(
+                "SELECT state FROM choreography_transactions"
+                " WHERE tenant_id = $1 AND participant = $2 AND correlation_id = $3",
+                write_tenant(),
+                participant,
+                correlation_id,
+            )
+        return None if state is None else str(state)
+
     async def first_delivery(self, participant: str, event_id: str) -> bool:
         pool = await self._get_pool()
         async with acquire_scoped(pool) as conn:

@@ -50,6 +50,18 @@ class TestContract:
         assert await state.was_compensated("inventory", "t-1")
         assert not await state.was_compensated("payments", "t-1")
 
+    async def test_ended_tells_completed_from_compensated(self, state):
+        """#816: the completion tombstone is the end of the transaction, kept since #448."""
+        assert await state.ended("inventory", "t-1") is None
+        await state.finish("inventory", "t-1", compensated=False)
+        assert await state.ended("inventory", "t-1") == "completed"
+        assert not await state.was_compensated("inventory", "t-1")
+        await state.finish("inventory", "t-1", compensated=True)
+        assert await state.ended("inventory", "t-1") == "compensated"
+        assert await state.ended("payments", "t-1") is None
+        with tenant_scope("globex"):
+            assert await state.ended("inventory", "t-1") is None
+
     async def test_deliveries_are_claimed_once_per_participant(self, state):
         assert await state.first_delivery("inventory", "e-1")
         assert not await state.first_delivery("inventory", "e-1")
