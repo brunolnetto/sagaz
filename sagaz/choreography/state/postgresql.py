@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 from sagaz.choreography.events import Event
 from sagaz.choreography.state._base import COMPENSATED, COMPLETED, Deadline, ParticipantState
 from sagaz.core.exceptions import MissingDependencyError
+from sagaz.core.storage._pool_metrics import track_pool, untrack_pool
 from sagaz.core.storage._tenancy import write_tenant
 from sagaz.core.storage.backends.postgresql._schema_version import apply_schema
 from sagaz.core.storage.backends.postgresql._tenancy import (
@@ -143,6 +144,7 @@ class PostgreSQLParticipantState(ParticipantState):
                 async with pool.acquire() as conn:
                     await apply_schema(conn, "choreography_state", SCHEMA)
                 self._pool = pool
+                track_pool(pool, "saga")
         return self._pool
 
     async def record_action(self, participant: str, event: Event) -> None:
@@ -346,5 +348,6 @@ class PostgreSQLParticipantState(ParticipantState):
 
     async def close(self) -> None:
         if self._pool is not None:
+            untrack_pool(self._pool)
             await self._pool.close()
             self._pool = None

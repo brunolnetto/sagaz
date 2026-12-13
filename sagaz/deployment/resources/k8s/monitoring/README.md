@@ -387,7 +387,9 @@ limits_config:
 | `saga_step_executions_total` | Counter | Step executions by status |
 | `sagaz_saga_step_duration_seconds` | Histogram | Step execution duration |
 | `sagaz_saga_compensations_total` | Counter | Compensation executions |
-| `saga_storage_errors_total` | Counter | Storage operation errors |
+| `sagaz_storage_errors_total` | Counter | Storage calls that failed, by `store`, `backend`, `operation` and `kind` |
+| `sagaz_db_pool_available` | Gauge | Connections still available in each asyncpg pool (0 = exhausted) |
+| `sagaz_db_pool_max` | Gauge | Maximum size of each asyncpg pool |
 
 ### Outbox Metrics
 

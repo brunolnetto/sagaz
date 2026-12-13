@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from sagaz.core.storage._manager_backends import _StorageBackendInitMixin
 from sagaz.core.storage._manager_base import BaseStorageManager
+from sagaz.core.storage._pool_metrics import untrack_pool
 
 if TYPE_CHECKING:
     from sagaz.core.storage.interfaces import OutboxStorage, SagaStorage
@@ -154,6 +155,7 @@ class StorageManager(_StorageBackendInitMixin, BaseStorageManager):
         """Close all connections."""
         # Close shared pool if exists (PostgreSQL/Redis unified mode)
         if self._shared_pool is not None:
+            untrack_pool(self._shared_pool)
             if hasattr(self._shared_pool, "close"):
                 if hasattr(self._shared_pool, "wait_closed"):
                     # asyncpg pool

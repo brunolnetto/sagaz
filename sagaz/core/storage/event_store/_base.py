@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from typing import Any, ClassVar
 
 from sagaz.core.events import SagaEvent
+from sagaz.core.storage._error_metrics import InstrumentedStorage
 
 
 def _now() -> datetime:
@@ -25,7 +26,7 @@ class SagaSnapshot:
     created_at: datetime = field(default_factory=_now)
 
 
-class SagaEventStore(ABC):
+class SagaEventStore(InstrumentedStorage, ABC, store="event_store"):
     """Append-only storage of saga event streams, with snapshots.
 
     Each saga's events form a stream numbered 1, 2, 3, ... The store assigns

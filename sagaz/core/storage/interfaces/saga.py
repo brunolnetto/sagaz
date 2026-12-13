@@ -10,6 +10,7 @@ from collections.abc import AsyncIterator
 from datetime import datetime
 from typing import Any, Protocol, runtime_checkable
 
+from sagaz.core.storage._error_metrics import InstrumentedStorage
 from sagaz.core.types import SagaStatus, SagaStepStatus
 
 
@@ -35,7 +36,7 @@ class Transferable(Protocol):
         ...
 
 
-class SagaStorage(ABC):
+class SagaStorage(InstrumentedStorage, ABC, store="saga"):
     """
     Abstract base class for saga state persistence.
 

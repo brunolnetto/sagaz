@@ -14,6 +14,7 @@ from typing import Any
 
 from sagaz.core.exceptions import MissingDependencyError
 from sagaz.core.storage import _checks as checks
+from sagaz.core.storage._pool_metrics import track_pool, untrack_pool
 from sagaz.core.storage._tenancy import write_tenant
 from sagaz.core.storage._tenant_records import record_tenant_scope
 from sagaz.core.storage.backends.postgresql._saga_maintenance import (
@@ -136,6 +137,7 @@ class PostgreSQLSagaStorage(
                         await close_quietly(pool)
                         raise
                     self._pool = pool
+                    track_pool(pool, "saga")
                 except Exception as e:
                     msg = f"Failed to connect to PostgreSQL: {e}"
                     raise SagaStorageConnectionError(msg) from e
@@ -362,6 +364,7 @@ class PostgreSQLSagaStorage(
     async def __aexit__(self, exc_type: object, exc_val: object, exc_tb: object) -> None:
         """Async context manager exit"""
         if self._pool:
+            untrack_pool(self._pool)
             await self._pool.close()
 
     async def import_record(self, record: dict[str, Any]) -> None:

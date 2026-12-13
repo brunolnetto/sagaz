@@ -10,13 +10,14 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any
 
+from sagaz.core.storage._error_metrics import InstrumentedStorage
 from sagaz.core.storage.interfaces._outbox_defaults import _OutboxStorageDefaults
 
 if TYPE_CHECKING:
     from sagaz.core.outbox.types import OutboxEvent, OutboxStatus
 
 
-class OutboxStorage(_OutboxStorageDefaults, ABC):
+class OutboxStorage(_OutboxStorageDefaults, InstrumentedStorage, ABC, store="outbox"):
     """
     Abstract storage interface for outbox events.
 

@@ -51,7 +51,6 @@ NOT_EMITTED_YET = {
     "sagaz_dlq_oldest_message_age_seconds": "DLQStaleMessages (#736)",
     "sagaz_outbox_lag_seconds": "OutboxHighLag (#736)",
     "sagaz_cdc_connector_status": "CDCConnectorDown (#736)",
-    "sagaz_db_pool_available": "DatabasePoolExhausted (#735)",
     "sagaz_broker_connection_errors_total": "BrokerConnectionIssues (#736)",
 }
 SIGNALS_DOC = ROOT / "docs" / "monitoring" / "observability-signals.md"
@@ -65,6 +64,8 @@ METRIC_MODULES = [
     "sagaz.choreography._dispatch",
     "sagaz.core.regions.coordinator",
     "sagaz.core.storage.event_store.recorder",
+    "sagaz.core.storage._error_metrics",
+    "sagaz.core.storage._pool_metrics",
 ]
 
 _KEYWORDS = {

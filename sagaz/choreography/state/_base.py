@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from sagaz.choreography.events import Event
+from sagaz.core.storage._error_metrics import InstrumentedStorage
 
 COMPLETED, COMPENSATED = "completed", "compensated"
 
@@ -45,7 +46,7 @@ class Deadline:
     claimed_until: datetime | None = None
 
 
-class ParticipantState(ABC):
+class ParticipantState(InstrumentedStorage, ABC, store="saga"):
     """Per-participant, per-transaction memory of a choreography participant."""
 
     @abstractmethod

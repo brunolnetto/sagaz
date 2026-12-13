@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from sagaz.core.exceptions import MissingDependencyError
+from sagaz.core.storage._pool_metrics import track_pool, untrack_pool
 from sagaz.core.storage._tenancy import scoped_tenant, write_tenant
 from sagaz.core.storage.backends.postgresql._outbox_schema import OUTBOX_SCHEMA
 from sagaz.core.storage.backends.postgresql._schema_version import apply_schema
@@ -117,6 +118,7 @@ class PostgreSQLSagaLogStore(
                 )
                 await self._ensure_schema(pool)
                 self._pool = pool
+                track_pool(pool, "saga_log")
         return self._pool
 
     @staticmethod
@@ -351,5 +353,6 @@ class PostgreSQLSagaLogStore(
 
     async def close(self) -> None:
         if self._pool is not None:
+            untrack_pool(self._pool)
             await self._pool.close()
             self._pool = None
