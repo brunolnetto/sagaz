@@ -1,0 +1,98 @@
+# Time axes in choreography
+
+A choreographed transaction runs across services with different clocks. Sagaz keeps two
+times for each event and states which one each decision uses (#628). This page is the
+contract. The issues that implement it are #747 (recording time), #748 (causal order),
+#749 (allowed lateness) and #750 (arrival delay). Until each one ships, its part of this
+page describes intended behaviour.
+
+## The two axes
+
+| Axis | Question | Where it lives |
+|---|---|---|
+| **Event time** | When did the action conclude, at the participant that published it? | `Event.created_at`; `LogEvent.occurred_at` on the saga log |
+| **Recording time** | When did this store, or this participant, record it? | `recorded_at` on the saga log entry; `consumed_at` / `handled_at` on a participant's delivery record |
+
+- **Event time** is set once, by the publisher, after its handler concluded: `emit()`
+  publishes the result of a finished action. It travels with the event and never changes.
+  It comes from the publisher's clock.
+- **Recording time** is set by whoever records the event, on its own clock: the saga log
+  when it appends the entry, and each participant when it records the delivery. One event
+  has one event time and one recording time per place that recorded it. Both records are
+  append-only, so "what had this store recorded at 14:00?" has an answer.
+- **Arrival delay** is `recorded_at − created_at` for one hop. Because the two times come
+  from different clocks, the value includes clock skew and can be negative. It is a
+  measure of lateness, not of order.
+
+`Event` gains an optional `recorded_at`. It is `None` on an event being published, and set
+on an event read back from a store. An envelope without it, written before this field
+existed, reads as `None`.
+
+## Order is causal
+
+Timestamps from different services cannot order events across services. Order comes from
+causality: an event's `causation_id` names the event whose handling produced it
+(Lamport's happened-before). Within one store, the log's `sequence` orders what that store
+recorded.
+
+| Decision | Axis |
+|---|---|
+| The tracker's status | Neither clock: the status is derived from the set of facts seen (a failure, the compensations, the completion), so the arrival order does not change it |
+| The order of a transaction's events, as reported | Causal: an event comes after its cause; events with no causal relation keep the recording order (`sequence`) |
+| When a transaction started and ended (`started_at`, `ended_at`) | Event time of the events that started and ended it, in causal terms, never of the event that happened to arrive last |
+| A deadline (#449) | Processing time by default, as today; event time when configured (see below) |
+| A join's window (#629) | Event time, with allowed lateness |
+| Whether a late event is acted on | The transaction's state, then event time (see below) |
+
+**A missing predecessor.** An event can arrive before its cause, for example from another
+partition. It is folded into the status at once, since the status does not depend on
+order. In the reported order, it is placed after the events already recorded and marked as
+waiting for its cause; when the cause arrives, it moves after it. Nothing waits for a
+cause that never comes.
+
+## Deadlines and allowed lateness
+
+A deadline keeps today's meaning unless configured otherwise: the engine of the
+participant that called `begin(deadline=...)` measures it on its own clock, from the
+moment it recorded the transaction (processing time). Nothing delivered before #628
+changes meaning.
+
+A deadline measured in **event time** starts from the first event's `created_at`. An
+event counts as on time when its own event time is before the deadline, even if it arrives
+later, up to an **allowed lateness**: how long after the deadline the engine still waits
+for events that concluded in time. The engine compensates when the deadline plus the
+allowed lateness has passed on its clock and no completion with an event time before the
+deadline has arrived. This is the watermark of the Dataflow model: lateness bounds how long
+to wait for the past.
+
+## Late events
+
+What happens to an event depends first on the transaction's state, then on its event time:
+
+| The transaction is | The event | What happens |
+|---|---|---|
+| Completed or rolled back | any | Not acted on. Recorded with both times and counted (`outcome="after_compensation"` today, #446). This stays the default |
+| Executing, event-time deadline | Event time before the deadline, arrives within the allowed lateness | Accepted, handled normally |
+| Executing, event-time deadline | Event time after the deadline, or arrives after the allowed lateness | The transaction is compensated: the event is treated as the deadline expiring |
+| Executing, processing-time deadline (the default) | any | Handled normally until the deadline fires, as today |
+
+A late event is never silently dropped: when it is not acted on, it is still recorded,
+with its event time and its recording time.
+
+## Compatibility
+
+- Stores written before #747 have no `recorded_at`. Reading them gives `None`, and
+  migrations add the column without rewriting old rows.
+- Envelopes without `recorded_at` stay valid. Publishers do not set it.
+- Deadlines default to processing time. Event-time deadlines and allowed lateness are
+  opt-in.
+- The tracker's status does not change: it was already independent of arrival order. Only
+  the reported event order and `ended_at` move to causal terms (#748).
+
+## References
+
+- Akidau et al., *The Dataflow Model* (VLDB 2015): event time, processing time,
+  watermarks and allowed lateness.
+- Lamport, *Time, Clocks, and the Ordering of Events in a Distributed System* (1978).
+- Data Vault: the load date (recording time) kept apart from the business effective date
+  (event time).

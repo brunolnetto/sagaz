@@ -296,6 +296,10 @@ sagaz choreography status <correlation-id> --stall-after 300
 An executing transaction with no event for `stall_after` seconds is reported as
 `stalled`. The status is computed when it is read and never stored.
 
+Which clock each of these decisions uses (the publisher's event time, or the time a
+store recorded the event) is defined in [time axes](../reference/time-axes.md), with
+allowed lateness and the late-event policy (#628).
+
 ## On the unified saga log
 
 `ChoreographyEngine(bus, saga_log="postgresql://...")` keeps participant state on the
