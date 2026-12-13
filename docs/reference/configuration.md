@@ -37,6 +37,9 @@ Complete reference of all configuration options for Sagaz.
 The worker and `OutboxConfig.from_env()` read the same variables (#773). `BATCH_SIZE`,
 `POLL_INTERVAL` and `MAX_RETRIES`, the names the worker read before 2.6.1, still work
 with a deprecation warning until 3.0.
+Booleans read true/false, 1/0, yes/no or on/off, as `SagaConfig.from_env()` does. A value
+that cannot be read raises `ValueError` naming the variable, before the worker starts
+(#806).
 
 ### Logging
 

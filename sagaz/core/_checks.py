@@ -12,6 +12,9 @@ from typing import TypeVar, cast
 
 T = TypeVar("T")
 
+_TRUE = ("true", "1", "yes", "on")
+_FALSE = ("false", "0", "no", "off")
+
 
 def number(
     name: str,
@@ -117,3 +120,30 @@ def instance(
         msg = f"{name} must be a {names}, not {type(value).__name__} {value!r}"
         raise error(msg)
     return value
+
+
+def flag(name: str, value: object) -> bool:
+    """*value* as a boolean: a ``bool``, or one of true/false, 1/0, yes/no, on/off."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        text = value.strip().lower()
+        if text in _TRUE or text in _FALSE:
+            return text in _TRUE
+    msg = f"{name} must be true or false, not {value!r}"
+    raise ValueError(msg)
+
+
+def convert(name: str, value: object, kind: type) -> object:
+    """*value* as *kind*: a value of that type, or text that reads as one."""
+    if value is None or kind is str:
+        return value
+    if isinstance(value, str):
+        try:
+            return kind(value.strip())
+        except ValueError:
+            pass
+    elif isinstance(value, int if kind is int else (int, float)) and not isinstance(value, bool):
+        return value
+    msg = f"{name} must be {'an integer' if kind is int else 'a number'}, not {value!r}"
+    raise ValueError(msg)
