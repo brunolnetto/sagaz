@@ -276,3 +276,10 @@ class TestFactory:
     async def test_context_manager(self):
         async with InMemorySagaLogStore() as store:
             assert await store.participants() == []
+
+
+@pytest.mark.parametrize("url", ["redis://localhost:6379", "s3://bucket/log"])
+def test_only_memory_sqlite_and_postgresql_hold_a_saga_log(url):
+    """Redis keeps classic saga storage only: it is refused, not silently weaker (#641)."""
+    with pytest.raises(ValueError, match="Unsupported saga log URL"):
+        create_saga_log_store(url)

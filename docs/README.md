@@ -85,7 +85,8 @@ raises `SagaFailedError`. [The tour explains it line by line](tour/first-saga.md
 
 Both offer the same capabilities: retries and timeouts, running once, deadlines, points
 of no return, listeners, tenants, diagrams. The [feature matrix](reference/feature-matrix.md)
-lists them side by side.
+lists them side by side, and [execution guarantees](reference/execution-guarantees.md)
+says what each configuration guarantees: atomicity, delivery, recovery, tenancy.
 
 ## Where to go
 
