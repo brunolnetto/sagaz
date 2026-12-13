@@ -19,11 +19,16 @@ Quick Start:
     >>> from sagaz.observability.monitoring.prometheus import PrometheusMetrics, start_metrics_server
     >>> start_metrics_server(port=8000)
     >>> metrics = PrometheusMetrics()
+
+    # Stalled-saga gauges, polled from saga storage (inside a running event loop)
+    >>> from sagaz.observability.monitoring import SagaStallMonitor
+    >>> SagaStallMonitor(storage).start()
 """
 
 from .logging import SagaJsonFormatter, SagaLogger, saga_logger, setup_saga_logging
 from .metrics import SagaMetrics
 from .prometheus import PrometheusMetrics, is_prometheus_available, start_metrics_server
+from .saga_stall import SagaStallMonitor
 from .tracing import (
     TRACING_AVAILABLE,
     SagaTracer,
@@ -42,6 +47,8 @@ __all__ = [
     "SagaLogger",
     # Metrics
     "SagaMetrics",
+    # Stalled sagas, polled from storage
+    "SagaStallMonitor",
     # Tracing
     "SagaTracer",
     "is_prometheus_available",
