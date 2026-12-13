@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`sagaz migrate unify` keeps each consumer inbox row in its tenant (#796).** The migration claimed every `consumer_inbox` row for the default tenant: after it, another tenant's consumers processed their events again, and the default tenant skipped events it never saw. Inbox rows from before tenancy still go to the default tenant.
 - **The outbox worker reads the documented environment variables (#773). Behaviour change.** The standalone worker (and so the Helm chart) read `BATCH_SIZE`, `POLL_INTERVAL` and `MAX_RETRIES`, with 5 retries by default, while `OutboxConfig.from_env()` and the docs used `OUTBOX_*`, with 10, and ignored the CDC sweep. `OutboxConfig.from_env()` is now the one loader, and the worker uses it:
   - every field has one name: `OUTBOX_BATCH_SIZE`, `OUTBOX_POLL_INTERVAL`, `OUTBOX_CLAIM_TIMEOUT`, `OUTBOX_MAX_RETRIES`, `OUTBOX_OPTIMISTIC`, `OUTBOX_OPTIMISTIC_TIMEOUT_MS`, `OUTBOX_ARCHIVE_DAYS`, `SAGAZ_CDC_SWEEP_INTERVAL` and `SAGAZ_CDC_SWEEP_MIN_AGE`;
   - the old names still work, with a `DeprecationWarning`, until 3.0;
