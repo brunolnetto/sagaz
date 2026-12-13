@@ -16,6 +16,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A saga definition is checked where it is written (#729). Behaviour change.** These were accepted, and failed later or did something else in silence. They now raise `SagaDefinitionError` when the saga is created or the step added:
+  - an empty step name, or a function that is not callable;
+  - a single string as `depends_on`, which used to be iterated as its characters;
+  - a `depends_on` naming no step (it used to fail only at `run()`);
+  - a `@forward_recovery` for a step that does not exist, whose handler was never used;
+  - a negative or zero `timeout_seconds`, or a negative or boolean `max_retries`;
+  - an invalid `deadline` or `retry_backoff_base` class attribute.
+
+  `run()` raises `ValueError` for an empty or non-string `saga_id`: an empty one used to be replaced by a new id, so a caller who expected an idempotent run did not get one. A step that returns something other than a dict or `None`, which used to be dropped, now fails with a `SagaDefinitionError`, and so does a step that replaces the run's `saga_id` or `tenant_id`. The step ran, so it is compensated with the others. Returning the context unchanged still works.
 - **Execution guarantees reference (#641).** `docs/reference/execution-guarantees.md` says what each supported configuration guarantees: the authoritative record and its projections, what commits atomically (including that a PostgreSQL outbox row joins your transaction only with `insert(connection=...)`), delivery and deduplication, crash recovery, tenant isolation per backend, ordering, and where an option weakens a guarantee. Every ✅ and ⚠️ cell cites a test, and `scripts/check_feature_matrix.py` now also fails when a ✅ or ⚠️ cell of either matrix cites none. The optimistic-sending examples pass the transaction's connection, and the remaining "exactly-once" claims in the architecture docs and the roadmap are corrected.
 - **`sagaz migrate unify` keeps each consumer inbox row in its tenant (#796).** The migration claimed every `consumer_inbox` row for the default tenant: after it, another tenant's consumers processed their events again, and the default tenant skipped events it never saw. Inbox rows from before tenancy still go to the default tenant.
 - **`sagaz analytics metrics` reads an Iceberg table that has equality deletes (#614).** When Fluss redoes a tiering round, after a tablet server restarts for instance, it deletes rows by key and writes them again. PyIceberg cannot read a table with such deletes, so the flow report failed, and the lakehouse release gate saw an empty table and failed intermittently. `IcebergLogSource` now reads such a table's data files directly and keeps one row per primary key. This is exact for the saga log, whose rows never change for a given key.

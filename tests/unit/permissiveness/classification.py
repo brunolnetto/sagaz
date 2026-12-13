@@ -44,33 +44,6 @@ def _invalid(issue: int, reason: str = _NUMBER) -> Verdict:
 
 #: Every case of ``cases.py`` that sagaz accepts today.
 CASES: dict[str, Verdict] = {
-    # Saga definitions, decorators, steps and run() inputs (#729)
-    '@action("") with an empty step name': _invalid(DEFINITIONS, "a step with no name"),
-    "@action(timeout_seconds=-1, max_retries=-2)": _invalid(DEFINITIONS),
-    '@forward_recovery("chrage") for a step that does not exist': _invalid(
-        DEFINITIONS, "the handler is never used"
-    ),
-    "a step returns a list, not a dict": _invalid(
-        DEFINITIONS, "the result is dropped: later steps do not get it"
-    ),
-    'a step returns {"saga_id": ..., "tenant_id": ...}': _invalid(
-        DEFINITIONS, "overwrites the run's own saga id and tenant"
-    ),
-    'add_step("a", "not callable")': _invalid(DEFINITIONS, "fails only when the step runs"),
-    'add_step(depends_on="reserve")': _invalid(
-        DEFINITIONS, "a string iterated as a list: dependencies match by substring"
-    ),
-    'class attribute deadline = "soon"': _invalid(DEFINITIONS, "fails only at run()"),
-    'class attribute retry_backoff_base = "fast"': _invalid(
-        DEFINITIONS, "fails only inside the first retry"
-    ),
-    'depends_on=["reserv"] is accepted when the saga is created': _invalid(
-        DEFINITIONS, "an unknown step fails only at run()"
-    ),
-    'run({}, saga_id="")': _invalid(
-        DEFINITIONS, "a new id is generated: the caller thinks the run is idempotent"
-    ),
-    "run({}, saga_id=12345)": _invalid(DEFINITIONS, "storage keys of mixed types"),
     # Configuration, environment, YAML, storages and other constructors (#730)
     "ChaosMonkey(failure_rate=5)": _invalid(CONFIGURATION, "a probability outside 0-1"),
     "ChaosMonkey(timeout_probability=-1)": _invalid(CONFIGURATION, "a probability outside 0-1"),
