@@ -121,15 +121,25 @@ to wait for the past.
 
 ### Configuring it
 
-The axis is declared by the participant that owns the deadline, for every transaction
-it begins:
+The axis is chosen for each transaction the participant that owns the deadline begins.
+It declares one for all of them, an engine for all its participants, or `begin()` for
+one (#818):
 
 ```python
 class Orders(ChoreographedSaga):
     deadline_policy = DeadlinePolicy(axis="event", allowed_lateness=10)
 
 await orders.begin("order.created", data, deadline=30)
+await orders.begin("order.created", data, deadline=30, deadline_policy=DeadlinePolicy())
+engine = ChoreographyEngine(bus, deadline_policy=DeadlinePolicy.event_time(10))
 ```
+
+- Precedence: `begin(deadline_policy=...)`, then the participant's declared
+  `deadline_policy` (a declared `DeadlinePolicy()` counts), then the engine's
+  `deadline_policy`, then processing time. `begin(deadline_policy=...)` needs
+  `deadline=`; a value that is not a `DeadlinePolicy` raises `TypeError`.
+- The policy is decided at `begin()` and kept with the deadline: `event_due_at` is set
+  only for event time, so nothing else is stored, and a restart measures it as begun.
 
 - `DeadlinePolicy()` (`axis="processing"`) is the default. `allowed_lateness` (seconds or
   a `timedelta`, at least 0) needs `axis="event"`. Anything else raises
@@ -212,7 +222,10 @@ context (#563). On the wire it is an optional envelope field, a map of strings:
 - Only the owner (`owner`, or a name it had: `formerly=`) claims the deadline in its state,
   which stays the source of truth for claiming, and compensates. It judges with the
   deadline the event carries, without a lookup on time; an event without one (from a
-  publisher before #817, or relayed by one) is judged from its state, as before.
+  publisher before #817, or relayed by one) is judged from its state, as before, if the
+  owner may own an event-time deadline: its declared or engine policy is event time, or
+  it began one with `begin(deadline_policy=...)` in this process (#818). Others, and
+  participants using processing time only, do no lookup.
 - `ChoreographyEngine(shared_deadlines=False)` ignores the deadline on events: only the
   owner judges, from its state, as before #817.
 
@@ -351,7 +364,7 @@ The late-event rules above apply to contributions, and so does the clock-skew ri
   copy appends them.
 - Envelopes without `recorded_at` stay valid. Publishers do not set it.
 - Deadlines default to processing time. Event-time deadlines and allowed lateness are
-  opt-in, per participant (`deadline_policy`).
+  opt-in: per participant (`deadline_policy`), per engine or per transaction (#818).
 - The envelope's `deadline` (#817) is left out when there is none, so events without an
   event-time deadline have the envelope they had. An envelope without it reads as an
   event without a deadline; keys added to it later are ignored. A participant on a

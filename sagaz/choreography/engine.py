@@ -20,6 +20,7 @@ from sagaz.choreography._deadlines import DeadlineWatcher
 from sagaz.choreography._dispatch import Dispatcher, RetryDefaults
 from sagaz.choreography._holds import DEFAULT_HOLD, Holds
 from sagaz.choreography._identity import Identity, claim
+from sagaz.choreography._lateness import DeadlinePolicy
 from sagaz.choreography._observe import DEFAULT_LISTENER_TIMEOUT, Listeners
 from sagaz.choreography._pivot import fragile
 from sagaz.choreography._tenancy import Tenancy
@@ -63,6 +64,10 @@ class ChoreographyEngine:
         ``late_completion_hold`` seconds (default 300; ``None``: until it arrives), then
         forgets them, as the owner judged the completion on time. ``shared_deadlines=False``
         ignores the deadline events carry: only the owner judges, as before #817.
+    deadline_policy:
+        The ``DeadlinePolicy`` of its participants that declare none (#818). A
+        ``begin(deadline_policy=...)`` takes precedence, then the participant's own
+        ``deadline_policy``, then this; default ``None``: processing time.
     state:
         Where registered participants keep their completed actions, tombstones
         and handled deliveries: a ``ParticipantState`` or a URL
@@ -153,6 +158,7 @@ class ChoreographyEngine:
         completion_events: Iterable[str] = (),
         act_after_completion: bool = False,
         shared_deadlines: bool = True,
+        deadline_policy: DeadlinePolicy | None = None,
         late_completion_hold: float | None = DEFAULT_HOLD,
         state: ParticipantState | str | None = None,
         deadline_poll_interval: float = 1.0,
@@ -176,6 +182,8 @@ class ChoreographyEngine:
         }.items():
             _checks.number(setting, seconds)
         _checks.number("listener_timeout", listener_timeout, optional=True)
+        _checks.instance("deadline_policy", deadline_policy, DeadlinePolicy, optional=True)
+        self._deadline_policy = deadline_policy
         self._completion_events = frozenset(_checks.texts("completion_events", completion_events))
         defaults = RetryDefaults(
             default_max_retries, default_timeout, retry_backoff_base, delivery_lease
@@ -276,6 +284,7 @@ class ChoreographyEngine:
         saga._watch_deadlines = self._watch_deadlines
         saga._listeners = self._listeners
         saga._tenancy = self._tenancy
+        saga._deadline_scope.engine = self._deadline_policy
         if self._state is not None:
             saga._state = self._state
 

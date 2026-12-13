@@ -11,7 +11,9 @@ from uuid import uuid4
 from sagaz.choreography._lateness import (
     EVENT_TIME,
     DeadlinePolicy,
+    PolicyScope,
     SharedDeadline,
+    default_policy,
     supports_event_time,
 )
 from sagaz.choreography.events import Event
@@ -65,8 +67,11 @@ class Owner(Protocol):
     """What setting a deadline reads of a ``ChoreographedSaga`` (no import: no cycle)."""
 
     name: str
+    formerly: tuple[str, ...]
+    deadline_policy: DeadlinePolicy
     _state: ParticipantState
     _watch_deadlines: Callable[[], None] | None
+    _deadline_scope: PolicyScope
 
 
 async def set_deadline(
@@ -89,7 +94,24 @@ async def set_deadline(
         saga._watch_deadlines()
     if event_due_at is None:
         return event
+    saga._deadline_scope.event_time_begun = True  # judge envelopes without it (#818)
     return replace(event, deadline=SharedDeadline(saga.name, event_due_at, due_at))
+
+
+def policy_of(
+    saga: Owner, deadline: timedelta | float | None, given: DeadlinePolicy | None
+) -> DeadlinePolicy:
+    """The policy *saga*'s ``begin(deadline=, deadline_policy=)`` measures *deadline* on.
+
+    *given*, the transaction's own (#818), else :func:`default_policy`: the participant's
+    declared one, its engine's, processing time. Checked against *saga*'s state.
+    """
+    if given is not None:
+        _checks.instance("deadline_policy", given, DeadlinePolicy)
+        if deadline is None:
+            msg = "begin(deadline_policy=...) measures a deadline: give deadline= too"
+            raise SagaDefinitionError(msg)
+    return check_policy(saga._state, default_policy(saga) if given is None else given)
 
 
 def check_policy(state: ParticipantState, policy: object) -> DeadlinePolicy:
