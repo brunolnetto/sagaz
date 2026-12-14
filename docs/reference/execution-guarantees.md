@@ -50,7 +50,9 @@ tenant scoping, per-transaction sequences, the outbox relay). They do not share 
 coordination model: a coordinator invokes orchestrated steps, while choreographed
 participants react to published events. Orchestrated lifecycle events are execution
 history, not business messages; only the events a `Publication` selects go to a broker
-([#687]).
+([#687]). The statuses each style records after a pivot, which of them are ended, and the
+events that record them are defined in the [saga lifecycle](saga-lifecycle.md) reference
+([#673]).
 
 ## What commits atomically
 
@@ -175,13 +177,14 @@ or weakens it in a documented way:
 
 Change this page in the pull request that changes a guarantee, and cite the test that
 proves the new behavior. Issues expected to change it: [#544], [#569], [#628], [#632],
-[#637], [#687].
+[#637], [#673], [#687].
 
 [#544]: https://github.com/brunolnetto/sagaz/issues/544
 [#569]: https://github.com/brunolnetto/sagaz/issues/569
 [#628]: https://github.com/brunolnetto/sagaz/issues/628
 [#632]: https://github.com/brunolnetto/sagaz/issues/632
 [#637]: https://github.com/brunolnetto/sagaz/issues/637
+[#673]: https://github.com/brunolnetto/sagaz/issues/673
 [#687]: https://github.com/brunolnetto/sagaz/issues/687
 [#749]: https://github.com/brunolnetto/sagaz/issues/749
 [#816]: https://github.com/brunolnetto/sagaz/issues/816
