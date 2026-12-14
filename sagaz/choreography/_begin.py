@@ -8,6 +8,7 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Protocol, cast
 from uuid import uuid4
 
+import sagaz.core._checks as _checks
 from sagaz.choreography._lateness import (
     EVENT_TIME,
     DeadlinePolicy,
@@ -17,7 +18,6 @@ from sagaz.choreography._lateness import (
     supports_event_time,
 )
 from sagaz.choreography.events import Event
-from sagaz.core import _checks
 from sagaz.core.decorators._deadline import deadline_seconds
 from sagaz.core.exceptions import SagaAlreadyExistsError, SagaDefinitionError
 from sagaz.core.storage._reserved import RESERVED_SAGA_PREFIX

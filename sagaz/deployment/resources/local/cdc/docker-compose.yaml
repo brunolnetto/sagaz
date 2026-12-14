@@ -1,0 +1,116 @@
+# Change data capture of the outbox: Debezium streams the inserts into saga_outbox
+# from PostgreSQL's write-ahead log to Kafka, and the outbox worker in CDC mode
+# publishes them, with no polling. See README.md.
+
+services:
+  postgres:
+    image: postgres:19-alpine
+    container_name: sagaz-cdc-postgres
+    command: ["postgres", "-c", "wal_level=logical"]
+    environment:
+      POSTGRES_DB: sagaz
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5433:5432" # 5433 avoids a local PostgreSQL
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d sagaz"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Single node in KRaft mode, as local/kafka/docker-compose.yaml.
+  kafka:
+    image: confluentinc/cp-kafka:8.4.1
+    hostname: kafka
+    container_name: sagaz-cdc-kafka
+    ports:
+      - "9092:9092"
+    environment:
+      CLUSTER_ID: Wmdh8gw-Sx2abnNhZ2FyoQ
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:29093
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,PLAINTEXT_INTERNAL://0.0.0.0:29092,CONTROLLER://0.0.0.0:29093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092,PLAINTEXT_INTERNAL://kafka:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT_INTERNAL
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    healthcheck:
+      test: ["CMD-SHELL", "kafka-broker-api-versions --bootstrap-server localhost:9092 > /dev/null"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+
+  # Kafka Connect with the Debezium PostgreSQL connector.
+  connect:
+    image: quay.io/debezium/connect:3.7.1.Final
+    container_name: sagaz-cdc-connect
+    ports:
+      - "8083:8083"
+    environment:
+      BOOTSTRAP_SERVERS: kafka:29092
+      GROUP_ID: sagaz-connect
+      CONFIG_STORAGE_TOPIC: sagaz_connect_configs
+      OFFSET_STORAGE_TOPIC: sagaz_connect_offsets
+      STATUS_STORAGE_TOPIC: sagaz_connect_statuses
+    depends_on:
+      kafka:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+  # One shot: creates saga_outbox and the change topic, registers the shipped
+  # connector (local/postgres/debezium/) and waits until it streams.
+  register-connector:
+    image: sagaz-cdc:local
+    build:
+      context: .
+      args:
+        SAGAZ_EXTRAS: postgres,kafka,cdc
+        SAGAZ_SOURCE: ${SAGAZ_SOURCE:-}
+    command: ["python", "/app/register_connector.py"]
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/sagaz
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      CONNECT_URL: http://connect:8083
+      CONNECTOR_CONFIG: /app/saga-outbox-connector.json
+    volumes:
+      - ./register_connector.py:/app/register_connector.py:ro
+      - ../postgres/debezium/saga-outbox-connector.json:/app/saga-outbox-connector.json:ro
+    restart: "no"
+    depends_on:
+      connect:
+        condition: service_started
+
+  # python -m sagaz.core.outbox.worker in CDC mode: reads the change topic
+  # sagaz.public.saga_outbox, publishes each event to Kafka under its event type
+  # and marks it sent.
+  outbox-worker:
+    image: sagaz-cdc:local
+    build:
+      context: .
+      args:
+        SAGAZ_EXTRAS: postgres,kafka,cdc
+        SAGAZ_SOURCE: ${SAGAZ_SOURCE:-}
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/sagaz
+      BROKER_TYPE: kafka
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      SAGAZ_OUTBOX_MODE: cdc
+      SAGAZ_CDC_SOURCE: debezium
+      SAGAZ_CDC_TOPIC_PREFIX: sagaz
+      SAGAZ_CDC_CONNECT_URL: http://connect:8083
+    restart: unless-stopped
+    depends_on:
+      register-connector:
+        condition: service_completed_successfully
+
+volumes:
+  postgres_data:

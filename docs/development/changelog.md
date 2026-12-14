@@ -11,8 +11,122 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The forward recovery model: `SagaResumed` and `SagaResolved` (#715).** A saga stopped in `forward_recovery` leaves it with `SagaResumed` (to `executing`, the same run and saga id: `failed_step`, `resumed_by`, `skipped_steps`, `context_update`, `note`) or `SagaResolved` (terminal, to `completed` or `partially_committed`: `resolution`, `resolved_by`, `note`, `replayed_as`), both in `sagaz.core.events` with `RESOLUTIONS`; `SagaResolved` joins `TERMINAL_EVENTS`. Nothing writes them yet: `resume_forward` and the operator API come with #716 and #717. The readers understand them now: the unified log's adapter moves the transaction row, keeps the stored context merged with `context_update`, and refuses either event unless the row is in `forward_recovery` (`NotAwaitingRecoveryError`, a `ConcurrencyError`: of two concurrent operators one wins); `SagaSummaryProjection` gains `resumes`, `resumed_by`, `skipped_steps`, `resolved_by`, `resolution_note` and `replayed_as`, and a `skipped` step status; `migrate`, `Publication` selectors and `sagaz event-log` read both. `docs/reference/saga-lifecycle.md` defines the model: what a resume runs, skip and alternative as for a handler's `SKIP` and `RETRY_WITH_ALTERNATE`, the same decisions for a choreography (#665), concurrency, idempotency with the #569 step keys, and why a `partially_committed` saga is not resumed (a replay does its remaining work). The Flink SQL and Iceberg summaries do not map the two events yet: a follow-up.
 
+## [2.6.2] - 2026-12-14
+
+Deployment templates and fixes. `sagaz init` copies templates that exist in every mode,
+and five more topologies get a local template: the outbox worker, CDC through Debezium,
+choreography participants with a tracker, multi-region workers and the full observability
+stack. CI brings every local template up and runs a completed and a compensated saga
+through it, and a new reference lists the services each topology needs. A choreography
+handler that completes after its transaction was compensated is undone, `PrometheusMetrics()`
+exports through the default registry, and `sagaz.core` no longer imports the packages above
+it or runs through import cycles.
+
+**Behaviour changes to check before upgrading**
+
+- **A late choreography action is undone (#676).** An action recorded after its
+  transaction was compensated runs the participant's compensation at once, and a second
+  `choreography.compensated` report with `late: true` follows. The SQLite and PostgreSQL
+  participant states create a `choreography_settled` table. A custom participant state
+  whose `record_action` or `publish` returns `None` keeps the old behaviour.
+- **`PrometheusMetrics()` registers in the global registry (#876).** A second default
+  instance with the same prefix in one process now raises `Duplicated timeseries`, as
+  documented; give each its own `CollectorRegistry` or prefix.
+- **`sagaz init` writes a different layout (#861).** The Kubernetes mode copies
+  `k8s/base/`, `k8s/database/`, `k8s/jobs/` and `k8s/monitoring/` with their layout, for
+  `kubectl apply -k`, and a missing template stops the command. The local mode asks about
+  high availability. The local presets keep PostgreSQL data at `/var/lib/postgresql`, as
+  PostgreSQL 18+ expects (#877): an existing volume mounted at the old path is not reused.
+- **Moved modules report their new home (#776).** `Event`, `AbstractEventBus` and the
+  modules moved into `sagaz.core` keep every import path, but `__module__` changes, and a
+  monkeypatch on the old module no longer reaches them.
+
+### Added
+
+- **Local templates for the outbox, CDC, choreography, multi-region and observability
+  topologies (#864),** under `sagaz/deployment/resources/local/`, each with the services
+  it needs and a README listing them, the optional ones, how to run it and what its
+  check asserts. `outbox/` runs PostgreSQL, Redis and the outbox worker. `cdc/` runs
+  PostgreSQL with `wal_level=logical`, Kafka in KRaft mode, Kafka Connect with Debezium
+  (registering the shipped connector), and the worker in CDC mode. `choreography/` runs
+  two participants and a tracker on Redis Streams. `multi_region/` runs a worker for
+  each of two regions on a shared Redis Streams bus. `observability/` runs Prometheus with
+  the shipped alert rules, Alertmanager, Loki, promtail, Jaeger, and Grafana with the
+  shipped dashboards. The images that run sagaz are built from a small `Dockerfile` that
+  installs it from PyPI, or from `SAGAZ_SOURCE`.
+- **CI brings each template up and runs a saga through it (#866).**
+  `.github/workflows/deployment-templates.yml` starts every template with
+  `docker compose up -d --wait` and runs `scripts/template_e2e/<template>.py`: one saga
+  completes and one compensates, and the check asserts what the stack did with them. It
+  runs when the templates or `sagaz/cli/_deploy_*` change, weekly, and on demand.
+- **A deployment topology reference (#863).** `docs/reference/deployment-topologies.md`
+  lists each topology (orchestrated, choreographed, observability, analytics, the
+  monitors) with its necessary and sufficient services, the optional ones and what they
+  add, the configuration that selects it, and the template, demonstration and tests that
+  cover it; a section maps `k8s/` and the Helm chart to the same topologies. A test checks
+  that every path the page names exists and that every template under `local/` is on it.
+
 ### Fixed
 
+- **`PrometheusMetrics()` registers its metrics in the global registry (#876).** It
+  documented `prometheus_client.REGISTRY` as the default but passed `registry=None`, which
+  registers nowhere, so `start_metrics_server` served none of the saga metrics. A second
+  default instance with the same prefix now raises `Duplicated timeseries`, as documented:
+  give each its own `CollectorRegistry` or prefix.
+- **`sagaz init --local` and `sagaz setup` copy deployment templates that exist (#861).**
+  Local HA copied from a `local/postgres-ha/` directory that was never shipped and
+  failed; it now uses `local/postgres/`, and the local mode offers high availability.
+  The Kubernetes mode copied manifests that did not exist; it now copies `k8s/base/`,
+  `k8s/database/{simple,ha}/`, `k8s/jobs/migration-job.yaml` and `k8s/monitoring/`,
+  keeping their layout, so `kubectl apply -k` works on the copy. A missing template now
+  stops the command instead of reporting success.
+- **The local Kafka compose runs in KRaft mode.** `cp-kafka:8.4.1` has no ZooKeeper
+  support; the ZooKeeper service is gone and the node is broker and controller.
+- **The local RabbitMQ compose had a broken Grafana service**: a missing line folded the
+  environment into the image name.
+- **The older local presets start, and CI runs a saga against each (#877).**
+  - The PostgreSQL volumes of `local/postgres`, `local/kafka`, `local/rabbitmq` and
+    `local/redis` move from `/var/lib/postgresql/data` to `/var/lib/postgresql`: since
+    PostgreSQL 18 the image keeps its data in `/var/lib/postgresql/<major>/docker`, so the
+    named volumes held nothing.
+  - The HA preset's Grafana mounted `./monitoring/grafana/{provisioning,dashboards}`,
+    which were not shipped. It now gets a shipped Prometheus datasource and dashboard
+    provider, and mounts the dashboards of `k8s/monitoring/dashboards/`; `sagaz init`
+    copies them next to the compose file. The unused `grafana-piechart-panel` plugin is
+    no longer installed.
+  - The HA preset pulled `edoburu/pgbouncer:1.21.0`, a tag that does not exist; it now
+    runs `v1.26.1-p1`, and the pool health checks pass the password. The replica ran its
+    server as root, which PostgreSQL refuses; it now runs as `postgres`. The write pool
+    starts once the partitioning job has run.
+  - `.github/workflows/deployment-templates.yml` also brings up these four presets.
+    `scripts/template_e2e/presets.py` runs a saga that completes and one that compensates
+    from the runner: against the broker presets, an outbox worker publishes their outcome
+    to the broker and the check reads it back; against the HA preset, the check reads both
+    transactions back from the replica through the read pool.
+  - The broken links of `resources/k8s/README.md` and `resources/local/postgres/README.md`
+    are fixed, and `scripts/check_doc_links.py` also checks the Markdown files under
+    `sagaz/deployment/resources/`.
+- **Development mode uses the broker service of the matching local preset,** so its
+  images are the current ones instead of `redis:7`, `rabbitmq:3` and `cp-kafka:latest`.
+  Observability adds the preset's Prometheus and Grafana to it; without observability, the
+  full local presets leave them out.
+- **The Kubernetes docs no longer apply a `k8s/rabbitmq.yaml` that does not exist.** The
+  message broker is external: `docs/guides/kubernetes.md` and the resources README list
+  the variables the outbox worker reads (`BROKER_TYPE`, `KAFKA_BOOTSTRAP_SERVERS`,
+  `RABBITMQ_URL`, `REDIS_URL`, `BROKER_URL`), and the topology diagram matches.
+- The internal `separate_outbox` argument of the local and Kubernetes init helpers is
+  removed: it did nothing. Choosing a separate outbox database now prints how to point
+  sagaz at one.
+- **A choreography handler still running when its transaction is compensated is undone when
+  it completes (#676).** Its action could not be recorded once the participant had
+  compensated, so nothing undid it. The participant now runs the action's compensation at
+  once, with its retries and listener hooks, and publishes a second
+  `choreography.compensated` report marked `late`, which the tracker adds to the first.
+  `sagaz_choreography_compensations_total` counts it as `undone_late` or `failed_late`. A
+  pivot's action cannot be undone: it is logged and counted as `kept_late`. The participant
+  state decides it in one atomic step with recording, once per action (a new
+  `choreography_settled` table in the SQLite and PostgreSQL states), and
+  `ParticipantState.record_action` and `publish` now return whether the caller must undo.
 - **Import cycles and conflicting mixin attributes** flagged by CodeQL. The saga storage
   exceptions live in `sagaz.core.storage._saga_errors`, re-exported from
   `sagaz.core.storage.base` as before, so the storage error metrics no longer import `base`.
@@ -24,6 +138,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `StepMetadata.region` and `idempotency_key` each document their own field, and
   `TaintPropagator.can_compensate()` drops a branch that contradicted its comment; it
   still refuses only tainted steps (#778, #779).
+- **`sagaz.core` no longer imports the packages above it** (#776). The event envelope and
+  bus contract (`Event`, `AbstractEventBus`), the shared event-time deadline, the
+  choreography transaction statuses, the saga summary projection and the renamed-metrics
+  helper now live in `sagaz.core`; `sagaz.choreography.events`,
+  `sagaz.projections.summary` and the other old modules re-export them, so every import
+  path still works. Only optional integrations (the region bus transports, the default
+  tracer and metrics of the listeners, `to_mermaid()`) import them lazily; a test keeps it
+  that way.
+- **No import cycles through package `__init__` modules** (#777). The cron trigger source
+  imports `fire_event` from the trigger engine, so it no longer depends on the order of
+  the lines in `sagaz.core.triggers`, and modules import their sibling submodules
+  directly, not through their package. A test fails on any module-level import cycle in
+  `sagaz`.
 
 ## [2.6.1] - 2026-12-14
 

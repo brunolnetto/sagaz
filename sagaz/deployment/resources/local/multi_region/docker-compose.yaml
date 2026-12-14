@@ -1,0 +1,49 @@
+# Multi-region sagas: a coordinator (your application, home region us-east-1)
+# sends the steps declared for eu-west-1 and ap-south-1 to those regions' workers
+# over a shared Redis Streams bus. See README.md and docs/guides/multi-region.md.
+
+x-worker: &worker
+  image: sagaz-multi-region:local
+  build:
+    context: .
+    args:
+      SAGAZ_EXTRAS: redis
+      SAGAZ_SOURCE: ${SAGAZ_SOURCE:-}
+  command: ["python", "/app/worker.py"]
+  volumes:
+    - ./checkout.py:/app/checkout.py:ro
+    - ./worker.py:/app/worker.py:ro
+  restart: unless-stopped
+  healthcheck:
+    test: ["CMD", "test", "-f", "/tmp/ready"]
+    interval: 2s
+    timeout: 2s
+    retries: 30
+  depends_on:
+    redis:
+      condition: service_healthy
+
+services:
+  # The bus every region shares (stream sagaz.regions).
+  redis:
+    image: redis:8-alpine
+    container_name: sagaz-multi-region-redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  worker-eu-west-1:
+    <<: *worker
+    environment:
+      REGION: eu-west-1
+      REDIS_URL: redis://redis:6379
+
+  worker-ap-south-1:
+    <<: *worker
+    environment:
+      REGION: ap-south-1
+      REDIS_URL: redis://redis:6379

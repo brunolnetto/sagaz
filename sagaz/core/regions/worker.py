@@ -10,7 +10,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 from uuid import uuid4
 
-from sagaz.choreography.events import AbstractEventBus, Event
+from sagaz.core._bus import AbstractEventBus, Event
 from sagaz.core.events import json_safe
 from sagaz.core.regions._protocol import ACTION, COMPENSATION, HEARTBEAT, REPLY_PREFIX, REQUEST
 from sagaz.core.tenant import tenant_scope

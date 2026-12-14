@@ -11,8 +11,8 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING
 
+from sagaz.core._renamed import renamed
 from sagaz.core.outbox._worker_logging import logger
-from sagaz.observability._renamed import renamed
 
 if TYPE_CHECKING:
     import prometheus_client

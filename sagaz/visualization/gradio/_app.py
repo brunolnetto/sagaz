@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, cast
 
-from sagaz.visualization.gradio import _data as data
+import sagaz.visualization.gradio._data as data
 
 if TYPE_CHECKING:
     from sagaz.core.storage.interfaces import SagaStorage

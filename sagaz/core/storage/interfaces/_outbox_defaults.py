@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
-from sagaz.core import _checks
+import sagaz.core._checks as _checks
 from sagaz.core.storage.core import HealthCheckResult, StorageStatistics
 
 if TYPE_CHECKING:

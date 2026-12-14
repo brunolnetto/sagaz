@@ -6,7 +6,7 @@ from enum import StrEnum
 from typing import Any
 from uuid import UUID, uuid4
 
-from sagaz.core import _checks
+import sagaz.core._checks as _checks
 
 
 class SnapshotStrategy(StrEnum):

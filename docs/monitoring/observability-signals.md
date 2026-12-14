@@ -295,6 +295,20 @@ labels, tells what the process's trackers hold. It has no alert.
   progress plus those that ended within the grace, at most `max_transactions` per
   tracker once they have ended; growth past that means transactions that never end.
 
+## A choreography handler that completes after its compensation (#676)
+
+A participant whose handler completes after the participant compensated the transaction
+undoes the action at once (see [Saga choreography](../patterns/choreography.md#a-handler-still-running-when-its-transaction-is-compensated)).
+No new metric: the existing counter gains three `outcome` values. None has an alert.
+
+- `sagaz_choreography_compensations_total{participant, outcome}` (counter), with
+  `outcome="undone_late"`: actions undone after their handler completed late;
+  `"failed_late"`: the same, whose compensation still raised after its retries (the
+  transaction is reported `failed`); `"kept_late"`: pivot actions that completed after
+  the compensation and stay done (the race of pivots, #571). A rising `undone_late` rate
+  means handlers outlive their transactions' deadlines; any `failed_late` or `kept_late`
+  needs a person, as a `failed` or `partially_committed` transaction does.
+
 ## Related documentation
 
 - [Alerting guide](alerting.md)

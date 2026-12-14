@@ -10,7 +10,7 @@ import time
 import uuid
 from typing import TYPE_CHECKING, Any
 
-from sagaz.core import _checks
+import sagaz.core._checks as _checks
 from sagaz.core.decorators._attempts import _StepAttemptsMixin
 from sagaz.core.decorators._context import public_context, result_problem
 from sagaz.core.decorators._deadline import within

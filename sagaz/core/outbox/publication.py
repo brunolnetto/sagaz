@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
-from sagaz.core import _checks
+import sagaz.core._checks as _checks
 from sagaz.core.events import (
     CompensationStarted,
     SagaCompleted,

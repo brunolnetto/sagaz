@@ -10,9 +10,9 @@ import asyncio
 import logging
 from typing import TYPE_CHECKING
 
+from sagaz.core._renamed import renamed
 from sagaz.core.outbox._metrics import PROMETHEUS_AVAILABLE as PROMETHEUS_AVAILABLE
 from sagaz.core.outbox._metrics import Counter, Histogram
-from sagaz.observability._renamed import renamed
 
 from .types import OutboxEvent, OutboxStatus
 

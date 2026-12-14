@@ -133,6 +133,7 @@ nav:
   - Reference:
     - Feature × Mode Matrix: reference/feature-matrix.md
     - Execution Guarantees: reference/execution-guarantees.md
+    - Deployment Topologies: reference/deployment-topologies.md
     - Time Axes in Choreography: reference/time-axes.md
     - Saga Lifecycle After a Pivot: reference/saga-lifecycle.md
     - Configuration API: reference/configuration.md

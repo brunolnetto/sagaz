@@ -78,16 +78,17 @@ def fragile(saga: Participant, durable: bool) -> str | None:
     )
 
 
-async def announce(saga: Participant, cause: Event | None) -> None:
+async def announce(saga: Participant, cause: Event | None) -> bool:
     """Tell every participant that *saga*'s pivot on *cause* is done, once per handling.
 
     Called when the pivot handler emits its result (the local action is done, and on an
     in-process bus the rest of the transaction runs inside ``emit``) and when it returns.
+    Returns True when it announced it now.
     """
     if cause is None or not cause.saga_id or cause.event_type not in saga._pivots:
-        return
+        return False
     if cause.event_id in saga._pivoting or saga._publish is None:
-        return
+        return False
     saga._pivoting.add(cause.event_id)
     data = {
         "participant": saga.name,
@@ -96,6 +97,7 @@ async def announce(saga: Participant, cause: Event | None) -> None:
     }
     notice = with_trace_context(Event(PIVOTED, data, source=saga.name).caused_by(cause))
     await saga._state.publish(saga.name, notice, saga._publish)
+    return True
 
 
 async def commit(saga: Participant, notice: Event) -> None:

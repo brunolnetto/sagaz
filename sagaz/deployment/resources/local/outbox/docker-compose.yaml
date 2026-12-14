@@ -1,0 +1,56 @@
+# Transactional outbox: sagas write their events to PostgreSQL in the same
+# transaction as their state, and the outbox worker publishes them to the broker.
+# See README.md.
+
+services:
+  postgres:
+    image: postgres:19-alpine
+    container_name: sagaz-outbox-postgres
+    environment:
+      POSTGRES_DB: sagaz
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5433:5432" # 5433 avoids a local PostgreSQL
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d sagaz"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:8-alpine
+    container_name: sagaz-outbox-redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # python -m sagaz.core.outbox.worker: claims pending rows of saga_outbox and
+  # publishes them to the Redis stream sage.outbox (REDIS_STREAM_NAME).
+  outbox-worker:
+    image: sagaz-outbox-worker:local
+    build:
+      context: .
+      args:
+        SAGAZ_EXTRAS: postgres,redis
+        SAGAZ_SOURCE: ${SAGAZ_SOURCE:-}
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/sagaz
+      BROKER_TYPE: redis
+      REDIS_URL: redis://redis:6379
+      OUTBOX_POLL_INTERVAL: "0.5"
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+volumes:
+  postgres_data:

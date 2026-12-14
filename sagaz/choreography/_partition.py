@@ -26,8 +26,8 @@ import zlib
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 
+import sagaz.core._checks as _checks
 from sagaz.choreography.events import AbstractEventBus, Event, HandlerT
-from sagaz.core import _checks
 
 if TYPE_CHECKING:
     from sagaz.choreography.tracker import ChoreographyTracker, TransactionStatus

@@ -118,6 +118,11 @@ class PrometheusMetrics:
 
         self._enabled = True
         self._prefix = prefix
+        if registry is None:
+            # prometheus_client registers nowhere when given registry=None (#876)
+            from prometheus_client import REGISTRY
+
+            registry = REGISTRY
 
         def metric(metric_class: Callable[..., M], suffix: str, *args: Any, **kwargs: Any) -> M:
             name = f"{prefix}_{suffix}"

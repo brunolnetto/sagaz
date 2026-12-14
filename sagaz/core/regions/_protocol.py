@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from sagaz.choreography.events import AbstractEventBus
+from sagaz.core._bus import AbstractEventBus
 
 #: A coordinator asks a region to run a step (or its compensation).
 REQUEST = "sagaz.region.request"
