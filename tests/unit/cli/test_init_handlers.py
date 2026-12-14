@@ -3,7 +3,7 @@ Tests for sagaz/cli/_init_handlers.py
 
 Covers deployment initialisation helpers:
   _init_local, _log_local_init_start, _init_docker_compose,
-  _copy_docker_compose_files, _get_broker_config,
+  _copy_docker_compose_files,
   _create_inmemory_docker_compose, _init_monitoring,
   _log_local_init_complete, _init_selfhost, _create_systemd_service,
   _create_selfhost_monitoring, _init_k8s, _log_k8s_init_start,
@@ -26,40 +26,6 @@ import pytest
 
 def _noop(*args, **kwargs):
     pass
-
-
-# ---------------------------------------------------------------------------
-# _get_broker_config
-# ---------------------------------------------------------------------------
-
-
-class TestGetBrokerConfig:
-    def test_redis(self):
-        from sagaz.cli._init_handlers import _get_broker_config
-
-        image, port, env = _get_broker_config("redis")
-        assert image == "redis:7-alpine"
-        assert port == 6379
-
-    def test_rabbitmq(self):
-        from sagaz.cli._init_handlers import _get_broker_config
-
-        image, port, env = _get_broker_config("rabbitmq")
-        assert "rabbitmq" in image
-        assert port == 5672
-
-    def test_kafka(self):
-        from sagaz.cli._init_handlers import _get_broker_config
-
-        image, port, env = _get_broker_config("kafka")
-        assert "kafka" in image.lower()
-        assert port == 9092
-
-    def test_unknown_broker_falls_back_to_redis(self):
-        from sagaz.cli._init_handlers import _get_broker_config
-
-        image, port, env = _get_broker_config("unknown")
-        assert port == 6379  # falls back to redis defaults
 
 
 # ---------------------------------------------------------------------------
@@ -116,7 +82,7 @@ class TestCopyDockerComposeFiles:
         try:
             with patch("sagaz.cli._deploy_local._create_inmemory_docker_compose") as m:
                 _copy_docker_compose_files("redis", False, dev_mode=True)
-                m.assert_called_once_with("redis")
+                m.assert_called_once_with("redis", True)
         finally:
             os.chdir(old_cwd)
 
@@ -128,7 +94,7 @@ class TestCopyDockerComposeFiles:
             patch("sagaz.cli._deploy_local._copy_dir_resource") as _mock_dir,
         ):
             _copy_docker_compose_files("redis", True, dev_mode=False)
-            mock_res.assert_any_call("local/postgres-ha/docker-compose.yaml", "docker-compose.yaml")
+            mock_res.assert_any_call("local/postgres/docker-compose.yaml", "docker-compose.yaml")
 
     def test_no_ha_no_dev(self):
         from sagaz.cli._init_handlers import _copy_docker_compose_files
@@ -210,7 +176,7 @@ class TestInitMonitoring:
 
         with patch("sagaz.cli._deploy_local._copy_dir_resource") as mock_dir:
             _init_monitoring("redis", True)
-            mock_dir.assert_called_once_with("local/postgres-ha/monitoring", "monitoring")
+            mock_dir.assert_called_once_with("local/postgres/monitoring", "monitoring")
 
     def test_without_ha(self):
         from sagaz.cli._init_handlers import _init_monitoring
@@ -560,7 +526,18 @@ class TestLogK8s:
         mock_console = MagicMock()
         with patch("sagaz.cli._deploy_k8s.console", mock_console):
             _log_k8s_init_complete(False)
-            mock_console.print.assert_called_once()
+        calls = " ".join(str(c) for c in mock_console.print.call_args_list)
+        assert "sagaz-broker-credentials" in calls
+        assert "pgbouncer" not in calls
+
+    def test_log_complete_separate_outbox(self):
+        from sagaz.cli._init_handlers import _log_k8s_init_complete
+
+        mock_console = MagicMock()
+        with patch("sagaz.cli._deploy_k8s.console", mock_console):
+            _log_k8s_init_complete(False, outbox_storage="postgresql")
+        calls = " ".join(str(c) for c in mock_console.print.call_args_list)
+        assert "outbox database" in calls
 
     def test_log_complete_no_console(self):
         from sagaz.cli._init_handlers import _log_k8s_init_complete
@@ -633,60 +610,35 @@ class TestPrepareK8sDirectory:
 
 
 class TestCopyK8sManifests:
-    def test_postgresql_no_ha(self):
+    @pytest.mark.parametrize(("with_ha", "variant"), [(False, "simple"), (True, "ha")])
+    def test_postgresql_copies_the_database_variant(self, with_ha, variant):
         from sagaz.cli._init_handlers import _copy_k8s_manifests
 
         with (
             patch("sagaz.cli._deploy_k8s._copy_resource") as mock_res,
-            patch("sagaz.cli._deploy_k8s.click") as mock_click,
+            patch("sagaz.cli._deploy_k8s._copy_dir_resource") as mock_dir,
         ):
-            mock_click.echo = _noop
-            _copy_k8s_manifests(False, False, "postgresql")
-            mock_res.assert_any_call("k8s/postgresql.yaml", "k8s/postgresql.yaml")
-
-    def test_postgresql_with_ha(self, tmp_path):
-        import os
-
-        from sagaz.cli._init_handlers import _copy_k8s_manifests
-
-        old_cwd = Path.cwd()
-        os.chdir(tmp_path)
-        try:
-            (tmp_path / "k8s").mkdir()
-            with (
-                patch("sagaz.cli._deploy_k8s._copy_resource") as mock_res,
-                patch("sagaz.cli._deploy_k8s._copy_dir_resource"),
-                patch("sagaz.cli._deploy_k8s.click") as mock_click,
-            ):
-                mock_click.echo = _noop
-                _copy_k8s_manifests(True, False, "postgresql")
-                mock_res.assert_any_call("k8s/postgresql-ha.yaml", "k8s/postgresql-ha.yaml")
-        finally:
-            os.chdir(old_cwd)
+            _copy_k8s_manifests(with_ha, "postgresql")
+        mock_dir.assert_any_call("k8s/base", "k8s/base", required=True)
+        mock_dir.assert_any_call(
+            f"k8s/database/{variant}", f"k8s/database/{variant}", required=True
+        )
+        mock_res.assert_called_once_with(
+            "k8s/jobs/migration-job.yaml", "k8s/jobs/migration-job.yaml"
+        )
 
     def test_in_memory_storage(self):
         from sagaz.cli._init_handlers import _copy_k8s_manifests
 
         with (
             patch("sagaz.cli._deploy_k8s._copy_resource") as mock_res,
+            patch("sagaz.cli._deploy_k8s._copy_dir_resource") as mock_dir,
             patch("sagaz.cli._deploy_k8s.click") as mock_click,
         ):
             mock_click.echo = _noop
-            _copy_k8s_manifests(False, False, "in-memory")
-            # Should not copy postgresql.yaml
-            calls = [str(c) for c in mock_res.call_args_list]
-            assert not any("postgresql.yaml" in c for c in calls)
-
-    def test_separate_outbox(self):
-        from sagaz.cli._init_handlers import _copy_k8s_manifests
-
-        with (
-            patch("sagaz.cli._deploy_k8s._copy_resource") as mock_res,
-            patch("sagaz.cli._deploy_k8s.click") as mock_click,
-        ):
-            mock_click.echo = _noop
-            _copy_k8s_manifests(False, True, "postgresql")
-            mock_res.assert_any_call("k8s/outbox-postgresql.yaml", "k8s/outbox-postgresql.yaml")
+            _copy_k8s_manifests(False, "in-memory")
+        mock_dir.assert_called_once_with("k8s/base", "k8s/base", required=True)
+        mock_res.assert_not_called()
 
 
 # ---------------------------------------------------------------------------
@@ -698,14 +650,9 @@ class TestCopyK8sOptionals:
     def test_observability_enabled(self):
         from sagaz.cli._init_handlers import _copy_k8s_observability
 
-        with (
-            patch("sagaz.cli._deploy_k8s._copy_resource") as mock_res,
-            patch("sagaz.cli._deploy_k8s._copy_dir_resource"),
-        ):
+        with patch("sagaz.cli._deploy_k8s._copy_dir_resource") as mock_dir:
             _copy_k8s_observability(True)
-            mock_res.assert_any_call(
-                "k8s/prometheus-monitoring.yaml", "k8s/prometheus-monitoring.yaml"
-            )
+        mock_dir.assert_called_once_with("k8s/monitoring", "k8s/monitoring", required=True)
 
     def test_observability_disabled(self):
         from sagaz.cli._init_handlers import _copy_k8s_observability
@@ -826,13 +773,13 @@ class TestInitK8s:
                 patch("sagaz.cli._deploy_k8s._prepare_k8s_directory", return_value=True),
                 patch(
                     "sagaz.cli._deploy_k8s._copy_k8s_manifests",
-                    side_effect=RuntimeError("boom"),
+                    side_effect=OSError("disk full"),
                 ),
                 patch("sagaz.cli._deploy_k8s.click") as mock_click,
             ):
                 mock_click.echo = _noop
                 _init_k8s(with_observability=False, with_benchmarks=False)
-                # Should not raise; exception is swallowed and click.echo called
+                # Should not raise; the OSError is reported with click.echo
         finally:
             os.chdir(old_cwd)
 
@@ -1115,13 +1062,14 @@ class TestCopyDirResource:
             # Should not raise
             _copy_dir_resource("nonexistent/dir", "/tmp/output")
 
-    def test_exception_swallowed(self):
+    def test_missing_required_dir_raises(self, tmp_path):
+        import click
+
         from sagaz.cli._init_handlers import _copy_dir_resource
 
-        with patch("sagaz.cli._deploy_resources._resources") as mock_res:
-            mock_res.side_effect = Exception("unexpected")
-            # Should not raise
-            _copy_dir_resource("some/dir", "/tmp/output")
+        with pytest.raises(click.ClickException, match="not available"):
+            _copy_dir_resource("k8s/does-not-exist", str(tmp_path / "out"), required=True)
+        assert not (tmp_path / "out").exists()
 
 
 # ---------------------------------------------------------------------------
@@ -1231,16 +1179,15 @@ class TestRemainingBranches:
             os.chdir(old_cwd)
 
     def test_copy_k8s_manifests_sqlite_storage(self, tmp_path, monkeypatch):
-        """Branch 378->382: oltp_storage='sqlite' falls past in-memory elif."""
+        """SQLite storage needs no PostgreSQL manifests and no migration job."""
         monkeypatch.chdir(tmp_path)
-        (tmp_path / "k8s").mkdir()
         from sagaz.cli._init_handlers import _copy_k8s_manifests
 
         with (
             patch("sagaz.cli._deploy_k8s._copy_resource") as mock_res,
             patch("sagaz.cli._deploy_k8s.click.echo"),
         ):
-            _copy_k8s_manifests(False, False, "sqlite")
-        # Neither postgresql.yaml nor any "skip" message - just falls through
-        postgresql_calls = [c for c in mock_res.call_args_list if "postgresql" in str(c)]
-        assert postgresql_calls == []
+            _copy_k8s_manifests(False, "sqlite")
+        mock_res.assert_not_called()
+        assert (tmp_path / "k8s" / "base" / "kustomization.yaml").exists()
+        assert not (tmp_path / "k8s" / "database").exists()

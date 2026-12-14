@@ -136,7 +136,20 @@ class TestPromptOltpStorage:
             storage, with_ha = _prompt_oltp_storage("selfhost")
         assert with_ha is True
 
-    def test_ha_not_prompted_for_local_mode(self):
+    def test_ha_prompted_for_local_mode(self):
+        """local/postgres/ ships an HA compose, so local mode offers it (#861)."""
+        from sagaz.cli._setup_handlers import _prompt_oltp_storage
+
+        with (
+            patch("sagaz.cli._setup_handlers.click.prompt", return_value=1),
+            patch("sagaz.cli._setup_handlers.click.echo"),
+            patch("sagaz.cli._setup_handlers.click.confirm", return_value=True) as mock_confirm,
+        ):
+            _, with_ha = _prompt_oltp_storage("local")
+        mock_confirm.assert_called_once()
+        assert with_ha is True
+
+    def test_ha_not_prompted_for_hybrid_mode(self):
         from sagaz.cli._setup_handlers import _prompt_oltp_storage
 
         with (
@@ -144,7 +157,7 @@ class TestPromptOltpStorage:
             patch("sagaz.cli._setup_handlers.click.echo"),
             patch("sagaz.cli._setup_handlers.click.confirm") as mock_confirm,
         ):
-            _, with_ha = _prompt_oltp_storage("local")
+            _, with_ha = _prompt_oltp_storage("hybrid")
         mock_confirm.assert_not_called()
         assert with_ha is False
 
@@ -369,7 +382,14 @@ class TestExecuteSetup:
             patch("sagaz.cli._setup_handlers._init_benchmarks"),
         ):
             _execute_setup(config)
-        mock_local.assert_called_once_with("redis", True, False, False, "postgresql", "same", False)
+        mock_local.assert_called_once_with(
+            "redis",
+            True,
+            with_ha=False,
+            oltp_storage="postgresql",
+            outbox_storage="same",
+            dev_mode=False,
+        )
 
     def test_selfhost_mode(self):
         from sagaz.cli._setup_handlers import _execute_setup

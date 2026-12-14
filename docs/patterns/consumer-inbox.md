@@ -214,8 +214,8 @@ async def cleanup_old_inbox_entries():
     deleted = await inbox.cleanup_old_entries(older_than_days=7)
     logger.info(f"Cleaned up {deleted} old inbox entries")
 
-# Or in Kubernetes CronJob
-# See k8s/inbox-cleanup-cronjob.yaml
+# Or from a Kubernetes CronJob that runs this coroutine
+# (sagaz ships no manifest for it)
 ```
 
 Cleanup is safe because:

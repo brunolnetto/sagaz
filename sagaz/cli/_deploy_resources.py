@@ -79,31 +79,32 @@ class ExampleSaga(Saga):
         click.echo("  Creating empty project")
 
 
-def _copy_dir_resource(resource_dir: str, target_dir: str) -> None:
-    """Recursively copy a directory from the package resources."""
-    try:
-        traversable_dir = _resources().joinpath(resource_dir)
-        # Check if directory exists (Traversable may not have exists())
-        try:
-            list(traversable_dir.iterdir())  # Will raise if doesn't exist
-        except (FileNotFoundError, TypeError):
-            return
+def _copy_dir_resource(resource_dir: str, target_dir: str, *, required: bool = False) -> None:
+    """Recursively copy a directory from the package resources.
 
-        Path(target_dir).mkdir(parents=True, exist_ok=True)
-        for item in traversable_dir.iterdir():
-            if item.is_dir():
-                _copy_dir_resource(f"{resource_dir}/{item.name}", f"{target_dir}/{item.name}")
-            else:
-                try:
-                    text_content = item.read_text(encoding="utf-8")
-                    Path(target_dir, item.name).write_text(text_content, encoding="utf-8")
-                except UnicodeDecodeError:
-                    binary_content = item.read_bytes()
-                    Path(target_dir, item.name).write_bytes(binary_content)
-                click.echo(f"  CREATE {target_dir}/{item.name}")
-    except Exception:
-        # Silently fail if dir doesn't exist, it's optional for some presets
-        pass
+    A missing directory is skipped, as some presets have none, unless ``required``.
+    """
+    traversable_dir = _resources().joinpath(resource_dir)
+    try:
+        items = list(traversable_dir.iterdir())
+    except (FileNotFoundError, NotADirectoryError, TypeError) as e:
+        if required:
+            msg = f"Template '{resource_dir}' is not available in this sagaz installation: {e}"
+            raise click.ClickException(msg) from e
+        return
+
+    Path(target_dir).mkdir(parents=True, exist_ok=True)
+    for item in items:
+        if item.is_dir():
+            _copy_dir_resource(
+                f"{resource_dir}/{item.name}", f"{target_dir}/{item.name}", required=required
+            )
+            continue
+        try:
+            Path(target_dir, item.name).write_text(item.read_text(encoding="utf-8"), "utf-8")
+        except UnicodeDecodeError:
+            Path(target_dir, item.name).write_bytes(item.read_bytes())
+        click.echo(f"  CREATE {target_dir}/{item.name}")
 
 
 def _copy_resource(resource_path: str, target_path: str) -> None:
@@ -115,5 +116,7 @@ def _copy_resource(resource_path: str, target_path: str) -> None:
         # reporting a successful setup with files silently absent.
         msg = f"Template '{resource_path}' is not available in this sagaz installation: {e}"
         raise click.ClickException(msg) from e
-    Path(target_path).write_text(content, encoding="utf-8")
+    target = Path(target_path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(content, encoding="utf-8")
     click.echo(f"  CREATE {target_path}")

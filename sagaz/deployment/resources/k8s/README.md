@@ -139,13 +139,15 @@ kubectl wait --for=condition=Ready pod -l app=pgbouncer -n sagaz --timeout=120s
 ### Scenario 3: Kubernetes-only (Production) 
 
 ```bash
-# Use sagaz CLI
-sagaz init --k8s --with-ha
+# Use sagaz CLI: mode k8s, PostgreSQL, high availability.
+# Copies base/, database/ha/, jobs/migration-job.yaml and monitoring/ into ./k8s
+sagaz setup
 cd k8s
 
-# Deploy
+# Deploy (the message broker is external: see base/secrets.yaml)
 kubectl apply -k base/
 kubectl apply -k database/ha/
+kubectl apply -f jobs/migration-job.yaml
 kubectl apply -k monitoring/  # optional
 ```
 
