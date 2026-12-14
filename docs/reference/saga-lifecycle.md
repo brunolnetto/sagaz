@@ -3,14 +3,17 @@
 A saga that fails after a [pivot](../guides/pivots-and-forward-recovery.md) ends in one of
 two statuses that #570 and #571 added: `partially_committed` or `forward_recovery`.
 `SagaFailedError.status`, the classic stored state, listeners, metrics and the
-choreography tracker report them. The event stream, the unified saga log and the reports
-built on them do not yet (#673). This page is the contract that closes the gap.
+choreography tracker report them. The event stream and the unified saga log record them
+since #720; the reports built on them do not yet (#673). This page is the contract that
+closes the gap.
 
 The issues that implement it are #720 (events, recorder and unified log), #721
 (projections and status reporting), #722 (analytics: DuckDB, Flink SQL, Iceberg) and the
 tests of #723 (transitions, migration and parity). Until each one ships, its part of
-this page describes intended behaviour. [Who implements what](#who-implements-what) maps
-each section to its issue. The `sagaz saga list` and `sagaz choreography list` commands
+this page describes intended behaviour. #720 has shipped: the events, the recorder, the
+unified log's statuses, the `pivot` kind with its read rule and migration, and `migrate`
+are what sagaz does. [Who implements what](#who-implements-what) maps each section to its
+issue. The `sagaz saga list` and `sagaz choreography list` commands
 of #674 read the statuses defined here.
 
 ## The statuses
@@ -44,7 +47,8 @@ work after the pivot was not done, `forward_recovery` because the saga itself wa
 
 Two saga events join the ADR-033 events in `sagaz/core/events.py`. They are named like the
 others: `Saga` and a past participle. A run that ends in one of the two statuses records
-the matching event, once, where it records `SagaRolledBack` or `SagaFailed` today.
+the matching event, once, where it recorded `SagaRolledBack` or `SagaFailed` before
+#720.
 
 ### `SagaPartiallyCommitted`
 
@@ -131,15 +135,15 @@ The same table holds for event-sourced sagas (the projection) and the unified lo
 | `forward_recovery` | `SagaResumed` (reserved) | `executing` | A resume API continues the run |
 | `forward_recovery` | `SagaResolved` (reserved) | `completed`, `partially_committed` | A person closes it |
 
-What changes in the recorder (#720):
+What #720 changed in the recorder:
 
 - **`_record_outcome`** records `SagaPartiallyCommitted` for `PARTIALLY_COMMITTED` and
   `SagaStoppedForRecovery` for `FORWARD_RECOVERY`, instead of `SagaRolledBack` and
   `SagaFailed`. The event follows `_failure_status()`, so the event and
   `SagaFailedError.status` always agree.
-- **No `CompensationStarted` before `SagaStoppedForRecovery`.** Today it is recorded on
-  every failure, so a saga that compensates nothing passes through `compensating`. The
-  step chart already goes from executing to its final state directly
+- **No `CompensationStarted` before `SagaStoppedForRecovery`.** It was recorded on
+  every failure, so a saga that compensated nothing passed through `compensating`. The
+  step chart already went from executing to its final state directly
   (`fail_unrecoverable`).
 - **`resume_compensation`** records `SagaPartiallyCommitted` when a resumed compensation
   of a saga with a completed pivot ends `PARTIALLY_COMMITTED`, instead of `SagaRolledBack`.
@@ -189,9 +193,10 @@ Where the two styles differ:
 
 ## The pivot notice
 
-`choreography.pivoted` is a control event, like `choreography.compensate`. Today it is
-written to the log as kind `business` (`_kind` in `choreography/state/unified.py` and in
-`migrate.py`), so the log's `kind` column calls it a business event. Each participant
+`choreography.pivoted` is a control event, like `choreography.compensate`. It is
+written to the log as kind `business` (`choreography_kind` in `saga_log/_model.py`, used
+by `choreography/state/unified.py` and `migrate.py`), so the log's `kind` column calls it
+a business event. Each participant
 also records it as an activity: `commit()` stores it with `record_action`, and `split()`
 reads it back, so a compensation knows from its `lineage` what stays done.
 
@@ -199,9 +204,12 @@ reads it back, so a compensation knows from its `lineage` what stays done.
 event type.**
 
 - **Writers** give `choreography.pivoted` the kind `pivot`: `EventKind.PIVOT = "pivot"`,
-  in `to_log_event` and in `migrate`'s `_kind`.
+  in `to_log_event` and in `migrate`, one minor release after #720 (see
+  [Upgrading](#upgrading)). The kind they write is one constant,
+  `saga_log._model.PIVOT_NOTICE_KIND`, `EventKind.BUSINESS` in #720's release.
 - **Readers** classify by event type, whatever the stored kind: an entry whose
-  `event_type` is `choreography.pivoted` is a pivot notice. Rows written before the
+  `event_type` is `choreography.pivoted` is a pivot notice (`LogEvent.is_pivot_notice`;
+  `LogEvent.classified_kind` is `pivot` for it, `kind` otherwise; shipped in #720). Rows written before the
   change say `business`; the rule covers them without a rewrite, and covers a log that
   writers of two versions share during an upgrade.
 - **Reports** count only kind `business` as business events: the analytics `_kind` maps
@@ -271,8 +279,8 @@ CDC reader), and fails on `pivot`. So the writers switch one minor release after
 readers:
 
 1. **#720's release** adds `EventKind.PIVOT`, the migration and the read rule, and keeps
-   writing `business`. Every report is right from this release on, by the rule.
-2. **The next minor release** writes `pivot`.
+   writing `business` (shipped).
+2. **The next minor release** writes `pivot`: `PIVOT_NOTICE_KIND = EventKind.PIVOT`.
 
 Upgrade every service that reads the log (trackers, analytics, CDC readers,
 visualization) to the first before any participant runs the second. The changelog of the
@@ -407,11 +415,12 @@ Choreographed: the tracker's records or the log's rows with status
 
 | Part | Issue |
 |---|---|
-| The two events, their payloads, `_EVENT_TYPES`, `TERMINAL_EVENTS`, `Publication` selectors, the schema registry example | #720 |
-| `_record_outcome`, no `CompensationStarted` before a stop, `resume_compensation` | #720 |
-| The unified log: `_STATUS`, ended statuses, `forward_recovery` with context and no `ended_at` | #720 |
-| `EventKind.PIVOT`, the PostgreSQL migration, the read rule in the codecs and the CDC reader, writing `pivot` one release later | #720 |
-| `migrate`: `FINISHED` and `_status_from` with the new statuses and events, `_kind` for the notice | #720 |
+| The two events, their payloads, `_EVENT_TYPES`, `TERMINAL_EVENTS`, `Publication` selectors, the schema registry example | #720 (shipped) |
+| `_record_outcome`, no `CompensationStarted` before a stop, `resume_compensation` | #720 (shipped) |
+| The unified log: `_STATUS`, ended statuses, `forward_recovery` with context and no `ended_at` | #720 (shipped) |
+| `EventKind.PIVOT`, the PostgreSQL migration, the read rule (`LogEvent.is_pivot_notice`, `classified_kind`) on what the codecs and the CDC reader return | #720 (shipped) |
+| Writing `pivot` (`PIVOT_NOTICE_KIND`) | one minor release after #720 |
+| `migrate`: `FINISHED` and `_status_from` with the new statuses and events, `choreography_kind` for the notice | #720 (shipped) |
 | `SagaSummaryProjection`, status reporting, the visualization leaving out the notice activity | #721 |
 | `FLOW_SUMMARY`, `CHOREOGRAPHY_SUMMARY`, `SAGA_SUMMARY`, `fact_saga_lifecycle.partially_committed_at`, the analytics `FINISHED`, `_CHOREOGRAPHY_STATUSES` and `_kind` | #722 |
 | The Flink SQL and Iceberg summaries, `sagaz_flow_transactions{status}` | #722 |
