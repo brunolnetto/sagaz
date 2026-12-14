@@ -201,11 +201,34 @@ tracker = ChoreographyTracker(bus, listeners=[MetricsSagaListener()], ...)   # a
 ```
 
 For a choreography the `saga_name` label is `choreography`. The alert tells that it
-happened and in which saga; finding the transactions is still a query on your storage
-([#662](https://github.com/brunolnetto/sagaz/issues/662)).
+happened and in which saga. When it fires:
 
-When it fires, find the saga in your storage (its `status`), decide with the owners of
-the steps whether to finish it forward or undo by hand, and record what you did.
+1. List the sagas in the alert's `status`, with the step that failed and when they
+   stopped:
+
+   ```bash
+   sagaz saga list --status partially_committed --storage-url postgresql://...
+   sagaz saga list --status forward_recovery --saga-log-url postgresql://...   # unified layout
+   sagaz choreography list --status partially_committed --storage-url postgresql://...
+   ```
+
+   Each lists one tenant (`--tenant`, default `default`) or every tenant
+   (`--all-tenants`), a page at a time (`--limit`, `--offset`), and `--json` prints it
+   for scripts. `sagaz saga show <id>` and `sagaz choreography status <id>` show one.
+2. Decide with the owners of the steps whether to finish each saga forward or undo by
+   hand, and record what you did.
+3. Delete the record once it is dealt with, or clean the old ones up with
+   `cleanup_completed_sagas(older_than, statuses=[SagaStatus.PARTIALLY_COMMITTED])`: a
+   stopped saga stays in its status, since nothing resolves it yet.
+
+The alert fires on what happened in the last 15 minutes. How many still wait is the
+gauge `sagaz_saga_needs_attention{saga_name, status}`, which a `SagaStallMonitor` sets
+from the saga storage ([Stalled sagas](#stalled-sagas)), for a dashboard or a rule of
+your own:
+
+```promql
+max by (saga_name, status) (sagaz_saga_needs_attention) > 0
+```
 
 ### Compensation failures
 
@@ -255,7 +278,10 @@ async with SagaStallMonitor(storage, stall_after=300):   # or monitor.start() / 
     await serve_forever()
 ```
 
-Each poll is one indexed query in the system scope, so it covers every tenant. Several
+The same poll sets `sagaz_saga_needs_attention{saga_name, status}`, the sagas
+`partially_committed` or in `forward_recovery` ([Sagas that need a
+person](#sagas-that-need-a-person)). Each poll is one indexed query per gauge family in
+the system scope, so it covers every tenant. Several
 replicas running a monitor report the same values: the rules aggregate with `max`. The
 memory, SQLite and PostgreSQL saga storages support it; Redis does not. Choreographed
 transactions that a `ChoreographyTracker` keeps in a saga storage appear under the saga

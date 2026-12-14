@@ -30,6 +30,7 @@ All metrics require `prometheus-client` to be installed (`pip install prometheus
 | `sagaz_saga_started_total` | Counter | `saga_name` | Saga runs started, once per run (`on_saga_start`); resuming a compensation is not a start (#734) |
 | `sagaz_saga_max_idle_seconds` | Gauge | `saga_name`, `status` | Seconds since the least recently updated `executing` / `compensating` saga progressed; set by `SagaStallMonitor` from storage (#734) |
 | `sagaz_saga_stalled` | Gauge | `saga_name`, `status` | Active sagas with no progress for longer than `stall_after` (300 s); set by `SagaStallMonitor` from storage (#734) |
+| `sagaz_saga_needs_attention` | Gauge | `saga_name`, `status` | Sagas `partially_committed` or in `forward_recovery`, waiting for a person; set by `SagaStallMonitor` from storage (#674) |
 
 **Source:** `sagaz/monitoring/prometheus.py` (PrometheusMetrics class)
 

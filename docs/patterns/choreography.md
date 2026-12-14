@@ -592,7 +592,15 @@ await tracker.start()
 sagaz choreography status <correlation-id> --tenant acme --storage-url postgresql://...
 sagaz choreography status <correlation-id> --events      # every event seen, causally
 sagaz choreography status <correlation-id> --json
+sagaz choreography list --status partially_committed --storage-url postgresql://...
 ```
+
+`sagaz choreography list --status <status>` lists the transactions in a status, with the
+participant whose failure started the compensation and when the transaction ended:
+`partially_committed` ones failed after a [pivot](#pivots) and wait for a person. It reads
+the tracker's records (`--storage-url`) or the unified saga log (`--saga-log-url`), one
+tenant (`--tenant`) or every tenant (`--all-tenants`), a page at a time (`--limit`,
+`--offset`), and prints a table or, with `--json`, a list.
 
 ## Diagram
 

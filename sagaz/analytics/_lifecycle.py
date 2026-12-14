@@ -5,7 +5,6 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any
 
-
 #: The milestone a saga's status sets, at its ``updated_at``. ``forward_recovery`` has
 #: none: the saga has not ended (docs/reference/saga-lifecycle.md).
 _MILESTONE = {

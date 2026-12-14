@@ -17,7 +17,7 @@ asset monitor show both statuses. #722 has shipped: the embedded (DuckDB), Flink
 Iceberg reports count both statuses, and leave the pivot notice out of the business
 events and of the steps. [Who implements what](#who-implements-what) maps each
 section to its issue. The `sagaz saga list` and `sagaz choreography list` commands
-of #674 read the statuses defined here.
+of #674 read the statuses defined here; they and the waiting gauge have shipped.
 
 ## The statuses
 
@@ -45,6 +45,9 @@ of #674 read the statuses defined here.
 
 Issue #674 lists both statuses as waiting for a person: `partially_committed` because the
 work after the pivot was not done, `forward_recovery` because the saga itself waits.
+`sagaz saga list --status partially_committed` (or `forward_recovery`) and `sagaz
+choreography list --status partially_committed` find them; see
+[Projections and listings](#projections-and-listings).
 
 ## Events
 
@@ -382,8 +385,9 @@ equal the embedded one on the same log.
   queries stay the same SQL in two dialects.
 - **`sagaz_flow_transactions{status}`** (the Iceberg collector) gains the
   `partially_committed` and `forward_recovery` series. The second is a gauge of
-  orchestrated sagas waiting for a person, the one #674 asks for, at the export's
-  freshness.
+  orchestrated sagas waiting for a person, at the export's freshness: on the unified
+  log, the counterpart of #674's `sagaz_saga_needs_attention`, which reads a saga
+  storage.
 
 ### Other reports
 
@@ -420,12 +424,29 @@ equal the embedded one on the same log.
   `__transaction__` marker, and shows a pivot notice's kind as `pivot` (by the read
   rule, so old rows too).
 
-The listings of #674 read, per saga: id, name, tenant, `failed_step` and when it stopped.
-Orchestrated: the classic `list_sagas(status=)`, or on the unified log the
-`saga_transaction` rows with that status, `updated_at` as when it stopped and the
-`failed_step` from the last `SagaPartiallyCommitted` / `SagaStoppedForRecovery`.
-Choreographed: the tracker's records or the log's rows with status
-`partially_committed`; the failed participant is in the tracker's `failure`.
+The listings of #674 (shipped) read, per saga: id, name, tenant, `failed_step` and when
+it stopped.
+
+- **Orchestrated**, `sagaz saga list --status <status>`: with `--storage-url`, the
+  classic `list_sagas(status=)`, leaving out the tracker's `choreography` records and
+  sagaz's reserved ones, with the `failed_step` from the saga's record (its first step
+  that failed) and `updated_at` as when it stopped; with `--saga-log-url`, the
+  orchestrated `saga_transaction` rows with that status, `updated_at` as when it stopped
+  and the `failed_step` from the last `SagaPartiallyCommitted` /
+  `SagaStoppedForRecovery`. A saga on the unified layout is on the log, and in the saga
+  storage only if it also has `SagaConfig.storage`: list the log for it.
+- **Choreographed**, `sagaz choreography list --status <status>`: the tracker's records
+  (`--storage-url`) or the log's choreographed rows (`--saga-log-url`) with that status;
+  the failed participant is in the tracker's `failure`, and when it stopped is the
+  transaction's `ended_at`.
+- Both read one tenant (`--tenant`, default `default`), or every tenant with
+  `--all-tenants`; each row names its tenant. They print a page (`--limit`, 50 by
+  default, and `--offset`), as a table or, with `--json`, as a JSON list.
+
+The waiting gauge of #674 is `sagaz_saga_needs_attention{saga_name, status}`: how many
+sagas of a name are `partially_committed` or `forward_recovery` in the saga storage,
+set by `SagaStallMonitor` from one indexed count per poll
+([observability-signals.md](../monitoring/observability-signals.md)).
 
 ## Who implements what
 
@@ -441,6 +462,6 @@ Choreographed: the tracker's records or the log's rows with status
 | `FLOW_SUMMARY`, `CHOREOGRAPHY_SUMMARY`, `SAGA_SUMMARY`, `fact_saga_lifecycle.partially_committed_at`, the analytics `FINISHED`, `_CHOREOGRAPHY_STATUSES` and `_kind`, the notice activity left out of the steps | #722 (shipped) |
 | The Flink SQL and Iceberg summaries, `sagaz_flow_transactions{status}` | #722 (shipped) |
 | Transition tests for both styles, the migration on an old schema, old-row fixtures (including the `migrate` exception), embedded and lakehouse parity, the execution-guarantee matrix | #723 |
-| `sagaz saga list` and `sagaz choreography list --status`, and the waiting gauge | #674 |
+| `sagaz saga list` and `sagaz choreography list --status`, and the waiting gauge | #674 (shipped) |
 | `SagaResumed`, `SagaResolved` and the API that records them | not in #673: a follow-up issue |
 | Forward recovery for a choreography | #665 |
