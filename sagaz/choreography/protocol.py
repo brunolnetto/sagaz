@@ -12,8 +12,9 @@ timeouts, the state backend, listeners), and it imports no bus extra.
 
 Construction checks that the definition is well formed: names, event types, and that a
 role compensates or pivots only on events it handles. Whether the graph is sound (every
-handled event is produced, every transaction can reach a completion event) is a separate
-check (#756), and enforcing a role on a running participant is #757.
+handled event is produced, every transaction can reach a completion event) is checked on
+demand, with :meth:`Choreography.check_graph` and :meth:`Choreography.validate` (#756).
+Enforcing a role on a running participant is #757.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from types import MappingProxyType
 from typing import cast
 
 import sagaz.choreography._protocol_checks as checks
+import sagaz.choreography._protocol_graph as graph
 from sagaz.choreography._protocol_checks import (
     CONTROL_EVENTS,
     KIND,
@@ -35,7 +37,22 @@ from sagaz.choreography._protocol_checks import (
 from sagaz.core.exceptions import SagaDefinitionError
 from sagaz.core.storage.canonical import canonical_value
 
-__all__ = ["CONTROL_EVENTS", "KIND", "SCHEMA_VERSION", "Choreography", "Role", "check_event_type"]
+__all__ = [
+    "CONTROL_EVENTS",
+    "GRAPH_RULES",
+    "KIND",
+    "SCHEMA_VERSION",
+    "Choreography",
+    "ChoreographyGraphError",
+    "GraphFinding",
+    "Role",
+    "check_event_type",
+]
+
+GraphFinding = graph.GraphFinding
+#: The rules of :meth:`Choreography.check_graph`, in the order findings are reported.
+GRAPH_RULES = graph.RULES
+ChoreographyGraphError = graph.ChoreographyGraphError
 
 
 @dataclass(frozen=True, init=False, eq=False)
@@ -224,6 +241,24 @@ class Choreography:
         if participant in self.roles:
             return participant
         return next((n for n, r in self.roles.items() if participant in r.formerly), None)
+
+    # ------------------------------------------------------------------
+    # Checking the graph (#756)
+    # ------------------------------------------------------------------
+
+    def check_graph(self, *, external_events: Iterable[str] = ()) -> tuple[GraphFinding, ...]:
+        """Every defect of the event graph, empty when it is sound.
+
+        *external_events* are event types produced outside the choreography (a service
+        that does not use sagaz, a webhook): they count as produced and as entry points.
+        The findings come in the order of ``sagaz.choreography.protocol.GRAPH_RULES``.
+        """
+        return graph.check_graph(self, external_events)
+
+    def validate(self, *, external_events: Iterable[str] = ()) -> None:
+        """Raise :class:`ChoreographyGraphError`, listing every finding, unless sound."""
+        if findings := self.check_graph(external_events=external_events):
+            raise ChoreographyGraphError(self.name, findings)
 
     # ------------------------------------------------------------------
     # Serialization and identity

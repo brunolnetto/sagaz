@@ -18,6 +18,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`@handles`, `@compensates`) and refuses a script that differs from its role. Engines
   do not read the definition yet (#757). See
   [The protocol of a choreography](../reference/choreography-protocol.md).
+- **A choreography's event graph can be checked before it is deployed (#756).**
+  `Choreography.check_graph()` returns every defect at once, each a `GraphFinding`
+  naming its rule, events and roles; `validate()` raises `ChoreographyGraphError` listing
+  them. It reports a handled event nobody produces or no path reaches, an emitted event
+  nobody handles, a completion event or a role's entry point with no path between them, a
+  cycle, a handler of a completion event that emits, and a compensated pivot.
+  `external_events=` declares types produced outside the choreography. It runs on demand,
+  typically in the CI of the shared package, not on construction. See
+  [Checking the graph](../reference/choreography-protocol.md#checking-the-graph).
 - **The forward recovery model: `SagaResumed` and `SagaResolved` (#715).** A saga stopped in `forward_recovery` leaves it with `SagaResumed` (to `executing`, the same run and saga id: `failed_step`, `resumed_by`, `skipped_steps`, `context_update`, `note`) or `SagaResolved` (terminal, to `completed` or `partially_committed`: `resolution`, `resolved_by`, `note`, `replayed_as`), both in `sagaz.core.events` with `RESOLUTIONS`; `SagaResolved` joins `TERMINAL_EVENTS`. Nothing writes them yet: `resume_forward` and the operator API come with #716 and #717. The readers understand them now: the unified log's adapter moves the transaction row, keeps the stored context merged with `context_update`, and refuses either event unless the row is in `forward_recovery` (`NotAwaitingRecoveryError`, a `ConcurrencyError`: of two concurrent operators one wins); `SagaSummaryProjection` gains `resumes`, `resumed_by`, `skipped_steps`, `resolved_by`, `resolution_note` and `replayed_as`, and a `skipped` step status; `migrate`, `Publication` selectors and `sagaz event-log` read both. `docs/reference/saga-lifecycle.md` defines the model: what a resume runs, skip and alternative as for a handler's `SKIP` and `RETRY_WITH_ALTERNATE`, the same decisions for a choreography (#665), concurrency, idempotency with the #569 step keys, and why a `partially_committed` saga is not resumed (a replay does its remaining work). The Flink SQL and Iceberg summaries do not map the two events yet: a follow-up.
 
 ### Changed
