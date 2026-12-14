@@ -25,6 +25,9 @@ Public API::
         on_event,
     )
 
+The protocol every participant shares (#626): ``Choreography``, ``Role``, and the
+``Choreographer`` with its ``RoleScript`` skeletons (``@handles``, ``@compensates``).
+
 Quick start (in-process bus)::
 
     bus = EventBus()
@@ -58,6 +61,7 @@ from sagaz.choreography._lateness import EVENT_TIME, LATE_EVENT, PROCESSING_TIME
 from sagaz.choreography._partition import PartitionedBus, PartitionedTrackers, partition_of
 from sagaz.choreography._shared_deadline import SharedDeadline
 from sagaz.choreography.buses import BusBackend, create_event_bus
+from sagaz.choreography.choreographer import Choreographer, RoleScript, compensates, handles
 from sagaz.choreography.decorators import compensate, on_event
 from sagaz.choreography.engine import ChoreographyEngine
 from sagaz.choreography.events import (
@@ -68,6 +72,7 @@ from sagaz.choreography.events import (
     Event,
     EventBus,
 )
+from sagaz.choreography.protocol import Choreography, Role
 from sagaz.choreography.saga import ChoreographedSaga
 from sagaz.choreography.tracker import ChoreographyTracker, TransactionStatus, load_status
 
@@ -89,6 +94,8 @@ __all__ = [
     "AbstractEventBus",
     "BusBackend",
     "ChoreographedSaga",
+    "Choreographer",
+    "Choreography",
     "ChoreographyEngine",
     "ChoreographyTracker",
     "DeadlinePolicy",
@@ -102,11 +109,15 @@ __all__ = [
     "RabbitMQEventBusConfig",
     "RedisStreamsBusConfig",
     "RedisStreamsEventBus",
+    "Role",
+    "RoleScript",
     "SharedDeadline",
     "TransactionStatus",
     "choreography_mermaid",
     "compensate",
+    "compensates",
     "create_event_bus",
+    "handles",
     "load_status",
     "on_event",
     "partition_of",

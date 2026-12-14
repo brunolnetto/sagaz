@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A choreography's protocol can be declared once, as data (#755).** `Choreography` and
+  `Role` (in `sagaz.choreography`) declare the event types, which participant handles,
+  emits, compensates and pivots on each, the completion events, a semantic `version` and
+  former names. They are frozen, hashable, checked when built (`SagaDefinitionError`
+  naming the field), serialized with `to_dict()` / `from_dict()` and identified by a
+  stable `digest`. `Choreographer` ships a definition with `RoleScript` skeletons
+  (`@handles`, `@compensates`) and refuses a script that differs from its role. Engines
+  do not read the definition yet (#757). See
+  [The protocol of a choreography](../reference/choreography-protocol.md).
+
 ### Changed
 
 - **CI cancels superseded runs and drops duplicate checks (#886, #888, #889).** A new push

@@ -44,6 +44,17 @@ def test_import_sagaz_does_not_load_optional_drivers_or_the_cli():
     assert loaded == []
 
 
+def test_a_choreography_blueprint_needs_no_bus_extra():
+    """A shared package's blueprint loads and is checked without kafka, redis, rabbitmq (#755)."""
+    loaded = probe(
+        "import json, sys; from sagaz.choreography.protocol import Choreography, Role;"
+        "c = Choreography('c', roles={'a': Role(emits={'x'})}, completion_events={'x'});"
+        "assert Choreography.from_dict(c.to_dict()).digest == c.digest;"
+        f"print(json.dumps([m for m in {HEAVY!r} if m in sys.modules]))"
+    )
+    assert loaded == []
+
+
 def test_lazy_names_still_resolve():
     names = probe(
         "import json, sagaz;"
