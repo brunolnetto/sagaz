@@ -43,6 +43,9 @@ class TestStateURL:
 
         assert state._conn is None
         assert not conn._running
+        # aiosqlite's close() queues the stop and returns: the worker thread may still be
+        # finishing, so wait for it (bounded) rather than check it at once (#848).
+        conn._thread.join(timeout=5)
         assert not conn._thread.is_alive()
 
     async def test_stop_twice_is_safe(self, tmp_path):
