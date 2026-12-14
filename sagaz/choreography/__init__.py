@@ -28,7 +28,8 @@ Public API::
 The protocol every participant shares (#626): ``Choreography``, ``Role``, and the
 ``Choreographer`` with its ``RoleScript`` skeletons (``@handles``, ``@compensates``).
 ``Choreography.check_graph()`` / ``validate()`` check its event graph (``GraphFinding``,
-``ChoreographyGraphError``).
+``ChoreographyGraphError``). ``ChoreographyEngine(bus, choreography=...)`` enforces each
+participant's role (#757; ``ContractViolationError``).
 
 Quick start (in-process bus)::
 
@@ -61,6 +62,7 @@ from typing import TYPE_CHECKING
 from sagaz.choreography._diagram import choreography_mermaid
 from sagaz.choreography._lateness import EVENT_TIME, LATE_EVENT, PROCESSING_TIME, DeadlinePolicy
 from sagaz.choreography._partition import PartitionedBus, PartitionedTrackers, partition_of
+from sagaz.choreography._roles import ContractViolationError
 from sagaz.choreography._shared_deadline import SharedDeadline
 from sagaz.choreography.buses import BusBackend, create_event_bus
 from sagaz.choreography.choreographer import Choreographer, RoleScript, compensates, handles
@@ -108,6 +110,7 @@ __all__ = [
     "ChoreographyEngine",
     "ChoreographyGraphError",
     "ChoreographyTracker",
+    "ContractViolationError",
     "DeadlinePolicy",
     "Event",
     "EventBus",
