@@ -20,6 +20,7 @@ from sagaz.choreography._attempts import DEFAULT_RETRY_BACKOFF_BASE, attempt
 from sagaz.choreography._begin import claim_correlation_id, first_event, policy_of, set_deadline
 from sagaz.choreography._compensation import compensate_all
 from sagaz.choreography._identity import finish, identify, was_compensated
+from sagaz.choreography._late import DEFAULT_UNDO, remember_or_undo, undo_late
 from sagaz.choreography._lateness import UNDECLARED, DeadlinePolicy, PolicyScope
 from sagaz.choreography._observe import Listeners, span, with_trace_context
 from sagaz.choreography._pivot import announce
@@ -93,6 +94,8 @@ class ChoreographedSaga:
         self._watch_deadlines: Callable[[], None] | None = None
         # Set by the engine: its listeners (#563).
         self._listeners: Listeners = Listeners()
+        # Set by the engine: its retry settings for a compensation run late (#676).
+        self._undo_defaults = DEFAULT_UNDO
         self._tenancy: Tenancy = Tenancy()  # set by the engine: registry and quotas (#564)
         self._deadline_scope = PolicyScope()  # the engine's deadline policy (#818)
         self._discover_handlers()
@@ -252,15 +255,8 @@ class ChoreographedSaga:
     deadline_policy: DeadlinePolicy = UNDECLARED
 
     async def _remember(self, event: Event) -> None:
-        """Record *event*'s action as completed, so it can be compensated later.
-
-        Called when the handler emits its result (the local action is done) and
-        when it returns; on an in-process bus the rest of the transaction runs
-        inside ``emit``, so waiting for the return would be too late. Actions of
-        a transaction that already finished are not recorded.
-        """
-        if event.saga_id and event.event_type in self._compensators:
-            await self._state.record_action(self.name, event)
+        """Record *event*'s action as completed, or undo it if it came too late (#676)."""
+        await remember_or_undo(self, event)
 
     async def was_compensated(self, correlation_id: str | None) -> bool:
         """True if this participant compensated *correlation_id* (a tombstone, #446)."""
@@ -292,7 +288,11 @@ class ChoreographedSaga:
         )
         await announce(self, cause)  # a pivot is done before anything follows it (#571)
         event = with_trace_context(event)  # its handlers' spans continue this trace (#563)
-        await self._state.publish(self.name, event, self._publish, cause=cause, remember=remember)
+        late = await self._state.publish(
+            self.name, event, self._publish, cause=cause, remember=remember
+        )
+        if late and cause is not None:  # compensated while this handler ran (#676)
+            await undo_late(self, cause)
         return event
 
     async def begin(
