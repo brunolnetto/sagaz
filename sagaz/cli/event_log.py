@@ -16,6 +16,7 @@ from sagaz.core.tenant import DEFAULT_TENANT, tenant_scope
 if TYPE_CHECKING:
     from sagaz.core.storage.event_store import SagaEventStore
     from sagaz.core.storage.saga_log._model import Transaction
+    from sagaz.projections import SagaSummaryProjection
 
 
 def _store(url: str, layout: str) -> SagaEventStore:
@@ -81,9 +82,27 @@ def _details(event: SagaEvent) -> str:
     parts = [step] if step else []
     if error:
         parts.append(f"{payload.get('error_type') or 'error'}: {error}")
+    parts += _outcome(payload)
     if "duration_ms" in payload:
         parts.append(f"{payload['duration_ms']:.1f} ms")
     return "  ".join(parts)
+
+
+def _outcome(payload: dict[str, Any]) -> list[str]:
+    """What a pivot outcome adds (#721): the pivots kept and why recovery stopped."""
+    parts = []
+    if payload.get("pivot_steps"):
+        parts.append("pivots " + ",".join(payload["pivot_steps"]))
+    if payload.get("reason"):
+        parts.append(f"{payload['reason']} after {payload.get('attempts', 0)} attempt(s)")
+    return parts
+
+
+def _header(saga_id: str, state: SagaSummaryProjection) -> str:
+    line = f"Saga {saga_id} ({state.saga_name or '?'}, tenant {state.tenant_id}): {state.status}"
+    if state.awaiting_recovery:  # open: the run stopped, nothing was undone (#721)
+        line += f" (stopped at {state.failed_step or '?'}, waiting for a person)"
+    return line
 
 
 @click.command("event-log")
@@ -123,9 +142,7 @@ def event_log_cmd(saga_id: str, store_url: str, tenant: str, as_json: bool, layo
         document = {"events": [e.to_dict() for e in events], "state": state.to_dict()}
         click.echo(json.dumps(document, indent=2, sort_keys=True))
         return
-    click.echo(
-        f"Saga {saga_id} ({state.saga_name or '?'}, tenant {state.tenant_id}): {state.status}"
-    )
+    click.echo(_header(saga_id, state))
     for event in events:
         when = event.occurred_at.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3]
         click.echo(

@@ -314,13 +314,17 @@ sagaz monitor --ui gradio --storage-url sqlite:///sagas.db # a classic-layout sa
 
 The monitor reads only. It has these views:
 
-- **Transactions:** filter by coordination, flow, status and tenant.
+- **Transactions:** filter by coordination, flow, status and tenant. The statuses
+  include `partially_committed` and `forward_recovery`
+  ([saga lifecycle](../reference/saga-lifecycle.md)).
 - **Detail of a selected transaction:**
   - **Diagram:** a Mermaid diagram. For an orchestrated saga, the steps in start order,
     colored by status. For a choreographed one, its events as a causation graph labelled
     by participant.
-  - **Steps:** status, attempt, duration and error.
-  - **Events:** kind, source and causation.
+  - **Steps:** status, attempt, duration and error. A participant's
+    `choreography.pivoted` activity is not a step and is left out.
+  - **Events:** kind, source and causation. A pivot notice's kind is `pivot`, also for
+    rows written as `business` before the kind existed.
   - **Context:** the transaction's context.
 
 From Python:

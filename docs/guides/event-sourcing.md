@@ -126,8 +126,28 @@ async with create_event_store("postgresql://...") as store:
 ```
 
 `SagaSummaryProjection` holds the status (`executing`, `compensating`, `completed`,
-`rolled_back` or `failed`), the context rebuilt from the step results, each step's
-status, result, error and duration, the failed step and the error.
+`rolled_back`, `partially_committed`, `forward_recovery` or `failed`), the context
+rebuilt from the step results, each step's status, result, error and duration, the
+failed step and the error.
+
+A saga that fails after a [pivot](pivots-and-forward-recovery.md) ends in one of two
+statuses ([the lifecycle contract](../reference/saga-lifecycle.md)):
+
+| Status | From | `ended` | Fields |
+|---|---|---|---|
+| `partially_committed` | `SagaPartiallyCommitted` | yes | `finished_at`, `duration_ms`, `failed_step`, `error`, `pivot_steps` (completion order), `kept_steps` (the pivots and their ancestors, execution order) |
+| `forward_recovery` | `SagaStoppedForRecovery` | no | `stopped_at` (`finished_at` stays `None`), `duration_ms`, `failed_step`, `error`, `pivot_steps`, `recovery_reason` (`manual_intervention`, `retries_exhausted`, `handler_error` or `invalid_answer`), `recovery_attempts` |
+
+`state.ended` is true for `completed`, `rolled_back`, `partially_committed` and
+`failed`. `state.awaiting_recovery` is true for `forward_recovery`: the run stopped,
+nothing was undone and the saga waits for a person, so it is open, not ended. A new
+run under the same saga id starts over from `SagaStarted`. A resumed compensation
+records no error type, so `error` is then only the message.
+
+Streams recorded before these two events existed keep their reading: such a saga
+shows `rolled_back` (it ended with `SagaRolledBack`) or `failed` (`SagaFailed`), and
+snapshots saved before the new fields load with their defaults. `sagaz event-log`
+shows the status and, for a stopped saga, the step it stopped at.
 
 ## Snapshots
 
