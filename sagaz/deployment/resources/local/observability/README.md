@@ -34,12 +34,10 @@ from sagaz import SagaConfig
 from sagaz.core.listeners import MetricsSagaListener, TracingSagaListener
 from sagaz.observability.monitoring.prometheus import PrometheusMetrics, start_metrics_server
 from sagaz.observability.monitoring.tracing import setup_tracing
-from prometheus_client import REGISTRY
 
 start_metrics_server(port=8000)
 config = SagaConfig(
-    # Pass the registry that start_metrics_server serves.
-    metrics=MetricsSagaListener(metrics=PrometheusMetrics(registry=REGISTRY)),
+    metrics=MetricsSagaListener(metrics=PrometheusMetrics()),
     tracing=TracingSagaListener(setup_tracing("my-service", endpoint="http://localhost:4317")),
 )
 ```
