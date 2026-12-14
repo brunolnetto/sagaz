@@ -20,10 +20,9 @@ from sagaz.choreography._attempts import DEFAULT_RETRY_BACKOFF_BASE, attempt
 from sagaz.choreography._begin import claim_correlation_id, first_event, policy_of, set_deadline
 from sagaz.choreography._compensation import compensate_all
 from sagaz.choreography._identity import finish, identify, was_compensated
-from sagaz.choreography._late import DEFAULT_UNDO, remember_or_undo, undo_late
+from sagaz.choreography._late import DEFAULT_UNDO, announce_pivot, remember_or_undo, undo_late
 from sagaz.choreography._lateness import UNDECLARED, DeadlinePolicy, PolicyScope
 from sagaz.choreography._observe import Listeners, span, with_trace_context
-from sagaz.choreography._pivot import announce
 from sagaz.choreography._tenancy import Tenancy
 from sagaz.choreography.decorators import (
     RetryPolicy,
@@ -240,7 +239,7 @@ class ChoreographedSaga:
                 retry_backoff_base=retry_backoff_base,
                 what=f"{self.name} handling {event.event_type!r}",
             )
-            await announce(self, event)  # a pivot that emitted nothing is done now
+            await announce_pivot(self, event)  # a pivot that emitted nothing is done now
         finally:
             self._pivoting.discard(event.event_id)
         await self._remember(event)
@@ -286,7 +285,7 @@ class ChoreographedSaga:
         remember = (
             cause is not None and bool(cause.saga_id) and cause.event_type in self._compensators
         )
-        await announce(self, cause)  # a pivot is done before anything follows it (#571)
+        await announce_pivot(self, cause)  # a pivot is done before anything follows it (#571)
         event = with_trace_context(event)  # its handlers' spans continue this trace (#563)
         late = await self._state.publish(
             self.name, event, self._publish, cause=cause, remember=remember

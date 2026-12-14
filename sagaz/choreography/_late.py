@@ -33,7 +33,7 @@ from sagaz.choreography._attempts import (
 from sagaz.choreography._compensation import count, undo_action
 from sagaz.choreography._identity import was_compensated
 from sagaz.choreography._observe import with_trace_context
-from sagaz.choreography._pivot import Participant
+from sagaz.choreography._pivot import Participant, announce
 from sagaz.choreography.events import COMPENSATED, Event
 
 logger = logging.getLogger("sagaz.choreography")
@@ -61,16 +61,25 @@ async def remember_or_undo(saga: Late, event: Event) -> None:
     Called when the handler emits its result (the local action is done) and when it
     returns; on an in-process bus the rest of the transaction runs inside ``emit``, so
     waiting for the return would be too late. An action whose transaction this
-    participant already compensated is undone now (:func:`undo_late`). A pivot without
-    a compensation records nothing: it is checked when it returns.
+    participant already compensated is undone now (:func:`undo_late`).
     """
-    if not event.saga_id:
+    if not event.saga_id or event.event_type not in saga._compensators:
         return
-    if event.event_type in saga._compensators:
-        if await saga._state.record_action(saga.name, event):
-            await undo_late(saga, event)
-    elif event.event_type in saga._pivots and await was_compensated(saga, event.saga_id):
+    if await saga._state.record_action(saga.name, event):
         await undo_late(saga, event)
+
+
+async def announce_pivot(saga: Late, cause: Event | None) -> None:
+    """Announce *saga*'s pivot on *cause* if it is one and is done now (#571).
+
+    A pivot without a compensation records nothing: whether it completed after its
+    participant compensated is told when it is announced, which is when it completed
+    (its first emit, or its return). One with a compensation is told by its record.
+    """
+    if not await announce(saga, cause) or cause is None or not cause.saga_id:
+        return
+    if cause.event_type not in saga._compensators and await was_compensated(saga, cause.saga_id):
+        await undo_late(saga, cause)
 
 
 async def undo_late(saga: Late, event: Event) -> None:
