@@ -1,7 +1,8 @@
 """Fail when a relative link in the docs points to a file that does not exist.
 
-Checks README.md and docs/ (except docs/archive, kept as written). Links inside
-fenced code blocks and external URLs are ignored.
+Checks README.md, docs/ (except docs/archive, kept as written) and the READMEs of
+the deployment templates under sagaz/deployment/resources/. Links inside fenced
+code blocks and external URLs are ignored.
 
     python scripts/check_doc_links.py
 """
@@ -18,8 +19,9 @@ FENCE = re.compile(r"```.*?```", re.S)
 
 def broken_links(root: Path) -> list[str]:
     docs = [p for p in (root / "docs").rglob("*.md") if "archive" not in p.parts]
+    resources = sorted((root / "sagaz" / "deployment" / "resources").rglob("*.md"))
     broken = []
-    for md in [root / "README.md", *docs]:
+    for md in [root / "README.md", *docs, *resources]:
         text = FENCE.sub("", md.read_text(encoding="utf-8", errors="ignore"))
         for link in LINK.findall(text):
             if link.startswith(("http://", "https://", "mailto:")):

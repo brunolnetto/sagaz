@@ -15,7 +15,7 @@ Covers deployment initialisation helpers:
 
 import sys
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 import pytest
 
@@ -176,7 +176,11 @@ class TestInitMonitoring:
 
         with patch("sagaz.cli._deploy_local._copy_dir_resource") as mock_dir:
             _init_monitoring("redis", True)
-            mock_dir.assert_called_once_with("local/postgres/monitoring", "monitoring")
+            assert mock_dir.call_args_list == [
+                call("local/postgres/monitoring", "monitoring"),
+                # The dashboards the HA Grafana mounts (#877).
+                call("k8s/monitoring/dashboards", "monitoring/grafana/dashboards", required=True),
+            ]
 
     def test_without_ha(self):
         from sagaz.cli._init_handlers import _init_monitoring

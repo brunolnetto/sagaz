@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 import tomllib
@@ -100,9 +101,15 @@ class TestEveryInitModeCopiesRealFiles:
         monkeypatch.chdir(tmp_path)
         self._setup("local", with_ha=True, with_observability=observability)
 
-        services = set(_compose(tmp_path)["services"])
+        services = set(_compose(tmp_path, directories=True)["services"])
         assert {"postgres-primary", "postgres-replica", "pgbouncer-rw", "pgbouncer-ro"} <= services
         assert ("prometheus" in services) is observability
+        # Grafana gets a datasource and the dashboards shipped for Kubernetes (#877).
+        dashboards = tmp_path / "monitoring" / "grafana" / "dashboards"
+        shipped = sorted(p.name for p in (RESOURCES / "k8s/monitoring/dashboards").iterdir())
+        assert sorted(p.name for p in dashboards.glob("*")) == (shipped if observability else [])
+        provisioning = tmp_path / "monitoring" / "grafana" / "provisioning"
+        assert (provisioning / "datasources" / "prometheus.yaml").is_file() is observability
         assert (tmp_path / "init-primary.sh").is_file()
         assert sorted(p.name for p in (tmp_path / "partitioning").iterdir()) == [
             "001_create_partitioned_tables.sql",
@@ -249,3 +256,61 @@ def test_cdc_registers_the_shipped_connector():
     mounts = [v.split(":", 1)[0] for v in services["register-connector"]["volumes"]]
     assert "../postgres/debezium/saga-outbox-connector.json" in mounts
     assert services["outbox-worker"]["environment"]["SAGAZ_OUTBOX_MODE"] == "cdc"
+
+
+# The older presets (#877).
+def test_ha_preset_mounts_shipped_grafana_files():
+    """Grafana once mounted provisioning and dashboard directories that were not shipped."""
+    services = _compose(RESOURCES / "local" / "postgres", directories=True)["services"]
+    mounts = [v.split(":", 1)[0] for v in services["grafana"]["volumes"]]
+    assert "../../k8s/monitoring/dashboards" in mounts
+    provisioning = RESOURCES / "local/postgres/monitoring/grafana/provisioning"
+    assert (provisioning / "datasources" / "prometheus.yaml").is_file()
+    assert (provisioning / "dashboards" / "dashboards.yaml").is_file()
+
+
+@pytest.mark.parametrize(
+    "preset",
+    # The lakehouse mounts jars that its fetch-jars.sh downloads.
+    sorted(
+        p.parent.name
+        for p in RESOURCES.glob("local/*/docker-compose.yaml")
+        if p.parent.name != "lakehouse"
+    ),
+)
+def test_preset_mounts_resolve(preset):
+    _compose(RESOURCES / "local" / preset, directories=True)
+
+
+def _postgres_data_mounts(compose: dict) -> list[tuple[str, int, str]]:
+    """(service, major, target) of each named volume on a ``postgres:<major>`` image."""
+    found = []
+    for name, service in compose["services"].items():
+        match = re.fullmatch(r"postgres:(\d+)(?:[.-].*)?", service.get("image", ""))
+        if not match:
+            continue
+        for volume in service.get("volumes", []):
+            source, _, target = str(volume).partition(":")
+            if not source.startswith(("./", "../", "/")):
+                found.append((name, int(match.group(1)), target.split(":")[0]))
+    return found
+
+
+def _generated_composes(tmp_path: Path) -> list[Path]:
+    from sagaz.cli._deploy_hybrid import _init_hybrid
+
+    _init_hybrid("kafka")
+    return [tmp_path / "hybrid" / "docker-compose.yaml"]
+
+
+def test_postgres_18_keeps_its_data_under_var_lib_postgresql(tmp_path, monkeypatch):
+    """Since PostgreSQL 18 the image stores data in /var/lib/postgresql/<major>/docker."""
+    monkeypatch.chdir(tmp_path)
+    composes = [*RESOURCES.glob("local/*/docker-compose.yaml"), *_generated_composes(tmp_path)]
+    mounts = [
+        m for path in composes for m in _postgres_data_mounts(yaml.safe_load(path.read_text()))
+    ]
+    assert len(mounts) >= 6, mounts
+    for service, major, target in mounts:
+        expected = "/var/lib/postgresql" if major >= 18 else "/var/lib/postgresql/data"
+        assert target == expected, f"{service} on postgres:{major} mounts {target}"

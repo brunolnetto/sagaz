@@ -3,6 +3,9 @@ name: Deployment templates
 # Brings each local template of sagaz/deployment/resources/local/ up and runs a saga
 # through it: one that completes and one that compensates (#866). The images that
 # run sagaz are built from this commit, not from PyPI.
+# The older presets (postgres, kafka, rabbitmq, redis) run no sagaz service, so
+# scripts/template_e2e/presets.py runs the saga from the runner against them (#877).
+# The lakehouse has its own workflow, lakehouse.yml.
 # Runs when the templates or the CLI that copies them change, weekly, and on demand.
 
 on:
@@ -39,7 +42,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        template: [outbox, cdc, choreography, multi_region, observability]
+        template:
+          [outbox, cdc, choreography, multi_region, observability, postgres, kafka, rabbitmq, redis]
     defaults:
       run:
         working-directory: sagaz/deployment/resources/local/${{ matrix.template }}
@@ -65,8 +69,8 @@ jobs:
       - name: Install dependencies
         working-directory: .
         run: >
-          uv sync --python 3.13 --extra postgres --extra redis --extra kafka --extra cdc
-          --extra prometheus --extra tracing
+          uv sync --python 3.13 --extra postgres --extra redis --extra kafka --extra rabbitmq
+          --extra cdc --extra prometheus --extra tracing
 
       - name: Check the compose file
         run: docker compose config -q
@@ -76,7 +80,10 @@ jobs:
 
       - name: Run a saga through it
         working-directory: .
-        run: timeout 600 uv run python scripts/template_e2e/${{ matrix.template }}.py
+        run: |
+          script=scripts/template_e2e/${{ matrix.template }}.py
+          [ -f "$script" ] || script=scripts/template_e2e/presets.py
+          timeout 600 uv run python "$script" ${{ matrix.template }}
 
       - name: Service logs
         if: failure()

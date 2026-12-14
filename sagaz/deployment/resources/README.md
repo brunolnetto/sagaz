@@ -24,7 +24,7 @@ sagaz/deployment/resources/
 │   │   ├── docker-compose.yaml
 │   │   ├── init-primary.sh
 │   │   ├── partitioning/           # 001..003 partitioning SQL
-│   │   ├── monitoring/prometheus.yml
+│   │   ├── monitoring/             # prometheus.yml, Grafana provisioning (dashboards: k8s/monitoring/)
 │   │   ├── debezium/               # Debezium outbox connector (CDC)
 │   │   └── README.md
 │   ├── lakehouse/                  # Fluss + Iceberg + Flink analytics stack
@@ -124,6 +124,17 @@ ones, how to run it and what its end-to-end check asserts. They are not copied b
 `docker compose up -d --wait` and runs `scripts/template_e2e/<template>.py`: a saga that
 completes and one that compensates. The images that run sagaz install it from PyPI; set
 `SAGAZ_SOURCE` to a pip requirement URL to build another version.
+
+The same workflow brings up the presets `local/postgres/`, `local/kafka/`,
+`local/rabbitmq/` and `local/redis/`. They run no sagaz service, so
+`scripts/template_e2e/presets.py` runs the sagas from the runner: against the broker
+presets, an outbox worker in that process publishes their outcome to the broker and reads
+it back; against the HA preset, the sagas write to the primary and are read back from the
+replica through `pgbouncer-ro`. The lakehouse has its own workflow, `lakehouse.yml`.
+
+The PostgreSQL services run `postgres:19-alpine` and keep their data in a volume mounted at
+`/var/lib/postgresql`: since PostgreSQL 18 the image stores it in
+`/var/lib/postgresql/<major>/docker`, and a volume at `/var/lib/postgresql/data` is not used.
 
 **Image versions.** The templates use the current images: `postgres:19-alpine`,
 `redis:8-alpine`, `confluentinc/cp-kafka:8.4.1` (KRaft) and
