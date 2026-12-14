@@ -262,6 +262,8 @@ def test_cdc_debezium_scales_and_reads_its_own_kafka() -> None:
     assert env["SAGAZ_CDC_SOURCE"] == "debezium"
     assert env["KAFKA_BOOTSTRAP_SERVERS"] == "kafka:9092"
     assert env["SAGAZ_CDC_GROUP_ID"] == "sagaz-cdc"
+    assert env["SAGAZ_CDC_CONNECT_URL"] == "http://kafka-connect:8083"
+    assert env["SAGAZ_CDC_CONNECTOR"] == "sagaz-outbox"
     assert "SAGAZ_CDC_SLOT" not in env
     assert "SAGAZ_CDC_DSN" not in env
 
@@ -270,6 +272,36 @@ def test_cdc_debezium_scales_and_reads_its_own_kafka() -> None:
     )
     assert result.returncode != 0
     assert "outbox.cdc.debezium.bootstrapServers" in result.stderr
+
+
+@needs_helm
+def test_the_health_poll_interval_and_connect_url_are_set() -> None:
+    """The worker's health gauges and the Debezium connector status (#736, #737)."""
+    env = _env(_objects(*REQUIRED))
+    assert env["OUTBOX_METRICS_INTERVAL"] == "30"
+    assert "SAGAZ_CDC_CONNECT_URL" not in env
+
+    env = _env(_objects(*REQUIRED, "outbox.metricsInterval=0"))
+    assert env["OUTBOX_METRICS_INTERVAL"] == "0"
+
+    debezium = ["outbox.mode=cdc", "outbox.cdc.source=debezium"]
+    env = _env(_objects(*REQUIRED, *debezium))
+    assert env["SAGAZ_CDC_CONNECTOR"] == "sagaz-outbox"
+    assert "SAGAZ_CDC_CONNECT_URL" not in env  # no URL: no status series
+
+    env = _env(
+        _objects(
+            *REQUIRED,
+            *debezium,
+            "outbox.cdc.debezium.connectUrl=http://connect:8083",
+            "outbox.cdc.debezium.connector=orders-outbox",
+        )
+    )
+    assert env["SAGAZ_CDC_CONNECT_URL"] == "http://connect:8083"
+    assert env["SAGAZ_CDC_CONNECTOR"] == "orders-outbox"
+
+    env = _env(_objects(values=CHART / "ci" / "cdc-pglogical.yaml"))
+    assert "SAGAZ_CDC_CONNECTOR" not in env
 
 
 @needs_helm

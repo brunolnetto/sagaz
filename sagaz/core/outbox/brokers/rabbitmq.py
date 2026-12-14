@@ -273,6 +273,7 @@ class RabbitMQBroker(BaseBroker):
         """
         if not self._channel or not self._exchange:
             msg = "RabbitMQ broker not connected"
+            record_connection_error("rabbitmq", "declare")
             raise BrokerConnectionError(msg)
 
         arguments = {}

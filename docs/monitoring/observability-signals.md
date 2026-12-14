@@ -5,12 +5,17 @@ Epic #637 adds the missing signals. This page is the contract its child issues i
 (#733): for each signal, whether sagaz implements it or drops the rule, and the metric's
 name, type, meaning, labels and alert.
 
+**Status: done.** Every signal below is emitted (#734, #735, #736), and every alert that
+needs one can fire (#737).
+
 `tests/unit/observability/test_alert_metrics.py` keeps the shipped rules honest. Every
-metric a rule queries must be registered by the library, owned by another exporter, or
-listed in `NOT_EMITTED_YET` with the issue that adds it. That list only shrinks: an entry
-leaves it in the pull request that registers the metric (#734, #735, #736), and #737
-checks that nothing is left. A test also checks that every entry of the list has a row
-below that names the same issue.
+metric a rule, a dashboard or a PromQL example of the docs queries must be registered by
+the library or owned by another exporter (Prometheus, kube-state-metrics, cAdvisor).
+While the epic ran, a list, `NOT_EMITTED_YET`, let a rule query a metric that was still to
+come, if this contract named the issue adding it. The list emptied as the metrics landed,
+and #737 removed it: a new alert now lands with its metric. The same test checks that
+every metric of the contract table below is registered, and `test_alert_rules.py` checks
+that each alert of the [Alerts](#alerts) table is shipped with its expression.
 
 ## Decisions
 
@@ -66,7 +71,7 @@ sagaz already emits.
 | `sagaz_dlq_oldest_message_age_seconds` | gauge | none | Seconds since the oldest event still in the dead letter queue entered it (`dead_letter_at`, else `created_at`). 0 when the queue is empty. | From storage, on poll | `DLQStaleMessages` | #736 |
 | `sagaz_outbox_lag_seconds` | gauge | none | Seconds since the oldest `pending` outbox event was created. 0 when nothing is pending. Unlike `sagaz_cdc_lag_seconds`, it grows while nothing is processed. | From storage, on poll | `OutboxHighLag` | #736 |
 | `sagaz_cdc_connector_status` | gauge | `source` (`debezium`, `pg_logical`); `connector` (the configured connector or slot name) | 1 while the CDC source runs, 0 otherwise. Debezium: polls Kafka Connect's `GET /connectors/<name>/status` (`connector_status`, `is_running`); 0 when the connector or a task is not `RUNNING`, or Kafka Connect cannot be reached. `pg_logical`: 1 while the worker consumes the replication stream, 0 after it fails and until it reconnects. | Polled (Debezium) / in process (`pg_logical`) | `CDCConnectorDown` | #736 |
-| `sagaz_broker_connection_errors_total` | counter | `broker` (`kafka`, `rabbitmq`, `redis`, `memory`); `operation` (`connect`, `publish`, `health_check`) | Times an outbox broker raised `BrokerConnectionError`: a failed connect, or a publish or health check on a lost connection. | In process | `BrokerConnectionIssues` | #736 |
+| `sagaz_broker_connection_errors_total` | counter | `broker` (`kafka`, `rabbitmq`, `redis`, `memory`); `operation` (`connect`, `publish`, `health_check`, `declare`) | Times an outbox broker raised `BrokerConnectionError`: a failed connect, a publish or health check on a lost connection, or a RabbitMQ `declare_queue` while not connected (`declare`, added by #737). | In process | `BrokerConnectionIssues` | #736 |
 
 The cardinality is bounded by the label values above: at most a few series per saga name
 for the saga gauges, and a few dozen series in all for the others.
@@ -76,9 +81,9 @@ for the saga gauges, and a few dozen series in all for the others.
 | Alert | File | Expression | For | Severity | Owner |
 |---|---|---|---|---|---|
 | `SagaStuckExecution` | `alertmanager-rules.yml` | `max by (saga_name, status) (sagaz_saga_max_idle_seconds) > 300` | 1m | warning | #734 |
-| `SagaStuckInRunning` | `postgres-alerts.yaml` (re-added by #734) | `max by (saga_name, status) (sagaz_saga_max_idle_seconds) > 3600` | 10m | critical | #734 |
+| `SagaStuckInRunning` | `postgres-alerts.yaml` | `max by (saga_name, status) (sagaz_saga_max_idle_seconds) > 3600` | 10m | critical | #734 |
 | `SagaNoActivity` | `alertmanager-rules.yml` | `sum(rate(sagaz_saga_started_total[10m])) == 0` | 15m | warning | #734 |
-| `SagaStorageErrors` | `postgres-alerts.yaml` (re-added by #735) | `sum by (store, backend, operation) (rate(sagaz_storage_errors_total[5m])) > 1` | 5m | warning | #735 |
+| `SagaStorageErrors` | `postgres-alerts.yaml` | `sum by (store, backend, operation) (rate(sagaz_storage_errors_total[5m])) > 1` | 5m | warning | #735 |
 | `DatabasePoolExhausted` | `alertmanager-rules.yml` | `min by (backend, pool) (sagaz_db_pool_available) == 0` | 1m | critical | #735 |
 | `DLQStaleMessages` | `alertmanager-rules.yml` | `max(sagaz_dlq_oldest_message_age_seconds) > 86400` | 0m | warning | #736 |
 | `OutboxHighLag` | `alertmanager-rules.yml` | `max(sagaz_outbox_lag_seconds) > 60` | 2m | warning | #736 |
@@ -101,8 +106,10 @@ Thresholds are starting points; tune them to your sagas. Notes on the expression
   restarted. It now looks at the last 5 minutes.
 - `DatabasePoolExhausted` and the storage-derived gauges aggregate with `min` or `max`,
   so several replicas reporting the same pool or the same table do not add up.
-- `postgres-alerts.yaml` also has an `OutboxHighLag` alert, on the pending-event count. It
-  is a different rule with the same name; #737 reconciles the two.
+- `postgres-alerts.yaml` had another `OutboxHighLag` alert, on the pending-event count.
+  #737 renamed it `OutboxBacklogCritical` (and `OutboxElevatedLag`, also a count,
+  `OutboxBacklogElevated`): `OutboxHighLag` is the age of the oldest pending event. A
+  test now refuses two rules with one name and different expressions.
 
 ## What each child issue does
 
@@ -159,7 +166,7 @@ Thresholds are starting points; tune them to your sagas. Notes on the expression
     implement `get_backlog()` returns `None` and the gauges stay unset.
   - `sagaz_dlq_depth` keeps its name and type (a gauge without labels), but is now set by
     the same poll instead of being incremented in process: it falls on replay and purge
-    and survives restarts. `DLQMessagesPresent` and `SagazDLQDepthHigh` take its `max`.
+    and survives restarts. `DLQMessagesPresent` takes its `max`.
   - `sagaz_cdc_connector_status`: `pg_logical` is set by the worker around the stream it
     consumes (`connector` is the slot). Debezium is polled from Kafka Connect when the
     worker knows where it is (`SAGAZ_CDC_CONNECT_URL`, connector `SAGAZ_CDC_CONNECTOR`,
@@ -167,9 +174,25 @@ Thresholds are starting points; tune them to your sagas. Notes on the expression
   - `sagaz_broker_connection_errors_total` is counted in the Kafka, RabbitMQ, Redis and
     in-memory outbox brokers, where they raise `BrokerConnectionError` (connect, publish)
     and where a health-check probe fails. The choreography buses are not counted.
-- **#737** checks that `NOT_EMITTED_YET` is empty and every rule queries an emitted
-  metric, reconciles the two `OutboxHighLag` rules and the copy of the rules in
-  `docs/monitoring/alertmanager-rules.yml`, and updates the runbooks.
+    RabbitMQ's `declare_queue`, which also raises `BrokerConnectionError` when the broker
+    is not connected, is counted as `operation="declare"` since #737.
+- **#737** (done) reconciles the inventory and the shipped alerts:
+  - `NOT_EMITTED_YET` is removed. Rule files are found by content (every YAML file under
+    `sagaz/deployment` and `docs` that defines an alert), and the PromQL examples of the
+    docs are checked too. Rules and dashboards must use the canonical `sagaz_*` names,
+    not the pre-2.6.0 ones (#690).
+  - The pending-count `OutboxHighLag` of `postgres-alerts.yaml` is `OutboxBacklogCritical`.
+  - `docs/monitoring/alertmanager-rules.yml` is a copy of the rule groups of
+    `k8s/monitoring/alertmanager-rules.yml`, and a test fails while they differ. Its own
+    `Sagaz*` rules duplicated shipped ones; the [alerting guide](alerting.md#former-names)
+    maps the old names. The Kubernetes file loses its `inhibit_rules`, which Prometheus
+    refuses in a rules file; they are in the guide's AlertManager example.
+  - Every alert links a runbook section of [alerting.md](alerting.md#runbooks) that
+    names it, and a test checks that the anchor exists.
+  - The Helm chart sets `OUTBOX_METRICS_INTERVAL` (`outbox.metricsInterval`), and for
+    Debezium `SAGAZ_CDC_CONNECT_URL` and `SAGAZ_CDC_CONNECTOR`
+    (`outbox.cdc.debezium.connectUrl`, `connector`), so a chart-deployed worker can emit
+    `sagaz_cdc_connector_status`.
 
 ## Storage errors and pools (#735)
 

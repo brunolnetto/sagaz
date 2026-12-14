@@ -3,9 +3,9 @@
 Each outbox broker counts a failed connect, a publish on a broker that is not
 connected, and a health check whose probe failed, once per occurrence, labelled
 by ``broker`` (``kafka``, ``rabbitmq``, ``redis``, ``memory``) and ``operation``
-(``connect``, ``publish``, ``health_check``). A connect or publish is counted where
-it raises ``BrokerConnectionError``; a health check returns ``False``
-instead of raising, and is counted when its probe fails.
+(``connect``, ``publish``, ``health_check``, ``declare``). A connect, publish or
+RabbitMQ ``declare_queue`` is counted where it raises ``BrokerConnectionError``; a
+health check returns ``False`` instead of raising, and is counted when its probe fails.
 """
 
 from __future__ import annotations

@@ -55,12 +55,14 @@ for both (and for the CDC DSN, if used), the chart creates no Secret.
 | `outbox.batchSize` | `100` | `OUTBOX_BATCH_SIZE` |
 | `outbox.pollInterval` | `1.0` | `OUTBOX_POLL_INTERVAL` (seconds) |
 | `outbox.maxRetries` | `10` | `OUTBOX_MAX_RETRIES` |
+| `outbox.metricsInterval` | `30` | `OUTBOX_METRICS_INTERVAL`: seconds between the health polls that set the outbox lag, DLQ and Debezium connector gauges; `0` disables |
 | `outbox.cdc.source` | `pg_logical` | `pg_logical` or `debezium` (`SAGAZ_CDC_SOURCE`) |
 | `outbox.cdc.sweepInterval` / `sweepMinAge` | `30` / `30` | `SAGAZ_CDC_SWEEP_INTERVAL` / `SAGAZ_CDC_SWEEP_MIN_AGE` |
 | `outbox.cdc.pgLogical.slot` / `publication` | `sagaz_outbox` / `sagaz_outbox_pub` | `SAGAZ_CDC_SLOT` / `SAGAZ_CDC_PUBLICATION` |
 | `outbox.cdc.pgLogical.dsn` or `existingSecret` (+ `existingSecretKey`, default `cdc-dsn`) | empty | Replication DSN (`SAGAZ_CDC_DSN`); defaults to the database URL |
 | `outbox.cdc.debezium.bootstrapServers` | empty | Kafka Debezium writes to; required unless `broker.type=kafka` |
 | `outbox.cdc.debezium.topicPrefix` / `groupId` | `sagaz` / `sagaz-cdc` | `SAGAZ_CDC_TOPIC_PREFIX` / `SAGAZ_CDC_GROUP_ID` |
+| `outbox.cdc.debezium.connectUrl` / `connector` | empty / `sagaz-outbox` | `SAGAZ_CDC_CONNECT_URL` / `SAGAZ_CDC_CONNECTOR`: Kafka Connect REST URL and connector name; when the URL is set the worker sets `sagaz_cdc_connector_status` (`CDCConnectorDown`) |
 | `extraEnv` / `extraEnvFrom` | `[]` | Extra environment |
 | `extraVolumes` / `extraVolumeMounts` | `[]` | e.g. broker TLS material |
 | `serviceAccount.create` / `name` / `annotations` / `automountServiceAccountToken` | `true` / `""` / `{}` / `false` | |
@@ -106,6 +108,12 @@ only adds the container port, `prometheus.io/*` annotations, a Service and (opti
 a ServiceMonitor; enable it with an image or command that serves metrics, e.g. one that
 calls `sagaz.observability.monitoring.prometheus.start_metrics_server(port)` before
 starting the worker.
+
+The worker's health poll (every `outbox.metricsInterval` seconds) sets the gauges the
+outbox alerts read: `sagaz_outbox_lag_seconds` (`OutboxHighLag`), `sagaz_dlq_depth` and
+`sagaz_dlq_oldest_message_age_seconds` (`DLQStaleMessages`). With Debezium, set
+`outbox.cdc.debezium.connectUrl` so it also polls Kafka Connect and sets
+`sagaz_cdc_connector_status` (`CDCConnectorDown`). See `docs/monitoring/alerting.md`.
 
 ## Linting
 
