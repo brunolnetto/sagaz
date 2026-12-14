@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import os
 import urllib.parse
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from _common import check, eventually, http_json, run_orders
@@ -41,13 +42,29 @@ async def scraped_outcomes() -> set[str] | None:
     return statuses if {"completed", "rolled_back"} <= statuses else None
 
 
-async def traces() -> list[dict[str, Any]] | None:
-    services = http_json(f"{JAEGER}/api/services")["data"] or []
+async def traces() -> set[str] | None:
+    """The trace ids Jaeger holds for the service (its API v3), once there are two."""
+    services = http_json(f"{JAEGER}/api/v3/services").get("services") or []
     if SERVICE not in services:
         msg = f"Jaeger knows the services {services}"
         raise LookupError(msg)
-    found = query(JAEGER, "/api/traces", service=SERVICE, limit="20")["data"]
-    return found if len(found) >= 2 else None
+    now = datetime.now(UTC)
+    found = query(
+        JAEGER,
+        "/api/v3/traces",
+        **{
+            "query.service_name": SERVICE,
+            "query.start_time_min": (now - timedelta(hours=1)).isoformat(),
+            "query.start_time_max": (now + timedelta(minutes=1)).isoformat(),
+        },
+    )
+    ids = {
+        span["traceId"]
+        for resource in found["result"]["resourceSpans"]
+        for scope in resource["scopeSpans"]
+        for span in scope["spans"]
+    }
+    return ids if len(ids) >= 2 else None
 
 
 async def rule_groups() -> set[str] | None:
