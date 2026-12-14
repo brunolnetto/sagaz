@@ -249,16 +249,15 @@ class TaintPropagator:
         Args:
             step_name: Name of the step to check
 
+        Only tainted steps are refused: the ancestors of a completed pivot (ADR-023).
+        A pivot that has not completed is an ordinary step and can be compensated. A
+        completed pivot is the boundary, not one of its own ancestors, so it is not
+        tainted: its compensation, if any, is the semantic one ADR-023 describes.
+
         Returns:
             True if compensation is allowed for this step
         """
-        # Cannot compensate tainted steps
-        if step_name in self._tainted:
-            return False
-        # Cannot compensate incomplete pivots
-        if step_name in self.pivots and step_name not in self.completed_pivots:
-            return True  # Can still compensate if pivot didn't complete
-        return True
+        return step_name not in self._tainted
 
 
 __all__ = [
