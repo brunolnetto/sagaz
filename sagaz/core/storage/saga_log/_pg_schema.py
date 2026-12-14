@@ -141,9 +141,14 @@ CREATE TABLE IF NOT EXISTS saga_deadline (
 ALTER TABLE saga_deadline ADD COLUMN IF NOT EXISTS event_due_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS idx_saga_deadline_due ON saga_deadline (due_at);
 
+-- The archive is created LIKE saga_outbox: give it the column too, or the outbox's
+-- export (saga_outbox UNION ALL saga_outbox_archive) fails when its schema ran first.
 DO $$ BEGIN
     IF to_regclass('saga_outbox') IS NOT NULL THEN
         ALTER TABLE saga_outbox ADD COLUMN IF NOT EXISTS log_event_id TEXT;
+    END IF;
+    IF to_regclass('saga_outbox_archive') IS NOT NULL THEN
+        ALTER TABLE saga_outbox_archive ADD COLUMN IF NOT EXISTS log_event_id TEXT;
     END IF;
 END $$;
 
