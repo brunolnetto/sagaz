@@ -13,7 +13,6 @@ With a saga storage, each transaction is saved as a saga record named
 from __future__ import annotations
 
 import asyncio
-from collections import OrderedDict
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime, timedelta
@@ -22,8 +21,9 @@ from typing import TYPE_CHECKING, Any
 from sagaz.choreography import _lateness
 from sagaz.choreography._causal import causal_order, end_at, start_at
 from sagaz.choreography._causal import entry as event_entry
+from sagaz.choreography._listener_dispatch import INLINE, ListenerDispatch
 from sagaz.choreography._observe import DEFAULT_LISTENER_TIMEOUT, Listeners
-from sagaz.choreography._transaction_hooks import Change, announce
+from sagaz.choreography._transaction_hooks import Change
 from sagaz.choreography.events import COMPENSATE, COMPENSATED, PIVOTED, AbstractEventBus, Event
 from sagaz.core import _checks
 from sagaz.core.storage.saga_log._model import LogWrite, Transaction, ended_at
@@ -185,6 +185,8 @@ class ChoreographyTracker:
     listener_timeout:
         Seconds an async listener call may take (default 5) before it is
         cancelled, logged and skipped; ``None`` waits as long as it takes.
+    listener_dispatch, listener_queue_size, listener_drain_timeout:
+        ``"queued"`` calls them off :meth:`observe`, via a bounded queue (#740); default inline.
     """
 
     def __init__(
@@ -196,17 +198,20 @@ class ChoreographyTracker:
         saga_log: SagaLogStore | None = None,
         listeners: Iterable[SagaListener] = (),
         listener_timeout: float | None = DEFAULT_LISTENER_TIMEOUT,
+        listener_dispatch: str = INLINE,
+        listener_queue_size: int = 1000,
+        listener_drain_timeout: float | None = 10.0,
     ) -> None:
-        _checks.number("listener_timeout", listener_timeout, optional=True)  # #731
         self._completion_events = frozenset(_checks.texts("completion_events", completion_events))
         self._stall_after = _as_timedelta(stall_after)
         self._bus = bus
-        self._listeners = Listeners(listeners, listener_timeout)
+        self._listeners = Listeners(listeners, listener_timeout)  # checks it (#731)
         self.listeners: list[SagaListener] = self._listeners.items
         # Observations in flight per transaction: its lock is dropped when none is.
         self._in_flight: dict[str, int] = {}
-        # Transactions whose start was announced: a redelivered first event is not.
-        self._announced: OrderedDict[str, None] = OrderedDict()
+        self._dispatch = ListenerDispatch(
+            self._listeners, listener_dispatch, listener_queue_size, listener_drain_timeout
+        )
         self._log = saga_log
         self._storage = storage
         self._memory: dict[str, TransactionStatus] = {}
@@ -217,6 +222,7 @@ class ChoreographyTracker:
 
     async def stop(self) -> None:
         self._bus.unsubscribe("*", self.observe)
+        await self._dispatch.stop()  # queued announcements are made, or logged
 
     async def _observe_log(self, event: Event) -> Change | None:
         """Unified log (ADR-041): the status is a projection of the log; keep the
@@ -266,7 +272,7 @@ class ChoreographyTracker:
                 del self._in_flight[key]
                 self._locks.pop(key, None)
         if change is not None and self.listeners:
-            await announce(self._listeners, self._announced, change)
+            await self._dispatch.submit(change)
 
     async def _observe_stored(self, event: Event) -> Change:
         stored = await self._stored(event.saga_id or "")
