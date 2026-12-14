@@ -1,0 +1,53 @@
+"""How many sagas wait for a person, per saga name and status (#674).
+
+A saga that fails after a pivot ends ``partially_committed`` or stops in
+``forward_recovery``; nothing moves it on its own (docs/reference/saga-lifecycle.md).
+The saga storage backends that can count them with one aggregate query (memory, SQLite,
+PostgreSQL) implement ``saga_attention_summary``; :class:`SagaStallMonitor
+<sagaz.observability.monitoring.saga_stall.SagaStallMonitor>` turns the rows into the
+``sagaz_saga_needs_attention`` gauge (docs/monitoring/observability-signals.md).
+
+The summary covers the current scope; call it in ``system_scope()`` to span every
+tenant. sagaz's own records (reserved saga names) are left out. Choreographed
+transactions that a ``ChoreographyTracker`` keeps in the storage count under the saga
+name ``choreography``. A saga stops counting when its record leaves the storage
+(``cleanup_completed_sagas(statuses=[...])`` or ``delete_saga_state``).
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Iterable
+from dataclasses import dataclass
+
+from sagaz.core.storage._reserved import is_reserved_saga_name
+
+#: The statuses that wait for a person.
+WAITING_STATUSES = ("partially_committed", "forward_recovery")
+#: ``WAITING_STATUSES`` as an SQL list, for the backends' queries and partial indexes.
+WAITING_STATUSES_SQL = "('partially_committed', 'forward_recovery')"
+
+
+@dataclass(frozen=True)
+class SagaAttentionRow:
+    """The sagas of one name that wait for a person in one status.
+
+    Attributes:
+        saga_name: The sagas' name.
+        status: ``"partially_committed"`` or ``"forward_recovery"``.
+        sagas: How many there are.
+    """
+
+    saga_name: str
+    status: str
+    sagas: int
+
+
+def count_waiting(sagas: Iterable[tuple[str, str]]) -> list[SagaAttentionRow]:
+    """Rows from the ``(saga_name, status)`` of every saga, as the SQL backends give them."""
+    counts = Counter(
+        (name, status)
+        for name, status in sagas
+        if status in WAITING_STATUSES and not is_reserved_saga_name(name)
+    )
+    return [SagaAttentionRow(name, status, n) for (name, status), n in sorted(counts.items())]

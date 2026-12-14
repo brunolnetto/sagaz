@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from sagaz.core.storage._reserved import RESERVED_SAGA_LIKE
+from sagaz.core.storage._saga_attention import WAITING_STATUSES_SQL, SagaAttentionRow
 from sagaz.core.storage._saga_idle import ACTIVE_STATUSES_SQL, SagaIdleRow
 from sagaz.core.storage.backends.postgresql._saga_query import tenant_condition
 from sagaz.core.storage.backends.postgresql._tenancy import acquire_scoped
@@ -20,6 +21,17 @@ _IDLE_SUMMARY = f"""
            COUNT(*) FILTER (WHERE updated_at < NOW() - make_interval(secs => $1)) AS stalled
     FROM sagas
     WHERE status IN {ACTIVE_STATUSES_SQL} AND saga_name NOT LIKE $2 ESCAPE '\\'
+      AND {{condition}}
+    GROUP BY saga_name, status
+    ORDER BY saga_name, status
+"""  # nosec B608 - only constant SQL fragments are interpolated; values are bound parameters
+
+# The sagas waiting for a person per name and status, served by idx_sagas_waiting (a
+# partial index on them, whose statuses the query repeats as literals).
+_ATTENTION_SUMMARY = f"""
+    SELECT saga_name, status, COUNT(*) AS sagas
+    FROM sagas
+    WHERE status IN {WAITING_STATUSES_SQL} AND saga_name NOT LIKE $1 ESCAPE '\\'
       AND {{condition}}
     GROUP BY saga_name, status
     ORDER BY saga_name, status
@@ -85,6 +97,20 @@ class _PostgreSQLSagaMaintenanceMixin:
         return [
             SagaIdleRow(row["saga_name"], row["status"], float(row["idle"]), int(row["stalled"]))
             for row in rows
+        ]
+
+    async def saga_attention_summary(self) -> list[SagaAttentionRow]:
+        """Sagas waiting for a person per name and status, in one query (#674).
+
+        Covers the current tenant; every tenant in the system scope.
+        """
+        pool = await self._get_pool()
+        params: list[Any] = [RESERVED_SAGA_LIKE]
+        condition = tenant_condition("tenant_id", params)
+        async with acquire_scoped(pool) as conn:
+            rows = await conn.fetch(_ATTENTION_SUMMARY.format(condition=condition), *params)
+        return [
+            SagaAttentionRow(row["saga_name"], row["status"], int(row["sagas"])) for row in rows
         ]
 
     async def cleanup_completed_sagas(

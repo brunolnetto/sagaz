@@ -6,7 +6,8 @@ Epic #637 adds the missing signals. This page is the contract its child issues i
 name, type, meaning, labels and alert.
 
 **Status: done.** Every signal below is emitted (#734, #735, #736), and every alert that
-needs one can fire (#737).
+needs one can fire (#737). #674 added one more, the count of sagas that wait for a
+person ([below](#sagas-that-wait-for-a-person-674)).
 
 `tests/unit/observability/test_alert_metrics.py` keeps the shipped rules honest. Every
 metric a rule, a dashboard or a PromQL example of the docs queries must be registered by
@@ -64,6 +65,7 @@ sagaz already emits.
 |---|---|---|---|---|---|---|
 | `sagaz_saga_max_idle_seconds` | gauge | `saga_name`; `status` (`executing`, `compensating`) | Seconds since the last recorded progress (`updated_at`) of the least recently updated saga in that status, per saga name. A series exists only while such a saga exists. | From storage, on poll | `SagaStuckExecution`, `SagaStuckInRunning` | #734 |
 | `sagaz_saga_stalled` | gauge | `saga_name`; `status` (`executing`, `compensating`) | Number of sagas in that status with no recorded progress for longer than `stall_after` (default 300 s), the same rule as the choreography tracker's `stalled` status. | From storage, on poll | none (dashboards) | #734 |
+| `sagaz_saga_needs_attention` | gauge | `saga_name`; `status` (`partially_committed`, `forward_recovery`) | Number of sagas in that status in the saga storage: they failed after a pivot and wait for a person (docs/reference/saga-lifecycle.md). A series exists only while such a saga exists; a saga leaves it when its record leaves the storage. | From storage, on poll | none (dashboards; `SagaNeedsAttention` fires on `sagaz_saga_execution_total`) | #674 |
 | `sagaz_saga_started_total` | counter | `saga_name` | Sagas started: incremented once per run, when the saga starts executing (`MetricsSagaListener.on_saga_start`, the same call that increments `sagaz_saga_active_count`). A run resumed after a crash should not count again; #734 documents what `on_saga_start` does on resume. | In process | `SagaNoActivity` | #734 |
 | `sagaz_storage_errors_total` | counter | `store` (`saga`, `outbox`, `snapshot`, `event_store`, `saga_log`); `backend` (`postgresql`, `sqlite`, `redis`, `memory`, `s3`, `filesystem`); `operation` (the storage method, e.g. `save`, `load`, `delete`, `list`, `update_step`, `claim`, `mark_sent`, `cleanup`); `kind` (`connection`, `timeout`, `serialization`, `transaction`, `concurrency`, `capacity`, `other`) | A storage call that raised to its caller, counted once per failed call after the backend's own retries. A miss (`NotFoundError`, or a `None` return) is not an error. | In process | `SagaStorageErrors` | #735 |
 | `sagaz_db_pool_available` | gauge | `backend` (`postgresql`); `pool` (`saga`, `outbox`, `snapshot`, `event_store`, `saga_log`, `shared`) | Connections that can still be acquired: maximum pool size minus connections in use, so 0 means the next acquire waits. | On scrape | `DatabasePoolExhausted` | #735 |
@@ -231,6 +233,36 @@ emitted, and `SagaStorageErrors` is back in `postgres-alerts.yaml`.
   scrapes: `available = max - (size - idle)`. A pool a caller passes in is not
   registered again. Two pools with the same name in one process (two saga stores) are
   added up.
+
+## Sagas that wait for a person (#674)
+
+`SagaNeedsAttention` fires on the increase of `sagaz_saga_execution_total{status=~
+"partially_committed|forward_recovery"}`: it says that one happened, not how many still
+wait. `sagaz_saga_needs_attention{saga_name, status}` says how many are in the saga
+storage now.
+
+- **The poller** is the same `SagaStallMonitor` (#734): each poll also calls the
+  storage's `saga_attention_summary()`, in `system_scope()`, when the storage has it
+  (memory, SQLite, PostgreSQL). A storage without it keeps the stalled-saga gauges only.
+- **The query** is one `GROUP BY saga_name, status` with `COUNT(*)` over the
+  `partially_committed` and `forward_recovery` sagas, leaving out sagaz's reserved
+  records. PostgreSQL reads it from a new partial index, `idx_sagas_waiting` on
+  `(saga_name, status) WHERE status IN ('partially_committed', 'forward_recovery')`,
+  created idempotently with the schema (SQLite too); the query repeats the statuses as
+  literals, so the planner can always use it, and its cost grows with the waiting sagas,
+  not with the table. SQLite's planner may prefer `idx_sagas_status`, an index all the
+  same. The memory storage counts its dicts.
+- **What is covered.** Orchestrated sagas whose state is in a saga storage, and
+  choreographed transactions a `ChoreographyTracker` keeps in one (saga name
+  `choreography`, status `partially_committed`). Not covered: the unified saga log's
+  `saga_transaction` rows; an orchestrated saga on the unified layout is covered when it
+  also has `SagaConfig.storage`. On the log, `sagaz_flow_transactions{status}` of the
+  Iceberg collector counts them at the export's freshness (#722).
+- **A count, not a queue.** Nothing resolves a stopped saga yet (`SagaResolved` is
+  reserved), so a `partially_committed` saga counts until its record is deleted, for
+  example by `cleanup_completed_sagas(older_than, statuses=[SagaStatus.PARTIALLY_COMMITTED])`
+  once a person has dealt with it. `sagaz saga list --status <status>` and `sagaz
+  choreography list --status partially_committed` list them, per tenant.
 
 ## Related documentation
 

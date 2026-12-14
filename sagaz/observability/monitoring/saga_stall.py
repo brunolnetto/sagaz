@@ -1,4 +1,4 @@
-"""Stalled-saga gauges, polled from saga storage (#734).
+"""Stalled-saga and waiting-saga gauges, polled from saga storage (#734, #674).
 
 A saga left ``executing`` or ``compensating`` by a crashed process is in storage, not
 in any process's ``sagaz_saga_active_count``. :class:`SagaStallMonitor` reads the
@@ -7,11 +7,15 @@ active sagas' idle time from storage at a fixed interval and sets:
 - ``sagaz_saga_max_idle_seconds{saga_name, status}``: seconds since the least recently
   updated saga of that name in that status progressed (its ``updated_at``);
 - ``sagaz_saga_stalled{saga_name, status}``: how many of them have not progressed for
-  longer than ``stall_after`` (default 300 s).
+  longer than ``stall_after`` (default 300 s);
+- ``sagaz_saga_needs_attention{saga_name, status}``: how many sagas of that name are
+  ``partially_committed`` or ``forward_recovery``, waiting for a person (#674), when the
+  storage implements ``saga_attention_summary`` (memory, SQLite, PostgreSQL).
 
 A series exists only while such a saga exists. Each poll is one aggregate query over an
-index of the active sagas, run in ``system_scope()`` so it spans every tenant. Every
-replica that runs a monitor reports the same values: aggregate them with ``max``.
+index of the active sagas, and one over an index of the waiting ones, run in
+``system_scope()`` so they span every tenant. Every replica that runs a monitor reports
+the same values: aggregate them with ``max``.
 
 The monitor is opt-in: start one per deployment, or per process next to
 ``start_metrics_server``, with a storage that implements ``saga_idle_summary`` (the
@@ -41,6 +45,7 @@ if TYPE_CHECKING:
 
     import prometheus_client
 
+    from sagaz.core.storage._saga_attention import SagaAttentionRow
     from sagaz.core.storage._saga_idle import SagaIdleRow
 
 logger = logging.getLogger(__name__)
@@ -52,6 +57,7 @@ DEFAULT_STALL_AFTER = 300.0
 
 SAGA_MAX_IDLE: prometheus_client.Gauge | None
 SAGA_STALLED: prometheus_client.Gauge | None
+SAGA_NEEDS_ATTENTION: prometheus_client.Gauge | None
 
 try:
     from prometheus_client import Gauge
@@ -66,9 +72,15 @@ try:
         "Sagas in this status with no progress for longer than stall_after",
         ["saga_name", "status"],
     )
+    SAGA_NEEDS_ATTENTION = Gauge(
+        "sagaz_saga_needs_attention",
+        "Sagas partially_committed or in forward_recovery: waiting for a person",
+        ["saga_name", "status"],
+    )
 except ImportError:  # pragma: no cover - prometheus-client is optional
     SAGA_MAX_IDLE = None
     SAGA_STALLED = None
+    SAGA_NEEDS_ATTENTION = None
 
 
 class SagaStallMonitor:
@@ -100,17 +112,39 @@ class SagaStallMonitor:
             )
             raise TypeError(msg)
         self._summary: Callable[[float], Awaitable[list[SagaIdleRow]]] = summary
+        waiting = getattr(storage, "saga_attention_summary", None)
+        self._waiting: Callable[[], Awaitable[list[SagaAttentionRow]]] | None = (
+            waiting if callable(waiting) else None
+        )
         self.interval = float(_checks.number("interval", interval))
         self.stall_after = float(_checks.number("stall_after", stall_after, inclusive=True))
         self._series: set[tuple[str, str]] = set()
+        self._waiting_series: set[tuple[str, str]] = set()
         self._task: asyncio.Task[None] | None = None
 
     async def poll(self) -> list[SagaIdleRow]:
-        """Read the summary once, across tenants, and publish it."""
+        """Read the summaries once, across tenants, and publish them.
+
+        Returns the active sagas' rows; the waiting ones set ``sagaz_saga_needs_attention``.
+        """
         with system_scope():
             rows = await self._summary(self.stall_after)
+            waiting = await self._waiting() if self._waiting is not None else None
         self._publish(rows)
+        if waiting is not None:
+            self._publish_waiting(waiting)
         return rows
+
+    def _publish_waiting(self, rows: list[SagaAttentionRow]) -> None:
+        if SAGA_NEEDS_ATTENTION is None:
+            return
+        current = set()
+        for row in rows:
+            labels = (row.saga_name, row.status)
+            current.add(labels)
+            SAGA_NEEDS_ATTENTION.labels(*labels).set(row.sagas)
+        _drop((SAGA_NEEDS_ATTENTION,), self._waiting_series - current)
+        self._waiting_series = current
 
     def _publish(self, rows: list[SagaIdleRow]) -> None:
         if SAGA_MAX_IDLE is None or SAGA_STALLED is None:
@@ -125,11 +159,7 @@ class SagaStallMonitor:
         self._series = current
 
     def _remove(self, series: set[tuple[str, str]]) -> None:
-        for labels in series:
-            for gauge in (SAGA_MAX_IDLE, SAGA_STALLED):
-                if gauge is not None:
-                    with contextlib.suppress(KeyError):
-                        gauge.remove(*labels)
+        _drop((SAGA_MAX_IDLE, SAGA_STALLED), series)
 
     async def _run(self) -> None:
         while True:
@@ -158,6 +188,8 @@ class SagaStallMonitor:
                 await task
         self._remove(self._series)
         self._series = set()
+        _drop((SAGA_NEEDS_ATTENTION,), self._waiting_series)
+        self._waiting_series = set()
 
     async def __aenter__(self) -> SagaStallMonitor:
         self.start()
@@ -165,3 +197,12 @@ class SagaStallMonitor:
 
     async def __aexit__(self, *exc: object) -> None:
         await self.stop()
+
+
+def _drop(gauges: tuple[prometheus_client.Gauge | None, ...], series: set[tuple[str, str]]) -> None:
+    """Remove *series* from *gauges*: a saga name and status no longer present."""
+    for labels in series:
+        for gauge in gauges:
+            if gauge is not None:
+                with contextlib.suppress(KeyError):
+                    gauge.remove(*labels)

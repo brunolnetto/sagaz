@@ -243,5 +243,5 @@ def test_every_contract_metric_is_registered(registered: set[str]):
     rows = re.findall(
         r"^\| `(sagaz_\w+)` \| (?:gauge|counter) \|", SIGNALS_DOC.read_text("utf-8"), re.M
     )
-    assert len(rows) == 10
+    assert len(rows) == 11
     assert sorted(set(rows) - registered) == []

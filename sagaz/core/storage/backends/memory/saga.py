@@ -12,6 +12,7 @@ from typing import Any
 
 from sagaz.core.storage import _checks as checks
 from sagaz.core.storage._reserved import is_reserved_saga_name
+from sagaz.core.storage._saga_attention import SagaAttentionRow, count_waiting
 from sagaz.core.storage._saga_idle import ACTIVE_STATUSES, SagaIdleRow, summarize
 from sagaz.core.storage._tenancy import TENANT_FIELD, scoped_tenant, write_tenant
 from sagaz.core.storage._tenant_records import record_tenant_scope
@@ -255,6 +256,11 @@ class InMemorySagaStorage(SagaStorage):
                 if s["status"] in ACTIVE_STATUSES and not is_reserved_saga_name(s["saga_name"])
             ]
         return summarize(active, datetime.now(UTC), stall_after)
+
+    async def saga_attention_summary(self) -> list[SagaAttentionRow]:
+        """Sagas waiting for a person per name and status, in the current scope (#674)."""
+        async with self._lock:
+            return count_waiting((s["saga_name"], s["status"]) for s in self._visible())
 
     async def get_saga_statistics(self) -> dict[str, Any]:
         """Get storage statistics"""
