@@ -11,14 +11,25 @@ and added as a note to the error raised, which stays the original failure.
 from __future__ import annotations
 
 import time
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from sagaz.core.events import SagaEvent, SagaFailed, SagaRolledBack, StepFailed
+from sagaz.core.events import (
+    CompensationStarted,
+    SagaEvent,
+    SagaFailed,
+    SagaPartiallyCommitted,
+    SagaRolledBack,
+    SagaStoppedForRecovery,
+    StepFailed,
+)
 from sagaz.core.exceptions import SagaPersistenceError
 from sagaz.core.logger import get_logger
+from sagaz.core.types import SagaStatus
 
 if TYPE_CHECKING:
     from sagaz.core.decorators import Saga
+    from sagaz.core.decorators._step_ledger import StepLedger
     from sagaz.core.storage.event_store import SagaEventRecorder
 
 logger = get_logger("sagaz.core.decorators")
@@ -28,7 +39,14 @@ class _EventSourcingMixin:
     """Records a run's events when its saga is event-sourced; a no-op otherwise."""
 
     saga: Saga
+    _ledger: StepLedger
     _needs_forward_recovery: str | None
+    _stop_reason: str
+    _stop_attempts: int
+
+    if TYPE_CHECKING:
+
+        def _failure_status(self) -> SagaStatus: ...
 
     def _init_event_sourcing(self) -> None:
         # Set by run() for event-sourced sagas.
@@ -90,17 +108,83 @@ class _EventSourcingMixin:
             first.add_note(f"sagaz: {other}")
         raise first
 
+    async def _record_compensation_started(self, error: Exception) -> None:
+        """``CompensationStarted``, unless the saga stops for forward recovery (#720)."""
+        if self._needs_forward_recovery is None:  # nothing is compensated then
+            await self._record_after_failure(
+                CompensationStarted,
+                failed_step=self._failed_step or "",
+                error_type=type(error).__name__,
+                error_message=str(error),
+            )
+
     async def _record_outcome(self, error: Exception) -> None:
-        # A saga that stopped to be recovered forward is recorded as failed, and a partially
-        # committed one as rolled back: the event stream has no event of its own for them.
-        if self._compensation_failed or self._needs_forward_recovery is not None:
+        """Record how the failed run ended: the event follows ``_failure_status()``.
+
+        So the event and ``SagaFailedError.status`` agree (docs/reference/saga-lifecycle.md).
+        """
+        status = self._failure_status()
+        failure = {"error_type": type(error).__name__, "error_message": str(error)}
+        if status is SagaStatus.FORWARD_RECOVERY:
+            await self._record_after_failure(
+                SagaStoppedForRecovery,
+                failed_step=self._needs_forward_recovery or "",
+                pivot_steps=self._done_in_order(self.saga._completed_pivots),
+                reason=self._stop_reason,
+                attempts=self._stop_attempts,
+                duration_ms=self._elapsed_ms(),
+                **failure,
+            )
+        elif status is SagaStatus.FAILED:
             await self._record_after_failure(
                 SagaFailed,
                 error_message=f"{type(error).__name__}: {error}",
                 duration_ms=self._elapsed_ms(),
             )
+        elif status is SagaStatus.PARTIALLY_COMMITTED:
+            await self._record_after_failure(
+                SagaPartiallyCommitted, **self._partially_committed(self._failed_step, failure)
+            )
         else:
             await self._record_after_failure(SagaRolledBack, duration_ms=self._elapsed_ms())
+
+    async def _record_resumed_outcome(self, status: SagaStatus) -> None:
+        """Record how a resumed compensation (``resume_compensation``) ended."""
+        if status is SagaStatus.FAILED:
+            await self._record(
+                SagaFailed, error_message="resumed compensation failed", duration_ms=0.0
+            )
+        elif status is SagaStatus.PARTIALLY_COMMITTED:
+            failed = next((r for r in self._ledger.snapshot() if r["status"] == "failed"), {})
+            failure = {"error_type": "", "error_message": str(failed.get("error") or "")}
+            await self._record(
+                SagaPartiallyCommitted, **self._partially_committed(failed.get("name"), failure)
+            )
+        else:
+            await self._record(SagaRolledBack, duration_ms=self._elapsed_ms())
+
+    def _partially_committed(
+        self, failed_step: str | None, failure: dict[str, str]
+    ) -> dict[str, object]:
+        """The fields of ``SagaPartiallyCommitted``: what failed, and what stays done."""
+        pivots = self.saga._completed_pivots
+        return {
+            "failed_step": failed_step or "",
+            "pivot_steps": self._done_in_order(pivots),
+            "kept_steps": self._done_in_order(pivots | self.saga._tainted_steps),
+            "duration_ms": self._elapsed_ms(),
+            **failure,
+        }
+
+    def _done_in_order(self, names: set[str]) -> list[str]:
+        """The steps among *names* that ran, in the order they completed."""
+
+        def completed(record: dict[str, Any]) -> str:
+            value = record.get("executed_at")
+            return value.isoformat() if isinstance(value, datetime) else str(value or "")
+
+        records = [r for r in self._ledger.snapshot() if r["name"] in names]
+        return [r["name"] for r in sorted(records, key=completed)]
 
     def _elapsed_ms(self, since: float | None = None) -> float:
         return round((time.monotonic() - (since or self._started)) * 1000, 3)
