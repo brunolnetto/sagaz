@@ -21,6 +21,9 @@ Operator, ...), then point the outbox worker at it (step 4).
 For a Helm-based install of the outbox worker, see
 [Cloud deployment](cloud-deployment.md) (`sagaz deploy --provider k8s`).
 
+Which topologies these manifests and the Helm chart cover, and which services stay
+external, is in [Deployment topologies](../reference/deployment-topologies.md#kubernetes).
+
 ## Prerequisites
 
 - Docker installed and running
