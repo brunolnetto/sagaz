@@ -13,6 +13,7 @@ import re
 import unicodedata
 from collections import defaultdict
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -75,14 +76,48 @@ def test_the_docs_copy_has_the_shipped_rules():
     assert list(rule_documents(DOCS_RULES)) == list(rule_documents(K8S_RULES))
 
 
+def _meaning(rule: dict[str, Any]) -> tuple[str, str, tuple[tuple[str, str], ...]]:
+    """What a rule fires on and how: its expression, duration and labels (severity)."""
+    labels = tuple(sorted((rule.get("labels") or {}).items()))
+    return _flat(rule["expr"]), rule.get("for", "0m"), labels
+
+
 def test_an_alert_name_means_one_thing():
-    """Two rules may share a name only with the same expression (#737: ``OutboxHighLag``)."""
-    meanings: dict[str, set[str]] = defaultdict(set)
+    """Rules may share a name only with the same expression, duration and labels.
+
+    #737: two ``OutboxHighLag`` with different expressions. #836: ``SagaHighFailureRate``
+    as a warning in one file and critical in the other.
+    """
+    meanings: dict[str, set[tuple[Any, ...]]] = defaultdict(set)
     for path in RULE_FILES:
         for rule in alerts(path):
-            meanings[rule["alert"]].add(_flat(rule["expr"]))
-    assert {name: exprs for name, exprs in meanings.items() if len(exprs) > 1} == {}
-    assert meanings["OutboxHighLag"] == {"max(sagaz_outbox_lag_seconds)>60"}
+            meanings[rule["alert"]].add(_meaning(rule))
+    assert {name: found for name, found in meanings.items() if len(found) > 1} == {}
+    assert {expr for expr, _, _ in meanings["OutboxHighLag"]} == {
+        "max(sagaz_outbox_lag_seconds)>60"
+    }
+
+
+def test_an_alert_is_shipped_once():
+    """Each alert is defined once, in one file sagaz ships (#836).
+
+    Deploying every rules file must not fire one alert twice. The docs copy of
+    ``alertmanager-rules.yml`` is not shipped; ``test_the_docs_copy_has_the_shipped_rules``
+    keeps it equal.
+    """
+    where: dict[str, list[str]] = defaultdict(list)
+    for path in RULE_FILES:
+        if path != DOCS_RULES:
+            for rule in alerts(path):
+                where[rule["alert"]].append(_ids(path))
+    assert {name: files for name, files in where.items() if len(files) > 1} == {}
+
+
+def test_the_failure_rate_alerts_form_one_ladder():
+    """#836 kept ``SagaHighFailureRate`` as the warning under ``SagaCriticalFailureRate``."""
+    rules = {rule["alert"]: rule for rule in alerts(K8S_RULES)}
+    assert rules["SagaHighFailureRate"]["labels"]["severity"] == "warning"
+    assert rules["SagaCriticalFailureRate"]["labels"]["severity"] == "critical"
 
 
 def _contract_alerts() -> list[list[str]]:

@@ -12,21 +12,8 @@ data:
       - name: saga_critical_alerts
         interval: 30s
         rules:
-          # Critical: Saga execution failure spike
-          - alert: SagaHighFailureRate
-            expr: |
-              (sum(rate(sagaz_saga_execution_total{status!="completed"}[5m])) /
-               sum(rate(sagaz_saga_execution_total[5m]))) > 0.05
-            for: 5m
-            labels:
-              severity: critical
-              component: saga
-              team: platform
-            annotations:
-              summary: "Saga failure rate exceeds 5%"
-              description: "Current failure rate: {{ $value | humanizePercentage }}. Investigate saga execution logs."
-              runbook_url: "https://sagaz.readthedocs.io/en/latest/monitoring/alerting/#saga-failures"
-              dashboard: "https://grafana/d/saga-orchestration"
+          # The saga failure rate is alerted on in alertmanager-rules.yml
+          # (SagaHighFailureRate, warning; SagaCriticalFailureRate, critical), #836.
 
           # Critical: Saga with no recorded progress for an hour (needs a SagaStallMonitor, #734)
           - alert: SagaStuckInRunning
