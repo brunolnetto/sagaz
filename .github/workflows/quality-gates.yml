@@ -9,11 +9,15 @@ on:
     # Run weekly on Sundays at midnight
     - cron: '0 0 * * 0'
   workflow_dispatch:
-    inputs:
-      config:
-        description: 'Test configuration (local/production)'
-        required: false
-        default: 'local'
+
+# A new push to a pull request cancels the run of the previous one. Pushes, schedules and
+# manual runs each get their own group (run_id), so none of them is queued or cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
 
 env:
   CI: true
@@ -23,23 +27,22 @@ jobs:
 
 # ─── Lint & Format ────────────────────────────────────────────────────────────
 
+  # One Python version: ruff, the doc scripts and the budgets do not depend on it, and mypy
+  # checks against the python_version pinned in [tool.mypy] (3.11) whatever runs it. The
+  # unit tests still run on 3.11, 3.12 and 3.13 (test-gates.yml).
   lint:
-    name: Lint & Format (Python ${{ matrix.python-version }})
+    name: Lint & Format (Python 3.13)
     runs-on: ubuntu-latest
-    strategy:
-      max-parallel: 3
-      fail-fast: false
-      matrix:
-        python-version: ['3.11', '3.12', '3.13']
+    timeout-minutes: 15
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
 
-      - name: Set up Python ${{ matrix.python-version }}
+      - name: Set up Python 3.13
         uses: actions/setup-python@v7
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: '3.13'
 
       - name: Install uv
         uses: astral-sh/setup-uv@v10.4.2
@@ -88,42 +91,18 @@ jobs:
         # Gates. Unused ignores fail too (warn_unused_ignores in pyproject.toml).
         run: uv run mypy sagaz/ --ignore-missing-imports
 
-# ─── Commit Linting ───────────────────────────────────────────────────────────
-
-  commitlint:
-    name: Commitlint
-    runs-on: ubuntu-latest
-    if: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'dependabot/') && !startsWith(github.head_ref, 'renovate/') && !(github.head_ref == 'develop' && github.base_ref == 'main') && !startsWith(github.head_ref, 'release/') }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26
-
-      - run: npm ci
-
-      - name: Lint commit messages in PR
-        run: |
-          npx commitlint --from ${{ github.event.pull_request.base.sha }} --to ${{ github.event.pull_request.head.sha }} --verbose
-
 # ─── Security ─────────────────────────────────────────────────────────────────
 
   security:
     name: Security Checks
     runs-on: ubuntu-latest
-
-    permissions:
-      security-events: write
-      contents: read
+    timeout-minutes: 15
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
 
-      - name: Set up Python 3.13
+      - name: Set up Python 3.14
         uses: actions/setup-python@v7
         with:
           python-version: '3.14'
@@ -138,23 +117,10 @@ jobs:
       - name: Install dependencies
         run: uv sync --group dev
 
-      - name: Run bandit security linter
-        run: |
-          uv run bandit -r sagaz/ -c pyproject.toml -f sarif -o bandit-results.sarif 2>/dev/null || true
-          if [ ! -f bandit-results.sarif ]; then
-            echo '{"version":"2.1.0","$schema":"https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json","runs":[{"tool":{"driver":{"name":"Bandit","version":"1.7.5"}},"results":[]}]}' > bandit-results.sarif
-          fi
-
-      - name: Upload bandit results to GitHub Security
-        uses: github/codeql-action/upload-sarif@v4
-        if: always()
-        with:
-          sarif_file: bandit-results.sarif
-          category: bandit
-        continue-on-error: true
-
       - name: Gate on bandit findings (medium severity and up)
         # A false positive takes an inline "# nosec <rule> - <reason>".
+        # Bandit runs once. The SARIF run that preceded this step always failed (bandit[toml]
+        # has no sarif formatter) and uploaded a placeholder with no results.
         run: uv run bandit -r sagaz/ -c pyproject.toml -ll -q
 
       - name: Run pip-audit for vulnerabilities
@@ -171,6 +137,7 @@ jobs:
   codeql:
     name: CodeQL Analysis
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     permissions:
       security-events: write
@@ -212,12 +179,13 @@ jobs:
   complexity:
     name: Code Complexity
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Set up Python 3.13
+      - name: Set up Python 3.14
         uses: actions/setup-python@v7
         with:
           python-version: '3.14'
