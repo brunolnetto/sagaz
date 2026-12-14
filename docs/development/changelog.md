@@ -54,6 +54,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   benchmark now gets the pinned uv and the cache too. Every third-party action, including
   `pypa/gh-action-pypi-publish` (was the `release/v1` branch), is pinned to a full commit
   SHA with its release as a comment, and Dependabot keeps the SHAs current.
+- **Bandit's findings reach code scanning again (#896).** The dev group installs
+  `bandit[sarif,toml]`, and the Security Checks job runs bandit once with `-f sarif`,
+  uploads the report (category `bandit`) and gates on that run's exit code, as before
+  (medium severity and up).
+- **A failed scheduled run opens an issue (#893).** The new `Scheduled runs` workflow watches
+  the scheduled runs of Tests, Quality Gates, Lakehouse and Deployment templates: a failure
+  opens `ci: scheduled <workflow> failed on main` (label `ci`) or comments on it, and the
+  next successful scheduled run closes it. The Tests schedule is weekly instead of daily,
+  since every push to `develop` and `main` runs them. The lakehouse and deployment template
+  workflows also run when `.github/actions/setup-uv-env` changes.
+- **A promotion no longer re-tests the tree develop already passed (#890).** Tests, Quality
+  Gates, Lakehouse and Deployment templates start with a `Promotion gate` job. On a
+  `develop` to `main` pull request, it compares the merge ref's tree with the head commit's.
+  On the push to `main` that merges it, it compares the merge commit's tree with its
+  second parent's. When the trees match and the same workflow's push run on `develop`
+  succeeded for that commit, the heavy jobs are skipped. Otherwise, after an API error or
+  on any other event, everything runs. On the push to `main`, CodeQL and Security Checks
+  still run to refresh `main`'s code scanning. Job names are unchanged, and the release
+  workflow keeps its unit test run.
 
 ## [2.6.2] - 2026-12-14
 

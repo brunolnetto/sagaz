@@ -25,6 +25,39 @@ env:
 
 jobs:
 
+  # Promotion gate (#890): on a develop to main pull request, or the push to main that
+  # merges it, the jobs below skip when develop already passed the same tree. Any other
+  # event, or any doubt, runs everything. Skipped jobs count as passed checks.
+  gate:
+    name: Promotion gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      skip: ${{ steps.gate.outputs.skip }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # HEAD and its parents: the pull request's head commit, or the develop commit
+          # that a push to main merged.
+          fetch-depth: 2
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Compare the tree with the one develop tested
+        id: gate
+        # A failure here leaves skip unset, which runs everything.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: bash .github/scripts/promotion-gate.sh
+
 # ─── Lint & Format ────────────────────────────────────────────────────────────
 
   # One Python version: ruff, the doc scripts and the budgets do not depend on it, and mypy
@@ -33,6 +66,8 @@ jobs:
   lint:
     name: Lint & Format (Python 3.13)
     runs-on: ubuntu-latest
+    needs: gate
+    if: ${{ !cancelled() && needs.gate.outputs.skip != 'true' }}
     timeout-minutes: 15
 
     steps:
@@ -87,7 +122,16 @@ jobs:
   security:
     name: Security Checks
     runs-on: ubuntu-latest
+    needs: gate
+    # Its bandit results go to code scanning (#896), which keeps an analysis per branch:
+    # the push to main still runs, to refresh main's.
+    if: ${{ !cancelled() && (needs.gate.outputs.skip != 'true' || github.event_name == 'push') }}
     timeout-minutes: 15
+
+    # The bandit results go to code scanning (the Security tab).
+    permissions:
+      contents: read
+      security-events: write
 
     steps:
       - name: Check out repository
@@ -99,11 +143,36 @@ jobs:
           python-version: '3.14'
           groups: dev
 
+      - name: Run bandit (medium severity and up)
+        id: bandit
+        # Bandit runs once: its SARIF report (bandit[sarif] in the dev group) is uploaded
+        # below, and the gate step fails on this run's exit code.
+        run: |
+          status=0
+          uv run bandit -r sagaz/ -c pyproject.toml -ll -q -f sarif -o bandit.sarif || status=$?
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+
+      - name: Upload bandit results to code scanning
+        if: ${{ !cancelled() && hashFiles('bandit.sarif') != '' }}
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: bandit.sarif
+          category: bandit
+
       - name: Gate on bandit findings (medium severity and up)
         # A false positive takes an inline "# nosec <rule> - <reason>".
-        # Bandit runs once. The SARIF run that preceded this step always failed (bandit[toml]
-        # has no sarif formatter) and uploaded a placeholder with no results.
-        run: uv run bandit -r sagaz/ -c pyproject.toml -ll -q
+        # Fails unless the bandit run above exited 0, including when it did not run.
+        env:
+          BANDIT_STATUS: ${{ steps.bandit.outputs.status }}
+        run: |
+          if [ "$BANDIT_STATUS" != "0" ]; then
+            # The report went to the SARIF file: list its findings in the log as well.
+            jq -r '.runs[].results[] | .locations[0].physicalLocation as $l
+              | "\($l.artifactLocation.uri):\($l.region.startLine): \(.ruleId) \(.message.text)"' \
+              bandit.sarif || true
+            echo "::error::bandit found issues of medium severity or higher (exit ${BANDIT_STATUS:-none})."
+            exit 1
+          fi
 
       - name: Run pip-audit for vulnerabilities
         # Gates: a dependency with a known advisory fails the build. To accept one that has
@@ -119,6 +188,10 @@ jobs:
   codeql:
     name: CodeQL Analysis
     runs-on: ubuntu-latest
+    needs: gate
+    # Code scanning keeps an analysis per branch: the push to main still runs, to refresh
+    # main's.
+    if: ${{ !cancelled() && (needs.gate.outputs.skip != 'true' || github.event_name == 'push') }}
     timeout-minutes: 15
 
     permissions:
@@ -161,6 +234,8 @@ jobs:
   complexity:
     name: Code Complexity
     runs-on: ubuntu-latest
+    needs: gate
+    if: ${{ !cancelled() && needs.gate.outputs.skip != 'true' }}
     timeout-minutes: 15
 
     steps:

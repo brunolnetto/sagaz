@@ -1,0 +1,38 @@
+name: Scheduled runs
+
+# Scheduled runs on main used to fail unseen (#893). When a scheduled run of a watched
+# workflow fails, this opens the issue "ci: scheduled <workflow> failed on main" (label ci),
+# or comments on it when it is open; the next successful scheduled run closes it.
+# workflow_run workflows run from the default branch: changes here take effect on main.
+
+on:
+  workflow_run:
+    workflows: [Tests, Quality Gates, Lakehouse, Deployment templates]
+    types: [completed]
+
+# contents: read only to check out the script; issues: write to open, comment and close.
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  track:
+    name: Track scheduled run failures
+    if: github.event.workflow_run.event == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Check out the script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Open, update or close the workflow's issue
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const track = require(`${process.env.GITHUB_WORKSPACE}/.github/scripts/scheduled-run-issue.js`);
+            const outcome = await track({ github, context, core });
+            core.notice(`${context.payload.workflow_run.name}: ${outcome}`);
