@@ -52,13 +52,12 @@ def database_url(postgres_container):
 @pytest.fixture(params=["classic-postgresql", "unified-postgresql"])
 async def layout(request, database_url):
     if request.param.startswith("classic"):
-        storage = PostgreSQLSagaStorage(database_url)
-        yield Layout(request.param, storage=storage)
-        pool = await storage._get_pool()
-        async with pool.acquire() as conn:
-            await conn.execute("TRUNCATE sagas, saga_steps")
-        await storage.close()
-        return
+        async with PostgreSQLSagaStorage(database_url, pool_min_size=1, pool_max_size=3) as storage:
+            yield Layout(request.param, storage=storage)
+            pool = await storage._get_pool()
+            async with pool.acquire() as conn:
+                await conn.execute("TRUNCATE sagas, saga_steps")
+        return  # the context closes the pool: close() leaves it open
     log = PostgreSQLSagaLogStore(database_url)
     yield Layout(request.param, log=log)
     if log._pool is not None:
