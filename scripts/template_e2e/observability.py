@@ -42,6 +42,10 @@ async def scraped_outcomes() -> set[str] | None:
 
 
 async def traces() -> list[dict[str, Any]] | None:
+    services = http_json(f"{JAEGER}/api/services")["data"] or []
+    if SERVICE not in services:
+        msg = f"Jaeger knows the services {services}"
+        raise LookupError(msg)
     found = query(JAEGER, "/api/traces", service=SERVICE, limit="20")["data"]
     return found if len(found) >= 2 else None
 
