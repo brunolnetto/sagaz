@@ -47,17 +47,24 @@ v2.0.0 remains **reserved for actual breaking API changes**.
 
 **File**: `.github/workflows/release.yml`
 
-Triggers:
-- Automatically on **milestone close** → extracts version from title (e.g., `v1.5.0: Governance & Ops` → `1.5.0`)  
-- Manually via `workflow_dispatch` with optional version override
+Trigger: pushing a version tag `vX.Y.Z` (since 2.6.1, the model of trouchet/eule).
+Closing a milestone no longer publishes anything.
 
 Pipeline:
 ```
-1. resolve-version   → parse version from milestone title or manual input
-2. test              → run full test suite (pytest)
-3. publish           → bump pyproject.toml, build, publish to PyPI
-4. tag-and-release   → commit version bump, create git tag, generate release notes, create GitHub Release
+1. verify          → the tag matches pyproject.toml, points at a commit on main, and the
+                     changelog has a dated section for the version
+2. build           → unit tests, uv build, twine check, scripts/check_dist.py
+3. publish         → PyPI by trusted publishing (environment `pypi`), the only job that
+                     can mint a token
+4. github-release  → a GitHub Release for the tag, with the changelog section as notes
 ```
+
+Steps for a release: a `chore(release): prepare X.Y.Z` pull request into `develop` sets
+the version (pyproject.toml, uv.lock, Chart.yaml appVersion, README) and dates the
+changelog; `develop` is promoted to `main` with a merge commit; then the merge commit is
+tagged: `git tag -a vX.Y.Z -m "Release vX.Y.Z" && git push origin vX.Y.Z`. Manual
+fallback: `rm -rf dist && uv build && uv publish`.
 
 ---
 

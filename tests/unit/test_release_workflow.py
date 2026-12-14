@@ -1,3 +1,5 @@
+"""The release workflow publishes on a version tag, as trouchet/eule does."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -5,20 +7,14 @@ from pathlib import Path
 import yaml
 
 WORKFLOW_PATH = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "release.yml"
-SOURCE_SHA = "${{ needs.resolve-version.outputs.source_sha }}"
 
 
 def _workflow() -> dict:
-    return yaml.load(
-        WORKFLOW_PATH.read_text(encoding="utf-8"),
-        Loader=yaml.BaseLoader,
-    )
+    return yaml.load(WORKFLOW_PATH.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
 
 
-def _checkout_step(job: dict) -> dict:
-    matches = [step for step in job["steps"] if step.get("uses") == "actions/checkout@v7"]
-    assert len(matches) == 1
-    return matches[0]
+def _runs(job: dict) -> str:
+    return "\n".join(step.get("run", "") for step in job["steps"])
 
 
 def test_release_workflow_keeps_trusted_publisher_filename() -> None:
@@ -26,44 +22,40 @@ def test_release_workflow_keeps_trusted_publisher_filename() -> None:
     assert not WORKFLOW_PATH.with_suffix(".yaml").exists()
 
 
-def test_publish_and_tag_are_gated_by_the_release_tests() -> None:
+def test_only_a_version_tag_triggers_a_release() -> None:
+    triggers = _workflow()["on"]
+    assert set(triggers) == {"push"}
+    assert triggers["push"] == {"tags": ["v*.*.*"]}
+
+
+def test_the_tag_must_match_the_version_main_and_the_changelog() -> None:
+    commands = _runs(_workflow()["jobs"]["verify"])
+    assert "pyproject.toml" in commands
+    assert "merge-base --is-ancestor" in commands
+    assert "origin/main" in commands
+    assert "docs/development/changelog.md" in commands
+
+
+def test_publishing_waits_for_the_tests_and_the_build() -> None:
     jobs = _workflow()["jobs"]
-    assert "test" in jobs["publish"]["needs"]
-    assert {"test", "publish"} <= set(jobs["tag-and-release"]["needs"])
+    assert jobs["build"]["needs"] == "verify"
+    assert set(jobs["publish"]["needs"]) == {"verify", "build"}
+    assert "publish" in jobs["github-release"]["needs"]
+    build = _runs(jobs["build"])
+    assert "pytest" in build
+    assert "scripts/check_dist.py" in build
 
 
-def test_release_stages_use_one_pinned_source_commit() -> None:
+def test_only_the_publish_job_can_mint_a_pypi_token() -> None:
     jobs = _workflow()["jobs"]
-    assert (
-        jobs["resolve-version"]["outputs"]["source_sha"]
-        == "${{ steps.version.outputs.source_sha }}"
-    )
-    assert _checkout_step(jobs["resolve-version"])["with"]["ref"] == "${{ github.sha }}"
-    for name in ("test", "publish", "tag-and-release"):
-        assert _checkout_step(jobs[name])["with"]["ref"] == SOURCE_SHA
+    for name, job in jobs.items():
+        token = job.get("permissions", {}).get("id-token")
+        assert (token == "write") == (name == "publish"), name
+    assert jobs["publish"]["environment"]["name"] == "pypi"
+    assert _workflow()["permissions"] == {"contents": "read"}
 
 
-def test_dry_run_builds_the_requested_version_before_upload() -> None:
-    jobs = _workflow()["jobs"]
-    publish_steps = jobs["publish"]["steps"]
-    bump = next(
-        step for step in publish_steps if step.get("name") == "Set target version in pyproject.toml"
-    )
-    assert "if" not in bump
-    assert bump["env"]["VERSION"] == ("${{ needs.resolve-version.outputs.version }}")
-    assert jobs["tag-and-release"]["if"] == "needs.resolve-version.outputs.dry_run == 'false'"
-
-
-def test_release_notes_fallback_uses_an_existing_comparison_target() -> None:
-    workflow = WORKFLOW_PATH.read_text(encoding="utf-8")
-    assert "compare/${PREVIOUS_TAG}...${SOURCE_SHA}" in workflow
-    assert "blob/main/CHANGELOG.md" not in workflow
-
-
-def test_release_tag_and_github_release_target_main() -> None:
-    tag_steps = _workflow()["jobs"]["tag-and-release"]["steps"]
-    commands = "\n".join(step.get("run", "") for step in tag_steps)
-    assert "HEAD:main" in commands
-    assert "--target main" in commands
-    assert "HEAD:develop" not in commands
-    assert "--target develop" not in commands
+def test_the_github_release_is_made_from_the_pushed_tag() -> None:
+    commands = _runs(_workflow()["jobs"]["github-release"])
+    assert "--verify-tag" in commands
+    assert "git push" not in commands
