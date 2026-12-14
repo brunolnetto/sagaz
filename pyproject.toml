@@ -125,7 +125,7 @@ dev = [
     # Git Hooks (Rust-based pre-commit alternative - faster and more efficient)
     "prek>=0.2.13",
     # Security
-    "bandit[toml]>=1.7.5",
+    "bandit[sarif,toml]>=1.7.5",
     "pip-audit>=2.6.1",
     "radon>=6.0.1",
     "testcontainers[kafka,postgres,rabbitmq,redis,localstack]>=4.13.3",
