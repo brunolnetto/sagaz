@@ -17,6 +17,7 @@ import pytest
 
 from tests.unit.core._lifecycle_contract import choreographed, planned_choreographed, statuses
 from tests.unit.test_choreography_lifecycle_transitions import (
+    COMPLETION,
     Recorder,
     captured,
     check_row,
@@ -32,12 +33,16 @@ RESUMED = "choreography.resumed"
 RESOLVED = "choreography.resolved"
 
 STOP_ID = "stop-1"
+#: A second stop, of a parallel branch: ``invoicing`` also handles ``payment.captured``.
+OTHER_STOP_ID = "stop-2"
 
 
-def stopped() -> list[tuple[str, dict[str, Any], str]]:
+def stopped(
+    participant: str = "shipping", stop_id: str = STOP_ID
+) -> list[tuple[str, dict[str, Any], str]]:
     data = {
-        "participant": "shipping",
-        "stop_id": STOP_ID,
+        "participant": participant,
+        "stop_id": stop_id,
         "failed_event_type": "payment.captured",
         "failed_event_id": "e-captured",
         "error_type": "RuntimeError",
@@ -47,7 +52,7 @@ def stopped() -> list[tuple[str, dict[str, Any], str]]:
         "pivots": [{"participant": "payments", "pivot_event_type": "stock.reserved"}],
         "nested_saga_id": None,
     }
-    return [(STOPPED, data, "shipping")]
+    return [(STOPPED, data, participant)]
 
 
 def resumed() -> list[tuple[str, dict[str, Any], str]]:
@@ -60,21 +65,24 @@ def resumed() -> list[tuple[str, dict[str, Any], str]]:
         "note": "",
         "data_update": {"carrier": "backup"},
         "skipped": False,
+        "suspended_seconds": 60.0,
     }
     return [(RESUMED, data, "shipping")]
 
 
-def resolved(resolution: str) -> list[tuple[str, dict[str, Any], str]]:
+def resolved(
+    resolution: str, participant: str = "shipping", stop_id: str = STOP_ID
+) -> list[tuple[str, dict[str, Any], str]]:
     data = {
-        "participant": "shipping",
-        "stop_id": STOP_ID,
+        "participant": participant,
+        "stop_id": stop_id,
         "request_id": "r-1",
         "resolution": resolution,
         "resolved_by": "ops",
         "note": "",
         "replayed_as": None,
     }
-    return [(RESOLVED, data, "shipping")]
+    return [(RESOLVED, data, participant)]
 
 
 #: The events that lead to each ``From`` status of the planned table.
@@ -82,14 +90,37 @@ PATHS = {
     "executing": created() + captured() + pivot(),
     "forward_recovery": created() + captured() + pivot() + stopped(),
 }
+
+
+def completion() -> list[tuple[str, dict[str, Any], str]]:
+    return [(COMPLETION, {}, "shipping")]
+
+
 #: Each planned ``Fact``, as the events that state it.
 FACTS = {
     "choreography.stopped": stopped(),
     "choreography.resumed answers the open stop": resumed(),
+    "choreography.resumed answers one of two open stops": resumed(),
+    "a completion event": completion(),
+    "choreography.resumed answers the open stop, a completion event seen": resumed(),
     "choreography.resolved, resolution completed": resolved("completed"),
     "choreography.resolved, resolution partially_committed": resolved("partially_committed"),
+    "choreography.resolved for two open stops, resolutions differ": (
+        resolved("completed") + resolved("partially_committed", "invoicing", OTHER_STOP_ID)
+    ),
     "choreography.compensate": compensate(),
 }
+#: Events seen after the ``From`` path and before the ``Fact``, for the facts that need
+#: more than the path: they leave the transaction in its ``From`` status.
+SETUP = {
+    "choreography.resumed answers one of two open stops": stopped("invoicing", OTHER_STOP_ID),
+    "choreography.resumed answers the open stop, a completion event seen": completion(),
+    "choreography.resolved for two open stops, resolutions differ": stopped(
+        "invoicing", OTHER_STOP_ID
+    ),
+}
+#: The status a transaction entered ``forward_recovery`` from, on every planned path.
+ENTERED_FROM = "executing"
 ROWS = planned_choreographed()
 
 
@@ -100,6 +131,7 @@ def row_id(row: dict[str, str]) -> str:
 class TestThePlannedTable:
     def test_every_fact_has_its_events(self):
         assert {row["Fact"] for row in ROWS} == set(FACTS)
+        assert set(SETUP) <= set(FACTS)
 
     def test_every_status_is_one_of_the_contract(self):
         known = statuses()
@@ -123,7 +155,9 @@ class TestPlannedTransitions:
     )
     @pytest.mark.parametrize("row", ROWS, ids=row_id)
     async def test_the_facts_move_it_to_its_status(self, recorder: Recorder, row):
-        await recorder.see(PATHS[row["From"]])
+        await recorder.see(PATHS[row["From"]] + SETUP.get(row["Fact"], []))
         assert await recorder.status() == row["From"]
         await recorder.see(FACTS[row["Fact"]])
-        await check_row(recorder, row["To"], row["From"])
+        # A row that keeps its status records no change: the last one is still the entry.
+        previous = ENTERED_FROM if row["To"] == row["From"] else row["From"]
+        await check_row(recorder, row["To"], previous)

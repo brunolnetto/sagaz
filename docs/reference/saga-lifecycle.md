@@ -393,12 +393,12 @@ are the same:
 | Decision | Orchestrated (#570, #675) | Choreographed (#665) |
 |---|---|---|
 | `RETRY` | The step runs again | The participant runs its handler again on the same event |
-| `RETRY_WITH_ALTERNATE` | The step runs again and reads the alternative from the context | The handler runs again on the event with the recovery handler's `data` merged over its `data`; the event in the log is not changed |
+| `RETRY_WITH_ALTERNATE` | The step runs again and reads the alternative from the context | The recovery handler returns `(RecoveryAction.RETRY_WITH_ALTERNATE, data)`, since there is no shared context; the handler runs again on the event with that `data` merged over its `data`; the event in the log is not changed |
 | `SKIP` | The step has no result and no compensation; the steps after it run with what the context gives | The event is handled as done, with no compensation; the chain goes on with what the recovery handler emits (nothing, if it emits nothing) |
 | `MANUAL_INTERVENTION` | `SagaStoppedForRecovery`, `forward_recovery` | No `choreography.compensate`; the stop notice `choreography.stopped` moves the tracker to `forward_recovery` |
 | `COMPENSATE_PIVOT` | Everything is undone, `rolled_back` | Not supported: participants forget what a pivot committed (#571). Handled as an unusable answer: the participant stops |
-| A person resumes | `SagaResumed` | A `choreography.resume` request; the stopped participant claims the stop, publishes `choreography.resumed` and runs its handler again on the event it failed |
-| A person resolves | `SagaResolved` | A `choreography.resolve` request; the stopped participant claims the stop and publishes `choreography.resolved`, with the fields of `SagaResolved` |
+| A person resumes | `SagaResumed` | A `choreography.resume` request for one stop; the stopped participant claims the stop, publishes `choreography.resumed` and runs its handler again on the event it failed |
+| A person resolves | `SagaResolved` | A `choreography.resolve` request for the transaction; each stopped participant claims its open stops and publishes `choreography.resolved` for each, with the fields of `SagaResolved` |
 
 The choreographed side is designed in
 [ADR-045](../architecture/adr/adr-045-choreography-forward-recovery.md), and its transitions
@@ -442,8 +442,12 @@ true.
 |---|---|---|
 | `executing` | `choreography.stopped` | `forward_recovery` |
 | `forward_recovery` | `choreography.resumed` answers the open stop | `executing` |
+| `forward_recovery` | `choreography.resumed` answers one of two open stops | `forward_recovery` |
+| `forward_recovery` | a completion event | `forward_recovery` |
+| `forward_recovery` | `choreography.resumed` answers the open stop, a completion event seen | `completed` |
 | `forward_recovery` | `choreography.resolved`, resolution `completed` | `completed` |
 | `forward_recovery` | `choreography.resolved`, resolution `partially_committed` | `partially_committed` |
+| `forward_recovery` | `choreography.resolved` for two open stops, resolutions differ | `partially_committed` |
 | `forward_recovery` | `choreography.compensate` | `compensating` |
 
 - **The facts are published by the stopped participant**, not by the operator: a person
@@ -453,17 +457,30 @@ true.
 - **`choreography.stopped`** is published only for a failure downstream of a completed
   pivot: the participant has recorded a `choreography.pivoted` notice whose last lineage
   hop is in the failed event's lineage. Before a pivot, a failure compensates, as today.
+- **A resume answers one stop, a resolution the transaction.** With two open stops, a
+  resume of one leaves the transaction in `forward_recovery`. A `choreography.resolve`
+  names no stop: every stopped participant answers each of its open stops with it, one
+  `choreography.resolved` per stop. Two racing resolutions that win different stops with
+  different resolutions end the transaction `partially_committed`.
+- **The stop takes precedence over a completion.** A completion event from another branch
+  while a stop is open is recorded, and the transaction stays in `forward_recovery`; once
+  the stop is resumed, the recorded completion makes it `completed`.
+- **A stop suspends the deadline.** The owner of the transaction's deadline suspends it on
+  the stop notice and resumes it, with the budget that remained, when the last open stop
+  is resumed; a resolution ends it. Lateness is not judged again on a resume: the rerun is
+  not a new delivery.
 - **The status stays a function of the facts.** In order of precedence: a
   `choreography.compensate` (the compensation statuses), a resolution, a stop without an
   answer (`forward_recovery`), a completion event (`completed`), else `executing`. So a
-  compensation that arrives while a participant is stopped, for example from the owner's
-  deadline, wins: the transaction ends `partially_committed` (or `failed`), and the stop
-  can no longer be resumed.
+  compensation that arrives while a participant is stopped, for example from a deadline
+  that expired before its owner received the stop, wins: the transaction ends
+  `partially_committed` (or `failed`), and the stop can no longer be resumed.
 - **`forward_recovery` is not ended:** `ENDED` does not change, `ended_at` stays `NULL`,
-  and the changes are recorded as `TransactionStatusChanged` entries like the others.
-- **What is not settled** (ADR-045, "Open questions"): whether a stop suspends the
-  deadline, a completion event while a stop is open, several open stops in one
-  transaction, and the log kind of the new events.
+  and the changes are recorded as `TransactionStatusChanged` entries like the others. A
+  choreographed transaction in `forward_recovery` counts in `sagaz_saga_needs_attention`,
+  under the saga name `choreography`, as an orchestrated saga does.
+- **The new events are of the log kind `recovery`:** v2.7.0 reads it and keeps writing
+  `business`; v2.8.0 writes it, as for the `pivot` kind ([Upgrading](#upgrading)).
 
 The payloads of the six events are in the ADR. `choreography.stopped` carries the fields
 of `SagaStoppedForRecovery` (`failed_step` as `failed_event_type` and `failed_event_id`,

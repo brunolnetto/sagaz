@@ -84,12 +84,27 @@ recover=ship_failed)`, with `recover(event, error, participant)`, as the handler
   with the event and the last error. `RETRY` runs the handler again with a full
   retry budget, at most the recovery handler's `max_retries` times, as in
   `_recover_forward`.
-- **The answer** is a `RecoveryAction`, or, for `RETRY_WITH_ALTERNATE` only, the pair
-  `(RecoveryAction.RETRY_WITH_ALTERNATE, data)` (section 2).
 - **Checked at definition:** a recovery handler for an event type the participant does
   not handle, or two for one event type, is a `SagaDefinitionError`, as two handlers are.
 - **A participant with a recovery handler and an in-memory state** gets the warning that
   a pivot gets today (`fragile()`): its stops do not survive a restart.
+
+**The answer.** **Decision:** the recovery handler returns a `RecoveryAction`, the enum
+of orchestration (`sagaz/core/execution/_pivot_types.py`, exported as
+`sagaz.RecoveryAction`), bare for every action but one. `RETRY_WITH_ALTERNATE` is returned
+as the tuple `(RecoveryAction.RETRY_WITH_ALTERNATE, {...})`, whose second item is the
+`data` to merge over the event's (section 2).
+
+- *Why the same enum:* both styles give each answer the same meaning, so a runbook, a
+  guide and a reader of the metrics see one set of names.
+- *Why a tuple for the alternate:* an orchestrated handler writes its alternative into
+  the shared context before it answers. A choreography has no shared context: the event
+  is immutable and the participant's state is not the handler's input. The data has to
+  come back through the return value. A tuple needs no new public type; a value object
+  (`Alternate(data)`) would type better but adds a second way to say the same answer.
+- *Checked at run time:* a bare `RETRY_WITH_ALTERNATE`, a tuple with another action, or a
+  tuple whose second item is not a mapping is an unusable answer (`invalid_answer`,
+  section 2).
 
 **Only after a pivot.** The recovery handler is asked only when the failed event descends
 from a completed pivot: when the participant has recorded a `choreography.pivoted` notice
@@ -102,6 +117,17 @@ first. When it is not (a consumer that handles a transaction's events concurrent
 event whose producer lost the lineage, which `lost_lineage` already counts), the failure
 compensates: the pivot is still kept, and the transaction ends `partially_committed`.
 
+**Recovery is not part of the protocol.** **Decision:** `Role` (#755) does not declare
+recovery handlers: there is no `Role.recovers`.
+
+- *Why:* a recovery handler is the participant's own policy for its own failure, like its
+  retries and its timeouts, which `Role` leaves out too. No other participant acts
+  differently because one may recover: what they need to know is where the points of no
+  return are, and `Role.pivots` says that. Adding or removing a recovery handler changes
+  no other participant's obligation, so it does not change the protocol's digest.
+- The stop notice and the operator events are control events (section 3): a `Choreography`
+  checks them as it checks `choreography.compensate`, without any `Role` declaring them.
+
 ### 2. The actions on a bus
 
 There is no engine to decide for the transaction. Each action is carried out by the
@@ -110,7 +136,7 @@ participant whose handler failed, in the same delivery of the event, under its l
 | Action | What the participant does | On the bus |
 |---|---|---|
 | `RETRY` | Runs its handler again on the same event, with a full retry budget, up to the recovery handler's `max_retries` | Nothing new until the handler emits |
-| `RETRY_WITH_ALTERNATE` | Runs its handler again on a copy of the event whose `data` is the original's with the recovery handler's `data` merged over it (a shallow merge, as `context_update`). Same `event_id`, `lineage`, `deadline` and trace | Nothing new; the event in the log and the bus is not changed. The follow-on events are caused by the original event |
+| `(RETRY_WITH_ALTERNATE, data)` | Runs its handler again on a copy of the event whose `data` is the original's with the returned `data` merged over it (a shallow merge, as `context_update`). Same `event_id`, `lineage`, `deadline` and trace | Nothing new; the event in the log and the bus is not changed. The follow-on events are caused by the original event |
 | `SKIP` | Treats the event as handled: finishes the delivery, records no action (nothing to compensate) and announces no pivot | Only what the recovery handler emitted with `self.emit(...)`, caused by the failed event. If it emitted nothing, the chain stops there and the transaction stays `executing` (the tracker's `stall_after` reports it) |
 | `MANUAL_INTERVENTION` | Publishes no `choreography.compensate`. Records the stop (section 4) and publishes the stop notice | `choreography.stopped`; the tracker moves the transaction to `forward_recovery` |
 | `COMPENSATE_PIVOT` | Not supported: handled as an unusable answer (below) | As `MANUAL_INTERVENTION`, with `reason = "unsupported_answer"` |
@@ -148,17 +174,18 @@ the status. This is how compensation already works: `choreography.compensate` as
 | Event | Published by | Means |
 |---|---|---|
 | `choreography.stopped` | The stopped participant | A handler stopped for forward recovery (the stop notice) |
-| `choreography.resume` | An operator (API or CLI) | Request: run the stopped handler again, or skip it |
-| `choreography.resolve` | An operator | Request: end the transaction without running anything |
+| `choreography.resume` | An operator (API or CLI) | Request: run the stopped handler of one stop again, or skip it |
+| `choreography.resolve` | An operator | Request: end the transaction without running anything, answering every open stop |
 | `choreography.resumed` | The stopped participant, once it won the claim | Fact: the stop was answered by a resume |
-| `choreography.resolved` | The stopped participant, once it won the claim | Fact: the stop was answered by a resolution |
+| `choreography.resolved` | Each stopped participant, once it won the claim on its stop | Fact: the stop was answered by the transaction's resolution |
 | `choreography.recovery_refused` | The stopped participant | A request lost, or could not be carried out |
 
 They join `CONTROL_EVENTS` (`sagaz/choreography/_protocol_checks.py`), so a
 `Choreography` refuses them as business event types, and the dispatcher never refuses or
-queues them for a tenant, as `_CONTROL`. Every event is caused by the one it answers:
-the stop notice by the failed event, a request by the stop notice, a fact or a refusal by
-the request.
+queues them for a tenant, as `_CONTROL`. Every participant of the transaction receives
+them, as it receives `choreography.compensate`. Every event is caused by the one it
+answers: the stop notice by the failed event, a request by the stop notice, a fact or a
+refusal by the request.
 
 **Payloads.** They carry the fields of `SagaStoppedForRecovery`, `SagaResumed` and
 `SagaResolved`, named for a choreography, plus what routes them.
@@ -167,14 +194,37 @@ the request.
 |---|---|
 | `choreography.stopped` | `participant`, `stop_id`, `failed_event_type`, `failed_event_id`, `error_type`, `error_message`, `reason` (`manual_intervention`, `retries_exhausted`, `handler_error`, `invalid_answer`, `unsupported_answer`), `attempts`, `pivots` (the recorded pivot notices it descends from: `participant`, `pivot_event_type`, `pivot_event_id`), `nested_saga_id` (#677, `null` otherwise) |
 | `choreography.resume` | `participant`, `stop_id`, `resumed_by`, `note`, `data_update` (merged over the event's `data`, as `context_update`; `{}` for a plain retry), `skip` (bool), `emit` (with `skip`: the events to emit in the handler's place, each `{"event_type", "data"}`) |
-| `choreography.resolve` | `stop_id` (or `null`: every open stop of the transaction), `resolution` (`completed`, `partially_committed`: `RESOLUTIONS`), `resolved_by`, `note`, `replayed_as` |
-| `choreography.resumed` | `participant`, `stop_id`, `request_id`, `failed_event_type`, `resumed_by`, `note`, `data_update`, `skipped` (bool) |
+| `choreography.resolve` | `resolution` (`completed`, `partially_committed`: `RESOLUTIONS`), `resolved_by`, `note`, `replayed_as` |
+| `choreography.resumed` | `participant`, `stop_id`, `request_id`, `failed_event_type`, `resumed_by`, `note`, `data_update`, `skipped` (bool), `suspended_seconds` (how long the stop was open, on the participant's clock: section 5) |
 | `choreography.resolved` | `participant`, `stop_id`, `request_id`, `resolution`, `resolved_by`, `note`, `replayed_as` |
-| `choreography.recovery_refused` | `participant`, `stop_id`, `request_id`, `reason` (`already_answered`, `compensated`, `completed`, `deadline_passed`, `unknown_stop`, `invalid_request`) |
+| `choreography.recovery_refused` | `participant`, `stop_id`, `request_id`, `reason` (`already_answered`, `compensated`, `unknown_stop`, `invalid_request`) |
 
-`stop_id` is the stop notice's `event_id`. A request names it, so an answer is to one
-stop: the next stop of the same handler is a new one and can be answered again, as #717
-keys its claim "by the saga id and the stop it answers".
+`stop_id` is the stop notice's `event_id`.
+
+**A resume answers one stop; a resolution answers the transaction.** **Decision:** a
+`choreography.resume` names one `stop_id` and answers that stop only. A
+`choreography.resolve` names no stop: it is for the transaction, and every participant
+with an open stop of the transaction claims each of its open stops with it and publishes
+one `choreography.resolved` per stop.
+
+- *Why a resume is per stop:* what a resume runs is one participant's handler on one
+  event, with data a person chose for that failure. Two stops of parallel branches
+  failed for their own reasons and are fixed separately. As #717 keys its claim "by the
+  saga id and the stop it answers", the next stop of the same handler is a new one and
+  can be resumed again.
+- *Why a resolution is per transaction:* `SagaResolved` ends the saga, not a step. A
+  person who settles the transaction settles all of it; a transaction resolved while a
+  branch still waits would be ended and in `forward_recovery` at once.
+- **While another stop stays open,** a resume leaves the transaction in
+  `forward_recovery`: the status leaves it only when no stop is open (section 4).
+- **A resume and a resolution racing** for the same stop: that stop's claim decides
+  (section 4). When the resume wins one stop and the resolution the others, the
+  resolution still ends the transaction; the resumed handler runs, and its results reach
+  participants that ended the transaction, which treat them as after a completion (#816).
+- **Two resolutions with different `resolution`s racing** can each win a different stop.
+  The tracker then derives `partially_committed`: some work was declared left undone, and
+  `completed` would hide it. The losing operator gets `already_answered` for each stop it
+  lost.
 
 **Resume.** The participant that won the claim publishes `choreography.resumed`, then:
 
@@ -188,20 +238,20 @@ keys its claim "by the saga id and the stop it answers".
   `skip` is allowed only for a stop (it is after a pivot by construction), so the
   orchestrated rule "only downstream of a completed pivot" holds.
 
-**Resolve.** The participant that won the claim publishes `choreography.resolved`. Every
-participant that receives the fact ends its part of the transaction as completed
-(`forget`): nothing is compensated, its records and the owner's deadline are dropped, and
-later business events of the transaction are refused, as after a completion (#816). The
-tracker ends the transaction in the `resolution`.
+**Resolve.** Each participant that won the claim on a stop publishes
+`choreography.resolved`. Every participant that receives the fact ends its part of the
+transaction as completed (`forget`): nothing is compensated, its records and the owner's
+deadline are dropped, and later business events of the transaction are refused, as after
+a completion (#816). The tracker ends the transaction in the `resolution`.
 
 **The operator API** is the engine's: `ChoreographyEngine.resume(correlation_id, stop_id,
 *, data_update=None, skip=False, emit=(), resumed_by, note="")` and
 `ChoreographyEngine.resolve(correlation_id, *, resolution, resolved_by, note="",
-replayed_as=None, stop_id=None)`. Each publishes its request and, with `wait=` seconds,
-waits for the fact or the refusal caused by it, and raises `NotAwaitingRecoveryError` on a
-refusal. The CLI is `sagaz choreography resume` and `sagaz choreography resolve`, next to
-`sagaz choreography list --status forward_recovery`, which lists open stops from the
-tracker.
+replayed_as=None)`. Each publishes its request and, with `wait=` seconds, waits for the
+fact or the refusal caused by it (for a resolution, one per stop the tracker knows open),
+and raises `NotAwaitingRecoveryError` on a refusal. The CLI is `sagaz choreography resume`
+and `sagaz choreography resolve`, next to `sagaz choreography list --status
+forward_recovery`, which lists open stops from the tracker.
 
 **Idempotency across redelivery.**
 
@@ -225,14 +275,34 @@ tracker.
 
 | Where | What is persisted |
 |---|---|
-| **Participant state** (`ParticipantState`) | Per stop: tenant, participant, correlation id, `stop_id`, the failed event (its envelope, `Event.to_dict()`), `reason`, `attempts`, the error, when it stopped, and the answer: `null`, or the winning request's `event_id` and its kind (`resume`, `resolve`, `compensated`). New methods: `record_stop`, `stops(participant, correlation_id)` and `answer_stop(participant, stop_id, request_id, kind) -> bool`. A state without them keeps the default that refuses recovery handlers at registration, as `begin()` refuses an event-time deadline on a state without `deadline()` |
-| **The unified log** | The stop as a `saga_activity` row of the participant, written in the same `LogWrite` as the stop notice and its outbox message (as `record_action` and `emit` are). The answer is a conditional update of that row. The six events as log entries of the transaction. The tracker's `TransactionStatusChanged` entries to and from `forward_recovery`, as for every other status |
-| **The tracker** (`TransactionStatus`) | `stops` (each stop notice's fields) and `answers` (each fact's fields), keyed by `stop_id`; the status derived from them. In the classic store, inside the `choreography` record's context, as `pivots` is; `_SAGA_STATUS` maps `forward_recovery` to `SagaStatus.FORWARD_RECOVERY` |
+| **Participant state** (`ParticipantState`) | Per stop: tenant, participant, correlation id, `stop_id`, the failed event (its envelope, `Event.to_dict()`), `reason`, `attempts`, the error, when it stopped, and the answer: `null`, or the winning request's `event_id` and its kind (`resume`, `resolve`, `compensated`). New methods: `record_stop`, `stops(participant, correlation_id)` and `answer_stop(participant, stop_id, request_id, kind) -> bool`. A state without them keeps the default that refuses recovery handlers at registration, as `begin()` refuses an event-time deadline on a state without `deadline()`. The owner's deadline gains a suspension (section 5): `suspend_deadline` and `resume_deadline` |
+| **The unified log** | The stop as a `saga_activity` row of the participant, written in the same `LogWrite` as the stop notice and its outbox message (as `record_action` and `emit` are). The answer is a conditional update of that row. The six events as log entries of the transaction, of kind `recovery` (below). The tracker's `TransactionStatusChanged` entries to and from `forward_recovery`, as for every other status |
+| **The tracker** (`TransactionStatus`) | `stops` (each stop notice's fields) and `answers` (each fact's fields), keyed by `stop_id`, and whether a completion event was seen; the status derived from them. In the classic store, inside the `choreography` record's context, as `pivots` is; `_SAGA_STATUS` maps `forward_recovery` to `SagaStatus.FORWARD_RECOVERY` |
 
-- **SQL participant states** (SQLite, PostgreSQL) gain a table for stops: a schema change
-  under the existing per-component migration. `prune` leaves an open stop alone: it is
-  not finished.
+- **SQL participant states** (SQLite, PostgreSQL) gain a table for stops and a suspension
+  column on the deadline: a schema change under the existing per-component migration.
+  `prune` and `forget` leave an open stop alone: it is not finished.
 - **The memory state** bounds stops by `max_tracked_transactions`, as tombstones.
+
+**The log kind.** **Decision:** a new unified-log kind, `EventKind.RECOVERY`
+(`recovery`), for the six events, rolled out as the `pivot` kind was (`PIVOT_NOTICE_KIND`
+in `sagaz/core/storage/saga_log/_model.py`):
+
+1. **v2.7.0** adds `EventKind.RECOVERY`, the PostgreSQL `CHECK` constraint migration and
+   the read rule. Readers accept `recovery` and classify the six events by event type,
+   whatever kind was written. Writers keep writing `business` (`RECOVERY_KIND =
+   EventKind.BUSINESS`).
+2. **v2.8.0** writes `recovery` (`RECOVERY_KIND = EventKind.RECOVERY`). Its changelog says
+   to upgrade every reader (trackers, analytics, CDC readers, visualization) to v2.7.0 or
+   later first.
+
+- *Why not `business`:* the business counts (`CHOREOGRAPHY_PARTICIPANTS`,
+  `CHOREOGRAPHY_HOP_LATENCY`) would count operator decisions as participant work; the
+  read rule by event type covers the rows written during the transition only.
+- *Why not `lifecycle`:* it is read today as an orchestrated saga's lifecycle event
+  (ADR-033), so a choreographed stop would be taken for one.
+- *Why two releases:* a reader older than the kind parses `EventKind(row["kind"])` and
+  fails on an unknown value, as #720 found for `pivot`.
 
 **One operator wins, without a central row.** The authority is the stopped participant's
 state, which is the one place that holds the stop. `answer_stop` is one atomic
@@ -248,14 +318,28 @@ tracker is not on the path of a request.
 **What the tracker derives,** whatever order the facts arrive in. In order of precedence:
 
 1. a `choreography.compensate` was seen: the compensation statuses, as today;
-2. else a `choreography.resolved` answers a stop: its `resolution`;
+2. else a `choreography.resolved` answers a stop: its `resolution`, or
+   `partially_committed` when the resolutions differ (section 3);
 3. else a stop without an answer: `forward_recovery`;
 4. else a completion event: `completed`; else `executing`.
 
-So a resume fact moves `forward_recovery` back to `executing`, and the run may stop again
-(a new stop), complete, or fail and compensate. `forward_recovery` is not ended: `ENDED`
-does not change, `ended_at` stays `NULL`, and the reports' choreographed
-`forward_recovery` column starts counting.
+So a resume fact moves `forward_recovery` back to `executing` when it answers the last
+open stop, and the run may stop again (a new stop), complete, or fail and compensate. A
+completion event seen while a stop was open leaves the transaction in
+`forward_recovery` (section 5); once the stop is resumed, rule 4 makes it `completed`.
+`forward_recovery` is not ended: `ENDED` does not change, `ended_at` stays `NULL`, and the
+reports' choreographed `forward_recovery` column starts counting.
+
+**The waiting gauge.** **Decision:** a choreographed transaction in `forward_recovery`
+counts in `sagaz_saga_needs_attention`, as an orchestrated saga in `forward_recovery`
+does: once `_SAGA_STATUS` maps the status, the tracker's `choreography` record carries
+`forward_recovery`, and `saga_attention_summary()` already counts that record under the
+saga name `choreography`, as it counts a choreographed `partially_committed` today. There
+is no gauge of its own.
+
+- *Why:* the gauge answers "how many transactions wait for a person", whichever style
+  ran them. One series per status keeps the `SagaNeedsAttention` runbook and the
+  dashboards working for both; a second gauge would need a second alert.
 
 ### 5. Interactions
 
@@ -268,23 +352,54 @@ compensation, `record_action` returns True and the action is undone late (#676),
 pivot, kept and reported (`kept_late`). Nothing new is needed for that race: the rerun is
 an ordinary handler run.
 
-**Deadlines (#449, #749).** A stop does not suspend the transaction's deadline: the owner's
-`DeadlineWatcher` does not know of it. When the deadline expires, the owner publishes
-`choreography.compensate`; the transaction leaves `forward_recovery` for `compensating`
-and ends `partially_committed` (a pivot completed) or `failed`. Whether a stop should
-suspend the deadline is open (question 2).
+**Deadlines (#449, #749, #817).** **Decision:** a stop suspends the transaction's
+deadline. The owner of the deadline receives the stop notice, as every participant does,
+and suspends its deadline (`suspend_deadline`, recording when, on its clock); its
+`DeadlineWatcher` does not claim a suspended deadline. The deadline stays suspended while
+any stop of the transaction is open. When the last open stop is resumed, the owner
+resumes the deadline (`resume_deadline`) with the budget that remained at the suspension:
+the due time moves later by how long it was suspended. A resolution ends the deadline,
+as a completion does.
+
+- *Why:* a deadline that kept running would compensate the transaction while it waits
+  for a person, and the person who chose to wait (`MANUAL_INTERVENTION`) would find it
+  undone around the stop. The deadline bounds how long the transaction runs, not how long
+  a person takes.
+- **A deadline that expired before the owner received the stop** has already published
+  `choreography.compensate`. The compensation wins (section 4): the stopped participant
+  answers its stop with `compensated`, and the transaction ends `partially_committed` (a
+  pivot completed) or `failed`.
+- **The shared deadline (#817).** The stored event carries its `SharedDeadline`. A rerun
+  runs under that deadline moved later by `suspended_seconds`, the time the stop was open
+  on the stopped participant's clock, which `choreography.resumed` carries. So the
+  events the rerun emits carry the moved deadline, and the participants that receive
+  them judge them against it. The owner moves its own deadline by the suspension on its
+  own clock; the two differ by the bus's delivery delays, and the owner's is the one that
+  compensates. Events of a parallel branch that did not stop keep the deadline they
+  carry: that branch did not wait for a person.
 
 **Lateness (#817).** Lateness is judged when an event is delivered. A resume is a control
-event and is never judged late; the rerun is not a new delivery, so the failed event is
-not judged again. But the events the rerun emits are new, with `created_at` at the
-resume: with an event-time deadline that has passed, every participant judges them late
-and the owner compensates. So the participant refuses a resume (`deadline_passed`) when
-the stored event carries a `SharedDeadline` that has passed on its clock, instead of
-running a handler whose result will be refused.
+event and is never judged late, and the rerun is not a new delivery, so the failed event
+is not judged again. The events the rerun emits are new deliveries and are judged, against
+the moved deadline they carry (above). A resume is no longer refused for a passed deadline:
+a suspended deadline does not pass.
 
-**After a completion (#816).** A participant that saw the transaction complete has a
-completion tombstone; it refuses a resume (`completed`) unless the engine has
-`act_after_completion=True`. Completion while a stop is open is question 3.
+**A completion while a stop is open (#816).** **Decision:** the stop takes precedence. In
+a choreography another branch can emit a completion event while one participant is
+stopped. The tracker records the completion, and the transaction stays in
+`forward_recovery` until the stop is answered. A resume of it then leaves
+`forward_recovery` for `completed`, since the completion is recorded; a resolution ends
+it in its `resolution`.
+
+- *Why:* a person was asked to decide about the stopped handler; another branch
+  finishing does not decide it. Ending the transaction `completed` would hide work that
+  failed after a pivot and was neither done nor declared undone.
+- **The participants** that see the completion do what they do today: they `forget` the
+  transaction, keep a completion tombstone, and the owner's deadline ends (no deadline is
+  left to suspend). The stopped participant keeps its open stops (`forget` leaves them),
+  so it can still be resumed or resolved. A resumed handler's emits reach participants
+  that saw the completion, which handle them as after a completion (#816):
+  refused unless the engine has `act_after_completion=True`.
 
 **Nested sagas (#677).** A participant whose nested saga stops in `forward_recovery`
 records a stop with `nested_saga_id` and publishes the stop notice, with the
@@ -303,32 +418,49 @@ and the tracker are the same.
 - **Recovery before a pivot.** A failure before a pivot compensates, as today.
 - **A coordinator.** No engine, tracker or log row decides for the participants.
 - **Persisting recovery retries** across a crash (section 2).
+- **Recovery in `Role`** (section 1).
 - **The Flink SQL and Iceberg summaries** of the new facts: they pass
   `TransactionStatusChanged` through, so the status is right; mapping the notices
   themselves (for example to count resumes) is a follow-up, as for the orchestrated
   `SagaResumed`.
+
+### Summary of the decisions settled in review
+
+| Question | Decision | Section |
+|---|---|---|
+| How an alternate is spelled | `(RecoveryAction.RETRY_WITH_ALTERNATE, {...})`; every other action bare | 1 |
+| Does a stop suspend the deadline | Yes; resumed with the remaining budget, ended by a resolution | 5 |
+| A completion while a stop is open | The stop takes precedence; the completion is recorded | 5 |
+| Several open stops | A resume per stop, a resolution per transaction | 3 |
+| The log kind | `recovery`: read in v2.7.0, written from v2.8.0 | 4 |
+| Does `Role` declare recovery | No: local policy, as retries and timeouts | 1 |
+| The waiting gauge | Choreographed stops count in `sagaz_saga_needs_attention` | 4 |
 
 ## Consequences
 
 ### Positive
 
 - Both styles give the same meaning to each answer and each operator decision, so a
-  guide, a runbook and the reports read the same.
+  guide, a runbook, the reports and the waiting gauge read the same.
 - The participant that owns the failed handler decides, and its state, already shared by
   its replicas, is the one claim: no coordinator, and no dependency on the tracker's
   storage.
 - The requests and facts follow the existing control-event pattern, so tenancy,
   tracing, the outbox and the tracker's fold apply unchanged.
+- A person who is asked to decide has the time to: the deadline waits with them.
 - #677 gets the `forward_recovery` outcome it needs, with the nested saga's own resume.
 
 ### Negative
 
-- Six new control events, a new participant-state table and a schema change of the
-  SQL participant states.
+- Six new control events, a new participant-state table, a deadline suspension, a schema
+  change of the SQL participant states and a new log kind with a two-release rollout.
 - The operator API is asynchronous: a refusal comes back as an event, not as an
   exception of the write, unless the caller waits.
-- A stop holds the failed event in the participant state until it is answered; a stop
-  nobody answers is kept indefinitely.
+- A stop holds the failed event in the participant state until it is answered, and holds
+  the deadline with it; a stop nobody answers is kept indefinitely and its transaction
+  never times out. The waiting gauge and the listing are what show it.
+- A resolution is per transaction but is claimed stop by stop, so two racing resolutions
+  can split; the tracker reads that as `partially_committed`.
 - `SKIP` without an emit stops the chain silently, as the contract of #715 says; only
   the tracker's stall detection shows it.
 
@@ -342,39 +474,22 @@ and the tracker are the same.
   `on(..., recover=)`, where everything is passed at once; a separate decorator keeps the
   declarative style symmetric with `@compensate` and with the orchestrated
   `@forward_recovery`.
+- **An `Alternate(data)` value object** as the answer. Rejected: a second public spelling
+  of `RETRY_WITH_ALTERNATE`, for a type check the run-time check of the tuple gives too.
 - **The alternate as a re-published event.** Rejected: it would be a new event, with a new
   id and lineage, that every other participant could handle; #715 says the event in the
   log is not changed.
 - **Compensating on `COMPENSATE_PIVOT`** (handled as a plain failure). Rejected for a stop:
   it would undo what a person might want to keep, and the pivot would still stay.
-
-## Open questions
-
-1. **The answer's spelling for an alternate.** The pair `(RETRY_WITH_ALTERNATE, data)` is
-   proposed; a small value object (`Alternate(data)`) would type better. Either is a
-   public API.
-2. **Should a stop suspend the deadline?** Today it does not (section 5). Suspending needs
-   the owner to learn of the stop (it receives the notice) and a state operation to pause
-   and restart a deadline; not suspending means a person must answer before it expires.
-3. **A completion event while a stop is open.** In a choreography another branch can emit
-   a completion event while one participant is stopped. The precedence proposed above
-   keeps the transaction in `forward_recovery`, but participants that see the completion
-   `forget` the transaction and drop the owner's deadline. Whether completion should
-   answer the stop, or the stop should hold back the completion, is not settled.
-4. **Several open stops in one transaction** (parallel branches). Claims are per stop. A
-   `resolve` without a `stop_id` answers every open stop, but each stopped participant
-   claims its own, so one stop may be resumed while another is resolved. Whether a
-   resolution needs every open stop, and what the tracker reports meanwhile, is open.
-5. **The log kind of the new events.** `EventKind` has no kind for them. Writing
-   `business` pollutes the business counts (`CHOREOGRAPHY_PARTICIPANTS`); a new kind needs
-   the PostgreSQL `CHECK` migration and the two-release writer switch of the `pivot` kind;
-   `lifecycle` needs no migration but is read today as an orchestrated lifecycle event.
-6. **Does `Role` declare recovery** (`Role.recovers`, #755)? Retries and timeouts are
-   local policy and stay out of the protocol; a stop changes what other participants and
-   the tracker see, so it may be protocol.
-7. **The waiting gauge.** `sagaz_saga_needs_attention` counts the saga storage's records
-   and leaves the tracker's `choreography` records out. Whether choreographed stops join
-   it, or get a gauge of their own, is not settled.
+- **A deadline that keeps running through a stop.** Rejected: it compensates around the
+  person who was asked to decide.
+- **A completion that answers the open stops.** Rejected: it would end a transaction whose
+  failed work nobody decided about.
+- **A resolution per stop.** Rejected: the transaction would be ended and waiting at once.
+- **Writing the events as `business` or `lifecycle`.** Rejected (section 4).
+- **`Role.recovers`.** Rejected: recovery is local policy (section 1).
+- **A gauge of its own for choreographed stops.** Rejected: a second alert for the same
+  question.
 
 ## References
 
