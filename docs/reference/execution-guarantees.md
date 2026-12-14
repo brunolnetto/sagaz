@@ -54,6 +54,21 @@ history, not business messages; only the events a `Publication` selects go to a 
 events that record them are defined in the [saga lifecycle](saga-lifecycle.md) reference
 ([#673]).
 
+## Outcomes after a pivot
+
+A saga that fails after a [pivot](../guides/pivots-and-forward-recovery.md) ends
+`partially_committed` or stops in `forward_recovery` ([#673]). The
+[saga lifecycle](saga-lifecycle.md) reference defines the statuses, their events and
+their transitions; this is what holds for each.
+
+| | `partially_committed` (ended) | `forward_recovery` (open: waits for a person) |
+|---|---|---|
+| Orchestrated, recorded | ✅ `SagaPartiallyCommitted`, once, where `SagaRolledBack` was; the log row gets `ended_at` and the context, on memory, SQLite `tests/unit/core/test_pivot_lifecycle_transitions.py::TestRecordedTransitions::test_the_row_and_the_projection_reach_its_status` and PostgreSQL `tests/integration/test_pivot_lifecycle_upgrade_postgresql.py::TestTransitions::test_every_orchestrated_transition` | ✅ `SagaStoppedForRecovery`, with no `CompensationStarted` before it; the log row keeps the context and no `ended_at` `tests/unit/core/test_pivot_lifecycle_recording.py::TestStoppedForRecovery::test_recorded_open_with_no_compensation_started` |
+| Choreographed, recorded | ✅ the tracker's status, from the facts in any order, as a `TransactionStatusChanged` entry `tests/unit/test_choreography_lifecycle_transitions.py::TestTransitions::test_a_late_pivot_notice_moves_rolled_back_to_partially_committed`, on PostgreSQL too `tests/integration/test_pivot_lifecycle_upgrade_postgresql.py::TestTransitions::test_every_choreographed_transition` | — no forward recovery in a choreography ([#665]) |
+| Reports | ✅ counted under its own name; the embedded summary equals the Iceberg and Flink SQL ones `tests/unit/analytics/test_pivot_lifecycle_parity.py::TestAnUpgradedLog::test_every_engine_gives_the_same_summary`, through a real lakehouse in the release gate `tests/integration/test_lakehouse_e2e.py::test_the_pivot_outcomes_reach_the_parity_gate` | ✅ counted under its own name, and left out of `compensation_rate_pct` `tests/unit/analytics/test_pivot_outcomes_analytics.py::TestEmbedded::test_the_flow_summary_counts_each_outcome` |
+| Rows written before #720 | ⚠️ read as written, never reclassified: `SagaRolledBack` / `rolled_back` `tests/unit/core/test_pivot_lifecycle_old_rows.py::TestOldStreams::test_an_old_stream_keeps_its_status`. A saga `migrate` copied from a classic record and an old stream is the one report that differs: the embedded summary says `partially_committed`, the lakehouse `rolled_back` `tests/unit/analytics/test_pivot_lifecycle_parity.py::TestMigratedRows::test_the_migrate_exception` | ⚠️ read as written: `SagaFailed` / `failed` `tests/unit/core/test_pivot_lifecycle_old_rows.py::TestOldStreams::test_an_old_stream_keeps_its_status`. Copied by `migrate` from a classic record: the embedded summary says `forward_recovery`, the lakehouse `failed` `tests/unit/analytics/test_pivot_lifecycle_parity.py::TestMigratedRows::test_the_migrate_exception` |
+| The upgrade | ✅ the PostgreSQL `CHECK` takes the `pivot` kind without a scan, old rows read and new writers follow `tests/integration/test_pivot_lifecycle_upgrade_postgresql.py::TestUpgrade::test_old_rows_read_and_new_writers_follow`; a SQLite log file of 2.6.0 opens and takes the new rows `tests/unit/core/test_pivot_lifecycle_old_rows.py::TestASqliteFileFrom260::test_it_opens_reads_its_old_rows_and_takes_new_ones` | ✅ the same upgrade `tests/integration/test_pivot_lifecycle_upgrade_postgresql.py::TestUpgrade::test_old_rows_read_and_new_writers_follow` |
+
 ## What commits atomically
 
 | Configuration | State with its history | State with the outbox event |
@@ -177,12 +192,13 @@ or weakens it in a documented way:
 
 Change this page in the pull request that changes a guarantee, and cite the test that
 proves the new behavior. Issues expected to change it: [#544], [#569], [#628], [#632],
-[#637], [#673], [#687].
+[#637], [#687].
 
 [#544]: https://github.com/brunolnetto/sagaz/issues/544
 [#569]: https://github.com/brunolnetto/sagaz/issues/569
 [#628]: https://github.com/brunolnetto/sagaz/issues/628
 [#632]: https://github.com/brunolnetto/sagaz/issues/632
+[#665]: https://github.com/brunolnetto/sagaz/issues/665
 [#637]: https://github.com/brunolnetto/sagaz/issues/637
 [#673]: https://github.com/brunolnetto/sagaz/issues/673
 [#687]: https://github.com/brunolnetto/sagaz/issues/687
