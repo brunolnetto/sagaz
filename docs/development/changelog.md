@@ -7,6 +7,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.6.1] - 2026-12-14
+
+Distributed correctness and reliability. Choreography gets two explicit time axes: event
+time and recording time, event-time deadlines with allowed lateness shared by every
+participant, and arrival-delay metrics. A saga that fails after a pivot is recorded,
+projected, reported and listed as `partially_committed` or `forward_recovery` everywhere,
+from the event stream to DuckDB, Flink SQL and Iceberg. Every shipped alert queries a
+metric sagaz emits. The choreography tracker folds events incrementally, bounds its
+memory and can run one tracker per partition. Configuration, saga definitions and
+choreography input are checked where they are written.
+
+**Behaviour changes to check before upgrading**
+
+- **Invalid configuration and definitions raise where they are written (#729, #730, #731,
+  #732, #806).** Values that used to be accepted, and failed later or were ignored, now
+  raise `ValueError`, `TypeError` or `SagaDefinitionError` naming the field. That covers
+  `SagaConfig`, `sagaz.yaml`, the outbox and broker configs, saga steps, choreography
+  participants and events, and numeric CLI options.
+- **The outbox worker reads the documented `OUTBOX_*` variables (#773).** The old names
+  still work with a `DeprecationWarning`. The default retry budget goes from 5 to 10.
+- **The consumer inbox commits its claim only after the handler succeeds (#686),** and its
+  key is `(tenant, consumer, event id)`.
+- **An orchestrated saga on the unified log stops when the log cannot record it (#688).**
+  `tolerate_persistence_errors=True` restores the old behaviour.
+- **A saga with no steps does not run (#656).**
+- **The visualization monitors need a read token beyond loopback (#643).**
+- **A saga that fails after a pivot has its own events (#720).** These are
+  `SagaPartiallyCommitted` and `SagaStoppedForRecovery`; `CompensationStarted` is no
+  longer recorded before a stop. The reports gain `partially_committed` and
+  `forward_recovery` columns, and `compensation_rate_pct` excludes `forward_recovery`
+  (#722). The lakehouse summaries counted these sagas as `in_flight` before.
+- **Choreography time (#748, #816, #817).** A transaction's events are ordered
+  causally. Participants do not act on events that arrive after a completion, and judge
+  lateness by the shared deadline.
+- **The choreography tracker drops ended transactions from memory (#739),** after
+  `retention_grace` (300 s) or past `max_transactions` (10,000). A saga-storage status
+  record keeps the latest 100 events plus the ones its status depends on (#738).
+- **Alerts (#737, #836).**
+  - Some shipped alerts are renamed; the old names are mapped under "Former names" in
+    `docs/monitoring/alerting.md`.
+  - `OutboxHighLag` is the age rule only.
+  - `SagaHighFailureRate` is a warning; `SagaCriticalFailureRate` is the critical tier.
+- **Choreography control events are registry-encoded (#768).** With a schema registry
+  serializer they now have schemas, so deployments that used `on_missing="json"` for them
+  get them encoded; readers accept both.
+
 ### Added
 
 - **One choreography tracker per partition of correlation ids (#741).** `partition_of(correlation_id, n)` (a CRC-32, the same in every process), `PartitionedBus(bus, partition, partitions)`, a view of a bus whose subscribers get only one partition's events, and `PartitionedTrackers(bus, n, **tracker_options)`, which runs *n* trackers on one bus and asks a transaction's owner for its status, all in `sagaz.choreography`. Each transaction has one owner, so it is still announced once and its events keep their order; a single tracker stays the default, unchanged. On Kafka the trackers share a consumer group instead: the bus already keys messages by correlation id. On Redis Streams and RabbitMQ each tracker reads with its own consumer group or queue (`prefetch_count=1` on RabbitMQ) through a `PartitionedBus`. With several trackers, the unified saga log is safe across Kafka rebalances (the status write is a compare-and-set, so a transaction's end is announced at most once, though a redelivered first event announces its start again); a saga storage or memory needs fixed owners. `tests/integration/test_choreography_performance.py` gains regression guards for the tracker's events per second, its memory per 10,000 transactions and the log rows it reads per event (two: 1,201 for a 601-event chain, against 180,901 before #738). The gauge `sagaz_choreography_tracker_transactions` (#739) is now the sum over the live trackers of the process, not the last one to observe, so partitioned trackers are all counted. See "Scaling the tracker" in `docs/patterns/choreography.md`.

@@ -4,7 +4,7 @@ Where Sagaz is and where it goes next. The release ordering, entry conditions
 and gates live in the [release plan](planning/release-plan.md); this page
 summarizes it.
 
-> **Latest release**: v2.6.0 (2026-11-26) | **In development**: v2.6.1, Distributed Correctness & Reliability | **Next**: v2.7.0, Choreography Protocol
+> **Latest release**: v2.6.1 (2026-12-14) | **In development**: v2.7.0, Choreography Protocol | **Next**: v2.8.0, 3.0 Preparation
 
 ---
 
@@ -39,23 +39,11 @@ Sagaz competes with AWS Step Functions, Temporal, and Azure Durable Functions by
 | v2.4.0 | 9 | Developer experience | Retries, durability and run-once saga ids that hold, one failure contract (`SagaFailedError`), documentation that runs, the feature × mode matrix |
 | v2.5.0 | 10 | Security & typing | Signed external context storage, dependencies without known advisories, CI gates on mypy, bandit, pip-audit and coverage |
 | v2.6.0 | 11 | Mode parity | Orchestrated and choreographed sagas offer the same capabilities; `sagaz.Saga` replaces the classic engine; pivots and forward recovery; an event lineage |
+| v2.6.1 | 11b | Distributed correctness & reliability | Two time axes for choreography; the pivot outcomes in the stream, the log, the reports and the CLI; every alert backed by a metric; a tracker that scales; configuration checked where it is written |
 
 Details for each release are in the [changelog](development/changelog.md).
 
-## In development: v2.6.1, Distributed Correctness & Reliability
-
-Corrections and small parity gaps found while delivering v2.6.0
-([milestone](https://github.com/brunolnetto/sagaz/milestone/28)).
-
-| Theme | Issues |
-|-------|--------|
-| What a saga accepts | A step method with a leading underscore ([#656](https://github.com/brunolnetto/sagaz/issues/656)); invalid definitions and settings become errors ([#660](https://github.com/brunolnetto/sagaz/issues/660)); `add_step(pivot=)` ([#678](https://github.com/brunolnetto/sagaz/issues/678)); a warning for pivots in parallel branches ([#679](https://github.com/brunolnetto/sagaz/issues/679)) |
-| Sagas that stop after a pivot | Their two outcomes in the event stream, the unified log and the reports ([#673](https://github.com/brunolnetto/sagaz/issues/673)); listing them ([#674](https://github.com/brunolnetto/sagaz/issues/674)) |
-| Choreography | Two time axes ([#628](https://github.com/brunolnetto/sagaz/issues/628)); a tracker that scales ([#632](https://github.com/brunolnetto/sagaz/issues/632)) |
-| Operations | Signals for alerts that have no metric ([#637](https://github.com/brunolnetto/sagaz/issues/637)); read-side authentication for the visualization ([#643](https://github.com/brunolnetto/sagaz/issues/643)); the flaky lakehouse gate ([#614](https://github.com/brunolnetto/sagaz/issues/614)) |
-| Documentation | An execution-guarantee matrix ([#641](https://github.com/brunolnetto/sagaz/issues/641)); release documents that stay current ([#642](https://github.com/brunolnetto/sagaz/issues/642)); a tour and examples on Read the Docs (#680, done) |
-
-## Next: v2.7.0, Choreography Protocol
+## In development: v2.7.0, Choreography Protocol
 
 A choreography declared once and visible as a whole
 ([milestone](https://github.com/brunolnetto/sagaz/milestone/26)).
@@ -65,6 +53,11 @@ A choreography declared once and visible as a whole
 | The protocol and its map | Declared once and shared ([#626](https://github.com/brunolnetto/sagaz/issues/626)); the map across services, and acyclicity ([#627](https://github.com/brunolnetto/sagaz/issues/627)); a join ([#629](https://github.com/brunolnetto/sagaz/issues/629)); signed events ([#672](https://github.com/brunolnetto/sagaz/issues/672)) |
 | After a point of no return | Forward recovery for a choreography ([#665](https://github.com/brunolnetto/sagaz/issues/665)); resuming a stopped saga ([#675](https://github.com/brunolnetto/sagaz/issues/675)) |
 | Composition | A saga as a node of a choreography or of another saga ([#677](https://github.com/brunolnetto/sagaz/issues/677)); a handler still running when its transaction is compensated ([#676](https://github.com/brunolnetto/sagaz/issues/676)) |
+
+## Next: v2.8.0, 3.0 Preparation
+
+What must land before 3.0 removes the deprecated APIs
+([milestone](https://github.com/brunolnetto/sagaz/milestone/29)).
 
 ## Later: v3.0.0, Removals
 
