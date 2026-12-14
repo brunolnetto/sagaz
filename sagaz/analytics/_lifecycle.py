@@ -5,6 +5,15 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any
 
+#: The milestone a saga's status sets, at its ``updated_at``. ``forward_recovery`` has
+#: none: the saga has not ended (docs/reference/saga-lifecycle.md).
+_MILESTONE = {
+    "completed": "completed_at",
+    "rolled_back": "rolled_back_at",
+    "compensating": "rolled_back_at",
+    "partially_committed": "partially_committed_at",
+}
+
 
 def build_lifecycle_records(
     saga_records: list[dict[str, Any]],
@@ -33,15 +42,15 @@ def build_single_lifecycle_record(
 ) -> dict[str, Any]:
     """Build one ``FactSagaLifecycle`` record from a saga and its steps."""
     exec_times = [s["executed_at"] for s in steps if s.get("executed_at")]
-    status = saga.get("status", "")
-    completed_at = saga.get("updated_at") if status == "completed" else None
-    rolled_back_at = saga.get("updated_at") if status in ("rolled_back", "compensating") else None
+    milestones: dict[str, Any] = dict.fromkeys(_MILESTONE.values())
+    milestone = _MILESTONE.get(saga.get("status", ""))
+    if milestone is not None:
+        milestones[milestone] = saga.get("updated_at")
     return {
         "saga_id": saga_id,
         "created_at": saga.get("created_at"),
         "started_at": min(exec_times) if exec_times else None,
-        "completed_at": completed_at,
-        "rolled_back_at": rolled_back_at,
+        **milestones,
         "total_duration_ms": sum(float(s.get("duration_ms") or 0) for s in steps),
         "step_count": len(steps),
         "compensation_count": sum(1 for s in steps if s.get("outcome") == "compensated"),

@@ -13,6 +13,7 @@ from enum import Enum
 from typing import TYPE_CHECKING, Any, cast
 
 from sagaz.choreography.tracker import RECORD_NAME as CHOREOGRAPHY_RECORD_NAME
+from sagaz.core.storage.saga_log import PIVOT_NOTICE, TRANSACTION_MARKER
 from sagaz.versioning.registry import VERSION_RECORD_SAGA_NAME
 
 if TYPE_CHECKING:
@@ -134,8 +135,12 @@ async def _choreography_record(
 #: The transaction row's status (kept by the tracker) wins over the projection,
 #: which cannot tell completion without the completion event types.
 _CHOREOGRAPHY_STATUSES = frozenset(
-    {"executing", "completed", "compensating", "rolled_back", "failed"}
+    {"executing", "completed", "compensating", "rolled_back", "partially_committed", "failed"}
 )
+
+#: Activities that are not steps: a participant's ``__transaction__`` marker, and the
+#: pivot notice it keeps as state for its compensation (docs/reference/saga-lifecycle.md).
+_NOT_STEPS = frozenset({TRANSACTION_MARKER, PIVOT_NOTICE})
 
 
 async def read_saga_log(
@@ -169,5 +174,6 @@ async def read_saga_log(
             step_records.extend(
                 _activity_record(transaction, a)
                 for a in await log.activities(transaction.transaction_id)
+                if a.name not in _NOT_STEPS
             )
     return saga_records, step_records, choreography
