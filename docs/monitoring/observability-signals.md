@@ -264,6 +264,20 @@ storage now.
   once a person has dealt with it. `sagaz saga list --status <status>` and `sagaz
   choreography list --status partially_committed` list them, per tenant.
 
+## The choreography tracker's listener queue (#740)
+
+With `ChoreographyTracker(listener_dispatch="queued")`, the tracker's listeners run off
+the observation path, through a bounded queue. Two counters, in process, without labels,
+tell whether that queue holds the tracker up or loses announcements. Neither has an alert.
+
+- `sagaz_choreography_listener_waits_total` (counter): observations that waited for
+  room because more than `listener_queue_size` announcements were pending. A rising rate
+  means the listeners are slower than the events and slow the bus consumer down.
+- `sagaz_choreography_listener_discarded_total` (counter): announcements not made
+  because `tracker.stop()` did not drain the queue within `listener_drain_timeout`. Each
+  is also logged, with its hooks. It stays 0 while the tracker runs: a queued
+  announcement is never dropped then.
+
 ## Related documentation
 
 - [Alerting guide](alerting.md)
