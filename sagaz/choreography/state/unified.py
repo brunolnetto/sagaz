@@ -21,31 +21,23 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Collection
 from datetime import datetime, timedelta
 
-from sagaz.choreography.events import COMPENSATE, COMPENSATED, Event
+from sagaz.choreography.events import Event
 from sagaz.choreography.state._base import Deadline, ParticipantState
 from sagaz.core.storage.saga_log import (
     TRANSACTION_MARKER,
     Activity,
     Coordination,
-    EventKind,
     LogEvent,
     LogWrite,
     OutboxMessage,
     SagaLogStore,
     Transaction,
+    choreography_kind,
 )
 from sagaz.core.storage.saga_log import Deadline as LogDeadline
 from sagaz.core.tenant import tenant_scope
 
 COMPLETED, COMPENSATED_STATUS = "completed", "compensated"
-
-
-def _kind(event_type: str) -> EventKind:
-    if event_type == COMPENSATE:
-        return EventKind.COMPENSATE
-    if event_type == COMPENSATED:
-        return EventKind.COMPENSATED
-    return EventKind.BUSINESS
 
 
 def to_log_event(event: Event) -> LogEvent:
@@ -56,7 +48,7 @@ def to_log_event(event: Event) -> LogEvent:
     return LogEvent(
         transaction_id=event.saga_id or "",
         event_type=event.event_type,
-        kind=_kind(event.event_type),
+        kind=choreography_kind(event.event_type),  # the pivot notice: PIVOT_NOTICE_KIND
         event_id=event.event_id,
         source=event.source,
         causation_id=event.causation_id,
