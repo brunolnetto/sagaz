@@ -41,9 +41,10 @@ class OrderSaga(Saga):
 - **`max_retries`** (default 3, `SagaConfig.default_max_retries`) retries a failing
   step with exponential backoff, each attempt under `timeout_seconds` (default 60 s,
   `SagaConfig.default_timeout`).
-- **Mistakes in the definition** raise `SagaDefinitionError` with the step's name: a
-  `@compensate` of no step and duplicate names when the saga is created, an unknown
-  `depends_on` and cycles before it runs.
+- **Mistakes in the definition** raise `SagaDefinitionError` with the step's name when
+  the saga is created: a `@compensate` or `@forward_recovery` of no step, duplicate or
+  empty names, an unknown `depends_on` (or a string instead of a list), cycles, and
+  negative timeouts or retry counts.
 
 ## 2. Persist to PostgreSQL
 
@@ -214,7 +215,15 @@ From the shell:
 
 ```bash
 sagaz saga show order-42 --storage-url postgresql://app@db/orders
+sagaz saga list --status partially_committed --storage-url postgresql://app@db/orders
 ```
+
+`sagaz saga list --status <status>` lists the runs in a status, with the step that failed
+and when they stopped: `partially_committed` and `forward_recovery` are the sagas that
+failed after a [pivot](pivots-and-forward-recovery.md) and wait for a person. It reads one
+tenant (`--tenant`) or every tenant (`--all-tenants`), a page at a time (`--limit`,
+`--offset`); `--json` prints a list for scripts, and `--saga-log-url` reads the [unified
+saga log](unified-saga-log.md) instead of the storage.
 
 ## 7. Which feature do I need?
 

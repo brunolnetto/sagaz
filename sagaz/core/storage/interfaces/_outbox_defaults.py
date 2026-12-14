@@ -1,7 +1,7 @@
 """Default implementations of the optional OutboxStorage capabilities.
 
-Health check, statistics, transfer (export/import/count), archival and the
-dead-letter queue operations. Backends override what they support; the
+Health check, statistics, transfer (export/import/count), archival, the
+dead-letter queue operations and the backlog the worker's metrics read. Backends override what they support; the
 defaults either derive from ``get_pending_count()`` or raise
 ``NotImplementedError`` with a message naming the backend.
 """
@@ -9,13 +9,40 @@ defaults either derive from ``get_pending_count()`` or raise
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from datetime import timedelta
+from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
+from sagaz.core import _checks
 from sagaz.core.storage.core import HealthCheckResult, StorageStatistics
 
 if TYPE_CHECKING:
     from sagaz.core.outbox.types import OutboxEvent, OutboxStatus
+
+
+@dataclass(frozen=True)
+class OutboxBacklog:
+    """What is waiting in the outbox, as one aggregate read (#736).
+
+    The outbox worker polls it to set ``sagaz_outbox_lag_seconds``,
+    ``sagaz_dlq_oldest_message_age_seconds`` and ``sagaz_dlq_depth``.
+
+    Attributes:
+        oldest_pending_at: ``created_at`` of the oldest ``pending`` event, if any.
+        dead_letter_count: Events in the dead letter queue.
+        oldest_dead_letter_at: When the oldest of them entered the queue
+            (``dead_letter_at``, else ``created_at``), if any.
+    """
+
+    oldest_pending_at: datetime | None = None
+    dead_letter_count: int = 0
+    oldest_dead_letter_at: datetime | None = None
+
+    def __post_init__(self) -> None:
+        """Refuse a count no backend can return, naming the field."""
+        _checks.number(
+            "OutboxBacklog.dead_letter_count", self.dead_letter_count, inclusive=True, integer=True
+        )
 
 
 class _OutboxStorageDefaults:
@@ -141,6 +168,24 @@ class _OutboxStorageDefaults:
         """
         msg = f"{self.__class__.__name__} does not support archival."
         raise NotImplementedError(msg)
+
+    # ==========================================================================
+    # Backlog (Optional - read by the worker's metrics poll)
+    # ==========================================================================
+
+    async def get_backlog(self) -> OutboxBacklog | None:
+        """
+        The oldest pending event and the dead letter queue's size and age.
+
+        Read with one aggregate query on an index, never a scan of every event:
+        the outbox worker calls it every ``metrics_poll_interval_seconds``, in
+        the system scope. Like the other methods it covers the current scope.
+
+        Returns:
+            The backlog, or ``None`` when the backend cannot report it (the
+            default), in which case the worker leaves the gauges unset.
+        """
+        return None
 
     async def requeue_dead_letter_event(self, event_id: str, force: bool = False) -> OutboxEvent:
         """

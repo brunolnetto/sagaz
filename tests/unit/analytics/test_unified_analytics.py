@@ -94,6 +94,12 @@ class TestUnifiedSource:
         (failure,) = result["CHOREOGRAPHY_FAILURES"]
         assert failure["reason"] == "ValueError: card declined"
 
+    async def test_the_arrival_delay_comes_from_the_logs_recording_time(self, log):
+        (rows,) = (await reports(log, "CHOREOGRAPHY_ARRIVAL_DELAY")).values()
+        arrivals = {(r["participant"], r["event_type"]): r for r in rows}
+        assert arrivals[("inventory", "inventory.reserved")]["events"] == 3
+        assert all(r["skewed"] == 0 and r["p50_ms"] >= 0 for r in rows)  # #747, one clock
+
 
 GOLD = (
     "SAGA_SUMMARY",

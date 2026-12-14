@@ -5,8 +5,9 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from collections.abc import Collection
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
+from sagaz.core.storage._error_metrics import InstrumentedStorage
 from sagaz.core.storage.saga_log._model import (
     Activity,
     Deadline,
@@ -23,7 +24,7 @@ if TYPE_CHECKING:
     from sagaz.core.storage.interfaces import OutboxStorage
 
 
-class SagaLogStore(ABC):
+class SagaLogStore(InstrumentedStorage, ABC, store="saga_log"):
     """Storage of the unified saga log, for orchestrated and choreographed sagas.
 
     Every operation acts in the current tenant scope (ADR-020); reads in the
@@ -68,6 +69,22 @@ class SagaLogStore(ABC):
         self, owners: Collection[str], now: datetime, lease: timedelta, limit: int = 100
     ) -> list[Deadline]:
         """Claim deadlines of *owners* due at *now*, in every tenant, for *lease*."""
+
+    async def deadline(self, owner: str, transaction_id: str) -> Deadline | None:
+        """*owner*'s deadline for *transaction_id* in the current tenant, if any (#749).
+
+        This default has none: a store without it supports processing-time deadlines only.
+        """
+        return None
+
+    async def claim_deadline(
+        self, owner: str, transaction_id: str, now: datetime, lease: timedelta
+    ) -> bool:
+        """Claim *owner*'s deadline for *transaction_id* for *lease*, if not claimed at *now*.
+
+        True if this caller claimed it: it then publishes the compensation (#749).
+        """
+        return False
 
     @abstractmethod
     def outbox_storage(self) -> OutboxStorage:

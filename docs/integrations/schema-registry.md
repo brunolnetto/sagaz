@@ -18,7 +18,8 @@ choreography event's `data`. Sagaz wraps it in the envelope it publishes.
 - **Outbox envelope:** `event_id`, `saga_id`, `aggregate_type`, `aggregate_id`,
   `event_type`, `tenant_id`, `payload` and `timestamp`.
 - **Choreography envelope:** `event_type`, `data`, `event_id`, `saga_id`, `created_at`,
-  `tenant_id`, `causation_id` and `source`.
+  `tenant_id`, `causation_id` and `source`. The engine's own events have schemas
+  already: see [Control events](#control-events).
 
 ```python
 ORDER_CREATED = {
@@ -45,6 +46,36 @@ serializer = SchemaRegistrySerializer(
     format="avro",                               # or "json" for JSON Schema
 )
 broker = create_broker("kafka", bootstrap_servers="kafka:9092", serializer=serializer)
+```
+
+### A selected lifecycle event
+
+An orchestrated saga's lifecycle events reach the outbox only when a `Publication`
+selects them, under the public type it gives (`payload_schemas` is keyed by that type).
+Without a `payload=` function the payload is the identity payload: `saga_id`,
+`saga_name`, `tenant_id`, `lifecycle_event`, `lifecycle_event_id` and `occurred_at`,
+plus `error_type` for an event that has one (all strings). For example, a saga stopped
+for forward recovery ([saga lifecycle](../reference/saga-lifecycle.md)):
+
+```python
+from sagaz.core.outbox import Publication
+
+publish = Publication({"SagaStoppedForRecovery": "order.needs_attention"})
+
+NEEDS_ATTENTION = {
+    "type": "record",
+    "name": "OrderNeedsAttention",
+    "fields": [
+        {"name": name, "type": "string"}
+        for name in (
+            "saga_id", "saga_name", "tenant_id", "lifecycle_event",
+            "lifecycle_event_id", "occurred_at", "error_type",
+        )
+    ],
+}
+serializer = SchemaRegistrySerializer(
+    "http://registry:8081", payload_schemas={"order.needs_attention": NEEDS_ATTENTION}
+)
 ```
 
 ## Choreography events on a bus
@@ -85,10 +116,50 @@ one it is logged and skipped.
   and the choreography bus uses a single topic.
 - **Registration:** schemas are registered on first use (`auto_register=True`). The
   registry enforces the subject's compatibility mode.
-- **Event types without a schema:** publishing fails (`on_missing="error"`), so the
+- **Event types without a schema:** publishing fails (`on_missing="error"`), except for
+  the [control events](#control-events) on a choreography bus, so the
   outbox retries and eventually dead-letters the message. With `on_missing="json"`,
   those event types are published as plain JSON.
 - **Mismatches:** a payload that does not match its schema fails on publish.
+
+## Control events
+
+The choreography engine publishes events of its own on the bus. Their payload is fixed by
+sagaz, so sagaz ships their schemas: a serializer with `envelope="choreography"` knows
+them, and you do not list them in `payload_schemas`. `on_missing="error"` then stays
+strict for your business event types only.
+
+| Event type | Published when | `data` fields |
+|---|---|---|
+| `choreography.compensate` | a handler fails, a deadline expires, or an event arrives late | `participant`; optional `reason`, `failed_event_type`, `failed_event_id`, `deadline`, `deadline_axis`, `allowed_lateness_until`, `late_event_id`, `late_event_type`, `event_time`, `recorded_at` |
+| `choreography.compensated` | a participant has run its compensations | `participant`; optional lists `undone`, `failed`, `kept` |
+| `choreography.pivoted` | a pivot handler completed | `participant`; optional `pivot_event_type`, `pivot_event_id` |
+| `choreography.participant` | an engine with `service=` starts | optional `engine`, `service`, list `names` |
+
+All the fields are strings or lists of strings (timestamps in ISO 8601). Both the Avro
+and the JSON Schema form are generated from one table,
+`sagaz.integrations._control_schemas.CONTROL_FIELDS`; `control_payload_schema(event_type,
+format)` returns either one.
+
+- **Names:** like any event type: the record `choreography_compensate` in the namespace
+  `sagaz.choreography`, and the subject `<topic>-sagaz.choreography.choreography_compensate`
+  (with the Kafka bus's default topic, `sagaz.choreography-sagaz.choreography.choreography_compensate`).
+- **Registration:** on first use, as any other schema. With `auto_register=False`,
+  register them ahead with the CLI, which needs no payload file for a control event:
+  `sagaz schema register choreography.compensate --envelope choreography`.
+- **Compatibility:** BACKWARD, the same rule as the envelope (ADR-014). Only `participant`
+  (and nothing for `choreography.participant`) is required. Every other field is optional
+  with a default, null or an empty list, so a later sagaz adds fields as optional and the
+  registry accepts the new version. Avro decodes an absent optional field as null; the
+  serializer leaves those out of a control event's `data`, so it reads back as it was sent.
+- **Your own schema:** a control event type in `payload_schemas` takes precedence over
+  sagaz's. The engine's payload then has to match it.
+- The outbox envelope has no control schemas: the engine publishes control events on a
+  choreography bus.
+
+The round trip of every control event the engine produces (a failure after a pivot,
+expired deadlines, a late event, an announcement) is tested in both formats, and an
+integration test publishes them through a Kafka bus on Redpanda with its registry.
 
 ## CLI
 

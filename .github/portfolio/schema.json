@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/brunolnetto/sagaz/.github/portfolio/schema.json",
+  "title": "sagaz issue-portfolio audit package",
+  "description": "Schema version 1.0.0. Every generated file carries schema_version. Provenance values: observed (read from GitHub), observed_native (a native GitHub relationship), explicit_declaration (written in an issue body or comment), agent_inference (an agent's analysis, never synced without approval), human_approved (a decision recorded in curation.json). Readiness is derived and never replaces GitHub's issue state.",
+  "$defs": {
+    "issueNumber": {"type": "integer", "minimum": 1},
+    "provenance": {"enum": ["observed", "observed_native", "explicit_declaration", "agent_inference", "human_approved"]},
+    "strength": {"enum": ["high", "medium", "low"]},
+    "difficulty": {"enum": ["D1", "D2", "D3", "D4", "D5"]},
+    "impact": {"enum": ["I1", "I2", "I3", "I4", "I5"]},
+    "workType": {"enum": ["research", "architecture", "feature", "integration", "refactoring", "bug", "testing", "documentation", "infrastructure", "maintenance"]},
+    "relationship": {"enum": ["parent_of", "contains", "blocks", "blocked_by", "reuses", "composes_with", "integrates_with", "extends", "references", "validates_with", "benchmarks", "provides_evidence_for", "consumes_evidence_from", "optional_input", "candidate_for", "related_to"]},
+    "readinessState": {"enum": ["blocked", "ready", "in_progress", "in_review", "validation_pending", "completed", "not_planned", "needs_clarification"]},
+    "syncStatus": {"enum": ["present", "eligible", "requires_human_approval", "excluded_inferred", "excluded_closed_endpoint", "excluded_closed_or_delivered_endpoint", "not_syncable_type"]},
+
+    "edge": {
+      "type": "object",
+      "required": ["id", "src", "dst", "type", "strength", "evidence_source", "provenance", "rationale", "documented", "sync", "native_present", "category", "audited_at"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^E\\d{3,}$", "description": "Stable only within one snapshot; key on (src, dst, type) across snapshots."},
+        "src": {"$ref": "#/$defs/issueNumber"},
+        "dst": {"$ref": "#/$defs/issueNumber"},
+        "type": {"$ref": "#/$defs/relationship"},
+        "strength": {"$ref": "#/$defs/strength"},
+        "evidence_source": {"enum": ["native", "issue_body", "comment", "specification", "code", "pr", "agent_analysis", "human_decision"]},
+        "provenance": {"$ref": "#/$defs/provenance"},
+        "rationale": {"type": "string"},
+        "quote": {"type": ["string", "null"]},
+        "where": {"type": ["string", "null"]},
+        "note": {"type": ["string", "null"]},
+        "documented": {"type": "boolean", "description": "True when the relationship is written down or native, false when inferred."},
+        "native_present": {"type": "boolean"},
+        "sync": {"$ref": "#/$defs/syncStatus"},
+        "category": {"enum": ["ownership", "genuine_prerequisite", "shared_capability", "optional_validation_input", "benchmark_or_evidence", "architectural_reference", "future_integration"]},
+        "corroborated_by": {"type": "array", "items": {"type": "object"}},
+        "audited_at": {"type": "string", "format": "date-time"}
+      }
+    },
+
+    "classificationEntry": {
+      "type": "object",
+      "required": ["number", "kind", "status", "provenance"],
+      "properties": {
+        "number": {"$ref": "#/$defs/issueNumber"},
+        "kind": {"enum": ["atomic", "epic", "tracking", "excluded"]},
+        "status": {"enum": ["classified", "aggregate", "not_applicable", "unresolved"]},
+        "difficulty": {"$ref": "#/$defs/difficulty"},
+        "impact": {"$ref": "#/$defs/impact"},
+        "work_types": {"type": "array", "items": {"$ref": "#/$defs/workType"}},
+        "confidence": {"$ref": "#/$defs/strength"},
+        "domain": {"type": "string"},
+        "component": {"type": "string"},
+        "risk": {"$ref": "#/$defs/strength"},
+        "basis": {"type": "string"},
+        "existing_triage": {"type": ["object", "null"], "description": "Observed: the issue's own 'Implementation difficulty' section (T-shirt scale)."},
+        "aggregate": {"type": "object"},
+        "decomposition_note": {"type": "string"},
+        "provenance": {"$ref": "#/$defs/provenance"}
+      },
+      "allOf": [{"if": {"properties": {"status": {"const": "classified"}}}, "then": {"required": ["difficulty", "impact", "work_types", "confidence", "basis"]}}]
+    },
+
+    "readiness": {
+      "type": "object",
+      "required": ["number", "kind", "state", "github_state", "reasons", "open_blockers", "caveats", "derived", "derived_at"],
+      "properties": {
+        "number": {"$ref": "#/$defs/issueNumber"},
+        "state": {"$ref": "#/$defs/readinessState"},
+        "github_state": {"enum": ["open", "closed"]},
+        "reasons": {"type": "array", "items": {"type": "string"}},
+        "open_blockers": {"type": "array", "items": {"type": "object", "required": ["blocker", "edge", "via"],
+          "properties": {"blocker": {"$ref": "#/$defs/issueNumber"}, "edge": {"type": "string"}, "via": {"type": "string", "description": "'self' or 'ancestor_#N' (an epic's blocker applies to its children)"}}}},
+        "caveats": {"type": "array", "items": {"type": "object", "required": ["code"],
+          "properties": {"code": {"enum": ["INFERRED_PREDECESSOR_OPEN", "PENDING_DECISION_PREDECESSOR", "ACCEPTANCE_GENERIC", "LOW_SCOPE_CONFIDENCE", "OVERLAPS_DELIVERED"]}}}},
+        "evidence": {"type": "array"},
+        "children_states": {"type": "object"},
+        "derived": {"const": true}
+      }
+    }
+  },
+
+  "type": "object",
+  "required": ["schema_version"],
+  "properties": {"schema_version": {"const": "1.0.0"}},
+  "description_files": {
+    "issue_inventory.json": "issues[]: observed GitHub data plus parsed declarations (declared.parent, declared.children, declared.existing_triage). provenance=observed.",
+    "classification_manifest.json": "entries[]: #/$defs/classificationEntry",
+    "ownership_hierarchy.json": "nodes[]: {number, kind, parent, parent_evidence[], native_parent, children[], depth, milestone, effective_milestone, milestone_source, checklist_drift[]}",
+    "dependency_graph.json": "edges[]: #/$defs/edge. Direction: src blocks dst means dst is blocked_by src.",
+    "cross_relationship_manifest.json": "relationships[]: an edge view across epic or domain boundaries {source, target, relationship, category, blocking, confidence, provenance, evidence, boundary, sync}",
+    "execution_readiness.json": "states[]: #/$defs/readiness",
+    "portfolio_matrix.json": "difficulty_impact_matrix.rows[D][I] counts atomic issues only; analysis.{committed,plus_pending_decisions,plus_inferred} give the critical path and bottlenecks at three evidence levels",
+    "validation_report.json": "checks[]: {id, severity (error|warning|info), status (pass|fail), detail, items[]}",
+    "sync_plan.json": "Dry-run operations. Nothing in this file has been applied."
+  }
+}

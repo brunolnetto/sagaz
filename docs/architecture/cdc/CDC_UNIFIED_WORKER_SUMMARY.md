@@ -160,8 +160,8 @@ kubectl scale deployment/outbox-worker-polling --replicas=0
 | Variable | Default | Mode | Description |
 |----------|---------|------|-------------|
 | `SAGAZ_OUTBOX_MODE` | `polling` | Both | `polling` or `cdc` |
-| `BATCH_SIZE` | `100` | Polling | Events per batch |
-| `POLL_INTERVAL` | `1.0` | Polling | Seconds between polls |
+| `OUTBOX_BATCH_SIZE` | `100` | Polling | Events per batch |
+| `OUTBOX_POLL_INTERVAL` | `1.0` | Polling | Seconds between polls |
 | `OUTBOX_STREAM_NAME` | `saga.outbox.events` | CDC | Kafka topic or Redis stream |
 | `OUTBOX_CONSUMER_GROUP` | `sagaz-outbox-workers` | CDC | Consumer group ID |
 

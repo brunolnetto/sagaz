@@ -27,6 +27,10 @@ All metrics require `prometheus-client` to be installed (`pip install prometheus
 | `sagaz_saga_active_count` | Gauge | `saga_name` | Currently running sagas |
 | `sagaz_saga_step_executions_total` | Counter | `saga_name`, `step_name`, `status` | Step outcomes: `succeeded`, or `failed` after its retries (since 2.6.0) |
 | `sagaz_saga_compensation_failures_total` | Counter | `saga_name`, `step_name` | Compensations that still raised after their retries (since 2.6.0) |
+| `sagaz_saga_started_total` | Counter | `saga_name` | Saga runs started, once per run (`on_saga_start`); resuming a compensation is not a start (#734) |
+| `sagaz_saga_max_idle_seconds` | Gauge | `saga_name`, `status` | Seconds since the least recently updated `executing` / `compensating` saga progressed; set by `SagaStallMonitor` from storage (#734) |
+| `sagaz_saga_stalled` | Gauge | `saga_name`, `status` | Active sagas with no progress for longer than `stall_after` (300 s); set by `SagaStallMonitor` from storage (#734) |
+| `sagaz_saga_needs_attention` | Gauge | `saga_name`, `status` | Sagas `partially_committed` or in `forward_recovery`, waiting for a person; set by `SagaStallMonitor` from storage (#674) |
 
 **Source:** `sagaz/monitoring/prometheus.py` (PrometheusMetrics class)
 
@@ -44,6 +48,17 @@ All metrics require `prometheus-client` to be installed (`pip install prometheus
 | `sagaz_outbox_batch_size` | Gauge | `worker_id` | Size of last processed batch |
 | `sagaz_outbox_events_by_state` | Gauge | `state` | Events per state (pending/processing/sent/failed) |
 | `sagaz_outbox_publish_duration_seconds` | Histogram | `worker_id`, `event_type` | Time to publish event to broker |
+| `sagaz_outbox_lag_seconds` | Gauge | - | Seconds since the oldest pending event was created (0 when none); read from storage by the worker's health poll, so it grows while nothing is published (#736) |
+| `sagaz_dlq_depth` | Gauge | - | Events in the dead letter queue, read from storage by the health poll: falls on replay and purge, survives restarts |
+| `sagaz_dlq_oldest_message_age_seconds` | Gauge | - | Seconds since the oldest DLQ event entered the queue (`dead_letter_at`, else `created_at`); 0 when empty |
+| `sagaz_broker_connection_errors_total` | Counter | `broker`, `operation` | Outbox broker connection errors: failed connects, publishes while disconnected, failed health-check probes, RabbitMQ queue declarations while disconnected (`operation`: `connect`, `publish`, `health_check`, `declare`) |
+| `sagaz_cdc_connector_status` | Gauge | `source`, `connector` | 1 while the CDC source runs (`pg_logical`: the stream is consumed; `debezium`: Kafka Connect reports it `RUNNING`), 0 otherwise |
+
+The storage-derived gauges (`sagaz_outbox_lag_seconds`, `sagaz_dlq_depth`,
+`sagaz_dlq_oldest_message_age_seconds`) are set every `OUTBOX_METRICS_INTERVAL`
+seconds (30 by default) by every worker replica, which all report the same value:
+aggregate them with `max`, never `sum`. See
+[Observability signals](observability-signals.md).
 
 **Source:** `sagaz/outbox/worker.py`
 
@@ -67,6 +82,16 @@ All metrics require `prometheus-client` to be installed (`pip install prometheus
 | `sagaz_inbox_processing_duration_seconds` | Histogram | `consumer_name`, `event_type` | Time to process event |
 
 **Source:** `sagaz/outbox/consumer_inbox.py`
+
+### Storage Metrics
+
+| Metric Name | Type | Labels | Description |
+|-------------|------|--------|-------------|
+| `sagaz_storage_errors_total` | Counter | `store`, `backend`, `operation`, `kind` | Storage calls that raised to their caller after the backend's retries; a miss is not counted |
+| `sagaz_db_pool_available` | Gauge | `backend`, `pool` | Connections that can still be acquired from an asyncpg pool sagaz created (max size - in use); 0 means exhausted |
+| `sagaz_db_pool_max` | Gauge | `backend`, `pool` | Maximum size of that pool |
+
+**Source:** `sagaz/core/storage/_error_metrics.py`, `sagaz/core/storage/_pool_metrics.py`. Label values and semantics: [Observability signals](observability-signals.md).
 
 ---
 

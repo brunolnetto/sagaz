@@ -98,6 +98,13 @@ layer all become **projections** of these tables. They are no longer stored as J
 4. **The log is append-only:** service roles get `INSERT` and `SELECT` on
    `saga_log_event`, never `UPDATE` or `DELETE`. Retention is an operator job, and
    ADR-013 tiers the log to Iceberg.
+5. **A required write fails closed (#688).** The log is the record, not an optional
+   history: a coordinator or participant that cannot record a transition does not go
+   on as if it had. An orchestrated saga stops (no step after a failed `SagaStarted`
+   or `StepExecuted`, compensation of the steps that ran) and never reports a success
+   whose `SagaCompleted` was not written; a choreography handler's failed write
+   propagates to its dispatcher. `tolerate_persistence_errors=True` is the explicit
+   opt-out. An ADR-033 event store stays best effort.
 
 ### Sharing the database between microservices
 

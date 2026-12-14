@@ -41,6 +41,11 @@ _INDEXES = """
     CREATE INDEX IF NOT EXISTS idx_sagas_name ON sagas(saga_name);
     CREATE INDEX IF NOT EXISTS idx_sagas_updated_at ON sagas(updated_at);
     CREATE INDEX IF NOT EXISTS idx_sagas_saga_id ON sagas(saga_id);
+    CREATE INDEX IF NOT EXISTS idx_sagas_active ON sagas(saga_name, status, updated_at)
+        WHERE status IN ('executing', 'compensating');
+    -- The waiting-saga gauge (#674): only the sagas that wait for a person.
+    CREATE INDEX IF NOT EXISTS idx_sagas_waiting ON sagas(saga_name, status)
+        WHERE status IN ('partially_committed', 'forward_recovery');
 """
 
 

@@ -91,6 +91,9 @@ class DebeziumKafkaSource:
         consumer_options: Extra ``AIOKafkaConsumer`` arguments, e.g.
             ``security_protocol``, ``sasl_mechanism``, ``ssl_context``.
         consumer_factory: Builds the consumer (tests inject a fake).
+        connect_url: Kafka Connect's REST URL. When set, the outbox worker polls
+            the connector's status for ``sagaz_cdc_connector_status`` (#736).
+        connector_name: The connector's name in Kafka Connect.
     """
 
     name = "debezium"
@@ -107,6 +110,8 @@ class DebeziumKafkaSource:
         auto_offset_reset: str = "earliest",
         consumer_options: Mapping[str, Any] | None = None,
         consumer_factory: ConsumerFactory | None = None,
+        connect_url: str | None = None,
+        connector_name: str = "sagaz-outbox",
     ) -> None:
         if max_batch_size < 1:
             msg = "max_batch_size must be at least 1"
@@ -116,6 +121,8 @@ class DebeziumKafkaSource:
             raise ValueError(msg)
         self.topic = topic or outbox_topic(topic_prefix)
         self.group_id = group_id
+        self.connect_url = connect_url
+        self.connector_name = connector_name
         self.max_batch_size = max_batch_size
         self.max_wait_ms = max_wait_ms
         self.stats = DebeziumStats()

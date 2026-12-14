@@ -63,6 +63,9 @@ class _StorageBackendInitMixin:
             max_size=pool_max,
             **POOL_OPTIONS,
         )
+        from sagaz.core.storage._pool_metrics import track_pool
+
+        track_pool(self._shared_pool, "shared")
 
         from sagaz.core.storage.backends.postgresql.outbox import PostgreSQLOutboxStorage
         from sagaz.core.storage.backends.postgresql.saga import PostgreSQLSagaStorage

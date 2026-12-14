@@ -32,6 +32,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
+from sagaz.core import _checks
+
 
 class FaultType(StrEnum):
     """Types of faults that ChaosMonkey can inject."""
@@ -66,6 +68,19 @@ class ChaosReport:
         return self.__str__()
 
 
+def _latency_range(value: tuple[int, int] | None) -> tuple[int, int] | None:
+    """*value* if it is ``None`` or a ``(min_ms, max_ms)`` pair with 0 <= min <= max."""
+    if value is None:
+        return None
+    if not isinstance(value, (tuple, list)) or len(value) != 2:
+        msg = f"ChaosMonkey.latency_range must be a (min_ms, max_ms) pair, not {value!r}"
+        raise ValueError(msg)
+    low, high = value
+    _checks.number("ChaosMonkey.latency_range min_ms", low, inclusive=True)
+    _checks.number("ChaosMonkey.latency_range max_ms", high, minimum=low, inclusive=True)
+    return value
+
+
 class ChaosMonkey:
     """
     Systematic fault injector for saga step testing.
@@ -98,9 +113,11 @@ class ChaosMonkey:
         exception_types: list[type[Exception]] | None = None,
         seed: int | None = None,
     ) -> None:
-        self.failure_rate = failure_rate
-        self.timeout_probability = timeout_probability
-        self.latency_range = latency_range
+        self.failure_rate = _checks.probability("ChaosMonkey.failure_rate", failure_rate)
+        self.timeout_probability = _checks.probability(
+            "ChaosMonkey.timeout_probability", timeout_probability
+        )
+        self.latency_range = _latency_range(latency_range)
         self.target_steps: list[str] = target_steps or []
         self.exception_types: list[type[Exception]] = exception_types or [RuntimeError]
         self.random = _random_module.Random(seed)

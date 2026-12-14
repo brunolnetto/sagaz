@@ -208,6 +208,40 @@ class SagaFailed(SagaEvent):
 
 
 @dataclass(frozen=True)
+class SagaPartiallyCommitted(SagaEvent):
+    """A step failed after a pivot completed; what could be undone was (#720).
+
+    Every compensation that ran succeeded. ``pivot_steps`` (in completion order) and
+    ``kept_steps`` (the pivots and their ancestors, in execution order) stay done.
+    """
+
+    failed_step: str = ""
+    error_type: str = ""
+    error_message: str = ""
+    pivot_steps: list[str] = field(default_factory=list)
+    kept_steps: list[str] = field(default_factory=list)
+    duration_ms: float = 0.0
+
+
+@dataclass(frozen=True)
+class SagaStoppedForRecovery(SagaEvent):
+    """A step failed after a pivot and its forward recovery stopped (#720).
+
+    Nothing was compensated: the saga waits for a person. Not terminal. ``reason`` is
+    ``manual_intervention``, ``retries_exhausted``, ``handler_error`` or
+    ``invalid_answer``; ``attempts`` counts the step's runs, retries included.
+    """
+
+    failed_step: str = ""
+    error_type: str = ""
+    error_message: str = ""
+    pivot_steps: list[str] = field(default_factory=list)
+    reason: str = ""
+    attempts: int = 0
+    duration_ms: float = 0.0
+
+
+@dataclass(frozen=True)
 class UnrecognizedEvent(SagaEvent):
     """An event of a type this version of sagaz does not know."""
 
@@ -233,11 +267,15 @@ _EVENT_TYPES: dict[str, type[SagaEvent]] = {
         SagaCompleted,
         SagaRolledBack,
         SagaFailed,
+        SagaPartiallyCommitted,
+        SagaStoppedForRecovery,
     )
 }
 
-#: Event types that end a saga run.
-TERMINAL_EVENTS: frozenset[type[SagaEvent]] = frozenset({SagaCompleted, SagaRolledBack, SagaFailed})
+#: Event types that end a saga. ``SagaStoppedForRecovery`` is not one: the saga waits.
+TERMINAL_EVENTS: frozenset[type[SagaEvent]] = frozenset(
+    {SagaCompleted, SagaRolledBack, SagaFailed, SagaPartiallyCommitted}
+)
 
 
 def event_class(event_type: str) -> type[SagaEvent] | None:
@@ -252,8 +290,10 @@ __all__ = [
     "SagaCompleted",
     "SagaEvent",
     "SagaFailed",
+    "SagaPartiallyCommitted",
     "SagaRolledBack",
     "SagaStarted",
+    "SagaStoppedForRecovery",
     "StepCompensated",
     "StepCompensationFailed",
     "StepExecuted",

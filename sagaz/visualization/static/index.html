@@ -144,6 +144,8 @@
   }
   async function getJSON(url) {
     const res = await fetch(url);
+    // 401: read authentication is on and the session is missing or expired.
+    if (res.status === 401) { window.location.assign("/login"); throw new Error("signed out"); }
     if (!res.ok) throw new Error(url + " → HTTP " + res.status);
     return res.json();
   }
@@ -279,7 +281,12 @@
   }
   const source = new EventSource("/api/v1/live");
   source.onopen = () => { $("#conn").textContent = "● live"; };
-  source.onerror = () => { $("#conn").textContent = "○ reconnecting…"; };
+  source.onerror = () => {
+    $("#conn").textContent = "○ reconnecting…";
+    // A refused stream (e.g. an expired session) closes for good: a REST probe
+    // tells why, and sends the browser to the login page on 401.
+    if (source.readyState === EventSource.CLOSED) getJSON("/api/v1/metrics/summary").catch(() => {});
+  };
   source.onmessage = (message) => {
     const e = JSON.parse(message.data);
     logLine(`${e.occurred_at} ${e.event_type} ${e.saga_name}/${e.saga_id}` +

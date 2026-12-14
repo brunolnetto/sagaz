@@ -1,9 +1,13 @@
-"""Every metric an alert rule or a dashboard queries is one sagaz registers (#617).
+"""Every metric an alert rule, a dashboard or a docs example queries is one sagaz registers.
 
 Four Kubernetes alerts queried metrics sagaz never emitted, so they could never fire,
-and nothing noticed. This test reads every PromQL expression the repository ships
-(alert rules, and the Prometheus panels of the Grafana dashboards) and checks each
-metric name against the metrics the library registers.
+and nothing noticed (#617). This test reads every PromQL expression the repository ships
+(alert rules, the Prometheus panels of the Grafana dashboards, and the PromQL examples
+of the docs) and checks each metric name against the metrics the library registers.
+
+There is no allowance for a metric that is "coming": epic #637 emptied that list
+(``NOT_EMITTED_YET``), and #737 removed it. A new alert lands with its metric, or not
+at all.
 """
 
 from __future__ import annotations
@@ -18,16 +22,14 @@ from typing import Any
 import pytest
 import yaml
 
+from tests.unit.observability.alert_files import rule_documents, rule_files
+
 pytest.importorskip("prometheus_client")
 
 ROOT = Path(__file__).resolve().parents[3]
 RESOURCES = ROOT / "sagaz" / "deployment" / "resources"
 
-RULE_FILES = [
-    RESOURCES / "k8s" / "monitoring" / "alerts" / "postgres-alerts.yaml",
-    RESOURCES / "k8s" / "monitoring" / "alertmanager-rules.yml",
-    ROOT / "docs" / "monitoring" / "alertmanager-rules.yml",
-]
+RULE_FILES = rule_files()
 DASHBOARD_FILES = sorted(
     path for path in RESOURCES.rglob("*.json") if '"panels"' in path.read_text(encoding="utf-8")
 )
@@ -41,27 +43,31 @@ EXTERNAL = {
     "container_spec_memory_limit_bytes": "cAdvisor, through the kubelet",
 }
 
-#: Metrics shipped rules still query that sagaz does not emit yet: #637 adds them or
-#: removes the rule. This list only shrinks (see the last test).
-NOT_EMITTED_YET = {
-    "sagaz_saga_running_duration_seconds": "SagaStuckExecution: a stalled-saga signal",
-    "sagaz_saga_started_total": "SagaNoActivity",
-    "sagaz_dlq_oldest_message_age_seconds": "DLQStaleMessages",
-    "sagaz_outbox_lag_seconds": "OutboxHighLag",
-    "sagaz_cdc_connector_status": "CDCConnectorDown",
-    "sagaz_db_pool_available": "DatabasePoolExhausted",
-    "sagaz_broker_connection_errors_total": "BrokerConnectionIssues",
-}
+SIGNALS_DOC = ROOT / "docs" / "monitoring" / "observability-signals.md"
+#: Docs whose PromQL examples are checked. ADRs, plans and the archive describe designs,
+#: some never built, and are left out.
+DOC_PAGES = sorted(
+    path
+    for path in (ROOT / "docs").rglob("*.md")
+    if not {"archive", "architecture", "planning"} & set(path.relative_to(ROOT / "docs").parts)
+)
 
 #: Modules that create sagaz's metrics when imported.
 METRIC_MODULES = [
     "sagaz.core.outbox._worker_metrics",
     "sagaz.core.outbox._worker_cdc",
+    "sagaz.core.outbox._worker_health",
+    "sagaz.core.outbox.brokers._metrics",
     "sagaz.core.outbox.consumer_inbox",
     "sagaz.core.outbox.optimistic_publisher",
     "sagaz.choreography._dispatch",
+    "sagaz.choreography._listener_dispatch",
+    "sagaz.choreography._retention",
     "sagaz.core.regions.coordinator",
     "sagaz.core.storage.event_store.recorder",
+    "sagaz.core.storage._error_metrics",
+    "sagaz.core.storage._pool_metrics",
+    "sagaz.observability.monitoring.saga_stall",
 ]
 
 _KEYWORDS = {
@@ -113,16 +119,11 @@ def registered_metrics() -> set[str]:
 
 def expressions(path: Path) -> Iterator[str]:
     """The PromQL expressions in a rules file or a Grafana dashboard."""
-    text = path.read_text(encoding="utf-8")
     if path.suffix == ".json":
-        yield from _dashboard_exprs(json.loads(text))
+        yield from _dashboard_exprs(json.loads(path.read_text(encoding="utf-8")))
         return
-    for document in yaml.safe_load_all(text):
-        if isinstance(document, dict) and document.get("kind") == "ConfigMap":
-            for embedded in (document.get("data") or {}).values():
-                yield from _values(yaml.safe_load(embedded), "expr")
-        else:
-            yield from _values(document, "expr")
+    for document in rule_documents(path):
+        yield from _values(document, "expr")
 
 
 def _values(node: Any, key: str) -> Iterator[str]:
@@ -156,6 +157,7 @@ def _dashboard_exprs(node: Any, source: str = "") -> Iterator[str]:
 def metric_names(expr: str) -> set[str]:
     """The metric names a PromQL expression selects."""
     text = re.sub(r'"(?:\\.|[^"\\])*"', '""', expr)  # strings
+    text = re.sub(r"#.*", " ", text)  # comments
     text = re.sub(r"\{[^}]*\}", " ", text)  # label matchers
     text = re.sub(r"\[[^\]]*\]", " ", text)  # ranges
     text = re.sub(r"\b(?:by|without|on|ignoring|group_left|group_right)\s*\([^)]*\)", " ", text)
@@ -191,20 +193,57 @@ def registered() -> set[str]:
 
 @pytest.mark.parametrize("path", PROMQL_FILES, ids=lambda path: str(path.relative_to(ROOT)))
 def test_every_queried_metric_is_registered(path: Path, registered: set[str]):
-    known = registered | set(EXTERNAL) | set(NOT_EMITTED_YET)
-    assert sorted(queried(path) - known) == []
+    assert sorted(queried(path) - registered - set(EXTERNAL)) == []
 
 
 def test_the_rules_and_dashboards_are_all_checked():
-    assert {path.name for path in PROMQL_FILES} >= {
-        "postgres-alerts.yaml",
-        "alertmanager-rules.yml",
-        "main-dashboard.json",
-        "outbox-dashboard.json",
+    found = {str(path.relative_to(ROOT)) for path in PROMQL_FILES}
+    assert found >= {
+        "sagaz/deployment/resources/k8s/monitoring/alerts/postgres-alerts.yaml",
+        "sagaz/deployment/resources/k8s/monitoring/alertmanager-rules.yml",
+        "docs/monitoring/alertmanager-rules.yml",
+        "sagaz/deployment/resources/k8s/monitoring/dashboards/main-dashboard.json",
+        "sagaz/deployment/resources/k8s/monitoring/dashboards/outbox-dashboard.json",
     }
 
 
-def test_not_emitted_yet_only_shrinks(registered: set[str]):
+def test_rules_and_dashboards_use_the_canonical_names():
+    """No pre-2.6.0 name (``outbox_*``, ``saga_*``...), which 3.0 stops emitting (#690)."""
     everything = set().union(*(queried(path) for path in PROMQL_FILES))
-    assert sorted(set(NOT_EMITTED_YET) - everything) == []  # no longer queried: remove it
-    assert sorted(set(NOT_EMITTED_YET) & registered) == []  # emitted now: remove it
+    assert sorted(n for n in everything - set(EXTERNAL) if not n.startswith("sagaz_")) == []
+
+
+def doc_examples(page: Path) -> Iterator[str]:
+    """The PromQL of a docs page: ``promql`` blocks, and ``expr``/``query`` in YAML or JSON."""
+    text = page.read_text(encoding="utf-8").replace("\r\n", "\n")
+    for lang, body in re.findall(r"^```(\w*)\n(.*?)^```", text, flags=re.M | re.S):
+        if lang == "promql":
+            yield body
+        elif lang in {"yaml", "yml", "json"}:
+            try:
+                parsed = list(yaml.safe_load_all(body))  # JSON is YAML
+            except yaml.YAMLError:
+                continue  # an excerpt, not a document
+            for key in ("expr", "query"):
+                yield from _values(parsed, key)
+
+
+def test_docs_examples_query_registered_metrics(registered: set[str]):
+    examples = {page: [e for e in doc_examples(page) if "sagaz_" in e] for page in DOC_PAGES}
+    unknown = {
+        str(page.relative_to(ROOT)): sorted(name)
+        for page, exprs in examples.items()
+        if (name := {n for e in exprs for n in metric_names(e)} - registered - set(EXTERNAL))
+    }
+    assert unknown == {}
+    checked = {page.name for page, exprs in examples.items() if exprs}
+    assert checked >= {"alerting.md", "dead-letter-queue.md", "cdc.md", "consumer-inbox.md"}
+
+
+def test_every_contract_metric_is_registered(registered: set[str]):
+    """Every signal of the #733 contract is emitted: the epic (#637) is done (#737)."""
+    rows = re.findall(
+        r"^\| `(sagaz_\w+)` \| (?:gauge|counter) \|", SIGNALS_DOC.read_text("utf-8"), re.M
+    )
+    assert len(rows) == 11
+    assert sorted(set(rows) - registered) == []

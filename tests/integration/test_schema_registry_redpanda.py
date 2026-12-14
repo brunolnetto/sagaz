@@ -27,14 +27,19 @@ ORDER = {
 
 
 @pytest.fixture(scope="module")
-def registry_url():
+def redpanda():
     container = kafka.RedpandaContainer()
     try:
         container.start()
     except Exception as exc:  # Docker unavailable
         pytest.skip(f"Redpanda container unavailable: {exc}")
-    yield container.get_schema_registry_address()
+    yield container
     container.stop()
+
+
+@pytest.fixture
+def registry_url(redpanda):
+    return redpanda.get_schema_registry_address()
 
 
 async def test_publish_register_and_evolve(registry_url):
@@ -66,3 +71,64 @@ async def test_publish_register_and_evolve(registry_url):
     breaking = Schema(envelope_schema("order.created", json.dumps(changed_type)), "AVRO")
     assert await client.test_compatibility(subject, compatible)
     assert not await client.test_compatibility(subject, breaking)
+
+
+async def test_control_events_cross_a_kafka_bus_through_the_registry(redpanda, registry_url):
+    """#768: the engine's control events, on a real broker with a strict serializer."""
+    import asyncio
+
+    from confluent_kafka.schema_registry import Schema
+
+    from sagaz.choreography import Event
+    from sagaz.choreography.buses.kafka import KafkaEventBus, KafkaEventBusConfig
+    from sagaz.integrations.schema_registry import CONTROL_EVENT_TYPES, control_payload_schema
+    from tests.unit.test_choreography_pivot import Run, Shop
+
+    run = Run(Shop(fails="ship"))  # a pivot, then a failure: compensate and compensated
+    await run.go()
+    sent = [e for e in run.seen if e.event_type in CONTROL_EVENT_TYPES]
+    assert {e.event_type for e in sent} >= {
+        "choreography.compensate",
+        "choreography.compensated",
+        "choreography.pivoted",
+    }
+    serializer = SchemaRegistrySerializer(registry_url, {}, envelope="choreography")
+    bus = KafkaEventBus(
+        KafkaEventBusConfig(
+            bootstrap_servers=redpanda.get_bootstrap_server(),
+            topic="sagaz.control",
+            consumer_group="control-768",
+            auto_offset_reset="earliest",
+            serializer=serializer,
+        )
+    )
+    received: list[Event] = []
+
+    async def handler(event: Event) -> None:
+        received.append(event)
+
+    try:
+        await bus.start()
+        for event_type in CONTROL_EVENT_TYPES:
+            bus.subscribe(event_type, handler)
+        for event in sent:
+            await bus.publish(event)
+        for _ in range(300):
+            if len(received) >= len(sent):
+                break
+            await asyncio.sleep(0.1)
+    finally:
+        await bus.stop()
+    by_id = {e.event_id: e.to_dict() for e in received}
+    assert by_id == {e.event_id: e.to_dict() for e in sent}
+
+    client = registry_client(registry_url)
+    subject = "sagaz.control-sagaz.choreography.choreography_compensate"
+    assert subject in await client.get_subjects()
+    payload = control_payload_schema("choreography.compensate")
+    added = {
+        **payload,
+        "fields": [*payload["fields"], {"name": "x", "type": ["null", "string"], "default": None}],
+    }
+    compatible = envelope_schema("choreography.compensate", added, envelope="choreography")
+    assert await client.test_compatibility(subject, Schema(compatible, "AVRO"))

@@ -33,6 +33,8 @@ from sagaz.observability._renamed import emit_old_names
 
 if TYPE_CHECKING:
     from pyarrow import Table
+    from pyiceberg.table import Table as IcebergTable
+    from pyiceberg.table.snapshots import Snapshot
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +49,8 @@ WITH events AS (
             WHEN event_type = 'CompensationStarted' THEN 'compensating'
             WHEN event_type = 'SagaCompleted' THEN 'completed'
             WHEN event_type = 'SagaRolledBack' THEN 'rolled_back'
+            WHEN event_type = 'SagaPartiallyCommitted' THEN 'partially_committed'
+            WHEN event_type = 'SagaStoppedForRecovery' THEN 'forward_recovery'
             WHEN event_type = 'SagaFailed' THEN 'failed'
             WHEN event_type = 'TransactionStatusChanged'
                 -- a choreographed rollback was 'compensated' before 2.6.0 (#572)
@@ -72,9 +76,11 @@ flows AS (
     SELECT t.coordination, t.flow, COALESCE(l.status, 'executing') AS status,
            CASE
                WHEN t.coordination = 'choreographed'
-                    AND COALESCE(l.status, 'executing') IN ('completed', 'rolled_back', 'failed')
+                    AND COALESCE(l.status, 'executing') IN (
+                        'completed', 'rolled_back', 'partially_committed', 'failed')
                    THEN CAST(t.last_event_ms - t.first_event_ms AS DOUBLE)
-               WHEN t.coordination = 'orchestrated' AND l.status IN ('completed', 'rolled_back')
+               WHEN t.coordination = 'orchestrated' AND l.status IN (
+                        'completed', 'rolled_back', 'partially_committed')
                    THEN CAST(l.status_ms - t.first_ms AS DOUBLE)
            END AS duration_ms
     FROM transactions t
@@ -85,11 +91,14 @@ SELECT coordination, flow,
        COUNT(*) FILTER (WHERE status = 'completed') AS completed,
        COUNT(*) FILTER (WHERE status = 'rolled_back') AS rolled_back,
        COUNT(*) FILTER (WHERE status = 'rolled_back') AS compensated,  -- old name, until 3.0
+       COUNT(*) FILTER (WHERE status = 'partially_committed') AS partially_committed,
+       COUNT(*) FILTER (WHERE status = 'forward_recovery') AS forward_recovery,
        COUNT(*) FILTER (WHERE status = 'failed') AS failed,
        COUNT(*) FILTER (WHERE status IN ('executing', 'compensating')) AS in_flight,
-       ROUND(100.0 * COUNT(*) FILTER (WHERE status IN ('rolled_back', 'failed'))
-           / NULLIF(COUNT(*) FILTER (WHERE status IN ('completed', 'rolled_back', 'failed')), 0),
-           2) AS compensation_rate_pct,
+       ROUND(100.0 * COUNT(*) FILTER (WHERE status IN ('rolled_back', 'partially_committed', 'failed'))
+           / NULLIF(COUNT(*) FILTER (WHERE status IN (
+               'completed', 'rolled_back', 'partially_committed', 'failed')), 0),
+           2) AS compensation_rate_pct,  -- forward_recovery has not ended: in neither part
        ROUND(PERCENTILE_CONT(0.50) WITHIN GROUP (ORDER BY duration_ms), 2) AS p50_duration_ms,
        ROUND(PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY duration_ms), 2) AS p95_duration_ms
 FROM flows
@@ -108,7 +117,9 @@ _COLUMNS = (
     "payload",
     "occurred_at_ms",
 )
-_STATUSES = ("completed", "rolled_back", "failed", "in_flight")
+# A row's identity in the Fluss table (sagaz.integrations.fluss.PRIMARY_KEY).
+_PRIMARY_KEY = ("dt", "tenant_id", "transaction_id", "sequence")
+_STATUSES = ("completed", "rolled_back", "partially_committed", "forward_recovery", "failed")
 
 
 def flow_summary(log: Table) -> list[dict[str, Any]]:
@@ -167,11 +178,67 @@ class IcebergLogSource:
     def read(self) -> Any:
         """The table's rows (the columns the report needs) as an Arrow table."""
         table = self._load_catalog().load_table(self.table)
+        since = None
         scan: dict[str, Any] = {"selected_fields": _COLUMNS}
         if self.days is not None:  # prunes day partitions
             since = (datetime.now(UTC) - timedelta(days=self.days)).strftime("%Y-%m-%d")
             scan["row_filter"] = f"dt >= '{since}'"
-        return table.scan(**scan).to_arrow()
+        try:
+            return table.scan(**scan).to_arrow()
+        except ValueError as exc:
+            if "equality deletes" not in str(exc):
+                raise
+        return _read_upserted(table, since)
+
+
+def _read_upserted(table: IcebergTable, since: str | None) -> Table:
+    """The rows of a table with equality deletes, which pyiceberg cannot read (#614).
+
+    Fluss tiers its primary-key table as upserts: when a tiering round is redone
+    (after a tablet server restarts, say), it deletes rows by key and writes them
+    again. Every saga log row is written with the same content for its key, so the
+    table's rows are its data files' rows, each key once; this reads them so,
+    ignoring the delete files.
+    """
+    import duckdb
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+
+    snapshot = table.current_snapshot()
+    files = [] if snapshot is None else _data_files(table, snapshot)
+    columns = sorted({*_COLUMNS, *_PRIMARY_KEY})
+    parts = []
+    for path in files:
+        with table.io.new_input(path).open() as stream:
+            parts.append(pq.read_table(stream, columns=columns))
+    if not parts:
+        return table.schema().as_arrow().empty_table().select(list(_COLUMNS))
+    rows = pa.concat_tables(parts, promote_options="default")
+    where = "" if since is None else f"WHERE dt >= '{since}'"
+    conn = duckdb.connect()
+    try:
+        conn.register("tiered", rows)
+        selected = ", ".join(f'"{c}"' for c in _COLUMNS)
+        key = ", ".join(f'"{c}"' for c in _PRIMARY_KEY)
+        query = (
+            f"SELECT {selected} FROM tiered {where} "  # nosec B608 - constant column names
+            f"QUALIFY row_number() OVER (PARTITION BY {key}) = 1"
+        )
+        return conn.execute(query).fetch_arrow_table()
+    finally:
+        conn.close()
+
+
+def _data_files(table: IcebergTable, snapshot: Snapshot) -> list[str]:
+    """The live data files of *snapshot* (not its delete files)."""
+    from pyiceberg.manifest import DataFileContent
+
+    return [
+        entry.data_file.file_path
+        for manifest in snapshot.manifests(table.io)
+        for entry in manifest.fetch_manifest_entry(table.io, discard_deleted=True)
+        if entry.data_file.content == DataFileContent.DATA
+    ]
 
 
 class IcebergFlowCollector:
@@ -179,9 +246,9 @@ class IcebergFlowCollector:
 
     Metrics, labelled by ``coordination`` and ``flow``:
 
-    - ``sagaz_flow_transactions{status}``: completed, rolled_back, failed, in_flight (and
-      ``compensated``, rolled_back's name before 2.6.0, while ``SAGAZ_METRICS_OLD_NAMES``
-      is on);
+    - ``sagaz_flow_transactions{status}``: the flow summary's status columns and in_flight
+      (and ``compensated``, rolled_back's name before 2.6.0, while ``SAGAZ_METRICS_OLD_NAMES``
+      is on). ``forward_recovery`` counts orchestrated sagas that wait for a person;
     - ``sagaz_flow_compensation_rate_percent``;
     - ``sagaz_flow_duration_milliseconds{quantile="0.5"|"0.95"}``;
     - ``sagaz_flow_report_age_seconds``, ``sagaz_flow_report_errors_total``.
@@ -262,7 +329,7 @@ class IcebergFlowCollector:
         )
         rate = GaugeMetricFamily(
             "sagaz_flow_compensation_rate_percent",
-            "Finished transactions compensated or failed, in percent",
+            "Ended transactions rolled back, partially committed or failed, in percent",
             labels=labels,
         )
         duration = GaugeMetricFamily(
@@ -272,7 +339,7 @@ class IcebergFlowCollector:
         )
         for row in rows:
             key = [str(row["coordination"]), str(row["flow"])]
-            for status in _STATUSES:
+            for status in (*_STATUSES, "in_flight"):
                 transactions.add_metric([*key, status], float(row[status]))
             if emit_old_names():  # rolled_back was "compensated" before 2.6.0 (#572)
                 transactions.add_metric([*key, "compensated"], float(row["rolled_back"]))

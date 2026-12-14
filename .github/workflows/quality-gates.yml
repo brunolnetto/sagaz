@@ -42,9 +42,9 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@v10.4.2
         with:
-          version: "0.13.10"
+          version: "0.13.15"
           enable-cache: true
           cache-dependency-glob: "uv.lock"
 
@@ -65,6 +65,10 @@ jobs:
 
       - name: Check the feature matrix's cited tests
         run: uv run python scripts/check_feature_matrix.py
+
+      - name: Check the release documents against the project's version
+        # The feature matrix, the roadmap and the release plan name one released version (#642).
+        run: uv run python scripts/check_release_docs.py
 
       - name: Check documented imports
         # Every `from sagaz... import ...` in README.md and docs/ must import (#539).
@@ -125,9 +129,9 @@ jobs:
           python-version: '3.14'
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@v10.4.2
         with:
-          version: "0.13.10"
+          version: "0.13.15"
           enable-cache: true
           cache-dependency-glob: "uv.lock"
 
@@ -182,13 +186,23 @@ jobs:
         with:
           languages: python
           queries: security-and-quality
+          # paths-ignore is relative to the repository root: the bundled examples are under
+          # sagaz/. The two excluded queries are covered by ruff, which gates every PR:
+          # - py/ineffectual-statement flags the `...` body of every Protocol and
+          #   TYPE_CHECKING stub (ruff B018 catches a real useless expression);
+          # - py/unused-import is ruff F401, enforced outside __init__.py re-exports.
           config: |
             paths:
               - sagaz
             paths-ignore:
               - tests
-              - examples
               - docs
+              - sagaz/examples
+            query-filters:
+              - exclude:
+                  id: py/ineffectual-statement
+              - exclude:
+                  id: py/unused-import
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v4
@@ -209,9 +223,9 @@ jobs:
           python-version: '3.14'
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@v10.4.2
         with:
-          version: "0.13.10"
+          version: "0.13.15"
           enable-cache: true
           cache-dependency-glob: "uv.lock"
 

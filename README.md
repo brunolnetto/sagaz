@@ -5,8 +5,9 @@
 [![Python](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/brunolnetto/sagaz/blob/main/LICENSE)
 [![PyPI](https://img.shields.io/pypi/v/sagaz.svg)](https://pypi.org/project/sagaz/)
+[![Docs](https://readthedocs.org/projects/sagaz/badge/?version=latest)](https://sagaz.readthedocs.io/en/latest/)
 
-**Enterprise-grade distributed transaction orchestration with exactly-once semantics.**
+**Enterprise-grade distributed transaction orchestration with transactional event delivery.**
 
 ---
 
@@ -21,9 +22,9 @@
 - **Idempotency support** - Safe retries and recovery
 
 ### Transactional Outbox Pattern
-- **Exactly-once delivery** - Transactional event publishing
+- **Transactional publishing** - Events are stored with your data and published at least once
 - **Optimistic sending** - 10x latency improvement (<10ms)
-- **Consumer inbox** - Exactly-once processing guarantee
+- **Consumer inbox** - A redelivered event is skipped; its claim commits with the handler's writes
 - **Multiple brokers** - Redis Streams, Kafka, RabbitMQ, or in-memory
 - **Dead letter queue** - Automatic failure handling
 - **Worker auto-scaling** - Kubernetes HPA support
@@ -245,25 +246,26 @@ await publisher.publish_after_commit(event)
 # Falls back to worker if fails
 ```
 
-### Consumer Inbox (Exactly-Once)
+### Consumer Inbox
 
 ```python
 from sagaz.core.outbox import ConsumerInbox
 
 inbox = ConsumerInbox(storage, consumer_name="order-service")
 
-async def process_order(payload: dict):
-    order = await create_order(payload)
-    return {"order_id": order.id}
+async def process_order(payload: dict, conn):
+    # Written through the inbox's transaction: committed with the claim, or not at all
+    await conn.execute("INSERT INTO orders (id) VALUES ($1)", payload["order_id"])
+    return {"order_id": payload["order_id"]}
 
-# Exactly-once processing - duplicates automatically skipped
-result = await inbox.process_idempotent(
+result = await inbox.process_in_transaction(
     event_id=msg.headers['message_id'],
     source_topic=msg.topic,
     event_type="OrderCreated",
     payload=msg.value,
     handler=process_order
-)
+)  # None for an event already processed
+await consumer.commit()  # ack only after the database commit
 ```
 
 ### Unified Configuration
@@ -402,7 +404,7 @@ The library includes comprehensive chaos engineering tests that verify system re
 - **Broker Downtime** - Messages not lost when broker unavailable
 - **Network Partitions** - No duplicate processing under split-brain
 - **Concurrent Failures** - System recovers from multiple simultaneous failures
-- **Data Consistency** - Exactly-once guarantees maintained under chaos
+- **Data Consistency** - Consistency guarantees maintained under chaos
 
 ### Run Chaos Tests
 
@@ -416,7 +418,7 @@ pytest tests/integration/test_chaos_engineering.py::TestWorkerCrashRecovery -v
 
 **Key Findings:**
 - No data loss even with 30% random failure rate
-- Exactly-once processing with 5 concurrent workers
+- Each event processed once with 5 concurrent workers
 - Graceful handling of 50 events under extreme load
 - Automatic recovery with exponential backoff
 
@@ -425,6 +427,8 @@ See [ADR-017](https://github.com/brunolnetto/sagaz/blob/main/docs/architecture/a
 ---
 
 ## Documentation
+
+**Read it at [sagaz.readthedocs.io](https://sagaz.readthedocs.io/en/latest/).** Start with the [tour](https://sagaz.readthedocs.io/en/latest/tour/): one feature per page, each with a short script that runs as shown. The [examples](https://sagaz.readthedocs.io/en/latest/examples/) are whole scenarios.
 
 | Topic | Link |
 |-------|------|
@@ -500,9 +504,10 @@ MIT License - see [LICENSE](https://github.com/brunolnetto/sagaz/blob/main/LICEN
 
 ## Project Status
 
-**Current Version**: 2.6.0 (November 2026)
+**Current Version**: 2.6.1 (December 2026)
 
 **Recent releases:**
+- **v2.6.1** - Distributed correctness and reliability: the two time axes of choreography (event time, recording time, deadlines with allowed lateness), the pivot outcomes in the event stream, the unified log, the projections, the reports and the CLI, alerts that all query emitted metrics, a choreography tracker that scales with transactions and events, and configuration and definitions checked where they are written. Several behaviour changes; see the changelog.
 - **v2.6.0** - Mode parity: orchestrated and choreographed sagas offer the same capabilities. Choreography gains an imperative API, retries, run-once correlation ids, tracing and listeners, tenancy, diagrams and pivots; `sagaz.Saga` gains parallel failure strategies, deadlines, per-step idempotency keys, snapshots and forward recovery, and replaces the classic engine. Several behaviour changes; see the changelog.
 - **v2.5.0** - Security and typing: signed external context storage, dependencies without known advisories, CI gates on mypy, bandit, pip-audit and coverage, every function annotated, and three outbox and CLI bugs the types exposed. Two breaking changes; see the changelog.
 - **v2.4.0** - Developer experience: retries, durability and a run-once saga id that keep their promises, one failure contract (`SagaFailedError`), a 1 MB package, documentation that runs, and a feature × mode matrix.

@@ -15,10 +15,8 @@ marking a message sent publishes it again, and participants deduplicate by
 
 from __future__ import annotations
 
-import asyncio
-import contextlib
 import json
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from sagaz.choreography.events import AbstractEventBus, Event
 from sagaz.core._poller import Poller

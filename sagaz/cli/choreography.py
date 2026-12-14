@@ -8,12 +8,18 @@ from __future__ import annotations
 
 import asyncio
 import json
+from typing import Any
 
 import click
 
+from sagaz.choreography._status import COMPENSATING, ENDED, EXECUTING
 from sagaz.choreography.tracker import TransactionStatus, load_status, stalled_view
+from sagaz.cli import _listing
 from sagaz.cli._url_option import RenamedOption
-from sagaz.core.tenant import DEFAULT_TENANT, tenant_scope
+from sagaz.core.tenant import DEFAULT_TENANT, TenantError, tenant_scope
+
+#: The statuses a tracker stores, for ``list --status``.
+_STATUSES = (EXECUTING, COMPENSATING, *ENDED)
 
 
 async def _load_from_log(
@@ -39,7 +45,7 @@ def _describe(status: TransactionStatus) -> list[str]:
     lines = [
         f"Transaction {status.correlation_id} (tenant {status.tenant_id}): {status.status}",
         f"  participants: {', '.join(status.participants) or '-'}",
-        f"  events: {len(status.events)}",
+        f"  events: {max(status.event_count, len(status.events))}",
     ]
     if status.failure:
         failure = status.failure
@@ -87,10 +93,12 @@ def choreography_cli() -> None:
     "--tenant", default=DEFAULT_TENANT, show_default=True, help="Tenant of the transaction."
 )
 @click.option("--json", "as_json", is_flag=True, help="Print the full status as JSON.")
-@click.option("--events", "show_events", is_flag=True, help="List every event seen.")
+@click.option(
+    "--events", "show_events", is_flag=True, help="List every event seen, in causal order."
+)
 @click.option(
     "--stall-after",
-    type=float,
+    type=click.FloatRange(min=0),
     metavar="SECONDS",
     help="Report an executing transaction with no event for this long as stalled.",
 )
@@ -122,5 +130,74 @@ def status_cmd(
     for line in _describe(status):
         click.echo(line)
     if show_events:
-        for event in status.events:
-            click.echo(f"    {event['at']}  {event['event_type']}  ({event.get('source') or '-'})")
+        for event in status.events:  # in causal order (#748)
+            pending = "  [cause pending]" if event.get("cause_pending") else ""
+            source = event.get("source") or "-"
+            click.echo(f"    {event['at']}  {event['event_type']}  ({source}){pending}")
+
+
+@choreography_cli.command("list")
+@click.option(
+    "--status",
+    required=True,
+    type=click.Choice(_STATUSES),
+    help="List the transactions in this status: partially_committed waits for a person.",
+)
+@click.option(
+    "--storage-url",
+    envvar="SAGAZ_STORAGE_URL",
+    metavar="URL",
+    help="Saga storage the ChoreographyTracker writes to (env: SAGAZ_STORAGE_URL).",
+)
+@click.option(
+    "--saga-log-url",
+    "--saga-log",
+    "saga_log",
+    cls=RenamedOption,
+    envvar="SAGAZ_SAGA_LOG_URL",
+    metavar="URL",
+    help="Read the unified saga log instead (ADR-041).",
+)
+@_listing.listing_options
+def list_cmd(
+    status: str,
+    storage_url: str | None,
+    saga_log: str | None,
+    tenant: str,
+    all_tenants: bool,
+    limit: int,
+    offset: int,
+    as_json: bool,
+) -> None:
+    """List the choreographed transactions in STATUS, with the participant that failed."""
+    _listing.check_scope(tenant, all_tenants)
+    if not (saga_log or storage_url):
+        msg = "Give --storage-url (tracker records) or --saga-log-url (unified saga log)"
+        raise click.UsageError(msg)
+    try:
+        rows = asyncio.run(_list(storage_url, saga_log, status, tenant, all_tenants, limit, offset))
+    except TenantError as error:
+        raise click.ClickException(str(error)) from error
+    _listing.emit(rows, _listing.TRANSACTION_FIELDS, as_json, limit, offset)
+
+
+async def _list(
+    storage_url: str | None,
+    saga_log: str | None,
+    status: str,
+    tenant: str,
+    all_tenants: bool,
+    limit: int,
+    offset: int,
+) -> list[dict[str, Any]]:
+    if saga_log:
+        from sagaz.core.storage.saga_log import create_saga_log_store
+
+        async with create_saga_log_store(saga_log) as log:
+            with _listing.listing_scope(tenant, all_tenants):
+                return await _listing.list_transactions_from_log(log, status, limit, offset)
+    from sagaz.core.storage import create_storage_manager
+
+    async with create_storage_manager(url=storage_url) as manager:
+        with _listing.listing_scope(tenant, all_tenants):
+            return await _listing.list_transactions(manager.saga, status, limit, offset)

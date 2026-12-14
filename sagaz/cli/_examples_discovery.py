@@ -26,6 +26,7 @@ def get_examples_dir() -> Path:
         ):
             return pkg_path
     except (ModuleNotFoundError, TypeError):
+        # Not installed as a package: look in the source tree instead.
         pass
 
     # Last resort: sagaz/examples/ relative to CWD (covers editable installs
@@ -249,5 +250,6 @@ def get_example_description(path: Path) -> str:
                 # No docstring found
                 break
     except Exception:
+        # An unreadable file has no description; the fallback below applies.
         pass
     return "No description"

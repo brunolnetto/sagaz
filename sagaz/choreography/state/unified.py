@@ -5,7 +5,7 @@ Replaces the ``choreography_*`` tables with the unified ones:
 - a completed action is a ``saga_activity`` of the participant (its triggering
   event kept as the activity's ``result``, for compensation);
 - the end of a participant's part of a transaction is its ``__transaction__``
-  marker activity (``completed`` or ``compensated``: the #446 tombstone);
+  marker activity (``completed`` or ``compensated``: the tombstone of #446 and #816);
 - handled deliveries are ``saga_delivery`` rows (reserved, with ``claimed_until``,
   while handled: #561), deadlines ``saga_deadline`` rows.
 
@@ -21,18 +21,18 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Collection
 from datetime import datetime, timedelta
 
-from sagaz.choreography.events import COMPENSATE, COMPENSATED, Event
+from sagaz.choreography.events import Event
 from sagaz.choreography.state._base import Deadline, ParticipantState
 from sagaz.core.storage.saga_log import (
     TRANSACTION_MARKER,
     Activity,
     Coordination,
-    EventKind,
     LogEvent,
     LogWrite,
     OutboxMessage,
     SagaLogStore,
     Transaction,
+    choreography_kind,
 )
 from sagaz.core.storage.saga_log import Deadline as LogDeadline
 from sagaz.core.tenant import tenant_scope
@@ -40,20 +40,15 @@ from sagaz.core.tenant import tenant_scope
 COMPLETED, COMPENSATED_STATUS = "completed", "compensated"
 
 
-def _kind(event_type: str) -> EventKind:
-    if event_type == COMPENSATE:
-        return EventKind.COMPENSATE
-    if event_type == COMPENSATED:
-        return EventKind.COMPENSATED
-    return EventKind.BUSINESS
-
-
 def to_log_event(event: Event) -> LogEvent:
-    """A choreography event as a saga log entry."""
+    """A choreography event as a saga log entry.
+
+    Its ``recorded_at`` is not carried over: the log sets its own when it appends.
+    """
     return LogEvent(
         transaction_id=event.saga_id or "",
         event_type=event.event_type,
-        kind=_kind(event.event_type),
+        kind=choreography_kind(event.event_type),  # the pivot notice: PIVOT_NOTICE_KIND
         event_id=event.event_id,
         source=event.source,
         causation_id=event.causation_id,
@@ -74,6 +69,7 @@ def from_log_event(entry: LogEvent) -> Event:
         tenant_id=entry.tenant_id,
         causation_id=entry.causation_id,
         source=entry.source,
+        recorded_at=entry.recorded_at,
     )  # the log keeps the cause, not the lineage: the outbox message carries that
 
 
@@ -87,6 +83,12 @@ def _action(participant: str, event: Event) -> Activity:
         triggered_by=event.event_id,
         result=event.to_dict(),
         started_at=event.created_at,
+    )
+
+
+def _deadline(d: LogDeadline) -> Deadline:
+    return Deadline(
+        d.tenant_id, d.owner, d.transaction_id, d.due_at, d.event_due_at, d.claimed_until
     )
 
 
@@ -141,12 +143,14 @@ class UnifiedParticipantState(ParticipantState):
         return [Event.from_dict(a.result) for a in rows if a.result]
 
     async def was_compensated(self, participant: str, correlation_id: str) -> bool:
-        return any(
-            a.participant == participant
-            and a.name == TRANSACTION_MARKER
-            and a.status == COMPENSATED_STATUS
-            for a in await self.log.activities(correlation_id)
-        )
+        return await self.ended(participant, correlation_id) == COMPENSATED_STATUS
+
+    async def ended(self, participant: str, correlation_id: str) -> str | None:
+        # The participant's marker: completed, or compensated (it never goes back).
+        for a in await self.log.activities(correlation_id):
+            if a.participant == participant and a.name == TRANSACTION_MARKER:
+                return a.status if a.status in (COMPLETED, COMPENSATED_STATUS) else None
+        return None
 
     async def first_delivery(self, participant: str, event_id: str) -> bool:
         return await self.log.claim_delivery(participant, event_id)
@@ -157,16 +161,30 @@ class UnifiedParticipantState(ParticipantState):
     async def finish_delivery(self, participant: str, event_id: str) -> None:
         await self.log.finish_delivery(participant, event_id)
 
-    async def set_deadline(self, participant: str, correlation_id: str, due_at: datetime) -> None:
-        await self.log.write(
-            LogWrite(deadline=LogDeadline(correlation_id, participant, due_at), guard=participant)
-        )
+    async def set_deadline(
+        self,
+        participant: str,
+        correlation_id: str,
+        due_at: datetime,
+        event_due_at: datetime | None = None,
+    ) -> None:
+        deadline = LogDeadline(correlation_id, participant, due_at, event_due_at=event_due_at)
+        await self.log.write(LogWrite(deadline=deadline, guard=participant))
+
+    async def deadline(self, participant: str, correlation_id: str) -> Deadline | None:
+        found = await self.log.deadline(participant, correlation_id)
+        return None if found is None else _deadline(found)
+
+    async def claim_deadline(
+        self, participant: str, correlation_id: str, now: datetime, lease: timedelta
+    ) -> bool:
+        return await self.log.claim_deadline(participant, correlation_id, now, lease)
 
     async def claim_due_deadlines(
         self, participants: Collection[str], now: datetime, lease: timedelta, limit: int = 100
     ) -> list[Deadline]:
         due = await self.log.claim_due_deadlines(participants, now, lease, limit)
-        return [Deadline(d.tenant_id, d.owner, d.transaction_id, d.due_at) for d in due]
+        return [_deadline(d) for d in due]
 
     async def publish(
         self,

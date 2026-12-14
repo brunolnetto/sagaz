@@ -4,6 +4,11 @@ Applying a saga's events in order gives its status, the outcome of each step
 and the failure, if any. The projection is also what the event store saves as
 a snapshot, so loading a long stream only replays the events after the latest
 snapshot (:func:`load_projection`).
+
+A saga that fails after a pivot ends ``partially_committed`` (ended) or stops in
+``forward_recovery`` (open, waiting for a person): docs/reference/saga-lifecycle.md.
+Streams recorded before #720 have neither event and keep their old reading
+(``rolled_back`` and ``failed``).
 """
 
 from __future__ import annotations
@@ -16,8 +21,10 @@ from sagaz.core.events import (
     SagaCompleted,
     SagaEvent,
     SagaFailed,
+    SagaPartiallyCommitted,
     SagaRolledBack,
     SagaStarted,
+    SagaStoppedForRecovery,
     StepCompensated,
     StepCompensationFailed,
     StepExecuted,
@@ -35,6 +42,9 @@ PENDING, EXECUTING, COMPENSATING, COMPLETED, ROLLED_BACK, FAILED = (
     "rolled_back",
     "failed",
 )
+PARTIALLY_COMMITTED, FORWARD_RECOVERY = "partially_committed", "forward_recovery"
+#: Statuses a saga does not leave on its own. ``forward_recovery`` is not one: it is open.
+ENDED = frozenset({COMPLETED, ROLLED_BACK, PARTIALLY_COMMITTED, FAILED})
 
 
 @dataclass
@@ -70,6 +80,16 @@ class SagaSummaryProjection:
     duration_ms: float = 0.0
     failed_step: str | None = None
     error: str | None = None
+    #: When the run stopped for forward recovery; ``finished_at`` stays ``None`` (#721).
+    stopped_at: str | None = None
+    #: Completed pivots that stay done, in completion order (after a pivot only).
+    pivot_steps: list[str] = field(default_factory=list)
+    #: Steps left done when partially committed: the pivots and their ancestors.
+    kept_steps: list[str] = field(default_factory=list)
+    #: Why forward recovery stopped (``SagaStoppedForRecovery.reason``).
+    recovery_reason: str | None = None
+    #: Times the failed step ran before forward recovery stopped, retries included.
+    recovery_attempts: int = 0
     #: Sequence of the last event applied.
     last_sequence: int = 0
     #: Events applied, including those a snapshot already accounted for.
@@ -89,6 +109,16 @@ class SagaSummaryProjection:
         self.last_sequence = event.sequence or self.last_sequence + 1
         self.event_count += 1
 
+    @property
+    def ended(self) -> bool:
+        """True once the saga is in a status it does not leave on its own."""
+        return self.status in ENDED
+
+    @property
+    def awaiting_recovery(self) -> bool:
+        """True when the run stopped for forward recovery: open, waiting for a person."""
+        return self.status == FORWARD_RECOVERY
+
     def _step(self, name: str) -> StepSummary:
         return self.steps.setdefault(name, StepSummary(name))
 
@@ -98,9 +128,10 @@ class SagaSummaryProjection:
         self.context = dict(event.initial_context)
         self.steps = {}
         self.started_at = event.occurred_at.isoformat()
-        self.finished_at = None
-        self.failed_step = self.error = None
+        self.finished_at = self.stopped_at = None
+        self.failed_step = self.error = self.recovery_reason = None
         self.duration_ms = 0.0
+        self.pivot_steps, self.kept_steps, self.recovery_attempts = [], [], 0
 
     def _on_step_executed(self, event: StepExecuted) -> None:
         step = self._step(event.step_name)
@@ -142,6 +173,24 @@ class SagaSummaryProjection:
         self._finish(FAILED, event, event.duration_ms)
         self.error = event.error_message or self.error
 
+    def _after_pivot(self, event: SagaPartiallyCommitted | SagaStoppedForRecovery) -> None:
+        self.failed_step = event.failed_step or self.failed_step
+        self.error = _error(event.error_type, event.error_message) or self.error
+        self.pivot_steps = list(event.pivot_steps)
+
+    def _on_partially_committed(self, event: SagaPartiallyCommitted) -> None:
+        self._finish(PARTIALLY_COMMITTED, event, event.duration_ms)
+        self._after_pivot(event)
+        self.kept_steps = list(event.kept_steps)
+
+    def _on_stopped_for_recovery(self, event: SagaStoppedForRecovery) -> None:
+        self.status = FORWARD_RECOVERY
+        self.stopped_at = event.occurred_at.isoformat()
+        self.duration_ms = event.duration_ms
+        self._after_pivot(event)
+        self.recovery_reason = event.reason or None
+        self.recovery_attempts = event.attempts
+
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
@@ -167,7 +216,16 @@ _HANDLERS: dict[type[SagaEvent], Any] = {
     SagaCompleted: SagaSummaryProjection._on_completed,
     SagaRolledBack: SagaSummaryProjection._on_rolled_back,
     SagaFailed: SagaSummaryProjection._on_failed,
+    SagaPartiallyCommitted: SagaSummaryProjection._on_partially_committed,
+    SagaStoppedForRecovery: SagaSummaryProjection._on_stopped_for_recovery,
 }
+
+
+def _error(error_type: str, message: str) -> str | None:
+    """``"Type: message"``; a resumed compensation records no type, only the message."""
+    if error_type and message:
+        return f"{error_type}: {message}"
+    return error_type or message or None
 
 
 def build_projection(saga_id: str, events: list[SagaEvent]) -> SagaSummaryProjection:

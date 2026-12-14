@@ -87,7 +87,7 @@ services:
       start_period: 30s
 
   zookeeper:
-    image: zookeeper:3.9.7
+    image: zookeeper:3.10.0
     restart: always
 
   coordinator-server:
@@ -142,7 +142,7 @@ services:
         taskmanager.memory.task.off-heap.size: 128m
 
   prometheus:
-    image: prom/prometheus:v3.16.0
+    image: prom/prometheus:v3.17.0
     profiles: [metrics]
     ports: ["9090:9090"]
     volumes:
@@ -150,7 +150,7 @@ services:
     extra_hosts: ["host.docker.internal:host-gateway"]
 
   grafana:
-    image: grafana/grafana:13.3.2
+    image: grafana/grafana:13.4.0
     profiles: [metrics]
     ports: ["3000:3000"]
     environment:

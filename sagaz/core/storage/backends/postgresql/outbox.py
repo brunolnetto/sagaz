@@ -23,6 +23,7 @@ from typing import Any, cast
 from sagaz.core.exceptions import MissingDependencyError
 from sagaz.core.outbox.types import OutboxEvent, OutboxStatus
 from sagaz.core.storage._outbox_tenancy import resolve_event_tenant
+from sagaz.core.storage._pool_metrics import track_pool, untrack_pool
 from sagaz.core.storage.backends.postgresql._outbox_dlq import PostgreSQLOutboxDeadLetterMixin
 from sagaz.core.storage.backends.postgresql._outbox_inbox import PostgreSQLOutboxInboxMixin
 from sagaz.core.storage.backends.postgresql._outbox_maintenance import (
@@ -128,6 +129,7 @@ class PostgreSQLOutboxStorage(
             max_size=self.pool_max_size,
             **POOL_OPTIONS,
         )
+        track_pool(self._pool, "outbox")
 
         # Create schema (including the tenant column and RLS policies)
         async with self._pool.acquire() as conn:
@@ -136,6 +138,7 @@ class PostgreSQLOutboxStorage(
     async def close(self) -> None:
         """Close the connection pool."""
         if self._pool:
+            untrack_pool(self._pool)
             await self._pool.close()
             self._pool = None
 

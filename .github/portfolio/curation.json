@@ -1,0 +1,2075 @@
+{
+  "schema_version": "1.0.0",
+  "_about": "Agent inferences and human decisions layered on top of observed GitHub data. build.py merges this with a live snapshot. Every entry here is provenance 'agent_inference' unless it sits under human_decisions. Edit this file (not the generated out/*.json) to change the model.",
+  "scales": {
+    "difficulty": {
+      "D1": "Trivial: isolated change, established pattern, negligible uncertainty",
+      "D2": "Bounded: one component or a small, well-understood interface",
+      "D3": "Subsystem: meaningful integration within an established capability boundary",
+      "D4": "Cross-cutting: crosses subsystem contracts, runtime boundaries or architectural interfaces",
+      "D5": "Program-level: several complex workstreams or staged research and validation"
+    },
+    "impact": {
+      "I1": "Local: one function or isolated component",
+      "I2": "Subsystem: one sagaz subsystem's internal behaviour or contract (CLI, tracker, metrics, config)",
+      "I3": "Cross-domain: a capability used across coordination modes (orchestration and choreography) or across storage/analytics/observability",
+      "I4": "Platform: a shared architectural contract (unified saga log schema, event envelope, outbox/inbox transaction contract, storage layout, choreography protocol, public API policy)",
+      "I5": "Ecosystem: a commitment external systems depend on and that a code upgrade alone cannot undo (wire format read by other services, migration of users' persisted data)"
+    },
+    "impact_calibration_note": "The mission's I5 says 'scientific/ecosystem'. Sagaz is a library with no scientific-evidence surface, so I5 is read as the ecosystem half only. Needs human confirmation (decision HD-09).",
+    "existing_scale_mapping": "Issues already carry an 'Implementation difficulty' section on a T-shirt scale (S/M/L/XL, N/A for epics). It is recorded as observed data. Rough correspondence: S~D1-D2, M~D2-D3, L~D3-D4, XL~D4-D5. The D scale is assigned independently and the two may disagree."
+  },
+  "excluded": {
+    "77": "Renovate 'Dependency Dashboard': bot-maintained, not engineering scope."
+  },
+  "hierarchy_declarations_not_parseable": {
+    "693": {
+      "children": [
+        689,
+        690,
+        691,
+        692,
+        694,
+        695,
+        696
+      ],
+      "evidence": "#693 body, 'Dependencies and sequencing' and 'Current classification' table list #689-#696 as its workstreams; difficulty section: 'Child issues #689-#696'. #694 and #695 'Related' cite '#693 - 3.0.0 compatibility closure'. #696 'Related' cites #693.",
+      "strength": "high"
+    }
+  },
+  "classification": {
+    "614": {
+      "d": "D3",
+      "i": "I3",
+      "types": [
+        "bug",
+        "testing",
+        "infrastructure"
+      ],
+      "conf": "medium",
+      "domain": "analytics",
+      "component": "lakehouse/iceberg",
+      "risk": "medium",
+      "basis": "Cause found (comment 2026-11-22): PyIceberg cannot read tables with equality deletes, so it affects users' IcebergLogSource too, not only CI. The fix needs a choice between three options.",
+      "decompose": "The CI release-gate flake and the user-facing IcebergLogSource read failure are two scopes. Consider splitting them."
+    },
+    "641": {
+      "d": "D4",
+      "i": "I4",
+      "types": [
+        "documentation",
+        "testing",
+        "architecture"
+      ],
+      "conf": "high",
+      "domain": "cross",
+      "component": "guarantee-matrix",
+      "risk": "medium",
+      "basis": "Reconciles modes, layouts, stores and brokers with executable evidence. The existing triage says L."
+    },
+    "643": {
+      "d": "D3",
+      "i": "I3",
+      "types": [
+        "feature",
+        "architecture"
+      ],
+      "conf": "medium",
+      "domain": "security",
+      "component": "visualization-server",
+      "risk": "high",
+      "basis": "One server subsystem, but REST, two SSE route families and Gradio need one auth policy and the EventSource mechanism is a design choice. The existing triage says L."
+    },
+    "665": {
+      "d": "D4",
+      "i": "I3",
+      "types": [
+        "feature",
+        "architecture"
+      ],
+      "conf": "medium",
+      "domain": "choreography",
+      "component": "dispatcher/recovery",
+      "risk": "high",
+      "basis": "Per-participant recovery policy plus durable status propagation through the tracker and unified log. The issue itself says not to start while the action semantics are ambiguous."
+    },
+    "674": {
+      "d": "D3",
+      "i": "I2",
+      "types": [
+        "feature"
+      ],
+      "conf": "medium",
+      "domain": "cli",
+      "component": "cli/saga,cli/choreography",
+      "risk": "low",
+      "basis": "The orchestration list exists; the choreography list query is new. The existing triage says M."
+    },
+    "676": {
+      "d": "D4",
+      "i": "I3",
+      "types": [
+        "bug"
+      ],
+      "conf": "high",
+      "domain": "choreography",
+      "component": "participant-state",
+      "risk": "high",
+      "basis": "An atomic check-and-record operation must be added in every participant-state backend, then integrated into the dispatcher. The existing triage says L."
+    },
+    "688": {
+      "d": "D4",
+      "i": "I4",
+      "types": [
+        "bug",
+        "architecture"
+      ],
+      "conf": "high",
+      "domain": "storage",
+      "component": "event-store recorder",
+      "risk": "high",
+      "basis": "Required versus best-effort write policy threaded through both engines and the unified log. The existing triage says L."
+    },
+    "689": {
+      "d": "D2",
+      "i": "I2",
+      "types": [
+        "refactoring"
+      ],
+      "conf": "high",
+      "domain": "orchestration",
+      "component": "core/decorators",
+      "risk": "low",
+      "basis": "A private mixin removal after a call-site audit. The existing triage says M."
+    },
+    "690": {
+      "d": "D3",
+      "i": "I3",
+      "types": [
+        "refactoring",
+        "maintenance"
+      ],
+      "conf": "high",
+      "domain": "observability",
+      "component": "metrics compatibility",
+      "risk": "medium",
+      "basis": "Removing metric aliases touches exporters, dashboards and alerts. The existing triage says L."
+    },
+    "691": {
+      "d": "D2",
+      "i": "I2",
+      "types": [
+        "refactoring"
+      ],
+      "conf": "medium",
+      "domain": "cli",
+      "component": "cli options",
+      "risk": "low",
+      "basis": "Four flag pairs. Click alias detection is the hard part. The existing triage says M."
+    },
+    "692": {
+      "d": "D2",
+      "i": "I4",
+      "types": [
+        "research",
+        "architecture"
+      ],
+      "conf": "medium",
+      "domain": "api",
+      "component": "public exports",
+      "risk": "low",
+      "basis": "The audit is small, but its output is the 3.0 public-API migration policy. The existing triage says M."
+    },
+    "694": {
+      "d": "D1",
+      "i": "I3",
+      "types": [
+        "refactoring"
+      ],
+      "conf": "high",
+      "domain": "api",
+      "component": "tenant keyword",
+      "risk": "low",
+      "basis": "Removes keywords centralised in tenant_argument(). Three public entry points across both modes. The existing triage says S."
+    },
+    "695": {
+      "d": "D3",
+      "i": "I3",
+      "types": [
+        "refactoring"
+      ],
+      "conf": "high",
+      "domain": "analytics",
+      "component": "report schemas",
+      "risk": "medium",
+      "basis": "The same column is removed across DuckDB, Flink SQL and Iceberg outputs. The existing triage says L."
+    },
+    "697": {
+      "d": "D3",
+      "i": "I4",
+      "types": [
+        "research",
+        "architecture"
+      ],
+      "conf": "medium",
+      "domain": "storage",
+      "component": "ADR-041 phase 5",
+      "risk": "medium",
+      "basis": "Compatibility matrix and migration design for persisted layouts. No code change."
+    },
+    "698": {
+      "d": "D4",
+      "i": "I4",
+      "types": [
+        "feature"
+      ],
+      "conf": "medium",
+      "domain": "storage",
+      "component": "migrate unify",
+      "risk": "high",
+      "basis": "Batched, resumable migration that preserves identity, sequence, deliveries and outbox across backends."
+    },
+    "699": {
+      "d": "D2",
+      "i": "I4",
+      "types": [
+        "feature"
+      ],
+      "conf": "medium",
+      "domain": "storage",
+      "component": "SagaConfig default",
+      "risk": "medium",
+      "basis": "A small code change to a platform default."
+    },
+    "700": {
+      "d": "D4",
+      "i": "I5",
+      "types": [
+        "refactoring"
+      ],
+      "conf": "medium",
+      "domain": "storage",
+      "component": "classic persistence",
+      "risk": "high",
+      "basis": "Removes support for users' existing classic databases."
+    },
+    "701": {
+      "d": "D3",
+      "i": "I4",
+      "types": [
+        "testing"
+      ],
+      "conf": "medium",
+      "domain": "storage",
+      "component": "migration drills",
+      "risk": "medium",
+      "basis": "Migration and restore drills across PostgreSQL and SQLite."
+    },
+    "702": {
+      "d": "D3",
+      "i": "I4",
+      "types": [
+        "architecture"
+      ],
+      "conf": "medium",
+      "domain": "outbox",
+      "component": "orchestration outbox mapping",
+      "risk": "medium",
+      "basis": "Defines which lifecycle events become public messages: a new public contract."
+    },
+    "703": {
+      "d": "D3",
+      "i": "I4",
+      "types": [
+        "feature"
+      ],
+      "conf": "medium",
+      "domain": "outbox",
+      "component": "unified LogWrite",
+      "risk": "high",
+      "basis": "Extends the orchestration adapter's atomic write."
+    },
+    "704": {
+      "d": "D2",
+      "i": "I3",
+      "types": [
+        "integration"
+      ],
+      "conf": "medium",
+      "domain": "outbox",
+      "component": "OutboxWorker/CDC",
+      "risk": "low",
+      "basis": "Verifies the existing relay paths. No new relay."
+    },
+    "705": {
+      "d": "D2",
+      "i": "I3",
+      "types": [
+        "testing",
+        "documentation"
+      ],
+      "conf": "medium",
+      "domain": "outbox",
+      "component": "integration tests",
+      "risk": "low",
+      "basis": "Rollback and crash tests plus docs."
+    },
+    "706": {
+      "d": "D3",
+      "i": "I4",
+      "types": [
+        "architecture"
+      ],
+      "conf": "medium",
+      "domain": "outbox",
+      "component": "ConsumerInbox API",
+      "risk": "medium",
+      "basis": "A transaction-aware public consumer contract."
+    },
+    "707": {
+      "d": "D3",
+      "i": "I4",
+      "types": [
+        "feature",
+        "bug"
+      ],
+      "conf": "medium",
+      "domain": "outbox",
+      "component": "InboxStorage PostgreSQL",
+      "risk": "high",
+      "basis": "Makes the claim and the handler effect share one transaction."
+    },
+    "708": {
+      "d": "D2",
+      "i": "I3",
+      "types": [
+        "testing"
+      ],
+      "conf": "medium",
+      "domain": "outbox",
+      "component": "inbox tests",
+      "risk": "low",
+      "basis": "Three named PostgreSQL scenarios."
+    },
+    "709": {
+      "d": "D2",
+      "i": "I3",
+      "types": [
+        "documentation"
+      ],
+      "conf": "medium",
+      "domain": "outbox",
+      "component": "consumer-inbox guide",
+      "risk": "medium",
+      "basis": "Corrects published guarantee claims."
+    },
+    "710": {
+      "d": "D4",
+      "i": "I4",
+      "types": [
+        "architecture"
+      ],
+      "conf": "medium",
+      "domain": "cross",
+      "component": "nested saga contract",
+      "risk": "high",
+      "basis": "Identity, lineage and outcome mapping for both coordination modes."
+    },
+    "711": {
+      "d": "D4",
+      "i": "I3",
+      "types": [
+        "feature"
+      ],
+      "conf": "low",
+      "domain": "choreography",
+      "component": "participant/nested saga",
+      "risk": "high",
+      "basis": "Durable nested lifecycle inside a participant, with redelivery."
+    },
+    "712": {
+      "d": "D3",
+      "i": "I3",
+      "types": [
+        "feature"
+      ],
+      "conf": "low",
+      "domain": "orchestration",
+      "component": "step/nested saga",
+      "risk": "medium",
+      "basis": "Child invocation inside a declarative step."
+    },
+    "713": {
+      "d": "D4",
+      "i": "I4",
+      "types": [
+        "feature"
+      ],
+      "conf": "low",
+      "domain": "cross",
+      "component": "compensation of completed sagas",
+      "risk": "high",
+      "basis": "A new completed->compensating transition visible in metrics, the event stream and reports (#677 decisions)."
+    },
+    "714": {
+      "d": "D3",
+      "i": "I3",
+      "types": [
+        "testing"
+      ],
+      "conf": "medium",
+      "domain": "cross",
+      "component": "nested saga tests",
+      "risk": "medium",
+      "basis": "Restart, redelivery, multi-pivot and DAG scenarios."
+    },
+    "715": {
+      "d": "D3",
+      "i": "I3",
+      "types": [
+        "architecture"
+      ],
+      "conf": "medium",
+      "domain": "orchestration",
+      "component": "forward-recovery model",
+      "risk": "medium",
+      "basis": "Same-run resume transition model."
+    },
+    "716": {
+      "d": "D3",
+      "i": "I3",
+      "types": [
+        "feature"
+      ],
+      "conf": "medium",
+      "domain": "orchestration",
+      "component": "execution engine",
+      "risk": "high",
+      "basis": "Durable continuation from a persisted step chart."
+    },
+    "717": {
+      "d": "D2",
+      "i": "I3",
+      "types": [
+        "feature"
+      ],
+      "conf": "medium",
+      "domain": "orchestration",
+      "component": "recovery API",
+      "risk": "medium",
+      "basis": "Public entry point and pending_steps projection."
+    },
+    "718": {
+      "d": "D3",
+      "i": "I3",
+      "types": [
+        "testing"
+      ],
+      "conf": "medium",
+      "domain": "orchestration",
+      "component": "recovery tests",
+      "risk": "medium",
+      "basis": "Restart and idempotency across both layouts."
+    },
+    "719": {
+      "d": "D3",
+      "i": "I4",
+      "types": [
+        "architecture"
+      ],
+      "conf": "medium",
+      "domain": "cross",
+      "component": "lifecycle events",
+      "risk": "medium",
+      "basis": "Event names and the transition table of the shared log."
+    },
+    "720": {
+      "d": "D3",
+      "i": "I4",
+      "types": [
+        "feature"
+      ],
+      "conf": "medium",
+      "domain": "storage",
+      "component": "unified log constraints/migrations",
+      "risk": "high",
+      "basis": "Schema constraints and migrations, with old-row reads."
+    },
+    "721": {
+      "d": "D2",
+      "i": "I3",
+      "types": [
+        "feature"
+      ],
+      "conf": "medium",
+      "domain": "analytics",
+      "component": "projections",
+      "risk": "low",
+      "basis": "Summary projections and status reporting."
+    },
+    "722": {
+      "d": "D3",
+      "i": "I3",
+      "types": [
+        "feature",
+        "integration"
+      ],
+      "conf": "medium",
+      "domain": "analytics",
+      "component": "DuckDB/Flink/Iceberg",
+      "risk": "medium",
+      "basis": "Three engines kept in parity."
+    },
+    "723": {
+      "d": "D3",
+      "i": "I3",
+      "types": [
+        "testing"
+      ],
+      "conf": "medium",
+      "domain": "analytics",
+      "component": "parity tests",
+      "risk": "medium",
+      "basis": "Migration fixtures and cross-engine parity."
+    },
+    "724": {
+      "d": "D3",
+      "i": "I5",
+      "types": [
+        "architecture"
+      ],
+      "conf": "medium",
+      "domain": "security",
+      "component": "event envelope",
+      "risk": "high",
+      "basis": "Canonical bytes and signature format that other services must read."
+    },
+    "725": {
+      "d": "D3",
+      "i": "I4",
+      "types": [
+        "feature",
+        "architecture"
+      ],
+      "conf": "low",
+      "domain": "security",
+      "component": "key registry",
+      "risk": "high",
+      "basis": "Registration, rotation and revocation. Where the registry lives is unsettled (see HD-04)."
+    },
+    "726": {
+      "d": "D3",
+      "i": "I4",
+      "types": [
+        "integration"
+      ],
+      "conf": "medium",
+      "domain": "security",
+      "component": "bus serializers",
+      "risk": "medium",
+      "basis": "Kafka, Redis Streams and RabbitMQ serializers."
+    },
+    "727": {
+      "d": "D3",
+      "i": "I3",
+      "types": [
+        "feature"
+      ],
+      "conf": "medium",
+      "domain": "security",
+      "component": "delivery claim",
+      "risk": "high",
+      "basis": "Report-only mode, then enforcement before the inbox or lease claim."
+    },
+    "728": {
+      "d": "D2",
+      "i": "I2",
+      "types": [
+        "testing",
+        "research"
+      ],
+      "conf": "medium",
+      "domain": "validation",
+      "component": "permissiveness corpus",
+      "risk": "low",
+      "basis": "Classifies the 76-case corpus that #661 already made executable.",
+      "overlap_with_delivered": 661
+    },
+    "729": {
+      "d": "D2",
+      "i": "I2",
+      "types": [
+        "feature",
+        "bug"
+      ],
+      "conf": "medium",
+      "domain": "validation",
+      "component": "saga definitions",
+      "risk": "medium",
+      "basis": "Named rules applied by __init_subclass__ and decorators (#660 proposal)."
+    },
+    "730": {
+      "d": "D2",
+      "i": "I2",
+      "types": [
+        "feature",
+        "bug"
+      ],
+      "conf": "medium",
+      "domain": "validation",
+      "component": "config/storage factories",
+      "risk": "medium",
+      "basis": "Validating descriptors on the config dataclasses."
+    },
+    "731": {
+      "d": "D2",
+      "i": "I2",
+      "types": [
+        "feature",
+        "bug"
+      ],
+      "conf": "medium",
+      "domain": "validation",
+      "component": "choreography constructors",
+      "risk": "medium",
+      "basis": "Constructor checks."
+    },
+    "732": {
+      "d": "D1",
+      "i": "I2",
+      "types": [
+        "feature",
+        "bug"
+      ],
+      "conf": "high",
+      "domain": "cli",
+      "component": "click ranges",
+      "risk": "low",
+      "basis": "click.IntRange/FloatRange, an established pattern."
+    },
+    "733": {
+      "d": "D2",
+      "i": "I2",
+      "types": [
+        "architecture"
+      ],
+      "conf": "medium",
+      "domain": "observability",
+      "component": "signal contracts",
+      "risk": "low",
+      "basis": "An implement-or-remove decision per alert."
+    },
+    "734": {
+      "d": "D3",
+      "i": "I2",
+      "types": [
+        "feature"
+      ],
+      "conf": "medium",
+      "domain": "observability",
+      "component": "stalled gauges",
+      "risk": "medium",
+      "basis": "Tenant-safe current-state gauges without polling the full table."
+    },
+    "735": {
+      "d": "D3",
+      "i": "I2",
+      "types": [
+        "feature"
+      ],
+      "conf": "medium",
+      "domain": "observability",
+      "component": "storage metrics",
+      "risk": "low",
+      "basis": "Parity across backends."
+    },
+    "736": {
+      "d": "D3",
+      "i": "I2",
+      "types": [
+        "feature"
+      ],
+      "conf": "medium",
+      "domain": "observability",
+      "component": "DLQ/outbox/CDC/broker metrics",
+      "risk": "low",
+      "basis": "Four owning components."
+    },
+    "737": {
+      "d": "D2",
+      "i": "I2",
+      "types": [
+        "testing"
+      ],
+      "conf": "high",
+      "domain": "observability",
+      "component": "NOT_EMITTED_YET",
+      "risk": "low",
+      "basis": "Shrinks an allowlist and checks alerts."
+    },
+    "738": {
+      "d": "D3",
+      "i": "I2",
+      "types": [
+        "refactoring"
+      ],
+      "conf": "medium",
+      "domain": "choreography",
+      "component": "tracker fold",
+      "risk": "medium",
+      "basis": "Incremental fold replacing O(n^2) repeated folds."
+    },
+    "739": {
+      "d": "D3",
+      "i": "I2",
+      "types": [
+        "feature"
+      ],
+      "conf": "medium",
+      "domain": "choreography",
+      "component": "tracker retention",
+      "risk": "medium",
+      "basis": "Eviction policy with grace for late events."
+    },
+    "740": {
+      "d": "D3",
+      "i": "I2",
+      "types": [
+        "feature"
+      ],
+      "conf": "medium",
+      "domain": "choreography",
+      "component": "listener dispatch",
+      "risk": "medium",
+      "basis": "Backpressure semantics for listeners."
+    },
+    "741": {
+      "d": "D4",
+      "i": "I3",
+      "types": [
+        "feature",
+        "research"
+      ],
+      "conf": "low",
+      "domain": "choreography",
+      "component": "broker partitioning",
+      "risk": "high",
+      "basis": "Broker-specific key semantics plus benchmarks."
+    },
+    "742": {
+      "d": "D3",
+      "i": "I3",
+      "types": [
+        "architecture"
+      ],
+      "conf": "medium",
+      "domain": "choreography",
+      "component": "join model",
+      "risk": "medium",
+      "basis": "Claim model for alternative and convergent entries."
+    },
+    "743": {
+      "d": "D3",
+      "i": "I3",
+      "types": [
+        "feature"
+      ],
+      "conf": "medium",
+      "domain": "choreography",
+      "component": "join persistence",
+      "risk": "high",
+      "basis": "Four participant-state backends with concurrent duplicate protection."
+    },
+    "744": {
+      "d": "D3",
+      "i": "I3",
+      "types": [
+        "feature"
+      ],
+      "conf": "medium",
+      "domain": "choreography",
+      "component": "join execution",
+      "risk": "high",
+      "basis": "Run once, plus event-time expiry and compensation."
+    },
+    "745": {
+      "d": "D3",
+      "i": "I3",
+      "types": [
+        "testing"
+      ],
+      "conf": "medium",
+      "domain": "choreography",
+      "component": "join tests",
+      "risk": "medium",
+      "basis": "Arrival orders, redelivery and restart."
+    },
+    "746": {
+      "d": "D3",
+      "i": "I4",
+      "types": [
+        "architecture"
+      ],
+      "conf": "medium",
+      "domain": "choreography",
+      "component": "time semantics",
+      "risk": "medium",
+      "basis": "event_time/recorded_at semantics shared by the envelope and the log."
+    },
+    "747": {
+      "d": "D3",
+      "i": "I4",
+      "types": [
+        "feature"
+      ],
+      "conf": "medium",
+      "domain": "storage",
+      "component": "envelope/log timestamps",
+      "risk": "high",
+      "basis": "Envelope fields plus PostgreSQL/SQLite migrations."
+    },
+    "748": {
+      "d": "D3",
+      "i": "I2",
+      "types": [
+        "feature"
+      ],
+      "conf": "medium",
+      "domain": "choreography",
+      "component": "tracker ordering",
+      "risk": "medium",
+      "basis": "Causal fold by causation_id."
+    },
+    "749": {
+      "d": "D3",
+      "i": "I3",
+      "types": [
+        "feature"
+      ],
+      "conf": "medium",
+      "domain": "choreography",
+      "component": "lateness policy",
+      "risk": "medium",
+      "basis": "Event-time lateness alongside processing-time deadlines."
+    },
+    "750": {
+      "d": "D2",
+      "i": "I2",
+      "types": [
+        "feature",
+        "testing"
+      ],
+      "conf": "medium",
+      "domain": "analytics",
+      "component": "arrival delay",
+      "risk": "low",
+      "basis": "A metric plus clock-skew tests."
+    },
+    "751": {
+      "d": "D4",
+      "i": "I4",
+      "types": [
+        "architecture",
+        "research"
+      ],
+      "conf": "low",
+      "domain": "choreography",
+      "component": "shared registry",
+      "risk": "high",
+      "basis": "Chooses a registry store visible to every service."
+    },
+    "752": {
+      "d": "D3",
+      "i": "I3",
+      "types": [
+        "feature"
+      ],
+      "conf": "medium",
+      "domain": "choreography",
+      "component": "manifests",
+      "risk": "medium",
+      "basis": "Heartbeats, expiry and rolling deploys."
+    },
+    "753": {
+      "d": "D3",
+      "i": "I3",
+      "types": [
+        "feature"
+      ],
+      "conf": "medium",
+      "domain": "choreography",
+      "component": "map/drift",
+      "risk": "medium",
+      "basis": "Cross-service graph and global cycle check."
+    },
+    "754": {
+      "d": "D2",
+      "i": "I2",
+      "types": [
+        "feature"
+      ],
+      "conf": "medium",
+      "domain": "cli",
+      "component": "map views",
+      "risk": "low",
+      "basis": "CLI, monitor API and Mermaid rendering."
+    },
+    "755": {
+      "d": "D3",
+      "i": "I4",
+      "types": [
+        "architecture",
+        "feature"
+      ],
+      "conf": "medium",
+      "domain": "choreography",
+      "component": "Choreography/Role types",
+      "risk": "medium",
+      "basis": "The new public protocol definition."
+    },
+    "756": {
+      "d": "D2",
+      "i": "I3",
+      "types": [
+        "feature"
+      ],
+      "conf": "medium",
+      "domain": "choreography",
+      "component": "graph validation",
+      "risk": "low",
+      "basis": "Reachability and DAG checks on a declared graph."
+    },
+    "757": {
+      "d": "D3",
+      "i": "I3",
+      "types": [
+        "feature"
+      ],
+      "conf": "medium",
+      "domain": "choreography",
+      "component": "role enforcement",
+      "risk": "medium",
+      "basis": "Registration-time and emit-time enforcement."
+    },
+    "758": {
+      "d": "D3",
+      "i": "I4",
+      "types": [
+        "feature",
+        "maintenance"
+      ],
+      "conf": "medium",
+      "domain": "choreography",
+      "component": "protocol versioning",
+      "risk": "medium",
+      "basis": "Version rules plus the completion_events deprecation listed in #630."
+    },
+    "772": {
+      "d": "D1",
+      "i": "I2",
+      "types": [
+        "bug"
+      ],
+      "conf": "high",
+      "domain": "storage",
+      "component": "postgresql/pool",
+      "risk": "low",
+      "basis": "Unused asyncio.Lock in two _get_pool methods; the fix copies the locked pattern already used by three other PostgreSQL stores."
+    },
+    "773": {
+      "d": "D2",
+      "i": "I2",
+      "types": [
+        "bug",
+        "documentation"
+      ],
+      "conf": "high",
+      "domain": "outbox",
+      "component": "outbox/config",
+      "risk": "medium",
+      "basis": "Two env loaders with different names and a different max_retries default; renaming needs deprecation aliases and Helm/docs updates."
+    },
+    "774": {
+      "d": "D1",
+      "i": "I1",
+      "types": [
+        "bug",
+        "refactoring"
+      ],
+      "conf": "high",
+      "domain": "storage",
+      "component": "storage/migration",
+      "risk": "low",
+      "basis": "Three import lines and a docstring in one module."
+    },
+    "775": {
+      "d": "D1",
+      "i": "I2",
+      "types": [
+        "maintenance"
+      ],
+      "conf": "high",
+      "domain": "api",
+      "component": "storage/shims",
+      "risk": "low",
+      "basis": "Add DeprecationWarning to three re-export shims and list them for 3.0 removal."
+    },
+    "776": {
+      "d": "D3",
+      "i": "I3",
+      "types": [
+        "refactoring",
+        "architecture"
+      ],
+      "conf": "medium",
+      "domain": "cross",
+      "component": "core/layering",
+      "risk": "medium",
+      "basis": "Nine core modules import choreography/projections/observability; moving the bus protocol and constants into core must keep public paths via re-exports."
+    },
+    "777": {
+      "d": "D1",
+      "i": "I1",
+      "types": [
+        "refactoring"
+      ],
+      "conf": "high",
+      "domain": "cross",
+      "component": "package-imports",
+      "risk": "low",
+      "basis": "Three import lines; one cycle (core/triggers) is order-dependent."
+    },
+    "778": {
+      "d": "D1",
+      "i": "I1",
+      "types": [
+        "documentation"
+      ],
+      "conf": "high",
+      "domain": "orchestration",
+      "component": "decorators/steps",
+      "risk": "low",
+      "basis": "Move one attribute docstring."
+    },
+    "779": {
+      "d": "D1",
+      "i": "I1",
+      "types": [
+        "refactoring",
+        "testing"
+      ],
+      "conf": "medium",
+      "domain": "orchestration",
+      "component": "execution/pivot",
+      "risk": "low",
+      "basis": "Dead branch plus tests; needs a one-line decision on incomplete-pivot semantics (ADR-023 suggests compensable)."
+    },
+    "780": {
+      "d": "D1",
+      "i": "I1",
+      "types": [
+        "maintenance",
+        "infrastructure"
+      ],
+      "conf": "high",
+      "domain": "cross",
+      "component": "github/templates",
+      "risk": "low",
+      "basis": "Move or drop one template file; check gitflow-compliance still passes bot PRs."
+    },
+    "781": {
+      "d": "D1",
+      "i": "I1",
+      "types": [
+        "documentation"
+      ],
+      "conf": "high",
+      "domain": "cross",
+      "component": "github/copilot-instructions",
+      "risk": "low",
+      "basis": "Rewrite or shrink one stale instructions file."
+    }
+  },
+  "node_kinds": {
+    "tracking": {
+      "630": "3.0.0 deprecation registry. Its own triage: 'Not an implementation task'."
+    }
+  },
+  "readiness_flags": {
+    "614": {
+      "state": "needs_clarification",
+      "why": "Cause found, but the remedy is a choice between three options (2026-11-22 comment) and no decision is recorded."
+    },
+    "665": {
+      "state": "needs_clarification",
+      "why": "Issue: 'Do not start implementation while the action semantics remain ambiguous'. Retry/alternate/skip/manual meanings are open."
+    }
+  },
+  "explicit_prose_edges": [
+    {
+      "src": 626,
+      "dst": 627,
+      "type": "blocks",
+      "strength": "high",
+      "source": "comment",
+      "where": "#626 comment 2026-11-22",
+      "quote": "Order of work: #628 -> #629; this issue -> #627"
+    },
+    {
+      "src": 628,
+      "dst": 629,
+      "type": "blocks",
+      "strength": "high",
+      "source": "issue_body",
+      "where": "#629 'Depends on'; #628 'Blocks'",
+      "quote": "#628: the time axis and lateness of `within`."
+    },
+    {
+      "src": 628,
+      "dst": 632,
+      "type": "blocks",
+      "strength": "high",
+      "source": "issue_body",
+      "where": "#632 'Depends on / related'",
+      "quote": "this issue after #628"
+    },
+    {
+      "src": 626,
+      "dst": 672,
+      "type": "blocks",
+      "strength": "high",
+      "source": "comment",
+      "where": "#672 comment 2026-11-26",
+      "quote": "Blocked by #626: the public keys live in the choreography map."
+    },
+    {
+      "src": 673,
+      "dst": 674,
+      "type": "blocks",
+      "strength": "high",
+      "source": "comment",
+      "where": "#674 comment 2026-11-26",
+      "quote": "until the unified log stores the two statuses, a listing would miss orchestrated sagas"
+    },
+    {
+      "src": 673,
+      "dst": 675,
+      "type": "blocks",
+      "strength": "high",
+      "source": "comment",
+      "where": "#675 comments 2026-11-26",
+      "quote": "on the unified layout a stopped saga is stored as `failed` ... The block by #673 (v2.6.1) stays."
+    },
+    {
+      "src": 665,
+      "dst": 677,
+      "type": "blocks",
+      "strength": "high",
+      "source": "comment",
+      "where": "#677 comment 2026-11-26",
+      "quote": "the `forward_recovery` outcome (scenario E) needs a choreographed transaction to be able to stop without compensating"
+    },
+    {
+      "src": 626,
+      "dst": 630,
+      "type": "blocks",
+      "strength": "medium",
+      "source": "comment",
+      "where": "#626 comment 2026-11-22",
+      "quote": "`completion_events=` ... is deprecated in 2.7.0 and removed in 3.0.0 (#630)",
+      "note": "The deprecation row cannot be removed before it ships. The precise source is child #758."
+    },
+    {
+      "src": 697,
+      "dst": 700,
+      "type": "blocks",
+      "strength": "high",
+      "source": "issue_body",
+      "where": "#700 Scope",
+      "quote": "only after migration hardening and compatibility policy are accepted"
+    },
+    {
+      "src": 698,
+      "dst": 700,
+      "type": "blocks",
+      "strength": "high",
+      "source": "issue_body",
+      "where": "#700 Scope",
+      "quote": "only after migration hardening and compatibility policy are accepted"
+    },
+    {
+      "src": 626,
+      "dst": 742,
+      "type": "blocks",
+      "strength": "medium",
+      "source": "issue_body",
+      "where": "#742 Scope",
+      "quote": "depend on #626",
+      "note": "Child text written by a decomposition pass. The epic #629 is not natively blocked by #626; #626's own comment orders only #628->#629."
+    },
+    {
+      "src": 628,
+      "dst": 744,
+      "type": "blocks",
+      "strength": "medium",
+      "source": "issue_body",
+      "where": "#744 Scope",
+      "quote": "implement event-time expiration and compensation using #628 lateness policy",
+      "note": "Already implied by #629 blocked_by #628. Recording it on the child is redundant but makes the badge visible."
+    },
+    {
+      "src": 641,
+      "dst": 697,
+      "type": "blocks",
+      "strength": "medium",
+      "source": "issue_body",
+      "where": "#693 'Dependencies and sequencing' item 6",
+      "quote": "Its migration and deployment plan must account for ... the completed execution guarantee matrix (#641)",
+      "note": "The text is attached to #696. #697 is the child that owns the plan."
+    },
+    {
+      "src": 675,
+      "dst": 665,
+      "type": "composes_with",
+      "strength": "high",
+      "source": "comment",
+      "where": "#675 comment",
+      "quote": "Related, not blocking: #665, to be designed together."
+    },
+    {
+      "src": 677,
+      "dst": 675,
+      "type": "related_to",
+      "strength": "high",
+      "source": "comment",
+      "where": "#677 comment",
+      "quote": "Related, not blocking: #675 (resume on redelivery) and #676 (scenario I)."
+    },
+    {
+      "src": 677,
+      "dst": 676,
+      "type": "related_to",
+      "strength": "high",
+      "source": "comment",
+      "where": "#677 comment",
+      "quote": "Related, not blocking: ... #676 (scenario I)."
+    },
+    {
+      "src": 614,
+      "dst": 673,
+      "type": "optional_input",
+      "strength": "medium",
+      "source": "issue_body",
+      "where": "#673 Related",
+      "quote": "This issue changes the summaries that gate compares, so fixing the flake first saves reruns.",
+      "note": "Convenience ordering, not a prerequisite."
+    },
+    {
+      "src": 673,
+      "dst": 628,
+      "type": "related_to",
+      "strength": "medium",
+      "source": "issue_body",
+      "where": "#673 Related",
+      "quote": "it touches the same choreography reports"
+    },
+    {
+      "src": 641,
+      "dst": 673,
+      "type": "consumes_evidence_from",
+      "strength": "medium",
+      "source": "issue_body",
+      "where": "#673 Related",
+      "quote": "the execution-guarantee matrix should describe the statuses once they are consistent everywhere"
+    },
+    {
+      "src": 641,
+      "dst": 686,
+      "type": "consumes_evidence_from",
+      "strength": "high",
+      "source": "issue_body",
+      "where": "#641 Additional acceptance criteria",
+      "quote": "Coordinate the consumer guarantee and its documentation with #686"
+    },
+    {
+      "src": 641,
+      "dst": 687,
+      "type": "consumes_evidence_from",
+      "strength": "high",
+      "source": "issue_body",
+      "where": "#641 Orchestrated outbox implementation",
+      "quote": "no atomic outbox enqueue until #687"
+    },
+    {
+      "src": 641,
+      "dst": 688,
+      "type": "consumes_evidence_from",
+      "strength": "high",
+      "source": "issue_body",
+      "where": "#641 Coordination semantics",
+      "quote": "#688: ... Unified orchestration must not silently continue after required log writes fail"
+    },
+    {
+      "src": 641,
+      "dst": 628,
+      "type": "consumes_evidence_from",
+      "strength": "high",
+      "source": "issue_body",
+      "where": "#641 Acceptance criteria",
+      "quote": "Update the matrix when #544, #569, #628, #632 and #637 change the documented guarantees."
+    },
+    {
+      "src": 641,
+      "dst": 632,
+      "type": "consumes_evidence_from",
+      "strength": "high",
+      "source": "issue_body",
+      "where": "#641 Acceptance criteria",
+      "quote": "Update the matrix when ... #632 ..."
+    },
+    {
+      "src": 641,
+      "dst": 637,
+      "type": "consumes_evidence_from",
+      "strength": "high",
+      "source": "issue_body",
+      "where": "#641 Acceptance criteria",
+      "quote": "Update the matrix when ... #637 ..."
+    },
+    {
+      "src": 705,
+      "dst": 641,
+      "type": "provides_evidence_for",
+      "strength": "high",
+      "source": "issue_body",
+      "where": "#705 Scope",
+      "quote": "Update #641 and feature matrix."
+    },
+    {
+      "src": 709,
+      "dst": 641,
+      "type": "provides_evidence_for",
+      "strength": "high",
+      "source": "issue_body",
+      "where": "#709 Scope",
+      "quote": "coordinate guarantee matrix #641"
+    },
+    {
+      "src": 690,
+      "dst": 695,
+      "type": "composes_with",
+      "strength": "high",
+      "source": "issue_body",
+      "where": "#690 Scope; #693 item 5",
+      "quote": "Coordinate the whole-transaction `compensated` removal; do not implement the same metric change twice."
+    },
+    {
+      "src": 737,
+      "dst": 690,
+      "type": "composes_with",
+      "strength": "high",
+      "source": "issue_body",
+      "where": "#737 Scope",
+      "quote": "coordinate #690"
+    },
+    {
+      "src": 687,
+      "dst": 688,
+      "type": "composes_with",
+      "strength": "high",
+      "source": "issue_body",
+      "where": "#687 Coordination; #688 Related",
+      "quote": "outbox insertion must follow the same required-write failure policy",
+      "note": "Possible hidden prerequisite, see inferred edge 688->703."
+    },
+    {
+      "src": 687,
+      "dst": 686,
+      "type": "related_to",
+      "strength": "high",
+      "source": "issue_body",
+      "where": "#687 Related",
+      "quote": "#686 - consumer inbox transaction boundary"
+    },
+    {
+      "src": 629,
+      "dst": 626,
+      "type": "integrates_with",
+      "strength": "high",
+      "source": "issue_body",
+      "where": "#629 Related",
+      "quote": "#626: declares joins and convergent entry points, and validates that every event a join needs is reachable"
+    },
+    {
+      "src": 629,
+      "dst": 627,
+      "type": "integrates_with",
+      "strength": "medium",
+      "source": "issue_body",
+      "where": "#629 Related; #627 comment",
+      "quote": "joins appear on the map as convergence nodes"
+    },
+    {
+      "src": 627,
+      "dst": 628,
+      "type": "integrates_with",
+      "strength": "high",
+      "source": "comment",
+      "where": "#627 comment 2026-11-22",
+      "quote": "the observed view orders edges causally (by `causation_id`) ... (#628)"
+    },
+    {
+      "src": 628,
+      "dst": 626,
+      "type": "references",
+      "strength": "medium",
+      "source": "issue_body",
+      "where": "#628 Related",
+      "quote": "#626: the shared definition, where a choreography's lateness policy is declared."
+    },
+    {
+      "src": 632,
+      "dst": 627,
+      "type": "integrates_with",
+      "strength": "medium",
+      "source": "issue_body",
+      "where": "#632 Depends on / related",
+      "quote": "#627: the observed view of the map comes from the tracker."
+    },
+    {
+      "src": 725,
+      "dst": 626,
+      "type": "integrates_with",
+      "strength": "high",
+      "source": "issue_body",
+      "where": "#725 Scope",
+      "quote": "integrate with protocol definition #626"
+    },
+    {
+      "src": 751,
+      "dst": 626,
+      "type": "integrates_with",
+      "strength": "high",
+      "source": "issue_body",
+      "where": "#751 Scope",
+      "quote": "coordinate #626"
+    },
+    {
+      "src": 750,
+      "dst": 629,
+      "type": "integrates_with",
+      "strength": "high",
+      "source": "issue_body",
+      "where": "#750 Scope",
+      "quote": "coordinate #629"
+    },
+    {
+      "src": 715,
+      "dst": 673,
+      "type": "integrates_with",
+      "strength": "high",
+      "source": "issue_body",
+      "where": "#715 Scope",
+      "quote": "relationship with PARTIALLY_COMMITTED and #673"
+    },
+    {
+      "src": 718,
+      "dst": 673,
+      "type": "integrates_with",
+      "strength": "high",
+      "source": "issue_body",
+      "where": "#718 Scope",
+      "quote": "coordinate status contract with #673"
+    },
+    {
+      "src": 665,
+      "dst": 673,
+      "type": "integrates_with",
+      "strength": "medium",
+      "source": "issue_body",
+      "where": "#665 triage",
+      "quote": "manual intervention needs a durable transaction outcome and notice event shared with #673",
+      "note": "Not a blocker: the choreography tracker already holds the statuses (#674 comment)."
+    },
+    {
+      "src": 674,
+      "dst": 637,
+      "type": "related_to",
+      "strength": "high",
+      "source": "issue_body",
+      "where": "#674 Related; triage",
+      "quote": "consider the pending-work gauge separately with #637"
+    },
+    {
+      "src": 674,
+      "dst": 643,
+      "type": "candidate_for",
+      "strength": "medium",
+      "source": "issue_body",
+      "where": "#674 Related",
+      "quote": "#643: read-side authentication, if the listing is later shown in the web UI."
+    },
+    {
+      "src": 676,
+      "dst": 677,
+      "type": "related_to",
+      "strength": "high",
+      "source": "issue_body",
+      "where": "#676 Related",
+      "quote": "#677 ... found while probing it (its scenario I)."
+    },
+    {
+      "src": 660,
+      "dst": 626,
+      "type": "references",
+      "strength": "medium",
+      "source": "issue_body",
+      "where": "#660 Related",
+      "quote": "#626: an event type nobody handles, and `completion_events` per engine."
+    },
+    {
+      "src": 690,
+      "dst": 630,
+      "type": "references",
+      "strength": "high",
+      "source": "issue_body",
+      "where": "#630 table row (origin #572); #630 triage",
+      "quote": "implementation tracked by #544, #689-#696"
+    },
+    {
+      "src": 694,
+      "dst": 630,
+      "type": "references",
+      "strength": "high",
+      "source": "issue_body",
+      "where": "#630 table row 'tenant_id='",
+      "quote": "`Saga.run(tenant_context=)` ... `tenant=` | #572"
+    },
+    {
+      "src": 695,
+      "dst": 630,
+      "type": "references",
+      "strength": "high",
+      "source": "issue_body",
+      "where": "#630 table row 'compensated column'",
+      "quote": "The `compensated` column of the flow reports"
+    },
+    {
+      "src": 696,
+      "dst": 641,
+      "type": "references",
+      "strength": "high",
+      "source": "issue_body",
+      "where": "#696 Related",
+      "quote": "#641 - execution guarantees across modes, stores and brokers."
+    }
+  ],
+  "inferred_edges": [
+    {
+      "src": 748,
+      "dst": 738,
+      "type": "blocks",
+      "strength": "medium",
+      "rationale": "#632 says 'the incremental fold and the ordering change the same code, so they are done in that order: this issue after #628'. #738 is the incremental fold and #748 is the causal ordering. The mapping onto the children is inferred."
+    },
+    {
+      "src": 688,
+      "dst": 703,
+      "type": "blocks",
+      "strength": "medium",
+      "rationale": "#687 must 'not reintroduce the recorder's best-effort exception swallowing around an outbox-enriched LogWrite'. Until #688 defines the required-write policy, #703 has no failure policy to follow. Inferred."
+    },
+    {
+      "src": 751,
+      "dst": 725,
+      "type": "blocks",
+      "strength": "low",
+      "rationale": "#626's comment of 2026-11-26 says the map 'can later hold each participant's public key'. The registry is scoped in #751 (child of #627), while the native edge points #672 at #626. The registry may belong in #627, not #626."
+    },
+    {
+      "src": 758,
+      "dst": 630,
+      "type": "provides_evidence_for",
+      "strength": "medium",
+      "rationale": "#758 deprecates per-engine completion_events. That is the #630 row whose removal has no owning issue."
+    },
+    {
+      "src": 722,
+      "dst": 695,
+      "type": "composes_with",
+      "strength": "medium",
+      "rationale": "Both change the flow-summary schemas in DuckDB, Flink SQL and Iceberg (a 2.6.1 addition and a 3.0 removal). Conflict risk on the same queries."
+    },
+    {
+      "src": 731,
+      "dst": 758,
+      "type": "related_to",
+      "strength": "low",
+      "rationale": "Both touch completion_events handling on the choreography constructors."
+    },
+    {
+      "src": 739,
+      "dst": 749,
+      "type": "composes_with",
+      "strength": "low",
+      "rationale": "Tracker retention grace for late events must agree with the allowed-lateness policy."
+    },
+    {
+      "src": 741,
+      "dst": 748,
+      "type": "related_to",
+      "strength": "low",
+      "rationale": "Partitioning preserves per-transaction order; causal folding tolerates disorder. They are complementary."
+    },
+    {
+      "src": 720,
+      "dst": 747,
+      "type": "related_to",
+      "strength": "low",
+      "rationale": "Both add PostgreSQL/SQLite migrations to the unified log in the same release window."
+    },
+    {
+      "src": 734,
+      "dst": 674,
+      "type": "related_to",
+      "strength": "medium",
+      "rationale": "Stalled/pending gauges and the waiting-for-a-person listing describe the same population."
+    }
+  ],
+  "inferred_sequences": {
+    "_about": "Define -> implement -> validate ordering inside each epic, inferred from child titles and scopes. None is written down. Children say 'Record hard dependencies in the parent issue', and the parents never did, except #660 'Order of work' and #700's scope. Strength medium. Never synchronised without approval (HD-01).",
+    "626": [
+      [
+        755,
+        756
+      ],
+      [
+        755,
+        757
+      ],
+      [
+        755,
+        758
+      ]
+    ],
+    "627": [
+      [
+        751,
+        752
+      ],
+      [
+        752,
+        753
+      ],
+      [
+        753,
+        754
+      ]
+    ],
+    "628": [
+      [
+        746,
+        747
+      ],
+      [
+        746,
+        748
+      ],
+      [
+        746,
+        749
+      ],
+      [
+        747,
+        750
+      ],
+      [
+        749,
+        750
+      ]
+    ],
+    "629": [
+      [
+        742,
+        743
+      ],
+      [
+        743,
+        744
+      ],
+      [
+        744,
+        745
+      ]
+    ],
+    "637": [
+      [
+        733,
+        734
+      ],
+      [
+        733,
+        735
+      ],
+      [
+        733,
+        736
+      ],
+      [
+        734,
+        737
+      ],
+      [
+        735,
+        737
+      ],
+      [
+        736,
+        737
+      ]
+    ],
+    "660": [
+      [
+        728,
+        729
+      ],
+      [
+        728,
+        730
+      ],
+      [
+        728,
+        731
+      ],
+      [
+        728,
+        732
+      ]
+    ],
+    "672": [
+      [
+        724,
+        726
+      ],
+      [
+        725,
+        727
+      ],
+      [
+        726,
+        727
+      ]
+    ],
+    "673": [
+      [
+        719,
+        720
+      ],
+      [
+        720,
+        721
+      ],
+      [
+        720,
+        722
+      ],
+      [
+        721,
+        723
+      ],
+      [
+        722,
+        723
+      ]
+    ],
+    "675": [
+      [
+        715,
+        716
+      ],
+      [
+        716,
+        717
+      ],
+      [
+        717,
+        718
+      ]
+    ],
+    "677": [
+      [
+        710,
+        711
+      ],
+      [
+        710,
+        712
+      ],
+      [
+        711,
+        713
+      ],
+      [
+        712,
+        713
+      ],
+      [
+        713,
+        714
+      ]
+    ],
+    "686": [
+      [
+        706,
+        707
+      ],
+      [
+        707,
+        708
+      ],
+      [
+        707,
+        709
+      ]
+    ],
+    "687": [
+      [
+        702,
+        703
+      ],
+      [
+        703,
+        704
+      ],
+      [
+        703,
+        705
+      ]
+    ],
+    "696": [
+      [
+        697,
+        698
+      ],
+      [
+        697,
+        699
+      ],
+      [
+        699,
+        701
+      ],
+      [
+        700,
+        701
+      ]
+    ]
+  },
+  "findings": [
+    {
+      "id": "F-01",
+      "severity": "high",
+      "kind": "hierarchy_not_native",
+      "issues": "62 children of 13 epics + 7 workstreams of #693",
+      "detail": "No issue has a native parent or sub-issue. All 69 ownership links exist only as prose ('Part of #N' / child checklists). The checklists are manual and will drift."
+    },
+    {
+      "id": "F-02",
+      "severity": "high",
+      "kind": "milestone_gap",
+      "issues": "697-758, 689-696, 693",
+      "detail": "None of the 62 decomposition children has a milestone, though their epics are in v2.6.1 or v2.7.0. #693 and its workstreams have no milestone at all, while #630 (same 3.0.0 scope) is in v3.0.0. Milestone views undercount open scope: v2.6.1 shows 12 open issues, but with its epics' children it holds 44 (37 atomic). v2.7.0 shows 8 and holds 33 (27 atomic)."
+    },
+    {
+      "id": "F-03",
+      "severity": "high",
+      "kind": "intra_epic_order_missing",
+      "issues": "all 13 decomposed epics",
+      "detail": "Each child says 'Record hard dependencies in the parent issue', but no parent records them (exceptions: #660 'Order of work' in prose, #700's scope). Execution order inside epics is undocumented."
+    },
+    {
+      "id": "F-04",
+      "severity": "medium",
+      "kind": "generic_acceptance",
+      "issues": "697-758",
+      "detail": "Every decomposition child carries the same four generic acceptance bullets. Scope lines are specific; acceptance contracts are not. Readiness is marked 'ready' with caveat ACCEPTANCE_GENERIC."
+    },
+    {
+      "id": "F-05",
+      "severity": "medium",
+      "kind": "policy_conflict",
+      "issues": "630, 691",
+      "detail": "#630: old CLI spellings are 'not removed in 3.0'. #691: 'Remove RenamedOption and the expired CLI aliases in 3.0.0'. #630's own triage flags it. A human decision is needed (HD-05).",
+      "resolution": "HD-05 (2026-12-02): remove in 3.0.0. #630's body still says otherwise until it is edited."
+    },
+    {
+      "id": "F-06",
+      "severity": "medium",
+      "kind": "overlapping_coordination",
+      "issues": "630, 693",
+      "detail": "Two 3.0 coordination surfaces: #630 (deprecation registry, milestone v3.0.0) and #693 (epic, no milestone). #693 does not mention #630. Two #630 rows have no open owning removal issue: completion_events (from #626/#758) and the classic sagaz.core.saga.Saga removal (#544, closed; #693 item 7 assigns it to the 'release checklist')."
+    },
+    {
+      "id": "F-07",
+      "severity": "medium",
+      "kind": "edge_target_ambiguous",
+      "issues": "672, 626, 627, 751, 725",
+      "detail": "#672 is blocked by #626 because 'the public keys live in the choreography map'. The map is #627, and the registry is #751 under #627. Transitively #672 still waits on #626 (#627 is blocked by #626), but #725 may also need #751."
+    },
+    {
+      "id": "F-08",
+      "severity": "low",
+      "kind": "stale_reference",
+      "issues": "665 -> 662",
+      "detail": "#665's comment says listing and alerting 'is #662'. #662 was closed not_planned on 2026-11-26 and split into #673/#674/#675, with the resolution documented on #662, so this is a stale pointer only."
+    },
+    {
+      "id": "F-09",
+      "severity": "low",
+      "kind": "scope_mix",
+      "issues": "614",
+      "detail": "Titled as a CI flake, but its root cause (PyIceberg rejects equality deletes) also breaks users' `sagaz analytics metrics` on such tables. Two scopes: release gate and user-facing reader."
+    },
+    {
+      "id": "F-10",
+      "severity": "low",
+      "kind": "possible_overlap_with_delivered",
+      "issues": "728, 661",
+      "detail": "#728 'turn corpus into executable contract' overlaps what #661 already delivered (tests/unit/permissiveness, a shrink-only allowlist). The remaining scope looks like classification only."
+    },
+    {
+      "id": "F-11",
+      "severity": "low",
+      "kind": "unlabelled_epic",
+      "issues": "693",
+      "detail": "#693 has no labels at all. No repo label marks epics, so they are recognisable only by body text."
+    },
+    {
+      "id": "F-12",
+      "severity": "low",
+      "kind": "roadmap_drift",
+      "issues": "686, 687, 688",
+      "detail": "docs/ROADMAP.md (last touched 2026-11-27) lists v2.6.1 scope without #686/#687/#688, which were added to the milestone on 2026-11-29. docs/planning/release-dag.md is an April PR graph and no longer describes the portfolio."
+    },
+    {
+      "id": "F-13",
+      "severity": "low",
+      "kind": "template_label_missing",
+      "issues": ".github/ISSUE_TEMPLATE/task.md",
+      "detail": "The template applies label 'task', which does not exist in the repository."
+    },
+    {
+      "id": "F-14",
+      "severity": "info",
+      "kind": "outdated_claim",
+      "issues": "693, 697-709",
+      "detail": "Bodies say 'GitHub dependency metadata (blocked_by) is not available through the current issue integration'. Native blocked_by is available and used on 8 open issues. Only the author's tooling lacked it."
+    },
+    {
+      "id": "F-15",
+      "severity": "info",
+      "kind": "milestone_load",
+      "issues": "v2.6.1",
+      "detail": "v2.6.1 'Distributed Correctness & Reliability' holds 7 epics with 32 children plus 5 standalone issues (37 atomic), including #628 (XL epic) on the critical path to v2.7.0. That is heavy for a patch release; the scope decision belongs to the maintainer."
+    }
+  ],
+  "human_decisions_pending": [
+    {
+      "id": "HD-04",
+      "question": "Where does the participant key registry live: #626 (protocol), #627/#751 (map registry), or #725 alone? Should #725 be blocked by #751?",
+      "default": "ask"
+    },
+    {
+      "id": "HD-06",
+      "question": "Should #630 become a sub-issue of #693, and should removal issues be opened for the completion_events and classic Saga rows?",
+      "default": "ask"
+    },
+    {
+      "id": "HD-09",
+      "question": "Confirm the I5 reading (ecosystem commitments only: wire format, users' persisted data).",
+      "default": "ask"
+    },
+    {
+      "id": "HD-10",
+      "question": "Should #703 be blocked by #688 (required-write policy before the outbox joins the LogWrite)?",
+      "default": "ask"
+    }
+  ],
+  "human_decisions": {
+    "_about": "Maintainer answers, recorded 2026-12-02. Provenance human_approved. build.py and sync.py read this block.",
+    "HD-01": {
+      "decision": "manifest_only",
+      "note": "Inferred intra-epic order stays in the manifests; not synced."
+    },
+    "HD-02": {
+      "decision": "approved",
+      "note": "Create the native sub-issue links, #696 nested under #693."
+    },
+    "HD-03": {
+      "decision": "approved",
+      "note": "Children inherit their epic's milestone. The #693 family (2026-12-02): preparation that its issues say should ship in 2.x goes to v2.8.0; the epic and the removals go to v3.0.0. #690 holds prep and removal in one issue, so it goes to v3.0.0 with a note to land the prep early."
+    },
+    "HD-05": {
+      "decision": "remove",
+      "note": "The old CLI spellings (--saga-log, --store-url) are removed in 3.0.0, as #691 proposes. This supersedes #630's 'Not removed in 3.0' line."
+    },
+    "HD-07": {
+      "decision": "partially_approved",
+      "approved_edges": [
+        [
+          626,
+          742
+        ],
+        [
+          628,
+          744
+        ]
+      ],
+      "note": "The recommendation was accepted: #742<-#626 and #744<-#628. #697<-#641 is not approved."
+    },
+    "HD-08": {
+      "decision": "epic_label_only",
+      "note": "Create and apply an 'epic' label. D/I stay in the manifests."
+    }
+  },
+  "decision_comments": [
+    {
+      "issue": 691,
+      "marker": "portfolio:HD-05",
+      "body": "Decision (maintainer, 2026-12-02): the former CLI spellings (`--saga-log`, `--store-url`) are removed in 3.0.0, as this issue proposes. This supersedes the \"Not removed in 3.0\" line in #630; the spellings belong in #630's table, with this issue as the owner of the removal."
+    },
+    {
+      "issue": 630,
+      "marker": "portfolio:HD-05",
+      "body": "Decision (maintainer, 2026-12-02): the former CLI spellings (`--saga-log`, `--store-url`) **are** removed in 3.0.0 (#691). This supersedes the line \"Not removed in 3.0: the former CLI spellings\" below. Their 2.x deprecation warning is part of #691."
+    },
+    {
+      "issue": 690,
+      "marker": "portfolio:HD-03-690",
+      "body": "Milestone (maintainer, 2026-12-02): v3.0.0, because the removal of the old names and labels belongs there. Land the preparation half early, in a 2.x release: the inventory, the canonical-only dashboards, alerts and docs, and the absence-of-old-series tests. Only the removal of `Both`, the old-name emission path, `SAGAZ_METRICS_OLD_NAMES` and the legacy label waits for 3.0.0."
+    }
+  ],
+  "milestone_assignments": {
+    "_about": "Explicit milestones decided by the maintainer (HD-03). They take precedence over inheritance from the epic.",
+    "689": "v2.8.0: 3.0 Preparation",
+    "691": "v2.8.0: 3.0 Preparation",
+    "692": "v2.8.0: 3.0 Preparation",
+    "697": "v2.8.0: 3.0 Preparation",
+    "698": "v2.8.0: 3.0 Preparation",
+    "690": "v3.0.0: Removals",
+    "693": "v3.0.0: Removals",
+    "694": "v3.0.0: Removals",
+    "695": "v3.0.0: Removals",
+    "696": "v3.0.0: Removals",
+    "699": "v3.0.0: Removals",
+    "700": "v3.0.0: Removals",
+    "701": "v3.0.0: Removals"
+  },
+  "milestones_to_create": [
+    {
+      "title": "v2.8.0: 3.0 Preparation",
+      "description": "Preparation for 3.0.0 that ships in 2.x: the private decorator bridge cleanup (#689), the public-API audit (#692), the deprecation warning for the former CLI spellings (#691), and the ADR-041 phase 5 migration design and hardening (#697, #698). The removals themselves stay in v3.0.0 (#693).",
+      "approval": "HD-03"
+    }
+  ]
+}

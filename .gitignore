@@ -221,3 +221,8 @@ node_modules/
 *.tfstate.*
 crash.log
 *.tfplan
+
+# Understand-Anything scratch (the graph, lessons, fingerprints and meta are committed)
+.ua/intermediate/
+.ua/tmp/
+.ua/.trash-*/

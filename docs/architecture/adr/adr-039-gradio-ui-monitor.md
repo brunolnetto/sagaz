@@ -75,7 +75,7 @@ infrastructure beyond the store.
 - **Negative:** the `gradio` extra is a large dependency, and only for those who want
   the UI.
 - **Neutral:**
-  - the monitor is for development and introspection, and is unauthenticated, like
-    ADR-035;
+  - the monitor is for development and introspection. It was unauthenticated, like
+    ADR-035; since #643 the shared read token turns on Gradio's login form;
   - `--host` binds to loopback by default, and a non-loopback address needs
-    `--unsafe-expose`.
+    `--unsafe-expose` and the read token (or the insecure `--insecure-no-read-auth`).

@@ -15,9 +15,13 @@ from abc import ABC, abstractmethod
 from collections import defaultdict
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
+
+from sagaz.choreography._shared_deadline import SharedDeadline, carried
+from sagaz.core import _checks
+from sagaz.core.tenant import validate_tenant_id
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +38,11 @@ PIVOTED = "choreography.pivoted"
 #: Published by an engine with ``service=`` for each of its participants when it starts:
 #: another service that claims the same name reports it (#571).
 PARTICIPANT = "choreography.participant"
+
+
+def _utc(value: str) -> datetime:
+    parsed = datetime.fromisoformat(value)
+    return parsed.astimezone(UTC) if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
 @dataclass(frozen=True)
@@ -70,6 +79,16 @@ class Event:
         participant that handled it and emitted the next one (the last hop is
         ``(causation_id, source)``). ``caused_by`` builds it. It tells a participant
         which of its actions led to a pivot (#571); it grows by one hop per step.
+    recorded_at:
+        Recording time: when a store recorded the event, on the store's clock
+        (``created_at`` is the event time, on the publisher's). ``None`` on an event
+        being published; set on an event read back from the saga log (#747). See
+        ``docs/reference/time-axes.md``.
+    deadline:
+        The transaction's event-time deadline (#817), set by ``begin()`` when its
+        deadline policy is event time (#818), and copied by ``caused_by``: every
+        participant judges lateness with it. ``None`` otherwise, and on envelopes
+        written before #817.
     """
 
     event_type: str
@@ -82,11 +101,28 @@ class Event:
     source: str | None = None
     trace_context: dict[str, str] = field(default_factory=dict)
     lineage: tuple[tuple[str, str | None], ...] = ()
+    recorded_at: datetime | None = None
+    deadline: SharedDeadline | None = None
+
+    def __post_init__(self) -> None:
+        # Refused when the event is made, not in a handler or a serializer (#731).
+        _checks.text("event_type", self.event_type)
+        _checks.instance("data", self.data, dict)
+        validate_tenant_id(self.tenant_id)
 
     @property
     def correlation_id(self) -> str | None:
         """The business transaction this event belongs to (``saga_id``)."""
         return self.saga_id
+
+    @property
+    def arrival_delay(self) -> timedelta | None:
+        """``recorded_at - created_at``: how long the event took to be recorded (#750).
+
+        The two times come from different clocks, so it includes clock skew and can be
+        negative. ``None`` until a store recorded the event.
+        """
+        return None if self.recorded_at is None else self.recorded_at - self.created_at
 
     def with_saga(self, saga_id: str) -> Event:
         """Return a new Event with the given saga_id."""
@@ -95,7 +131,7 @@ class Event:
     def caused_by(self, cause: Event) -> Event:
         """This event continuing *cause*'s transaction: same correlation and tenant.
 
-        It also continues *cause*'s trace: a participant without OpenTelemetry passes
+        It carries *cause*'s deadline (#817). It also continues *cause*'s trace: a participant without OpenTelemetry passes
         the trace context on, so the trace is not broken in the middle (#563). A
         local span replaces it when there is one.
         """
@@ -106,11 +142,17 @@ class Event:
             causation_id=cause.event_id,
             trace_context=self.trace_context or dict(cause.trace_context),
             lineage=(*cause.lineage, (cause.event_id, self.source)),
+            deadline=self.deadline or cause.deadline,
         )
 
     def to_dict(self) -> dict[str, Any]:
-        """JSON-ready representation used by the distributed buses."""
-        return {
+        """JSON-ready representation used by the distributed buses.
+
+        ``recorded_at`` is included only when set: a published event has none, so its
+        envelope is the same as before #747. So is ``deadline`` (#817): an event without
+        one has the envelope it had before.
+        """
+        envelope: dict[str, Any] = {
             "event_type": self.event_type,
             "data": self.data,
             "event_id": self.event_id,
@@ -122,23 +164,30 @@ class Event:
             "trace_context": dict(self.trace_context),
             "lineage": [list(hop) for hop in self.lineage],
         }
+        if self.recorded_at is not None:
+            envelope["recorded_at"] = self.recorded_at.isoformat()
+        if self.deadline is not None:
+            envelope["deadline"] = self.deadline.to_dict()
+        return envelope
 
     @classmethod
     def from_dict(cls, payload: dict[str, Any]) -> Event:
         """Inverse of :meth:`to_dict`; fields added later are optional."""
-        raw_dt = datetime.fromisoformat(payload["created_at"])
-        created_at = raw_dt.astimezone(UTC) if raw_dt.tzinfo else raw_dt.replace(tzinfo=UTC)
         return cls(
             event_type=payload["event_type"],
             data=payload.get("data") or {},
             event_id=payload["event_id"],
             saga_id=payload.get("saga_id") or None,
-            created_at=created_at,
+            created_at=_utc(payload["created_at"]),
             tenant_id=payload.get("tenant_id") or "default",
             causation_id=payload.get("causation_id") or None,
             source=payload.get("source") or None,
             trace_context=dict(payload.get("trace_context") or {}),
             lineage=tuple((hop[0], hop[1]) for hop in payload.get("lineage") or ()),
+            # Absent from published envelopes and from those written before #747.
+            recorded_at=_utc(payload["recorded_at"]) if payload.get("recorded_at") else None,
+            # Absent from envelopes without an event-time deadline, and before #817.
+            deadline=carried(payload.get("deadline")),
         )
 
     def __repr__(self) -> str:

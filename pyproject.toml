@@ -1,6 +1,6 @@
 [project]
 name = "sagaz"
-version = "2.6.0"
+version = "2.6.1"
 description = "Production-ready Saga pattern with DAG support"
 readme = "README.md"
 license = "MIT"
@@ -313,6 +313,8 @@ allow-star-arg-any = true
 "examples/*.py" = ["T20", "I001", "F541"]
 "examples/*/*.py" = ["T20", "I001", "F541"]
 "examples/*/*/*.py" = ["T20", "I001", "F541"]
+# Documentation examples print their output and stay free of annotations, to read easily
+"docs/*/code/*.py" = ["T20", "ANN", "EM"]
 "sagaz/examples/*/demo.py" = ["T20"]
 "sagaz/examples/*/*/demo.py" = ["T20"]
 # Allow print statements in built-in demonstration modules
@@ -320,10 +322,6 @@ allow-star-arg-any = true
 "sagaz/cli/demonstrations.py" = ["T20"]
 # Allow unused imports in __init__.py (re-exports)
 "__init__.py" = ["F401", "N802"]
-# Sagaz source - allow specific patterns
-"sagaz/*" = [
-    "F401",     # Unused imports for availability checks
-]
 # Factory files have intentional print_available_* functions
 "sagaz/*/factory.py" = ["T20"]
 "sagaz/*/*/factory.py" = ["T20"]
@@ -400,7 +398,7 @@ exclude = [
 # is kept. ANN401 is the one annotation rule not enabled yet (#595).
 [tool.sagaz.typing-budget]
 ANN401 = 290        # a bare Any as a whole annotation
-"type-ignore" = 47  # "# type: ignore" comments
+"type-ignore" = 46  # "# type: ignore" comments
 
 # ============================================================================
 # Pytest Configuration

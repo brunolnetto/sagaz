@@ -12,6 +12,7 @@ and writes them into the unified tables of the same database (or of
 *target_url*). The old tables are left untouched. Running it again changes
 nothing: transactions are inserted once, activities and snapshots are upserted,
 deliveries are claimed once, and a transaction's log is only filled while empty.
+Copied events keep ``occurred_at``; their ``recorded_at`` (#747) is the copy's time.
 """
 
 from __future__ import annotations
@@ -22,7 +23,6 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from sagaz.choreography.events import COMPENSATE, COMPENSATED
 from sagaz.core.events import SagaEvent
 from sagaz.core.storage.saga_log import _codec as codec
 from sagaz.core.storage.saga_log._base import SagaLogStore
@@ -38,11 +38,13 @@ from sagaz.core.storage.saga_log._model import (
     Snapshot,
     SnapshotKind,
     Transaction,
+    choreography_kind,
     status_changed,
 )
 from sagaz.core.tenant import system_scope, tenant_scope
 
-FINISHED = frozenset({"completed", "rolled_back", "failed", "compensated"})
+#: Ended statuses (ended_at set). ``forward_recovery`` is open: the saga waits (#720).
+FINISHED = frozenset({"completed", "rolled_back", "partially_committed", "failed", "compensated"})
 OLD_TABLES = (
     "saga_events",
     "saga_event_snapshots",
@@ -114,14 +116,6 @@ def _orchestrated(record: dict[str, Any]) -> LogWrite:
     return LogWrite(transaction=transaction, activities=[_step_activity(tid, s) for s in steps])
 
 
-def _kind(event_type: str) -> EventKind:
-    if event_type == COMPENSATE:
-        return EventKind.COMPENSATE
-    if event_type == COMPENSATED:
-        return EventKind.COMPENSATED
-    return EventKind.BUSINESS
-
-
 def _payload(kind: EventKind, source: str | None, status: dict[str, Any]) -> dict[str, Any]:
     """The tracker kept compensation data beside its events; put it back on them."""
     if kind == EventKind.COMPENSATE:
@@ -134,7 +128,7 @@ def _payload(kind: EventKind, source: str | None, status: dict[str, Any]) -> dic
 def _tracked_events(tid: str, status: dict[str, Any]) -> list[LogEvent]:
     events = []
     for e in sorted(status.get("events") or [], key=lambda e: str(e.get("at"))):
-        kind = _kind(str(e.get("event_type")))
+        kind = choreography_kind(str(e.get("event_type")))  # the notice: PIVOT_NOTICE_KIND
         events.append(
             LogEvent(
                 tid,
@@ -151,10 +145,13 @@ def _tracked_events(tid: str, status: dict[str, Any]) -> list[LogEvent]:
 
 
 def _choreographed(record: dict[str, Any]) -> LogWrite:
+    from sagaz.choreography.tracker import transaction_status
+
     status = dict(record.get("context") or {})
     tid = status.get("correlation_id") or record["saga_id"]
     events = _tracked_events(tid, status)
-    state = status.get("status") or "executing"
+    # A record stored before 2.6.0 says ``compensated``: the log holds ``rolled_back`` (#572).
+    state = transaction_status(status.get("status") or "executing")
     transaction = _flow_transaction(tid, state, events)
     if events and state != "executing":  # what the tracker records on the log
         at = events[-1].occurred_at
@@ -166,7 +163,7 @@ def _choreographed(record: dict[str, Any]) -> LogWrite:
 
 def _flow_transaction(tid: str, state: str, events: list[LogEvent]) -> Transaction:
     """A choreographed transaction: its flow and initiator come from its first business event."""
-    first = next((e for e in events if e.kind == EventKind.BUSINESS), None)
+    first = next((e for e in events if e.classified_kind == EventKind.BUSINESS), None)
     if not events:
         return Transaction(tid, "unknown", Coordination.CHOREOGRAPHED, status=state)
     return Transaction(
@@ -280,6 +277,7 @@ class Unifier:
                 row["correlation_id"],
                 row["participant"],
                 codec.as_datetime(row["due_at"]),  # type: ignore[arg-type]
+                event_due_at=codec.as_datetime(row.get("event_due_at")),  # #749
             )
             await self._write(row["tenant_id"], LogWrite(deadline=deadline), "deadlines")
 
@@ -288,7 +286,8 @@ class Unifier:
             (r["tenant_id"], r["participant"], r["event_id"])
             for r in tables.get("choreography_deliveries", [])
         ] + [
-            ("default", r["consumer_name"], str(r["event_id"]))
+            # Each row keeps its tenant (#796); an inbox from before tenancy has none.
+            (r.get("tenant_id") or "default", r["consumer_name"], str(r["event_id"]))
             for r in tables.get("consumer_inbox", [])
         ]
         for tenant, participant, event_id in rows:
@@ -330,6 +329,8 @@ def _status_from(events: list[LogEvent]) -> str:
         "SagaCompleted": "completed",
         "SagaRolledBack": "rolled_back",
         "SagaFailed": "failed",
+        "SagaPartiallyCommitted": "partially_committed",
+        "SagaStoppedForRecovery": "forward_recovery",
     }
     for event in reversed(events):
         if event.event_type in terminal:

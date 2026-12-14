@@ -25,9 +25,22 @@ Complete reference of all configuration options for Sagaz.
 | Variable | Description | Default | Example |
 |----------|-------------|---------|---------|
 | `WORKER_ID` | Unique worker identifier | Auto-generated | `worker-001` |
-| `BATCH_SIZE` | Events per batch | `100` | `500` |
-| `POLL_INTERVAL` | Seconds between polls | `1.0` | `0.5` |
-| `MAX_RETRIES` | Max publish retries | `5` | `10` |
+| `OUTBOX_BATCH_SIZE` | Events per batch | `100` | `500` |
+| `OUTBOX_POLL_INTERVAL` | Seconds between polls | `1.0` | `0.5` |
+| `OUTBOX_MAX_RETRIES` | Publish attempts before an event is dead-lettered | `10` | `5` |
+| `OUTBOX_CLAIM_TIMEOUT` | Seconds before a claimed event is considered stuck | `300` | `120` |
+| `OUTBOX_OPTIMISTIC` | Publish right after the commit | `true` | `false` |
+| `OUTBOX_OPTIMISTIC_TIMEOUT_MS` | Timeout of that publish | `500` | `200` |
+| `OUTBOX_ARCHIVE_DAYS` | Days to keep sent events | `7` | `30` |
+| `SAGAZ_CDC_SWEEP_INTERVAL` / `SAGAZ_CDC_SWEEP_MIN_AGE` | CDC mode sweep (seconds; interval `0` disables it) | `30` / `30` | `60` / `120` |
+| `OUTBOX_METRICS_INTERVAL` | Seconds between the health poll's reads of the backlog (outbox lag, DLQ age and depth); `0` disables it | `30` | `15` |
+
+The worker and `OutboxConfig.from_env()` read the same variables (#773). `BATCH_SIZE`,
+`POLL_INTERVAL` and `MAX_RETRIES`, the names the worker read before 2.6.1, still work
+with a deprecation warning until 3.0.
+Booleans read true/false, 1/0, yes/no or on/off, as `SagaConfig.from_env()` does. A value
+that cannot be read raises `ValueError` naming the variable, before the worker starts
+(#806).
 
 ### Logging
 
@@ -58,22 +71,15 @@ metadata:
   name: outbox-worker-config
   namespace:sagaz
 data:
-  # Worker configuration
-  WORKER_BATCH_SIZE: "100"
-  WORKER_POLL_INTERVAL_SECONDS: "1.0"
-  WORKER_TIMEOUT_SECONDS: "30.0"
-  
-  # Retry configuration
-  MAX_RETRY_ATTEMPTS: "10"
-  INITIAL_RETRY_DELAY_SECONDS: "2"
-  MAX_RETRY_DELAY_SECONDS: "3600"
-  
-  # Stuck claim timeout
-  STUCK_CLAIM_TIMEOUT_SECONDS: "300"
-  
-  # Optimistic sending
-  ENABLE_OPTIMISTIC_SEND: "true"
-  OPTIMISTIC_SEND_TIMEOUT_SECONDS: "0.5"
+  # Outbox worker (OutboxConfig.from_env, #773)
+  OUTBOX_BATCH_SIZE: "100"
+  OUTBOX_POLL_INTERVAL: "1.0"
+  OUTBOX_MAX_RETRIES: "10"
+  # Seconds before a claimed event is considered stuck
+  OUTBOX_CLAIM_TIMEOUT: "300"
+  # Optimistic publish right after the commit
+  OUTBOX_OPTIMISTIC: "true"
+  OUTBOX_OPTIMISTIC_TIMEOUT_MS: "500"
   
   # Logging
   LOG_LEVEL: "INFO"
@@ -137,6 +143,59 @@ config = RabbitMQBrokerConfig(
 
 ---
 
+### SagaConfig and validation
+
+`SagaConfig` and the configuration classes above check their values when they are built
+(#730). An invalid value raises `ValueError` (a value out of range, an unknown choice) or
+`TypeError` (an object of the wrong kind), naming the field and the value:
+
+```python
+SagaConfig(storage_layout="unifed")
+# ValueError: SagaConfig.storage_layout must be one of ['classic', 'unified'], not 'unifed'
+OutboxConfig(batch_size=0)
+# ValueError: OutboxConfig.batch_size must be an integer > 0, not 0
+```
+
+| Setting | Valid values |
+|---------|--------------|
+| `SagaConfig.storage` | a `SagaStorage` (not a URL: use `create_storage()`), or `None` |
+| `SagaConfig.default_timeout`, `listener_timeout` | a number > 0 (`listener_timeout` may be `None`) |
+| `SagaConfig.default_max_retries` | an integer >= 0 |
+| `SagaConfig.failure_grace_period` | a number >= 0 |
+| `SagaConfig.storage_layout` / `storage_strategy` | `classic`, `unified` / `snapshot`, `event_sourced` |
+| `SagaConfig.replay_config` | a `ReplayConfig`; enabling snapshots needs `snapshot_storage` |
+| `OutboxConfig.batch_size`, `poll_interval_seconds`, `claim_timeout_seconds` | > 0 |
+| `OutboxConfig.max_retries`, `archive_after_days`, `cdc_sweep_min_age_seconds` | >= 0 |
+| `OutboxConfig.metrics_poll_interval_seconds` | > 0, or `None` (no health poll) |
+| `BrokerConfig.retry_count`, `retry_backoff_seconds` | >= 0; the timeouts > 0 |
+| `KafkaBrokerConfig.linger_ms` | an integer >= 0 |
+| `RabbitMQBrokerConfig.prefetch_count`, `heartbeat` | an integer >= 0 (0: no limit, no heartbeat) |
+| `RedisBrokerConfig.max_stream_length`, `block_timeout_ms` | an integer > 0 |
+| `ReplayConfig.retention_days` / `compression` | an integer > 0 / `None`, `zstd`, `gzip` |
+| `list_sagas(limit=, offset=)` | integers >= 0 |
+
+`SagaConfig.from_file()` refuses a key `sagaz.yaml` does not know, with a hint
+(`default_timout` → `execution.default_timeout`). Execution defaults go under
+`execution:` (or `config:`, as `sagaz init` writes them).
+
+A separate outbox store goes under `outbox_storage:`, in the shape of `storage:` (#807):
+
+```yaml
+storage:
+  type: postgresql
+  connection: {url: "postgresql://app@db/sagaz"}
+outbox_storage:            # optional: without it, the outbox uses the saga storage
+  type: postgresql         # postgresql, redis, sqlite or memory
+  connection: {url: "postgresql://app@outbox-db/outbox"}
+```
+
+Without the section, the outbox storage is derived from `storage:` and uses its
+database. Writing an event atomically with your own business data needs the outbox on
+that data's database, written with the same connection; a separate store cannot offer
+it. See [execution guarantees](execution-guarantees.md#what-commits-atomically).
+
+---
+
 ## Resource Limits
 
 ### Kubernetes Resources
@@ -168,24 +227,24 @@ resources:
 ```yaml
 # configmap.yaml
 data:
-  WORKER_BATCH_SIZE: "500"
-  WORKER_POLL_INTERVAL_SECONDS: "0.5"
+  OUTBOX_BATCH_SIZE: "500"
+  OUTBOX_POLL_INTERVAL: "0.5"
 ```
 
 ### Low Latency
 
 ```yaml
 data:
-  WORKER_BATCH_SIZE: "10"
-  WORKER_POLL_INTERVAL_SECONDS: "0.1"
+  OUTBOX_BATCH_SIZE: "10"
+  OUTBOX_POLL_INTERVAL: "0.1"
 ```
 
 ### Resource Conservation
 
 ```yaml
 data:
-  WORKER_BATCH_SIZE: "50"
-  WORKER_POLL_INTERVAL_SECONDS: "5.0"
+  OUTBOX_BATCH_SIZE: "50"
+  OUTBOX_POLL_INTERVAL: "5.0"
 ```
 
 ---

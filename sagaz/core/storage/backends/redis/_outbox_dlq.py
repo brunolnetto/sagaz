@@ -106,6 +106,7 @@ class RedisOutboxDeadLetterMixin(RedisOutboxSerializationMixin):
                 event = self._deserialize_event(data)
                 if self._should_purge_dead_letter(event, older_than, now):
                     await self._redis.delete(key)
+                    await self._redis.zrem(self._scoped_dlq_index_key(), event.event_id)
                     purged += 1
             if cursor == 0:
                 break

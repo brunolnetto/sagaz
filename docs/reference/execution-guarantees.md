@@ -1,0 +1,208 @@
+# Execution guarantees
+
+What a concrete Sagaz configuration guarantees: which record is authoritative, what
+commits atomically, how events are delivered and deduplicated, what survives a crash,
+and how tenants are isolated. The [feature matrix](feature-matrix.md) says which
+capabilities each mode has; this page says what you can rely on once they run.
+
+Legend: ✅ guaranteed · ⚠️ conditional (the condition is stated) · ❌ not guaranteed ·
+— does not apply. Every ✅ and ⚠️ cell cites a test that exercises the behavior.
+`scripts/check_feature_matrix.py` fails if a cited test disappears, or if a ✅ or ⚠️
+cell cites none. A script cannot tell whether the test proves the claim: that is a
+reviewer's job, as for the feature matrix.
+
+## Supported configurations
+
+Only these combinations are supported. Anything else is either refused when it is
+configured, or listed under [Where a guarantee is weaker](#where-a-guarantee-is-weaker).
+
+| Coordination | Engine | Layout | State and history stores | Transport |
+|---|---|---|---|---|
+| Orchestrated | `sagaz.Saga` | classic (default) | saga storage: memory, SQLite, PostgreSQL, Redis. Optional ADR-033 event store: memory, SQLite, PostgreSQL | outbox brokers, through `OutboxSagaListener` |
+| Orchestrated | `sagaz.Saga` | unified (`storage_layout="unified"`) | saga log: memory, SQLite, PostgreSQL | outbox brokers: the events a `Publication` selects, queued in the log write ([#687]); `OutboxSagaListener` is not atomic |
+| Orchestrated | `sagaz.core.saga.Saga` (deprecated since 2.6.0) | classic, or unified with `saga_log=` | as for `sagaz.Saga` | as for `sagaz.Saga` |
+| Choreographed | `ChoreographyEngine` | classic | participant state: memory, SQLite, PostgreSQL. Tracker records: any saga storage, or in process | choreography buses: in-memory `EventBus`, Redis Streams, Kafka, RabbitMQ |
+| Choreographed | `ChoreographyEngine(saga_log=...)` | unified | saga log: memory, SQLite, PostgreSQL | the log's outbox, relayed to a choreography bus |
+
+Brokers and buses are separate things. An **outbox broker** (`sagaz.core.outbox.brokers`:
+memory, Redis Streams, Kafka, RabbitMQ) is what the outbox worker publishes to. A
+**choreography bus** (`sagaz.choreography.buses`) is what participants subscribe to.
+`EventBusBroker` connects the two for the unified layout.
+
+Redis holds classic saga storage and outbox storage, but no saga log: a `redis://` saga
+log URL is refused (`test_only_memory_sqlite_and_postgresql_hold_a_saga_log`
+`tests/unit/core/test_saga_log.py::test_only_memory_sqlite_and_postgresql_hold_a_saga_log`).
+
+## Authoritative state and projections
+
+Each configuration has exactly one authoritative record of where a run is. Everything
+else is derived from it, or is an optional history that may lag behind.
+
+| Configuration | Authoritative | Derived (projections and histories) |
+|---|---|---|
+| Orchestrated, classic | the saga storage record: the saga and its steps, saved at the start, after each dependency level and at the outcome ✅ `tests/unit/core/test_saga_durability.py::TestProgressAndFailures::test_progress_is_saved_after_each_level` | the ADR-033 event store (best effort: a failed append does not fail the saga ✅ `tests/unit/core/test_unified_log_required_writes.py::TestDeclarativeEventSourced::test_a_failing_event_store_does_not_fail_the_saga`), the in-memory step chart, replay snapshots, dashboards |
+| Orchestrated, unified | the saga log: `saga_transaction`, `saga_activity` and `saga_log_event`, written together ✅ `tests/unit/core/test_unified_log_required_writes.py::TestDeclarativeUnified::test_a_failed_step_record_stops_and_compensates` | the event-sourcing view and its snapshots, the Fluss and Iceberg export, dashboards |
+| Choreographed, classic | each participant's state store, for the actions it completed ✅ `tests/unit/test_choreography_state.py::TestAcrossProcesses::test_a_restarted_participant_compensates_earlier_actions` | the tracker's record, built from the events it observes; there is no global authority |
+| Choreographed, unified | the saga log, for every participant ✅ `tests/unit/test_choreography_unified.py::TestAtomicity::test_a_failed_write_records_neither_state_nor_event` | the tracker, which derives a transaction's status from its log entries (incrementally, the same status as a full fold, #738 ✅ `tests/unit/test_choreography_incremental_fold.py::TestLogFold::test_the_incremental_fold_equals_the_full_fold`), and the export |
+
+Orchestration and choreography share the log's storage contract (one atomic `LogWrite`,
+tenant scoping, per-transaction sequences, the outbox relay). They do not share a
+coordination model: a coordinator invokes orchestrated steps, while choreographed
+participants react to published events. Orchestrated lifecycle events are execution
+history, not business messages; only the events a `Publication` selects go to a broker
+([#687]). The statuses each style records after a pivot, which of them are ended, and the
+events that record them are defined in the [saga lifecycle](saga-lifecycle.md) reference
+([#673]).
+
+## Outcomes after a pivot
+
+A saga that fails after a [pivot](../guides/pivots-and-forward-recovery.md) ends
+`partially_committed` or stops in `forward_recovery` ([#673]). The
+[saga lifecycle](saga-lifecycle.md) reference defines the statuses, their events and
+their transitions; this is what holds for each.
+
+| | `partially_committed` (ended) | `forward_recovery` (open: waits for a person) |
+|---|---|---|
+| Orchestrated, recorded | ✅ `SagaPartiallyCommitted`, once, where `SagaRolledBack` was; the log row gets `ended_at` and the context, on memory, SQLite `tests/unit/core/test_pivot_lifecycle_transitions.py::TestRecordedTransitions::test_the_row_and_the_projection_reach_its_status` and PostgreSQL `tests/integration/test_pivot_lifecycle_upgrade_postgresql.py::TestTransitions::test_every_orchestrated_transition` | ✅ `SagaStoppedForRecovery`, with no `CompensationStarted` before it; the log row keeps the context and no `ended_at` `tests/unit/core/test_pivot_lifecycle_recording.py::TestStoppedForRecovery::test_recorded_open_with_no_compensation_started` |
+| Choreographed, recorded | ✅ the tracker's status, from the facts in any order, as a `TransactionStatusChanged` entry `tests/unit/test_choreography_lifecycle_transitions.py::TestTransitions::test_a_late_pivot_notice_moves_rolled_back_to_partially_committed`, on PostgreSQL too `tests/integration/test_pivot_lifecycle_upgrade_postgresql.py::TestTransitions::test_every_choreographed_transition` | — no forward recovery in a choreography ([#665]) |
+| Reports | ✅ counted under its own name; the embedded summary equals the Iceberg and Flink SQL ones `tests/unit/analytics/test_pivot_lifecycle_parity.py::TestAnUpgradedLog::test_every_engine_gives_the_same_summary`, through a real lakehouse in the release gate `tests/integration/test_lakehouse_e2e.py::test_the_pivot_outcomes_reach_the_parity_gate` | ✅ counted under its own name, and left out of `compensation_rate_pct` `tests/unit/analytics/test_pivot_outcomes_analytics.py::TestEmbedded::test_the_flow_summary_counts_each_outcome` |
+| Rows written before #720 | ⚠️ read as written, never reclassified: `SagaRolledBack` / `rolled_back` `tests/unit/core/test_pivot_lifecycle_old_rows.py::TestOldStreams::test_an_old_stream_keeps_its_status`. A saga `migrate` copied from a classic record and an old stream is the one report that differs: the embedded summary says `partially_committed`, the lakehouse `rolled_back` `tests/unit/analytics/test_pivot_lifecycle_parity.py::TestMigratedRows::test_the_migrate_exception` | ⚠️ read as written: `SagaFailed` / `failed` `tests/unit/core/test_pivot_lifecycle_old_rows.py::TestOldStreams::test_an_old_stream_keeps_its_status`. Copied by `migrate` from a classic record: the embedded summary says `forward_recovery`, the lakehouse `failed` `tests/unit/analytics/test_pivot_lifecycle_parity.py::TestMigratedRows::test_the_migrate_exception` |
+| The upgrade | ✅ the PostgreSQL `CHECK` takes the `pivot` kind without a scan, old rows read and new writers follow `tests/integration/test_pivot_lifecycle_upgrade_postgresql.py::TestUpgrade::test_old_rows_read_and_new_writers_follow`; a SQLite log file of 2.6.0 opens and takes the new rows `tests/unit/core/test_pivot_lifecycle_old_rows.py::TestASqliteFileFrom260::test_it_opens_reads_its_old_rows_and_takes_new_ones` | ✅ the same upgrade `tests/integration/test_pivot_lifecycle_upgrade_postgresql.py::TestUpgrade::test_old_rows_read_and_new_writers_follow` |
+
+## What commits atomically
+
+| Configuration | State with its history | State with the outbox event |
+|---|---|---|
+| Orchestrated, classic | ❌ the event store is written separately, best effort | ❌ `OutboxSagaListener` inserts after the saga callback, through its own storage |
+| Orchestrated, unified | ✅ one database transaction per transition; a failed write commits nothing and stops the saga `tests/unit/core/test_unified_log_required_writes.py::TestDeclarativeUnified::test_a_failed_step_record_stops_and_compensates` | ✅ the events a `Publication` selects are queued in the same transaction `tests/integration/test_orchestration_outbox_postgresql.py::TestAtomicity::test_a_failed_write_commits_neither_the_transition_nor_its_message` |
+| Choreographed, classic | — the participant state is the history | ❌ state and publication are separate: a crash between them loses one |
+| Choreographed, unified | ✅ the activity and the event in one transaction `tests/unit/test_choreography_unified.py::TestAtomicity::test_a_failed_write_records_neither_state_nor_event` | ✅ the same transaction queues the event in the log's outbox `tests/unit/test_choreography_unified.py::TestAtomicity::test_a_failed_write_records_neither_state_nor_event` |
+
+**Your own transaction and the outbox.** Atomicity needs the same connection, not the
+same database:
+
+| Producer | Atomic with your business write |
+|---|---|
+| `PostgreSQLOutboxStorage.insert(event, connection=conn)`, with `conn` in your transaction | ✅ both commit or both roll back `tests/integration/test_outbox_caller_transaction_postgresql.py::test_a_rolled_back_transaction_keeps_neither` |
+| `PostgreSQLOutboxStorage.insert(event)`, without `connection=` | ❌ the storage takes its own pooled connection: the event survives a rollback of your transaction (`tests/integration/test_outbox_caller_transaction_postgresql.py::test_without_the_connection_the_event_outlives_a_rollback`) |
+| `SQLiteOutboxStorage.insert(event, connection=...)` | — refused with an error, not silently separate (`tests/unit/core/outbox/test_outbox_tenancy.py::TestSQLiteOutboxRefusesACallersConnection::test_insert_refuses_a_connection`). For an atomic SQLite write, use the outbox shared with `SQLiteSagaLogStore` |
+| Redis or in-memory outbox storage | ❌ no transaction to join |
+
+## Delivery and deduplication
+
+Publication is **at least once** everywhere. Deduplication is local to a key and a
+store. No configuration makes an effect outside the database happen exactly once:
+
+- **Transport delivery:** an event can arrive more than once.
+- **Deduplication:** a store remembers which keys it processed, and a redelivery of a
+  remembered key is skipped.
+- **Business effect:** a database write made in the same transaction as the
+  deduplication record happens once. An HTTP call, an email or a message to another
+  system cannot join that transaction and needs its own idempotency key or outbox.
+
+| Path | Delivery | Retries and leases |
+|---|---|---|
+| Outbox worker → outbox broker | ✅ at least once: an event is marked sent only after the broker accepted it `tests/unit/core/outbox/test_outbox_worker.py::TestOutboxWorkerFailureHandling::test_handle_publish_failure_increments_retry` | ✅ workers claim exclusively (`FOR UPDATE SKIP LOCKED` on PostgreSQL) `tests/integration/test_integration_containers.py::TestPostgreSQLOutboxStorageIntegration::test_postgresql_concurrent_claim`; a claim older than `OUTBOX_CLAIM_TIMEOUT` (300 s) is released `tests/unit/core/outbox/test_outbox_worker.py::TestOutboxWorkerRecovery::test_recover_stuck_events`; after `OUTBOX_MAX_RETRIES` (10) failures the event goes to the dead letter queue `tests/unit/core/outbox/test_outbox_worker.py::TestOutboxWorkerFailureHandling::test_handle_publish_failure_moves_to_dead_letter` |
+| Optimistic publish | ⚠️ at least once: published right after the commit, and the worker publishes any event the optimistic attempt did not mark sent `tests/unit/core/test_patterns.py::TestOptimisticPublisherUnit::test_optimistic_publisher_publish_failure` | the worker's |
+| Unified orchestration (`Publication`) → outbox broker | ✅ at least once, from the log's outbox, through the same worker; a row the broker accepted but that was not marked sent goes out again with the same `event_id` `tests/integration/test_orchestration_outbox_postgresql.py::TestRelay::test_published_but_not_marked_sent_goes_out_again_with_the_same_id` | the worker's `tests/unit/core/test_orchestration_relay.py::TestRelay::test_a_failed_publication_is_retried_then_dead_lettered` |
+| Unified choreography relay → bus | ✅ at least once, from the log's outbox `tests/unit/test_choreography_unified.py::TestPieces::test_the_relay_polls_in_the_background` | the worker's, with `max_retries` 100 by default |
+| Kafka, Redis Streams, RabbitMQ bus → participant | ⚠️ at least once across a crash: the offset or acknowledgement is committed after the handlers return `tests/unit/test_kafka_bus.py::test_dispatch_handler_error_does_not_propagate`. A handler's exception is logged and the message is still acknowledged: retries and compensation are the engine's job, not the bus's. A message that cannot be deserialized is logged and skipped `tests/unit/test_kafka_bus.py::test_dispatch_malformed_value_is_skipped` | the engine's handler retries `tests/unit/test_choreography_retries.py::test_a_failing_handler_is_retried_three_times_by_default` |
+| In-memory `EventBus` → participant | — process-local, nothing survives the process | — |
+
+| Deduplication | Key and scope |
+|---|---|
+| A saga or choreographed transaction starts once | ✅ the saga id `tests/unit/core/test_saga_durability.py::TestSagaIdRunsOnce::test_a_second_run_is_refused_before_any_step`; the `correlation_id` `tests/unit/test_choreography_runs_once.py::test_a_second_begin_with_the_same_id_is_refused_before_publishing` |
+| A step runs once across sagas | ✅ its `idempotency_key`, in the configured idempotency store `tests/unit/core/test_step_idempotency_keys.py::TestRunsOnce::test_a_second_saga_with_the_key_reuses_the_stored_result` |
+| A choreographed participant handles an event once | ✅ `(tenant, participant, event_id)` in its state or the log's `saga_delivery` `tests/unit/core/test_saga_log.py::TestContract::test_deliveries_are_claimed_once_per_participant` |
+| A choreographed participant does not act on a transaction that ended | ✅ `(tenant, participant, correlation_id)`: its state's end of the transaction, or its marker activity on the log. A business event after a compensation `tests/unit/test_choreography_compensation.py::TestLateEvents::test_a_business_event_after_compensation_is_not_acted_on` or a completion ([#816]) `tests/unit/test_choreography_after_completion.py::TestAfterCompletion::test_a_late_business_event_is_not_acted_on` is counted and its handler does not run, after a restart too `tests/unit/test_choreography_after_completion.py::TestAfterCompletion::test_it_still_holds_after_a_restart` and on PostgreSQL `tests/integration/test_choreography_state_postgresql.py::test_a_late_event_after_completion_is_refused_across_restarts`. A redelivery is a duplicate first `tests/unit/test_choreography_after_completion.py::TestAfterCompletion::test_deduplication_comes_first`. ⚠️ An in-memory state is bounded by `max_tracked_transactions`: past it, the oldest transactions are forgotten `tests/unit/test_choreography_after_completion.py::TestLimits::test_the_tombstones_are_bounded_by_max_tracked_transactions` |
+| A choreographed participant does not act on an event late for an event-time deadline | ✅ every participant judges it by the deadline the event carries ([#817]) `tests/unit/test_choreography_shared_deadlines.py::TestEveryParticipantJudges::test_a_late_event_is_refused_counted_and_observed`, whether `begin()`, the participant or the engine chose the policy ([#818]) `tests/unit/test_choreography_deadline_policy.py::TestPerTransaction::test_an_event_time_override_is_judged_by_every_participant`. A late completion leaves the participants' actions for the owner's compensation, and the transaction ends rolled back `tests/unit/test_choreography_lateness.py::TestEventTime::test_on_time_completion_arriving_beyond_the_lateness_compensates`; the compensation is published once across the owner's replicas `tests/unit/test_choreography_shared_deadlines.py::TestOwnerReplicas::test_the_compensation_is_published_once`. ⚠️ A participant holds a late completion's actions for `late_completion_hold` seconds, then forgets them `tests/unit/test_choreography_shared_deadlines.py::TestLateCompletion::test_with_no_compensation_it_settles_after_the_hold`; a processing-time deadline does not travel, and still races a completion |
+| A consumer processes an event once | ✅ `(tenant, consumer, event_id)` in `consumer_inbox`. With `process_in_transaction` the handler's database writes commit with the claim `tests/integration/test_consumer_inbox_postgresql.py::test_a_failing_handler_rolls_back_its_row_and_the_claim`. See [the consumer inbox](../patterns/consumer-inbox.md) |
+
+## Crash recovery
+
+| Situation | What happens |
+|---|---|
+| A step or handler fails | ✅ it is retried up to its limit `tests/unit/core/test_declarative_retries.py::test_a_step_is_attempted_max_retries_plus_one_times`, then the saga compensates; a compensation is retried too `tests/unit/core/test_orchestrated_bug_fixes.py::TestCompensationRetries::test_a_flaky_compensation_is_retried` |
+| An orchestrated process dies while compensating | ✅ `resume_compensation(saga_id)` finishes from the stored state; compensations must be idempotent, because one may run again `tests/unit/core/test_statechart_phase3.py::TestResume::test_a_compensation_resumes_from_its_last_checkpoint` |
+| An orchestrated process dies during a step | ⚠️ the step is **in doubt**: its effect is unknown, so it is reported and never compensated automatically `tests/unit/core/test_statechart_phase3.py::TestResume::test_pending_compensations_leave_out_tainted_pivot_and_in_doubt_steps`. A step with an `idempotency_key` keeps the key in doubt until its effect is checked `tests/unit/core/test_step_idempotency_keys.py::TestInDoubt::test_a_cancelled_step_leaves_its_key_in_doubt` |
+| A participant replica dies | ✅ any replica sharing the state store compensates what it did `tests/unit/test_choreography_state.py::TestAcrossProcesses::test_a_restarted_participant_compensates_earlier_actions`; a deadline claimed by a dead replica is retried after its lease `tests/unit/test_choreography_deadlines.py::TestReplicas::test_an_unfinished_claim_is_retried_after_the_lease`; an event-time deadline ([#749]) survives a restart `tests/unit/test_choreography_lateness.py::TestDurable::test_an_event_time_deadline_survives_a_restart`, a `begin(deadline_policy=...)` ([#818]) too `tests/unit/test_choreography_deadline_policy.py::TestDurable::test_a_restart_keeps_the_overrides_effect`, and of a late event's claim and the watcher's, one compensates `tests/integration/test_choreography_state_postgresql.py::test_one_replica_claims_a_late_events_deadline` |
+| An orchestrated process dies after a transition, before any relay | ✅ with a `Publication`, the selected event's outbox row committed with the transition, so a worker started later publishes it `tests/integration/test_orchestration_outbox_postgresql.py::TestAtomicity::test_a_message_committed_with_its_transition_survives_a_crash`; with `OutboxSagaListener`, a crash between the transition and the listener's insert loses the message |
+| The unified log cannot record a transition | ✅ the saga stops and compensates what ran; it never reports a success the log does not hold `tests/unit/core/test_unified_log_required_writes.py::TestDeclarativeUnified::test_a_failed_step_record_stops_and_compensates`. See [When a write fails](../guides/unified-saga-log.md#when-a-write-fails) |
+
+Process-local stores (memory, the in-memory `EventBus`, a tracker without storage)
+lose everything with the process. SQLite survives a restart on the same host, but
+replicas on other hosts cannot share it. Only PostgreSQL and Redis are shared between
+hosts.
+
+## Tenant isolation
+
+| Backend | Mechanism | Enforced by |
+|---|---|---|
+| PostgreSQL | `tenant_id` column, row-level security on `app.tenant_id`, and explicit tenant filters | ✅ the database, for an ordinary role `tests/integration/test_saga_tenancy_postgresql.py::TestPostgreSQLSagaTenancy::test_row_level_security_enforces_isolation`. A superuser or a `BYPASSRLS` role bypasses RLS and keeps only the filters |
+| Redis | keys under `sagaz:<tenant>:…` | ✅ the application `tests/unit/core/storage/backends/test_saga_tenancy_redis_unit.py::TestRedisSagaTenancyUnit::test_isolation_with_same_saga_id`; anyone with access to the Redis server can read every tenant's keys |
+| SQLite | `tenant_id` column and filters | ✅ the application `tests/unit/core/storage/backends/test_saga_tenancy_sqlite.py::TestSQLiteSagaTenancy::test_isolation_with_same_saga_id` |
+| In-memory | records partitioned by tenant | ✅ the application, in one process `tests/unit/core/storage/backends/test_saga_tenancy_memory.py::test_isolation_with_same_saga_id` |
+| Outbox storage, every backend | events scoped to their tenant | ✅ `tests/unit/core/storage/backends/test_outbox_tenant_contract.py::TestReadsAreScoped::test_same_saga_id_is_isolated` |
+
+Infrastructure that must see every tenant (the outbox worker, transfers, migrations,
+analytics) runs in `system_scope()`. See [Multi-tenancy](../guides/multi-tenancy.md).
+
+## Ordering
+
+Events are ordered **within a transaction** by its sequence number, assigned when
+they are written ✅ `tests/unit/core/test_saga_log.py::TestContract::test_sequences_are_per_transaction`.
+Concurrent writers never share one ✅ `tests/integration/test_saga_log_postgresql.py::test_concurrent_writers_never_share_a_sequence`.
+There is no order between transactions. Timestamps come from different machines' clocks
+and are not a causal order: use the sequence, or `causation_id`. Event time versus
+recording time is [#628]: a deadline is measured in processing time unless a participant
+opts into event time, where an event concluded before the deadline still counts when it
+arrives within the allowed lateness ✅ `tests/unit/test_choreography_lateness.py::TestEventTime::test_on_time_completion_arriving_within_the_lateness_completes`
+([time axes](time-axes.md#deadlines-and-allowed-lateness)). A publisher whose clock is
+behind does not change a transaction's reported order ✅ `tests/unit/test_choreography_time_axes.py::TestClockSkew::test_a_publisher_clock_behind_keeps_the_causal_order`;
+an event-time deadline trusts the publishers' clocks, so one ahead makes an on-time event
+look late ⚠️ `tests/unit/test_choreography_time_axes.py::TestLatenessEndToEnd::test_a_publisher_clock_ahead_makes_an_on_time_event_look_late`
+([clock skew](time-axes.md#clock-skew)).
+
+## Where a guarantee is weaker
+
+An optional setting or integration either keeps a guarantee, refuses the configuration,
+or weakens it in a documented way:
+
+| Setting or integration | Effect |
+|---|---|
+| `tolerate_persistence_errors=True` | weakens: a failed log write is logged and counted, and the saga goes on `tests/unit/core/test_unified_log_required_writes.py::TestDeclarativeUnified::test_tolerate_persistence_errors_keeps_going` |
+| ADR-033 event store (`storage_strategy="event_sourced"`) | weaker by design: an optional history, best effort |
+| `OutboxSagaListener` | weaker: not atomic with the saga's state; it is not a durability boundary |
+| A `Publication` in the classic layout | refused: only the unified log's write can queue the message with the transition `tests/unit/core/test_orchestration_publication.py::TestConfiguration::test_the_classic_layout_refuses_a_publication` |
+| `tolerate_persistence_errors=True` with a `Publication` | weakens: a transition the log could not record loses its message too, because both were in the failed write |
+| A Redis saga log | refused |
+| A caller's connection on the SQLite outbox | refused |
+| A bus message that cannot be deserialized | weakens: logged and skipped, never retried |
+| Fluss and Iceberg export | keeps: a projection of the log, not an authority; each event lands once per primary key |
+
+## Observability
+
+| Signal | Coverage |
+|---|---|
+| Logs | every component |
+| Metrics | saga, outbox, inbox, DLQ and export metrics, with every metric an alert queries registered ✅ `tests/unit/observability/test_alert_metrics.py::test_every_queried_metric_is_registered`; gaps (stalled sagas, storage errors) are [#637] |
+| Durable history | the unified log, or the ADR-033 event store (best effort) |
+
+## Keeping this current
+
+Change this page in the pull request that changes a guarantee, and cite the test that
+proves the new behavior. Issues expected to change it: [#544], [#569], [#628], [#632],
+[#637], [#687].
+
+[#544]: https://github.com/brunolnetto/sagaz/issues/544
+[#569]: https://github.com/brunolnetto/sagaz/issues/569
+[#628]: https://github.com/brunolnetto/sagaz/issues/628
+[#632]: https://github.com/brunolnetto/sagaz/issues/632
+[#665]: https://github.com/brunolnetto/sagaz/issues/665
+[#637]: https://github.com/brunolnetto/sagaz/issues/637
+[#673]: https://github.com/brunolnetto/sagaz/issues/673
+[#687]: https://github.com/brunolnetto/sagaz/issues/687
+[#749]: https://github.com/brunolnetto/sagaz/issues/749
+[#816]: https://github.com/brunolnetto/sagaz/issues/816
+[#817]: https://github.com/brunolnetto/sagaz/issues/817
+[#818]: https://github.com/brunolnetto/sagaz/issues/818

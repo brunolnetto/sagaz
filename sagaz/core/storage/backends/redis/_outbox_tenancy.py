@@ -61,6 +61,10 @@ class RedisOutboxTenancyMixin(RedisOutboxMixinBase):
     def _scoped_dlq_key(self) -> str:
         return f"{self._tenant_prefix()}:dlq"
 
+    def _scoped_dlq_index_key(self) -> str:
+        """Sorted set of the tenant's dead-lettered event ids, by ``dead_letter_at`` (#736)."""
+        return f"{self._tenant_prefix()}:dlq:index"
+
     def _meta_pattern(self, tenant_id: str | None = None) -> str:
         return f"{self._tenant_prefix(tenant_id)}:meta:*"
 

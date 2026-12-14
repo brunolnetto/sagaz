@@ -37,7 +37,7 @@ if TYPE_CHECKING:
     TRACING_AVAILABLE = True
 else:
     try:
-        from opentelemetry import context, trace
+        from opentelemetry import context, trace  # noqa: F401 - availability check
         from opentelemetry.trace import Status, StatusCode
         from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 

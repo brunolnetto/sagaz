@@ -24,8 +24,9 @@ import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import Enum
-from typing import Any
+from typing import Any, cast
 
+from sagaz.core import _checks
 from sagaz.core.tenant._context import DEFAULT_TENANT
 
 
@@ -212,6 +213,8 @@ class OutboxConfig:
         optimistic_publish: Whether to attempt immediate publish after commit
         optimistic_timeout_ms: Timeout for optimistic publish in milliseconds
         archive_after_days: Days to keep sent events before archiving
+        metrics_poll_interval_seconds: Seconds between the worker's reads of the
+            backlog for its lag and DLQ gauges (None disables the poll)
     """
 
     batch_size: int = 100
@@ -224,21 +227,109 @@ class OutboxConfig:
     # CDC mode (ADR-011): sweep events pending longer than the min age (None disables)
     cdc_sweep_interval_seconds: float | None = 30.0
     cdc_sweep_min_age_seconds: float = 30.0
+    # Health gauges read from storage (#736): lag, DLQ age and depth (None disables)
+    metrics_poll_interval_seconds: float | None = 30.0
+
+    def __post_init__(self) -> None:
+        """Refuse a value no worker can run with, naming the field (#730)."""
+        _checks.number("OutboxConfig.batch_size", self.batch_size, integer=True)
+        _checks.number("OutboxConfig.poll_interval_seconds", self.poll_interval_seconds)
+        _checks.number("OutboxConfig.claim_timeout_seconds", self.claim_timeout_seconds)
+        _checks.number("OutboxConfig.max_retries", self.max_retries, inclusive=True, integer=True)
+        _checks.number("OutboxConfig.optimistic_timeout_ms", self.optimistic_timeout_ms)
+        _checks.number(
+            "OutboxConfig.archive_after_days", self.archive_after_days, inclusive=True, integer=True
+        )
+        _checks.number(
+            "OutboxConfig.cdc_sweep_interval_seconds",
+            self.cdc_sweep_interval_seconds,
+            optional=True,
+        )
+        _checks.number(
+            "OutboxConfig.cdc_sweep_min_age_seconds", self.cdc_sweep_min_age_seconds, inclusive=True
+        )
+        _checks.number(
+            "OutboxConfig.metrics_poll_interval_seconds",
+            self.metrics_poll_interval_seconds,
+            optional=True,
+        )
 
     @classmethod
     def from_env(cls) -> "OutboxConfig":
-        """Create config from environment variables."""
-        import os
+        """Create the config from environment variables (#773).
 
+        The one loader, used by the standalone worker too. Each field has one name:
+
+        ================================  =================================  ==========
+        Variable                          Field                              Default
+        ================================  =================================  ==========
+        ``OUTBOX_BATCH_SIZE``             ``batch_size``                     100
+        ``OUTBOX_POLL_INTERVAL``          ``poll_interval_seconds``          1.0
+        ``OUTBOX_CLAIM_TIMEOUT``          ``claim_timeout_seconds``          300.0
+        ``OUTBOX_MAX_RETRIES``            ``max_retries``                    10
+        ``OUTBOX_OPTIMISTIC``             ``optimistic_publish``             true
+        ``OUTBOX_OPTIMISTIC_TIMEOUT_MS``  ``optimistic_timeout_ms``          500
+        ``OUTBOX_ARCHIVE_DAYS``           ``archive_after_days``             7
+        ``SAGAZ_CDC_SWEEP_INTERVAL``      ``cdc_sweep_interval_seconds``     30 (0 off)
+        ``SAGAZ_CDC_SWEEP_MIN_AGE``       ``cdc_sweep_min_age_seconds``      30
+        ``OUTBOX_METRICS_INTERVAL``       ``metrics_poll_interval_seconds``  30 (0 off)
+        ================================  =================================  ==========
+
+        ``BATCH_SIZE``, ``POLL_INTERVAL`` and ``MAX_RETRIES``, which the worker read
+        before 2.6.1, still work with a ``DeprecationWarning`` until 3.0; the
+        ``OUTBOX_*`` name wins when both are set.
+        """
+        sweep_interval = _number("SAGAZ_CDC_SWEEP_INTERVAL", 30.0)
         return cls(
-            batch_size=int(os.getenv("OUTBOX_BATCH_SIZE", "100")),
-            poll_interval_seconds=float(os.getenv("OUTBOX_POLL_INTERVAL", "1.0")),
-            claim_timeout_seconds=float(os.getenv("OUTBOX_CLAIM_TIMEOUT", "300.0")),
-            max_retries=int(os.getenv("OUTBOX_MAX_RETRIES", "10")),
-            optimistic_publish=os.getenv("OUTBOX_OPTIMISTIC", "true").lower() == "true",
-            optimistic_timeout_ms=int(os.getenv("OUTBOX_OPTIMISTIC_TIMEOUT_MS", "500")),
-            archive_after_days=int(os.getenv("OUTBOX_ARCHIVE_DAYS", "7")),
+            batch_size=_integer("OUTBOX_BATCH_SIZE", 100, old="BATCH_SIZE"),
+            poll_interval_seconds=_number("OUTBOX_POLL_INTERVAL", 1.0, old="POLL_INTERVAL"),
+            claim_timeout_seconds=_number("OUTBOX_CLAIM_TIMEOUT", 300.0),
+            max_retries=_integer("OUTBOX_MAX_RETRIES", 10, old="MAX_RETRIES"),
+            optimistic_publish=_flag("OUTBOX_OPTIMISTIC", default=True),
+            optimistic_timeout_ms=_integer("OUTBOX_OPTIMISTIC_TIMEOUT_MS", 500),
+            archive_after_days=_integer("OUTBOX_ARCHIVE_DAYS", 7),
+            cdc_sweep_interval_seconds=sweep_interval or None,
+            cdc_sweep_min_age_seconds=_number("SAGAZ_CDC_SWEEP_MIN_AGE", 30.0),
+            metrics_poll_interval_seconds=_number("OUTBOX_METRICS_INTERVAL", 30.0) or None,
         )
+
+
+def _env(name: str, *, old: str | None = None) -> tuple[str, str] | None:
+    """The variable set and its value: ``name``, else its pre-2.6.1 name ``old`` (deprecated).
+
+    The name comes back with the value, so an error names the variable actually read (#806).
+    """
+    import os
+    import warnings
+
+    value = os.getenv(name)
+    if value is not None:
+        return name, value
+    if old is not None and (value := os.getenv(old)) is not None:
+        warnings.warn(
+            f"the environment variable {old} is deprecated and will be ignored in 3.0: "
+            f"set {name} instead",
+            DeprecationWarning,
+            stacklevel=4,
+        )
+        return old, value
+    return None
+
+
+def _integer(name: str, default: int, *, old: str | None = None) -> int:
+    found = _env(name, old=old)
+    return default if found is None else cast("int", _checks.convert(*found, int))
+
+
+def _number(name: str, default: float, *, old: str | None = None) -> float:
+    found = _env(name, old=old)
+    return default if found is None else float(cast("float", _checks.convert(*found, float)))
+
+
+def _flag(name: str, *, default: bool) -> bool:
+    """true/false, 1/0, yes/no or on/off, as ``SagaConfig.from_env`` reads (#806)."""
+    found = _env(name)
+    return default if found is None else _checks.flag(*found)
 
 
 class OutboxError(Exception):

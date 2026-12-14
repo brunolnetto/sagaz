@@ -12,6 +12,7 @@ import sys
 
 import click
 
+from sagaz._dry_run_types import DryRunResult
 from sagaz.cli._dry_run_discovery import (
     _auto_detect_saga_class,
     _discover_project_sagas,
@@ -49,6 +50,7 @@ from sagaz.cli._dry_run_plain import (
     _print_forward_layers_plain,
     _print_parallelization_plain,
 )
+from sagaz.core.exceptions import SagaDefinitionError
 from sagaz.dry_run import DryRunEngine, DryRunMode
 
 __all__ = [
@@ -144,6 +146,18 @@ def _discover_and_select_sagas(
     return sagas
 
 
+def _refused(saga_info: dict, mode: DryRunMode) -> DryRunResult | None:
+    """A failed result when the saga's definition is refused on creation (#729), else None.
+
+    The instance is kept in ``saga_info["instance"]`` for the run.
+    """
+    try:
+        saga_info["instance"] = saga_info["class"]()
+    except SagaDefinitionError as error:
+        return DryRunResult(mode=mode, success=False, validation_errors=[str(error)])
+    return None
+
+
 def _run_validation_for_sagas(sagas: list, ctx: dict) -> list:
     """Run validation for all sagas."""
     import asyncio
@@ -152,8 +166,9 @@ def _run_validation_for_sagas(sagas: list, ctx: dict) -> list:
     results = []
 
     for saga_info in sagas:
-        saga_instance = saga_info["class"]()
-        result = asyncio.run(engine.run(saga_instance, ctx, DryRunMode.VALIDATE))
+        result = _refused(saga_info, DryRunMode.VALIDATE)
+        if result is None:
+            result = asyncio.run(engine.run(saga_info["instance"], ctx, DryRunMode.VALIDATE))
         results.append((saga_info["name"], result))
 
     return results
@@ -193,8 +208,9 @@ def _run_simulation_for_sagas(sagas: list, ctx: dict) -> list:
     results = []
 
     for saga_info in sagas:
-        saga_instance = saga_info["class"]()
-        result = asyncio.run(engine.run(saga_instance, ctx, DryRunMode.SIMULATE))
+        result = _refused(saga_info, DryRunMode.SIMULATE)
+        if result is None:
+            result = asyncio.run(engine.run(saga_info["instance"], ctx, DryRunMode.SIMULATE))
         results.append((saga_info["name"], result))
 
     return results

@@ -13,6 +13,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from sagaz import Saga, action
+from sagaz.core.exceptions import SagaDefinitionError
 from sagaz.dry_run import (
     DryRunEngine,
     DryRunMode,
@@ -113,25 +114,21 @@ def saga_with_dependencies():
 
 @pytest.fixture
 def saga_with_cycle():
-    """Create saga with circular dependency."""
-    from sagaz import Saga, action
+    """Create saga with circular dependency.
 
-    class CyclicSaga(Saga):
-        saga_name = "cyclic_test"
+    Imperative: a declarative saga with a cycle is refused when it is created (#729),
+    while steps added one by one are checked by validation, before the saga runs.
+    """
+    from sagaz import Saga
 
-        @action("step1", depends_on={"step3"})  # Cycle: step1 -> step3 -> step2 -> step1
-        async def step1(self, ctx):
-            return {}
+    async def noop(ctx):
+        return {}
 
-        @action("step2", depends_on={"step1"})
-        async def step2(self, ctx):
-            return {}
-
-        @action("step3", depends_on={"step2"})
-        async def step3(self, ctx):
-            return {}
-
-    return CyclicSaga()
+    saga = Saga(name="cyclic_test")
+    saga.add_step("step1", noop, depends_on=["step3"])  # step1 -> step3 -> step2 -> step1
+    saga.add_step("step2", noop, depends_on=["step1"])
+    saga.add_step("step3", noop, depends_on=["step2"])
+    return saga
 
 
 # =============================================================================
@@ -220,7 +217,13 @@ class TestValidationMode:
             async def step1(self, ctx):
                 return {}
 
-        saga = InvalidDepSaga()
+        with pytest.raises(SagaDefinitionError, match="unknown step"):
+            InvalidDepSaga()  # refused when created (#729)
+
+        async def noop(ctx):
+            return {}
+
+        saga = Saga(name="invalid_dep").add_step("step1", noop, depends_on=["nonexistent"])
         engine = DryRunEngine()
         result = await engine.run(saga, {}, DryRunMode.VALIDATE)
 

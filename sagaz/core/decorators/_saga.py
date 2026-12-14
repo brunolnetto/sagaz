@@ -2,27 +2,24 @@
 
 import inspect
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from sagaz.core.decorators._collection import DecoratorCollectionManager
 from sagaz.core.decorators._compat import _DecoratorCompatMixin
 from sagaz.core.decorators._deadline import Deadline, deadline_seconds
 from sagaz.core.decorators._execution import ExecutionEngine
+from sagaz.core.decorators._forward import recovery_handler
 from sagaz.core.decorators._ordering import _DecoratorOrderingMixin
 from sagaz.core.decorators._pivot import _DecoratorPivotMixin
 from sagaz.core.decorators._snapshots import _DecoratorSnapshotMixin
 from sagaz.core.decorators._step_chart import _DecoratorStepChartMixin
 from sagaz.core.decorators._steps import (
-    OnCompensateHook,
-    OnEnterHook,
-    OnExitHook,
-    OnFailureHook,
-    OnSuccessHook,
+    SagaStepDefinition,
     StepKey,
 )
+from sagaz.core.decorators._validation import check_class_attributes, check_step_arguments
 from sagaz.core.decorators._visualization import _DecoratorVisualizationMixin
-from sagaz.core.execution.graph import CompensationType, SagaExecutionGraph
+from sagaz.core.execution.graph import SagaExecutionGraph
 from sagaz.core.logger import get_logger
 from sagaz.core.tenant import (
     TenantContext,
@@ -36,48 +33,6 @@ if TYPE_CHECKING:
     from sagaz.core.config import SagaConfig
 
 logger = get_logger("sagaz.core.decorators")
-
-
-@dataclass
-class SagaStepDefinition:
-    """
-    Complete definition of a saga step with its compensation.
-
-    Used internally to track step and compensation pairs.
-
-    Extended in v1.3.0 with pivot support.
-    """
-
-    step_id: str
-    forward_fn: Callable[[dict[str, Any]], Awaitable[dict[str, Any] | None]]
-    compensation_fn: Callable[[dict[str, Any]], Awaitable[None]] | None = None
-    depends_on: list[str] = field(default_factory=list)
-    compensation_depends_on: list[str] = field(default_factory=list)
-    compensation_type: CompensationType = CompensationType.MECHANICAL
-    aggregate_type: str | None = None
-    event_type: str | None = None
-    timeout_seconds: float | None = None
-    """None: ``SagaConfig.default_timeout`` (60 s unless configured)."""
-    compensation_timeout_seconds: float = 30.0
-    compensation_max_retries: int = 3
-    """Retries of a failing compensation (``@compensate(max_retries=)``), with backoff."""
-    max_retries: int | None = None
-    """None: ``SagaConfig.default_max_retries`` (3 unless configured)."""
-    description: str | None = None
-    # Lifecycle hooks
-    on_enter: OnEnterHook | None = None
-    on_success: OnSuccessHook | None = None
-    on_failure: OnFailureHook | None = None
-    on_exit: OnExitHook | None = None
-    on_compensate: OnCompensateHook | None = None
-    # v1.3.0: Pivot support
-    pivot: bool = False
-    """If True, marks this step as a point of no return (irreversible)."""
-    # v2.0.0: Region affinity (ADR-034)
-    region: str | None = None
-    """Region whose workers run this step and its compensation; None = local."""
-    idempotency_key: StepKey | None = None
-    """What makes the step's effect unique per tenant, across sagas (#569)."""
 
 
 class Saga(
@@ -172,6 +127,7 @@ class Saga(
         Note: You cannot mix both approaches. Once you use decorators,
               add_step() will raise an error, and vice versa.
         """
+        check_class_attributes(self)  # a wrong one failed only at run() (#729)
         self._steps: list[SagaStepDefinition] = []
         self._step_registry: dict[str, SagaStepDefinition] = {}
         self._compensation_graph = SagaExecutionGraph()
@@ -235,6 +191,8 @@ class Saga(
         description: str | None = None,
         region: str | None = None,
         idempotency_key: StepKey | None = None,
+        pivot: bool = False,
+        forward_recovery: Callable[[dict[str, Any], Exception], Any] | None = None,
     ) -> "Saga":
         """
         Add a step programmatically (imperative mode).
@@ -253,6 +211,9 @@ class Saga(
             region: Run the step and its compensation on this region's workers
                 (ADR-034). ``None`` (default) runs it locally.
             idempotency_key: As for ``@action``: the step runs once per key (#569).
+            pivot: As for ``@action``: a point of no return (#678).
+            forward_recovery: ``handler(ctx, error)`` returning a ``RecoveryAction``,
+                asked when this step fails after a completed pivot: ``@forward_recovery``.
 
         Returns:
             Self for method chaining
@@ -277,6 +238,24 @@ class Saga(
             )
             raise TypeError(msg)
 
+        depends_on = check_step_arguments(  # refused here, not when the step runs (#729)
+            name,
+            functions={
+                "action": action,
+                "compensation": compensation,
+                "forward_recovery": forward_recovery,
+            },
+            depends_on=depends_on,
+            timeouts={
+                "timeout_seconds": timeout_seconds,
+                "compensation_timeout_seconds": compensation_timeout_seconds,
+            },
+            retries={
+                "max_retries": max_retries,
+                "compensation_max_retries": compensation_max_retries,
+            },
+        )
+
         # Check for duplicate step name
         if name in self._step_registry:
             msg = f"Step '{name}' already exists in this saga"
@@ -298,10 +277,13 @@ class Saga(
             description=description or f"Execute {name}",
             region=region,
             idempotency_key=idempotency_key,
+            pivot=pivot,
         )
 
         self._steps.append(step_def)
         self._step_registry[name] = step_def
+        if forward_recovery is not None:
+            self._forward_recovery_handlers[name] = recovery_handler(name, forward_recovery)
 
         return self  # Enable method chaining
 

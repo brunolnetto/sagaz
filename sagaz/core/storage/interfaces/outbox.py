@@ -10,13 +10,14 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any
 
-from sagaz.core.storage.interfaces._outbox_defaults import _OutboxStorageDefaults
+from sagaz.core.storage._error_metrics import InstrumentedStorage
+from sagaz.core.storage.interfaces._outbox_defaults import OutboxBacklog, _OutboxStorageDefaults
 
 if TYPE_CHECKING:
     from sagaz.core.outbox.types import OutboxEvent, OutboxStatus
 
 
-class OutboxStorage(_OutboxStorageDefaults, ABC):
+class OutboxStorage(_OutboxStorageDefaults, InstrumentedStorage, ABC, store="outbox"):
     """
     Abstract storage interface for outbox events.
 
@@ -36,6 +37,7 @@ class OutboxStorage(_OutboxStorageDefaults, ABC):
     - export_all() / import_record() / count() for transfer support
     - archive_events()
     - requeue_dead_letter_event() / purge_dead_letter_events() for the DLQ
+    - get_backlog() for the worker's lag and DLQ gauges
 
     Usage:
         >>> storage = PostgreSQLOutboxStorage(pool)
@@ -252,3 +254,6 @@ class OutboxStorage(_OutboxStorageDefaults, ABC):
 
 class OutboxStorageError(Exception):
     """Base exception for outbox storage errors."""
+
+
+__all__ = ["OutboxBacklog", "OutboxStorage", "OutboxStorageError"]

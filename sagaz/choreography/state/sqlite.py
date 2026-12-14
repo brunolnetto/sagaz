@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from sagaz.choreography.events import Event
 from sagaz.choreography.state._base import COMPENSATED, COMPLETED, Deadline, ParticipantState
@@ -49,6 +49,7 @@ CREATE TABLE IF NOT EXISTS choreography_deadlines (
     correlation_id TEXT NOT NULL,
     due_at         TEXT NOT NULL,
     claimed_until  TEXT,
+    event_due_at   TEXT,
     PRIMARY KEY (tenant_id, participant, correlation_id)
 );
 CREATE TABLE IF NOT EXISTS choreography_deliveries (
@@ -88,11 +89,35 @@ def _at(moment: datetime) -> str:
     return moment.astimezone(UTC).isoformat(timespec="microseconds")
 
 
+_DEADLINE = "SELECT tenant_id, participant, correlation_id, due_at, event_due_at, claimed_until"
+_KEY = "tenant_id = ? AND participant = ? AND correlation_id = ?"
+
+
+def _time(value: object) -> datetime | None:
+    return datetime.fromisoformat(str(value)) if value else None
+
+
+def _deadline(row: Sequence[object]) -> Deadline:
+    tenant, participant, correlation, due, event_due, claimed = row
+    return Deadline(
+        str(tenant),
+        str(participant),
+        str(correlation),
+        datetime.fromisoformat(str(due)),
+        _time(event_due),  # NULL before #749: a processing-time deadline
+        _time(claimed),
+    )
+
+
 async def _migrate(conn: Connection) -> None:
-    """Add the #561 reservation column to a delivery table created before it."""
-    cursor = await conn.execute("PRAGMA table_info(choreography_deliveries)")
-    if "claimed_until" not in {row[1] for row in await cursor.fetchall()}:
-        await conn.execute("ALTER TABLE choreography_deliveries ADD COLUMN claimed_until TEXT")
+    """Add the columns of #561 and #749 to tables created before them."""
+    for table, column in (
+        ("choreography_deliveries", "claimed_until"),
+        ("choreography_deadlines", "event_due_at"),
+    ):
+        cursor = await conn.execute(f"PRAGMA table_info({table})")
+        if column not in {row[1] for row in await cursor.fetchall()}:
+            await conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
 
 
 class SQLiteParticipantState(ParticipantState):
@@ -185,6 +210,15 @@ class SQLiteParticipantState(ParticipantState):
         )
         return await cursor.fetchone() is not None
 
+    async def ended(self, participant: str, correlation_id: str) -> str | None:
+        conn = await self._connection()
+        cursor = await conn.execute(
+            f"SELECT state FROM choreography_transactions WHERE {_KEY}",  # nosec B608 - constant SQL
+            (write_tenant(), participant, correlation_id),
+        )
+        row = await cursor.fetchone()
+        return None if row is None else str(row[0])
+
     async def first_delivery(self, participant: str, event_id: str) -> bool:
         conn = await self._connection()
         async with self._lock:
@@ -213,26 +247,53 @@ class SQLiteParticipantState(ParticipantState):
             await conn.execute(_FINISH, (write_tenant(), participant, event_id, _now()))
             await conn.commit()
 
-    async def set_deadline(self, participant: str, correlation_id: str, due_at: datetime) -> None:
+    async def set_deadline(
+        self,
+        participant: str,
+        correlation_id: str,
+        due_at: datetime,
+        event_due_at: datetime | None = None,
+    ) -> None:
         conn = await self._connection()
-        tenant = write_tenant()
+        key = (write_tenant(), participant, correlation_id)
+        event_due = None if event_due_at is None else event_due_at.isoformat()
         async with self._lock:
             await conn.execute(
                 "INSERT OR REPLACE INTO choreography_deadlines"
-                " (tenant_id, participant, correlation_id, due_at, claimed_until)"
-                " SELECT ?, ?, ?, ?, NULL WHERE NOT EXISTS (SELECT 1 FROM choreography_transactions"
-                "  WHERE tenant_id = ? AND participant = ? AND correlation_id = ?)",
+                " (tenant_id, participant, correlation_id, due_at, claimed_until, event_due_at)"
+                " SELECT ?, ?, ?, ?, NULL, ? WHERE NOT EXISTS ("  # nosec B608 - constant SQL
+                f" SELECT 1 FROM choreography_transactions WHERE {_KEY})",
+                (*key, due_at.isoformat(), event_due, *key),
+            )
+            await conn.commit()
+
+    async def deadline(self, participant: str, correlation_id: str) -> Deadline | None:
+        conn = await self._connection()
+        cursor = await conn.execute(
+            f"{_DEADLINE} FROM choreography_deadlines WHERE {_KEY}",  # nosec B608 - constant SQL
+            (write_tenant(), participant, correlation_id),
+        )
+        row = await cursor.fetchone()
+        return None if row is None else _deadline(row)
+
+    async def claim_deadline(
+        self, participant: str, correlation_id: str, now: datetime, lease: timedelta
+    ) -> bool:
+        conn = await self._connection()
+        async with self._lock:
+            cursor = await conn.execute(
+                f"UPDATE choreography_deadlines SET claimed_until = ? WHERE {_KEY}"  # nosec B608 - constant SQL
+                " AND (claimed_until IS NULL OR claimed_until <= ?)",
                 (
-                    tenant,
+                    (now + lease).isoformat(),
+                    write_tenant(),
                     participant,
                     correlation_id,
-                    due_at.isoformat(),
-                    tenant,
-                    participant,
-                    correlation_id,
+                    now.isoformat(),
                 ),
             )
             await conn.commit()
+        return bool(cursor.rowcount == 1)
 
     async def claim_due_deadlines(
         self, participants: Collection[str], now: datetime, lease: timedelta, limit: int = 100
@@ -244,18 +305,14 @@ class SQLiteParticipantState(ParticipantState):
         marks = ", ".join("?" for _ in names)
         async with self._lock:
             cursor = await conn.execute(
-                "SELECT tenant_id, participant, correlation_id, due_at FROM choreography_deadlines"  # nosec B608 - only constant SQL fragments are interpolated; values are bound parameters
+                f"{_DEADLINE} FROM choreography_deadlines"  # nosec B608 - only constant SQL fragments are interpolated; values are bound parameters
                 f" WHERE participant IN ({marks}) AND due_at <= ?"
                 " AND (claimed_until IS NULL OR claimed_until <= ?) ORDER BY due_at LIMIT ?",
                 (*names, now.isoformat(), now.isoformat(), limit),
             )
-            due = [
-                Deadline(tenant, participant, correlation, datetime.fromisoformat(at))
-                for tenant, participant, correlation, at in await cursor.fetchall()
-            ]
+            due = [_deadline(row) for row in await cursor.fetchall()]
             await conn.executemany(
-                "UPDATE choreography_deadlines SET claimed_until = ?"
-                " WHERE tenant_id = ? AND participant = ? AND correlation_id = ?",
+                f"UPDATE choreography_deadlines SET claimed_until = ? WHERE {_KEY}",  # nosec B608 - constant SQL
                 [
                     ((now + lease).isoformat(), d.tenant_id, d.participant, d.correlation_id)
                     for d in due

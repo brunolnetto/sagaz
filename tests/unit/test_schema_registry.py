@@ -168,6 +168,27 @@ class TestChoreographyBus:
             "sagaz.choreography-sagaz.choreography.order_created"
         ]
 
+    @pytest.mark.parametrize("fmt", ["avro", "json"])
+    async def test_the_deadline_travels_and_stays_optional(self, registry, fmt):
+        """In the envelope as an optional field (#817): with it, and without it."""
+        from datetime import UTC, datetime, timedelta
+
+        from sagaz.choreography import SharedDeadline
+
+        due = datetime(2026, 1, 1, tzinfo=UTC)
+        deadline = SharedDeadline("orders", due, due + timedelta(seconds=10))
+        schema = ORDER_AVRO if fmt == "avro" else ORDER_JSON
+        serializer = SchemaRegistrySerializer(
+            registry, {"order.created": schema}, format=fmt, envelope="choreography"
+        )
+        for sent in (
+            Event("order.created", {"order_id": "o-1", "amount": 1}, saga_id="s-1"),
+            Event("order.created", {"order_id": "o-1", "amount": 1}, deadline=deadline),
+        ):
+            data = await serializer.serialize("t", sent.to_dict(), "order.created")
+            received = Event.from_dict(await serializer.deserialize("t", data))
+            assert received.deadline == sent.deadline
+
 
 class TestCli:
     @pytest.fixture

@@ -7,11 +7,21 @@ from various sources (environment, files, URLs).
 import logging
 from typing import TYPE_CHECKING, Any
 
+from sagaz.core._checks import one_of
+
 if TYPE_CHECKING:
     from sagaz.core.outbox.brokers.base import MessageBroker
     from sagaz.core.storage.interfaces import OutboxStorage, SagaStorage
 
 logger = logging.getLogger(__name__)
+
+
+def sqlite_path(url: str, section: str = "storage") -> str:
+    """The database path of ``sqlite:///./sagaz.db`` or ``sqlite://:memory:``."""
+    if not url.startswith("sqlite://"):
+        msg = f"{section}.connection.url must be a sqlite:// URL, not {url!r}"
+        raise ValueError(msg)
+    return url.removeprefix("sqlite://").removeprefix("/")
 
 
 class StorageConfigManager:
@@ -139,7 +149,8 @@ class StorageConfigManager:
         if storage_url:
             return cls._parse_storage_url(storage_url)
 
-        storage_type = env.get("SAGAZ_STORAGE_TYPE", "memory")
+        storage_type = env.get("SAGAZ_STORAGE_TYPE") or "memory"
+        one_of("SAGAZ_STORAGE_TYPE", storage_type, ("postgresql", "redis", "memory"))
         if storage_type == "postgresql":
             host = env.get("SAGAZ_STORAGE_HOST", "localhost")
             port = env.get("SAGAZ_STORAGE_PORT", "5432")
@@ -168,10 +179,11 @@ class StorageConfigManager:
         if not storage_data:
             return None
 
-        s_type = storage_data.get("type", "postgresql").lower()
-        conn = storage_data.get("connection", {})
+        s_type = str(storage_data.get("type") or "postgresql").lower()
+        one_of("storage.type", s_type, ("postgresql", "postgres", "redis", "sqlite", "memory"))
+        conn = storage_data.get("connection") or {}
 
-        if s_type == "postgresql":
+        if s_type in ("postgresql", "postgres"):
             from sagaz.core.storage.postgresql import PostgreSQLSagaStorage
 
             url = conn.get("url") or cls._build_postgres_url(conn)
@@ -180,10 +192,14 @@ class StorageConfigManager:
         if s_type == "redis":
             from sagaz.core.storage.redis import RedisSagaStorage
 
-            url = conn.get("url", "redis://localhost:6379")
-            return RedisSagaStorage(url)
+            return RedisSagaStorage(conn.get("url") or "redis://localhost:6379")
 
-        return None
+        if s_type == "sqlite":
+            from sagaz.core.storage.backends.sqlite import SQLiteSagaStorage
+
+            return SQLiteSagaStorage(sqlite_path(conn.get("url") or "sqlite://:memory:"))
+
+        return None  # memory: the default in-memory storage
 
     @staticmethod
     def _build_postgres_url(conn: dict) -> str:

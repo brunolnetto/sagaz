@@ -55,10 +55,11 @@ class StepExecutor:
             try:
                 step.retry_count = attempt
                 await self.execute_step(step)
+                await self.saga._step_event(step.name, "succeed")
+                # On the unified log a failed write raises SagaPersistenceError (#688).
                 await self.saga._es_step_executed(
                     step.name, step.result, (time.monotonic() - started) * 1000, attempt + 1
                 )
-                await self.saga._step_event(step.name, "succeed")
                 return  # Success!
 
             except SagaTimeoutError as e:

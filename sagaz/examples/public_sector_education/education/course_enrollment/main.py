@@ -11,7 +11,6 @@ Pivot Step: confirm_enrollment
 import asyncio
 import logging
 import uuid
-from datetime import datetime
 from typing import Any
 
 from sagaz import Saga, SagaContext, action, compensate

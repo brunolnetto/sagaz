@@ -32,6 +32,13 @@ if TYPE_CHECKING:
     from sagaz.core.storage.saga_log import ExportedEvent
 
 #: Column name and Arrow type name of the Fluss table, in order.
+#:
+#: The log's ``recorded_at`` (#747) is left out on purpose. The sink creates the table
+#: once (``CREATE TABLE IF NOT EXISTS``) and then uses it as it is, and Fluss tiers it
+#: to Iceberg with that schema: a new column would make every upsert into a table
+#: created by an earlier release fail. Exporting it needs a schema migration of the
+#: Fluss and Iceberg tables first. The Flink SQL reports and the Iceberg metrics read
+#: this table, so they do not have it either; they use event time (``occurred_at``).
 COLUMNS: tuple[tuple[str, str], ...] = (
     ("tenant_id", "string"),
     ("transaction_id", "string"),

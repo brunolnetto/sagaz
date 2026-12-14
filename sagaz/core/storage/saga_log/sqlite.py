@@ -8,9 +8,8 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from collections.abc import Collection
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from sagaz.core.exceptions import MissingDependencyError
@@ -21,7 +20,6 @@ from sagaz.core.storage.saga_log._model import (
     TRANSACTION_MARKER,
     Activity,
     ConcurrencyError,
-    Deadline,
     LogEvent,
     LogWrite,
     Participant,
@@ -29,9 +27,14 @@ from sagaz.core.storage.saga_log._model import (
     SnapshotKind,
     Transaction,
 )
+from sagaz.core.storage.saga_log._sqlite_deadline import (
+    SQLiteDeadlineMixin,
+    migrate_deadlines,
+    write_deadlines,
+)
 from sagaz.core.storage.saga_log._sqlite_delivery import SQLiteDeliveryMixin, migrate_deliveries
 from sagaz.core.storage.saga_log._sqlite_export import SQLiteExportMixin
-from sagaz.core.storage.saga_log._sqlite_schema import SCHEMA
+from sagaz.core.storage.saga_log._sqlite_schema import SCHEMA, migrate_events
 
 # mypy reads the imports alone: no ignore is needed with or without the dependency.
 if TYPE_CHECKING:
@@ -67,22 +70,6 @@ async def _write_activities(conn: Connection, tenant: str, batch: LogWrite) -> N
             f"INSERT OR REPLACE INTO saga_activity ({', '.join(columns)})"
             f" VALUES ({', '.join('?' for _ in columns)})",
             _row(codec.activity_values(stored, tenant)),
-        )
-
-
-async def _write_deadlines(conn: Connection, tenant: str, batch: LogWrite) -> None:
-    if batch.deadline is not None:
-        d = batch.deadline
-        await conn.execute(
-            "INSERT OR REPLACE INTO saga_deadline"
-            " (tenant_id, transaction_id, owner, due_at, claimed_until)"
-            " VALUES (?, ?, ?, ?, NULL)",
-            (tenant, d.transaction_id, d.owner, _iso(d.due_at)),
-        )
-    for transaction_id, owner in batch.clear_deadlines:
-        await conn.execute(
-            "DELETE FROM saga_deadline WHERE tenant_id = ? AND transaction_id = ? AND owner = ?",
-            (tenant, transaction_id, owner),
         )
 
 
@@ -131,7 +118,7 @@ def _tenant_clause() -> tuple[str, tuple[str, ...]]:
     return ("1 = 1", ()) if tenant is None else ("tenant_id = ?", (tenant,))
 
 
-class SQLiteSagaLogStore(SQLiteDeliveryMixin, SQLiteExportMixin, SagaLogStore):
+class SQLiteSagaLogStore(SQLiteDeadlineMixin, SQLiteDeliveryMixin, SQLiteExportMixin, SagaLogStore):
     def __init__(self, db_path: str = ":memory:") -> None:
         if aiosqlite is None:  # pragma: no cover - the driver is installed in tests
             msg = "aiosqlite"
@@ -154,6 +141,8 @@ class SQLiteSagaLogStore(SQLiteDeliveryMixin, SQLiteExportMixin, SagaLogStore):
                     conn.row_factory = aiosqlite.Row
                     await conn.executescript(SCHEMA)
                     await migrate_deliveries(conn)
+                    await migrate_events(conn)
+                    await migrate_deadlines(conn)
                     await conn.commit()
                     await self._init_outbox(conn)
                     self._conn = conn
@@ -203,6 +192,7 @@ class SQLiteSagaLogStore(SQLiteDeliveryMixin, SQLiteExportMixin, SagaLogStore):
         if batch.status is not None:
             await self._apply_status(conn, tenant, batch)
         stored = []
+        recorded_at = datetime.now(UTC)  # the store's clock (#747)
         for event in batch.events:
             cursor = await conn.execute(
                 "SELECT COALESCE(MAX(sequence), 0) FROM saga_log_event"
@@ -211,15 +201,17 @@ class SQLiteSagaLogStore(SQLiteDeliveryMixin, SQLiteExportMixin, SagaLogStore):
             )
             row = await cursor.fetchone()  # an aggregate: always one row
             last = row[0] if row else 0
-            columns = codec.EVENT_COLUMNS
+            columns = (*codec.EVENT_COLUMNS, codec.RECORDED_AT)
             await conn.execute(
                 f"INSERT INTO saga_log_event ({', '.join(columns)})"  # nosec B608 - only constant SQL fragments are interpolated; values are bound parameters
                 f" VALUES ({', '.join('?' for _ in columns)})",
-                _row(codec.event_values(event, tenant, last + 1)),
+                _row([*codec.event_values(event, tenant, last + 1), recorded_at]),
             )
-            stored.append(replace(event, tenant_id=tenant, sequence=last + 1))
+            stored.append(
+                replace(event, tenant_id=tenant, sequence=last + 1, recorded_at=recorded_at)
+            )
         await _write_activities(conn, tenant, batch)
-        await _write_deadlines(conn, tenant, batch)
+        await write_deadlines(conn, tenant, batch)
         await _write_outbox(conn, tenant, batch)
         return stored
 
@@ -288,30 +280,6 @@ class SQLiteSagaLogStore(SQLiteDeliveryMixin, SQLiteExportMixin, SagaLogStore):
                 ),
             )
             await conn.commit()
-
-    async def claim_due_deadlines(
-        self, owners: Collection[str], now: datetime, lease: timedelta, limit: int = 100
-    ) -> list[Deadline]:
-        names = list(owners)
-        if not names:
-            return []
-        conn = await self._connection()
-        marks = ", ".join("?" for _ in names)
-        async with self._lock:
-            cursor = await conn.execute(
-                "SELECT * FROM saga_deadline"  # nosec B608 - only constant SQL fragments are interpolated; values are bound parameters
-                f" WHERE owner IN ({marks}) AND due_at <= ?"
-                " AND (claimed_until IS NULL OR claimed_until <= ?) ORDER BY due_at LIMIT ?",
-                (*names, _iso(now), _iso(now), limit),
-            )
-            due = [codec.to_deadline(r) for r in await cursor.fetchall()]
-            await conn.executemany(
-                "UPDATE saga_deadline SET claimed_until = ?"
-                " WHERE tenant_id = ? AND transaction_id = ? AND owner = ?",
-                [(_iso(now + lease), d.tenant_id, d.transaction_id, d.owner) for d in due],
-            )
-            await conn.commit()
-        return due
 
     # -- reads -------------------------------------------------------------------
 

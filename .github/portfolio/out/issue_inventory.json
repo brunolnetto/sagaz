@@ -1,0 +1,6339 @@
+{
+  "schema_version": "1.0.0",
+  "repository": "brunolnetto/sagaz",
+  "snapshot_at": "2026-12-13T11:49:07+00:00",
+  "counts": {
+    "issues_total": 330,
+    "open_in_scope": 103,
+    "excluded": [
+      77
+    ],
+    "inventoried": 133
+  },
+  "issues": [
+    {
+      "id": "brunolnetto/sagaz#54",
+      "number": 54,
+      "database_id": 4220121603,
+      "title": "feat(sagaz): implement multi-tenancy support",
+      "state": "closed",
+      "state_reason": "completed",
+      "labels": [
+        "enhancement",
+        "sagaz"
+      ],
+      "milestone": "v1.9.0: CLI v2 + CDC + Tenancy",
+      "created_at": "2026-04-07T19:32:13Z",
+      "updated_at": "2026-11-15T00:18:44Z",
+      "closed_at": "2026-11-15T00:18:44Z",
+      "comments": 1,
+      "url": "https://github.com/brunolnetto/sagaz/issues/54",
+      "in_scope": false,
+      "scope_note": "closed; referenced by an open issue",
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": []
+      },
+      "linked_prs": [
+        {
+          "number": 68,
+          "state": "CLOSED",
+          "base": "main"
+        },
+        {
+          "number": 259,
+          "state": "CLOSED",
+          "base": "main"
+        },
+        {
+          "number": 400,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 403,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 404,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 409,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 425,
+          "state": "MERGED",
+          "base": "develop"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#58",
+      "number": 58,
+      "database_id": 4220182888,
+      "title": "feat(visualization): implement saga visualization UI dashboard",
+      "state": "closed",
+      "state_reason": "completed",
+      "labels": [
+        "enhancement",
+        "visualization"
+      ],
+      "milestone": "v1.8.0: Analytics & Chaos",
+      "created_at": "2026-04-07T19:43:04Z",
+      "updated_at": "2026-11-13T19:36:33Z",
+      "closed_at": "2026-11-13T18:40:31Z",
+      "comments": 2,
+      "url": "https://github.com/brunolnetto/sagaz/issues/58",
+      "in_scope": false,
+      "scope_note": "closed; referenced by an open issue",
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": []
+      },
+      "linked_prs": [
+        {
+          "number": 71,
+          "state": "CLOSED",
+          "base": "main"
+        },
+        {
+          "number": 74,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 383,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 385,
+          "state": "MERGED",
+          "base": "main"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#77",
+      "number": 77,
+      "database_id": 4220871049,
+      "title": "Dependency Dashboard",
+      "state": "open",
+      "state_reason": null,
+      "labels": [],
+      "milestone": null,
+      "created_at": "2026-04-07T22:10:34Z",
+      "updated_at": "2026-12-13T10:50:23Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/77",
+      "in_scope": false,
+      "scope_note": "Renovate 'Dependency Dashboard': bot-maintained, not engineering scope.",
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": []
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#113",
+      "number": 113,
+      "database_id": 4226939443,
+      "title": "test(visualization): add SSE smoke test and document CORS/auth policy for viz UI",
+      "state": "closed",
+      "state_reason": "completed",
+      "labels": [
+        "enhancement"
+      ],
+      "milestone": null,
+      "created_at": "2026-04-08T18:58:49Z",
+      "updated_at": "2026-04-09T12:29:30Z",
+      "closed_at": "2026-04-09T12:29:30Z",
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/113",
+      "in_scope": false,
+      "scope_note": "closed; referenced by an open issue",
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          71
+        ]
+      },
+      "linked_prs": [
+        {
+          "number": 381,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 383,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 385,
+          "state": "MERGED",
+          "base": "main"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#446",
+      "number": 446,
+      "database_id": 6473491133,
+      "title": "fix(saga): a business event arriving after compensation runs and is never compensated",
+      "state": "closed",
+      "state_reason": "completed",
+      "labels": [
+        "bug",
+        "saga"
+      ],
+      "milestone": "v2.0.0: Core Extensions",
+      "created_at": "2026-11-18T18:00:55Z",
+      "updated_at": "2026-11-18T21:17:57Z",
+      "closed_at": "2026-11-18T21:17:57Z",
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/446",
+      "in_scope": false,
+      "scope_note": "closed; referenced by an open issue",
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": []
+      },
+      "linked_prs": [
+        {
+          "number": 451,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 452,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 458,
+          "state": "MERGED",
+          "base": "main"
+        },
+        {
+          "number": 475,
+          "state": "MERGED",
+          "base": "develop"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#448",
+      "number": 448,
+      "database_id": 6473492574,
+      "title": "feat(saga): durable choreography participant state across restarts",
+      "state": "closed",
+      "state_reason": "completed",
+      "labels": [
+        "enhancement",
+        "saga"
+      ],
+      "milestone": "v2.0.0: Core Extensions",
+      "created_at": "2026-11-18T18:01:00Z",
+      "updated_at": "2026-11-18T21:17:58Z",
+      "closed_at": "2026-11-18T21:17:58Z",
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/448",
+      "in_scope": false,
+      "scope_note": "closed; referenced by an open issue",
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          57
+        ]
+      },
+      "linked_prs": [
+        {
+          "number": 452,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 458,
+          "state": "MERGED",
+          "base": "main"
+        },
+        {
+          "number": 475,
+          "state": "MERGED",
+          "base": "develop"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#449",
+      "number": 449,
+      "database_id": 6473493370,
+      "title": "feat(saga): deadlines for choreographed transactions",
+      "state": "closed",
+      "state_reason": "completed",
+      "labels": [
+        "enhancement",
+        "saga"
+      ],
+      "milestone": "v2.0.0: Core Extensions",
+      "created_at": "2026-11-18T18:01:03Z",
+      "updated_at": "2026-11-18T21:17:59Z",
+      "closed_at": "2026-11-18T21:17:59Z",
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/449",
+      "in_scope": false,
+      "scope_note": "closed; referenced by an open issue",
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          446,
+          448
+        ]
+      },
+      "linked_prs": [
+        {
+          "number": 453,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 458,
+          "state": "MERGED",
+          "base": "main"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#464",
+      "number": 464,
+      "database_id": 6478873924,
+      "title": "feat(storage): unified saga log schema, repositories and migration (ADR-041 phase 1)",
+      "state": "closed",
+      "state_reason": "completed",
+      "labels": [
+        "chore",
+        "enhancement",
+        "storage"
+      ],
+      "milestone": "v2.1.0: Unified Saga Log",
+      "created_at": "2026-11-18T23:30:08Z",
+      "updated_at": "2026-11-19T10:57:48Z",
+      "closed_at": "2026-11-19T10:57:48Z",
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/464",
+      "in_scope": false,
+      "scope_note": "closed; referenced by an open issue",
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": []
+      },
+      "linked_prs": [
+        {
+          "number": 468,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 478,
+          "state": "MERGED",
+          "base": "main"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#465",
+      "number": 465,
+      "database_id": 6478874443,
+      "title": "feat(storage): orchestrated sagas write the unified saga log (ADR-041 phase 2)",
+      "state": "closed",
+      "state_reason": "completed",
+      "labels": [
+        "enhancement",
+        "storage"
+      ],
+      "milestone": "v2.1.0: Unified Saga Log",
+      "created_at": "2026-11-18T23:30:11Z",
+      "updated_at": "2026-11-19T10:57:48Z",
+      "closed_at": "2026-11-19T10:57:48Z",
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/465",
+      "in_scope": false,
+      "scope_note": "closed; referenced by an open issue",
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          57,
+          450
+        ]
+      },
+      "linked_prs": [
+        {
+          "number": 468,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 474,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 478,
+          "state": "MERGED",
+          "base": "main"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#466",
+      "number": 466,
+      "database_id": 6478874901,
+      "title": "feat(saga): choreography writes the unified saga log atomically (ADR-041 phase 3)",
+      "state": "closed",
+      "state_reason": "completed",
+      "labels": [
+        "enhancement",
+        "saga"
+      ],
+      "milestone": "v2.1.0: Unified Saga Log",
+      "created_at": "2026-11-18T23:30:13Z",
+      "updated_at": "2026-11-19T10:57:49Z",
+      "closed_at": "2026-11-19T10:57:49Z",
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/466",
+      "in_scope": false,
+      "scope_note": "closed; referenced by an open issue",
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          446,
+          448,
+          449
+        ]
+      },
+      "linked_prs": [
+        {
+          "number": 468,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 475,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 478,
+          "state": "MERGED",
+          "base": "main"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#467",
+      "number": 467,
+      "database_id": 6478875469,
+      "title": "feat(storage): analytics reads the unified saga log (ADR-041 phase 4)",
+      "state": "closed",
+      "state_reason": "completed",
+      "labels": [
+        "enhancement",
+        "storage"
+      ],
+      "milestone": "v2.1.0: Unified Saga Log",
+      "created_at": "2026-11-18T23:30:16Z",
+      "updated_at": "2026-11-19T10:57:50Z",
+      "closed_at": "2026-11-19T10:57:49Z",
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/467",
+      "in_scope": false,
+      "scope_note": "closed; referenced by an open issue",
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          459
+        ]
+      },
+      "linked_prs": [
+        {
+          "number": 476,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 478,
+          "state": "MERGED",
+          "base": "main"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#501",
+      "number": 501,
+      "database_id": 6511623481,
+      "title": "feat(visualization): Gradio saga asset monitor (ADR-039)",
+      "state": "closed",
+      "state_reason": "completed",
+      "labels": [
+        "enhancement",
+        "visualization"
+      ],
+      "milestone": "v2.3.0: Maintenance, CDC & Ecosystem",
+      "created_at": "2026-11-20T12:42:23Z",
+      "updated_at": "2026-11-20T15:37:36Z",
+      "closed_at": "2026-11-20T15:37:36Z",
+      "comments": 1,
+      "url": "https://github.com/brunolnetto/sagaz/issues/501",
+      "in_scope": false,
+      "scope_note": "closed; referenced by an open issue",
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": []
+      },
+      "linked_prs": [
+        {
+          "number": 513,
+          "state": "MERGED",
+          "base": "develop"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#534",
+      "number": 534,
+      "database_id": 6522421990,
+      "title": "fix(storage): saga durability: persistence failures, per-step progress, outbox initialization",
+      "state": "closed",
+      "state_reason": "completed",
+      "labels": [
+        "bug",
+        "storage"
+      ],
+      "milestone": "v2.4.0: Developer Experience",
+      "created_at": "2026-11-21T00:52:17Z",
+      "updated_at": "2026-11-21T11:12:54Z",
+      "closed_at": "2026-11-21T11:12:54Z",
+      "comments": 1,
+      "url": "https://github.com/brunolnetto/sagaz/issues/534",
+      "in_scope": false,
+      "scope_note": "closed; referenced by an open issue",
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": []
+      },
+      "linked_prs": [
+        {
+          "number": 542,
+          "state": "MERGED",
+          "base": "develop"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#544",
+      "number": 544,
+      "database_id": 6528211634,
+      "title": "refactor(saga): port snapshot replay and SagaOrchestrator to sagaz.Saga, then deprecate sagaz.core.saga.Saga",
+      "state": "closed",
+      "state_reason": "completed",
+      "labels": [
+        "chore",
+        "refactor",
+        "saga"
+      ],
+      "milestone": "v2.6.0: Mode Parity",
+      "created_at": "2026-11-21T11:28:58Z",
+      "updated_at": "2026-11-29T15:39:04Z",
+      "closed_at": "2026-11-25T21:30:49Z",
+      "comments": 3,
+      "url": "https://github.com/brunolnetto/sagaz/issues/544",
+      "in_scope": false,
+      "scope_note": "closed; referenced by an open issue",
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": [
+          569,
+          567
+        ]
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          537
+        ]
+      },
+      "linked_prs": [
+        {
+          "number": 545,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 573,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 575,
+          "state": "CLOSED",
+          "base": "develop"
+        },
+        {
+          "number": 577,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 579,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 652,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 654,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 655,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 657,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 658,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 670,
+          "state": "MERGED",
+          "base": "main"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#561",
+      "number": 561,
+      "database_id": 6528883672,
+      "title": "feat(sagaz): retries and timeouts for choreography handlers",
+      "state": "closed",
+      "state_reason": "completed",
+      "labels": [
+        "enhancement",
+        "sagaz"
+      ],
+      "milestone": "v2.6.0: Mode Parity",
+      "created_at": "2026-11-21T12:39:43Z",
+      "updated_at": "2026-11-26T12:31:10Z",
+      "closed_at": "2026-11-22T17:23:10Z",
+      "comments": 2,
+      "url": "https://github.com/brunolnetto/sagaz/issues/561",
+      "in_scope": false,
+      "scope_note": "closed; referenced by an open issue",
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": []
+      },
+      "linked_prs": [
+        {
+          "number": 623,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 624,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 669,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 670,
+          "state": "MERGED",
+          "base": "main"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#562",
+      "number": 562,
+      "database_id": 6528883924,
+      "title": "feat(sagaz): a choreographed transaction id runs once",
+      "state": "closed",
+      "state_reason": "completed",
+      "labels": [
+        "enhancement",
+        "sagaz"
+      ],
+      "milestone": "v2.6.0: Mode Parity",
+      "created_at": "2026-11-21T12:39:45Z",
+      "updated_at": "2026-11-26T12:31:11Z",
+      "closed_at": "2026-11-22T17:23:17Z",
+      "comments": 1,
+      "url": "https://github.com/brunolnetto/sagaz/issues/562",
+      "in_scope": false,
+      "scope_note": "closed; referenced by an open issue",
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          535
+        ]
+      },
+      "linked_prs": [
+        {
+          "number": 625,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 635,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 669,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 670,
+          "state": "MERGED",
+          "base": "main"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#563",
+      "number": 563,
+      "database_id": 6528884137,
+      "title": "feat(monitoring): tracing and listeners for choreography",
+      "state": "closed",
+      "state_reason": "completed",
+      "labels": [
+        "enhancement",
+        "monitoring"
+      ],
+      "milestone": "v2.6.0: Mode Parity",
+      "created_at": "2026-11-21T12:39:46Z",
+      "updated_at": "2026-11-26T12:31:13Z",
+      "closed_at": "2026-11-22T17:23:23Z",
+      "comments": 5,
+      "url": "https://github.com/brunolnetto/sagaz/issues/563",
+      "in_scope": false,
+      "scope_note": "closed; referenced by an open issue",
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": []
+      },
+      "linked_prs": [
+        {
+          "number": 631,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 638,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 640,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 670,
+          "state": "MERGED",
+          "base": "main"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#565",
+      "number": 565,
+      "database_id": 6528884676,
+      "title": "feat(visualization): a static Mermaid diagram of a choreography",
+      "state": "closed",
+      "state_reason": "completed",
+      "labels": [
+        "enhancement",
+        "visualization"
+      ],
+      "milestone": "v2.6.0: Mode Parity",
+      "created_at": "2026-11-21T12:39:50Z",
+      "updated_at": "2026-11-26T12:31:15Z",
+      "closed_at": "2026-11-22T18:39:01Z",
+      "comments": 3,
+      "url": "https://github.com/brunolnetto/sagaz/issues/565",
+      "in_scope": false,
+      "scope_note": "closed; referenced by an open issue",
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": []
+      },
+      "linked_prs": [
+        {
+          "number": 636,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 670,
+          "state": "MERGED",
+          "base": "main"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#567",
+      "number": 567,
+      "database_id": 6528885172,
+      "title": "feat(saga): parallel failure strategies in sagaz.Saga",
+      "state": "closed",
+      "state_reason": "completed",
+      "labels": [
+        "enhancement",
+        "saga"
+      ],
+      "milestone": "v2.6.0: Mode Parity",
+      "created_at": "2026-11-21T12:39:53Z",
+      "updated_at": "2026-11-26T12:31:23Z",
+      "closed_at": "2026-11-25T11:45:21Z",
+      "comments": 1,
+      "url": "https://github.com/brunolnetto/sagaz/issues/567",
+      "in_scope": false,
+      "scope_note": "closed; referenced by an open issue",
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": []
+      },
+      "linked_prs": [
+        {
+          "number": 650,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 651,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 657,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 658,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 659,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 669,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 670,
+          "state": "MERGED",
+          "base": "main"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#568",
+      "number": 568,
+      "database_id": 6528885396,
+      "title": "feat(saga): a deadline for a whole orchestrated saga",
+      "state": "closed",
+      "state_reason": "completed",
+      "labels": [
+        "enhancement",
+        "saga"
+      ],
+      "milestone": "v2.6.0: Mode Parity",
+      "created_at": "2026-11-21T12:39:55Z",
+      "updated_at": "2026-11-26T12:31:24Z",
+      "closed_at": "2026-11-25T22:11:40Z",
+      "comments": 1,
+      "url": "https://github.com/brunolnetto/sagaz/issues/568",
+      "in_scope": false,
+      "scope_note": "closed; referenced by an open issue",
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": []
+      },
+      "linked_prs": [
+        {
+          "number": 659,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 670,
+          "state": "MERGED",
+          "base": "main"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#569",
+      "number": 569,
+      "database_id": 6528885645,
+      "title": "feat(saga): per-step idempotency keys in sagaz.Saga",
+      "state": "closed",
+      "state_reason": "completed",
+      "labels": [
+        "enhancement",
+        "saga"
+      ],
+      "milestone": "v2.6.0: Mode Parity",
+      "created_at": "2026-11-21T12:39:57Z",
+      "updated_at": "2026-11-26T12:31:26Z",
+      "closed_at": "2026-11-25T17:11:27Z",
+      "comments": 1,
+      "url": "https://github.com/brunolnetto/sagaz/issues/569",
+      "in_scope": false,
+      "scope_note": "closed; referenced by an open issue",
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          535
+        ]
+      },
+      "linked_prs": [
+        {
+          "number": 651,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 658,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 659,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 670,
+          "state": "MERGED",
+          "base": "main"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#570",
+      "number": 570,
+      "database_id": 6528885898,
+      "title": "feat(saga): forward recovery and the PARTIALLY_COMMITTED status",
+      "state": "closed",
+      "state_reason": "completed",
+      "labels": [
+        "enhancement",
+        "saga"
+      ],
+      "milestone": "v2.6.0: Mode Parity",
+      "created_at": "2026-11-21T12:39:58Z",
+      "updated_at": "2026-11-26T12:31:27Z",
+      "closed_at": "2026-11-26T00:17:29Z",
+      "comments": 1,
+      "url": "https://github.com/brunolnetto/sagaz/issues/570",
+      "in_scope": false,
+      "scope_note": "closed; referenced by an open issue",
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": []
+      },
+      "linked_prs": [
+        {
+          "number": 663,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 666,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 669,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 670,
+          "state": "MERGED",
+          "base": "main"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#571",
+      "number": 571,
+      "database_id": 6528886124,
+      "title": "feat(sagaz): pivot steps in choreography",
+      "state": "closed",
+      "state_reason": "completed",
+      "labels": [
+        "enhancement",
+        "saga",
+        "sagaz"
+      ],
+      "milestone": "v2.6.0: Mode Parity",
+      "created_at": "2026-11-21T12:40:00Z",
+      "updated_at": "2026-11-26T12:31:28Z",
+      "closed_at": "2026-11-26T06:01:26Z",
+      "comments": 3,
+      "url": "https://github.com/brunolnetto/sagaz/issues/571",
+      "in_scope": false,
+      "scope_note": "closed; referenced by an open issue",
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": [
+          570
+        ]
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": []
+      },
+      "linked_prs": [
+        {
+          "number": 663,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 666,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 667,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 668,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 669,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 670,
+          "state": "MERGED",
+          "base": "main"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#572",
+      "number": 572,
+      "database_id": 6528886452,
+      "title": "refactor(sagaz): one vocabulary across modes",
+      "state": "closed",
+      "state_reason": "completed",
+      "labels": [
+        "refactor",
+        "sagaz"
+      ],
+      "milestone": "v2.6.0: Mode Parity",
+      "created_at": "2026-11-21T12:40:02Z",
+      "updated_at": "2026-11-26T12:31:29Z",
+      "closed_at": "2026-11-22T17:23:26Z",
+      "comments": 2,
+      "url": "https://github.com/brunolnetto/sagaz/issues/572",
+      "in_scope": false,
+      "scope_note": "closed; referenced by an open issue",
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": []
+      },
+      "linked_prs": [
+        {
+          "number": 573,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 618,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 619,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 620,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 621,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 666,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 669,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 670,
+          "state": "MERGED",
+          "base": "main"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#578",
+      "number": 578,
+      "database_id": 6529211200,
+      "title": "refactor(storage): storage_layout=\"classic\", with \"legacy\" kept as an alias",
+      "state": "closed",
+      "state_reason": "completed",
+      "labels": [
+        "refactor",
+        "storage"
+      ],
+      "milestone": "v2.4.0: Developer Experience",
+      "created_at": "2026-11-21T13:13:44Z",
+      "updated_at": "2026-11-21T13:41:59Z",
+      "closed_at": "2026-11-21T13:41:59Z",
+      "comments": 1,
+      "url": "https://github.com/brunolnetto/sagaz/issues/578",
+      "in_scope": false,
+      "scope_note": "closed; referenced by an open issue",
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": []
+      },
+      "linked_prs": [
+        {
+          "number": 579,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 581,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 584,
+          "state": "MERGED",
+          "base": "main"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#607",
+      "number": 607,
+      "database_id": 6533494002,
+      "title": "SQLiteOutboxStorage ignores the connection argument: no transactional outbox on SQLite",
+      "state": "closed",
+      "state_reason": "completed",
+      "labels": [
+        "bug",
+        "outbox",
+        "storage"
+      ],
+      "milestone": "v2.5.0: Security & Typing",
+      "created_at": "2026-11-21T19:37:55Z",
+      "updated_at": "2026-11-21T22:16:14Z",
+      "closed_at": "2026-11-21T22:16:14Z",
+      "comments": 1,
+      "url": "https://github.com/brunolnetto/sagaz/issues/607",
+      "in_scope": false,
+      "scope_note": "closed; referenced by an open issue",
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          597
+        ]
+      },
+      "linked_prs": [
+        {
+          "number": 609,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 610,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 612,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 616,
+          "state": "MERGED",
+          "base": "main"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#614",
+      "number": 614,
+      "database_id": 6534808635,
+      "title": " fix(ci): lakehouse release gate (cdc) is flaky: Iceberg reported empty after the outage",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "bug",
+        "ci",
+        "tests"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-21T21:47:32Z",
+      "updated_at": "2026-11-29T16:07:40Z",
+      "closed_at": null,
+      "comments": 1,
+      "url": "https://github.com/brunolnetto/sagaz/issues/614",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": {
+          "level": "M — Medium",
+          "confidence": "Low",
+          "work_type": "CI integration-test diagnosis and flaky lakehouse release-gate correction"
+        },
+        "release_note": null,
+        "mentions": []
+      },
+      "linked_prs": [
+        {
+          "number": 615,
+          "state": "MERGED",
+          "base": "develop"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#617",
+      "number": 617,
+      "database_id": 6536462815,
+      "title": "Four Kubernetes alert rules query metrics sagaz never emits",
+      "state": "closed",
+      "state_reason": "completed",
+      "labels": [
+        "bug",
+        "monitoring"
+      ],
+      "milestone": "v2.6.0: Mode Parity",
+      "created_at": "2026-11-22T00:44:39Z",
+      "updated_at": "2026-11-26T12:31:30Z",
+      "closed_at": "2026-11-22T21:15:06Z",
+      "comments": 1,
+      "url": "https://github.com/brunolnetto/sagaz/issues/617",
+      "in_scope": false,
+      "scope_note": "closed; referenced by an open issue",
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          572
+        ]
+      },
+      "linked_prs": [
+        {
+          "number": 618,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 639,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 670,
+          "state": "MERGED",
+          "base": "main"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#626",
+      "number": 626,
+      "database_id": 6542999533,
+      "title": "feat(sagaz): a choreography's protocol is declared once and shared by its participants",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "epic",
+        "sagaz"
+      ],
+      "milestone": "v2.7.0: Choreography Protocol",
+      "created_at": "2026-11-22T13:33:34Z",
+      "updated_at": "2026-12-08T20:52:40Z",
+      "closed_at": null,
+      "comments": 6,
+      "url": "https://github.com/brunolnetto/sagaz/issues/626",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": null,
+        "sub_issues": [
+          755,
+          756,
+          757,
+          758
+        ],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [
+          {
+            "number": 755,
+            "checked": false
+          },
+          {
+            "number": 756,
+            "checked": false
+          },
+          {
+            "number": 757,
+            "checked": false
+          },
+          {
+            "number": 758,
+            "checked": false
+          }
+        ],
+        "existing_triage": {
+          "level": "N/A — Epic / coordination item",
+          "aggregate_risk": "XL — Extra Large"
+        },
+        "release_note": null,
+        "mentions": [
+          563,
+          565,
+          755,
+          756,
+          757,
+          758
+        ]
+      },
+      "linked_prs": [
+        {
+          "number": 631,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 636,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 667,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 668,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 765,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 766,
+          "state": "OPEN",
+          "base": "develop"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#627",
+      "number": 627,
+      "database_id": 6543121797,
+      "title": "feat(sagaz): the map of a choreography across services",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "epic",
+        "sagaz"
+      ],
+      "milestone": "v2.7.0: Choreography Protocol",
+      "created_at": "2026-11-22T13:46:06Z",
+      "updated_at": "2026-12-08T20:52:41Z",
+      "closed_at": null,
+      "comments": 2,
+      "url": "https://github.com/brunolnetto/sagaz/issues/627",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": null,
+        "sub_issues": [
+          751,
+          752,
+          753,
+          754
+        ],
+        "blocked_by": [
+          626
+        ]
+      },
+      "declared": {
+        "parent": null,
+        "children": [
+          {
+            "number": 751,
+            "checked": false
+          },
+          {
+            "number": 752,
+            "checked": false
+          },
+          {
+            "number": 753,
+            "checked": false
+          },
+          {
+            "number": 754,
+            "checked": false
+          }
+        ],
+        "existing_triage": {
+          "level": "N/A — Epic / coordination item",
+          "aggregate_risk": "XL — Extra Large"
+        },
+        "release_note": null,
+        "mentions": [
+          563,
+          565,
+          626,
+          751,
+          752,
+          753,
+          754
+        ]
+      },
+      "linked_prs": [
+        {
+          "number": 631,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 636,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 765,
+          "state": "MERGED",
+          "base": "develop"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#628",
+      "number": 628,
+      "database_id": 6543443500,
+      "title": "feat(sagaz): two time axes in choreography: when an action happened and when it was recorded",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "epic",
+        "sagaz"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-22T14:18:16Z",
+      "updated_at": "2026-12-02T09:18:04Z",
+      "closed_at": null,
+      "comments": 2,
+      "url": "https://github.com/brunolnetto/sagaz/issues/628",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": null,
+        "sub_issues": [
+          746,
+          747,
+          748,
+          749,
+          750
+        ],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [
+          {
+            "number": 746,
+            "checked": false
+          },
+          {
+            "number": 747,
+            "checked": false
+          },
+          {
+            "number": 748,
+            "checked": false
+          },
+          {
+            "number": 749,
+            "checked": false
+          },
+          {
+            "number": 750,
+            "checked": false
+          }
+        ],
+        "existing_triage": {
+          "level": "N/A — Epic / coordination item",
+          "aggregate_risk": "XL — Extra Large"
+        },
+        "release_note": null,
+        "mentions": [
+          446,
+          448,
+          449,
+          561,
+          562,
+          563,
+          624,
+          626,
+          627,
+          629,
+          746,
+          747,
+          748,
+          749,
+          750
+        ]
+      },
+      "linked_prs": [
+        {
+          "number": 631,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 664,
+          "state": "MERGED",
+          "base": "develop"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#629",
+      "number": 629,
+      "database_id": 6543446803,
+      "title": "feat(sagaz): a choreography participant can wait for several events of a transaction (join)",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "epic",
+        "sagaz"
+      ],
+      "milestone": "v2.7.0: Choreography Protocol",
+      "created_at": "2026-11-22T14:18:35Z",
+      "updated_at": "2026-12-02T09:18:06Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/629",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": null,
+        "sub_issues": [
+          742,
+          743,
+          744,
+          745
+        ],
+        "blocked_by": [
+          628
+        ]
+      },
+      "declared": {
+        "parent": null,
+        "children": [
+          {
+            "number": 742,
+            "checked": false
+          },
+          {
+            "number": 743,
+            "checked": false
+          },
+          {
+            "number": 744,
+            "checked": false
+          },
+          {
+            "number": 745,
+            "checked": false
+          }
+        ],
+        "existing_triage": {
+          "level": "N/A — Epic / coordination item",
+          "aggregate_risk": "XL — Extra Large"
+        },
+        "release_note": null,
+        "mentions": [
+          446,
+          448,
+          449,
+          561,
+          562,
+          563,
+          571,
+          624,
+          626,
+          627,
+          628,
+          742,
+          743,
+          744,
+          745
+        ]
+      },
+      "linked_prs": [
+        {
+          "number": 631,
+          "state": "MERGED",
+          "base": "develop"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#630",
+      "number": 630,
+      "database_id": 6543483199,
+      "title": "chore(sagaz): remove what 2.x deprecated for 3.0",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "chore",
+        "sagaz"
+      ],
+      "milestone": "v3.0.0: Removals",
+      "created_at": "2026-11-22T14:21:56Z",
+      "updated_at": "2026-12-02T09:16:07Z",
+      "closed_at": null,
+      "comments": 1,
+      "url": "https://github.com/brunolnetto/sagaz/issues/630",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": [
+          626
+        ]
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": {
+          "level": "N/A — Not an implementation task",
+          "confidence": "High",
+          "work_type": "Release compatibility checklist / deprecation registry"
+        },
+        "release_note": null,
+        "mentions": [
+          544,
+          572,
+          626,
+          689,
+          691,
+          696
+        ]
+      },
+      "linked_prs": [
+        {
+          "number": 631,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 657,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 658,
+          "state": "MERGED",
+          "base": "develop"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#632",
+      "number": 632,
+      "database_id": 6544022004,
+      "title": "perf(sagaz): the choreography tracker scales with transactions and events",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "epic",
+        "performance",
+        "sagaz"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-22T15:13:03Z",
+      "updated_at": "2026-12-02T09:18:08Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/632",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": null,
+        "sub_issues": [
+          738,
+          739,
+          740,
+          741
+        ],
+        "blocked_by": [
+          628
+        ]
+      },
+      "declared": {
+        "parent": null,
+        "children": [
+          {
+            "number": 738,
+            "checked": false
+          },
+          {
+            "number": 739,
+            "checked": false
+          },
+          {
+            "number": 740,
+            "checked": false
+          },
+          {
+            "number": 741,
+            "checked": false
+          }
+        ],
+        "existing_triage": {
+          "level": "N/A — Epic / coordination item",
+          "aggregate_risk": "XL — Extra Large"
+        },
+        "release_note": null,
+        "mentions": [
+          563,
+          627,
+          628,
+          738,
+          739,
+          740,
+          741
+        ]
+      },
+      "linked_prs": [
+        {
+          "number": 631,
+          "state": "MERGED",
+          "base": "develop"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#633",
+      "number": 633,
+      "database_id": 6544024783,
+      "title": "feat(saga): an orchestrated saga's listeners cannot hold up its steps",
+      "state": "closed",
+      "state_reason": "completed",
+      "labels": [
+        "enhancement",
+        "saga",
+        "sagaz"
+      ],
+      "milestone": "v2.6.0: Mode Parity",
+      "created_at": "2026-11-22T15:13:19Z",
+      "updated_at": "2026-11-26T12:31:31Z",
+      "closed_at": "2026-11-25T10:34:12Z",
+      "comments": 1,
+      "url": "https://github.com/brunolnetto/sagaz/issues/633",
+      "in_scope": false,
+      "scope_note": "closed; referenced by an open issue",
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          563
+        ]
+      },
+      "linked_prs": [
+        {
+          "number": 631,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 640,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 670,
+          "state": "MERGED",
+          "base": "main"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#637",
+      "number": 637,
+      "database_id": 6547195055,
+      "title": "feat(monitoring): signals for the alerts that have no metric yet (stalled sagas, storage errors, ...)",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "epic",
+        "monitoring"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-22T20:11:13Z",
+      "updated_at": "2026-12-02T09:18:10Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/637",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": null,
+        "sub_issues": [
+          733,
+          734,
+          735,
+          736,
+          737
+        ],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [
+          {
+            "number": 733,
+            "checked": false
+          },
+          {
+            "number": 734,
+            "checked": false
+          },
+          {
+            "number": 735,
+            "checked": false
+          },
+          {
+            "number": 736,
+            "checked": false
+          },
+          {
+            "number": 737,
+            "checked": false
+          }
+        ],
+        "existing_triage": {
+          "level": "N/A — Epic / coordination item",
+          "aggregate_risk": "XL — Extra Large"
+        },
+        "release_note": null,
+        "mentions": [
+          617,
+          733,
+          734,
+          735,
+          736,
+          737
+        ]
+      },
+      "linked_prs": [
+        {
+          "number": 639,
+          "state": "MERGED",
+          "base": "develop"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#641",
+      "number": 641,
+      "database_id": 6558984323,
+      "title": "docs(architecture): define execution guarantees across modes, stores and brokers",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "documentation"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-23T12:10:47Z",
+      "updated_at": "2026-11-29T16:07:18Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/641",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": {
+          "level": "L — Large",
+          "confidence": "High",
+          "work_type": "Architecture documentation backed by executable guarantee evidence"
+        },
+        "release_note": null,
+        "mentions": [
+          54,
+          464,
+          466,
+          534,
+          544,
+          569,
+          607,
+          628,
+          632,
+          633,
+          637,
+          686,
+          687,
+          688
+        ]
+      },
+      "linked_prs": [
+        {
+          "number": 682,
+          "state": "MERGED",
+          "base": "develop"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#643",
+      "number": 643,
+      "database_id": 6558985457,
+      "title": "feat(security): authenticate read-side access to remote visualization",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-23T12:10:51Z",
+      "updated_at": "2026-11-29T16:07:20Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/643",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": {
+          "level": "L — Large",
+          "confidence": "Medium",
+          "work_type": "Read-side security boundary for HTTP, SSE and local monitoring"
+        },
+        "release_note": null,
+        "mentions": [
+          58,
+          113,
+          501
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#656",
+      "number": 656,
+      "database_id": 6613224316,
+      "title": "fix(saga): a decorated step method named with a leading underscore is silently ignored",
+      "state": "closed",
+      "state_reason": "completed",
+      "labels": [
+        "bug",
+        "delivered: develop",
+        "saga"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-25T20:34:39Z",
+      "updated_at": "2026-11-27T15:02:10Z",
+      "closed_at": "2026-11-27T15:02:10Z",
+      "comments": 1,
+      "url": "https://github.com/brunolnetto/sagaz/issues/656",
+      "in_scope": false,
+      "scope_note": "closed; referenced by an open issue",
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          544
+        ]
+      },
+      "linked_prs": [
+        {
+          "number": 657,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 661,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 683,
+          "state": "MERGED",
+          "base": "develop"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#660",
+      "number": 660,
+      "database_id": 6614688950,
+      "title": "fix(sagaz): sagaz accepts invalid definitions and settings: an inventory",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "bug",
+        "enhancement",
+        "epic",
+        "sagaz"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-25T22:04:36Z",
+      "updated_at": "2026-12-02T09:18:12Z",
+      "closed_at": null,
+      "comments": 2,
+      "url": "https://github.com/brunolnetto/sagaz/issues/660",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": null,
+        "sub_issues": [
+          728,
+          729,
+          730,
+          731,
+          732
+        ],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [
+          {
+            "number": 728,
+            "checked": false
+          },
+          {
+            "number": 729,
+            "checked": false
+          },
+          {
+            "number": 730,
+            "checked": false
+          },
+          {
+            "number": 731,
+            "checked": false
+          },
+          {
+            "number": 732,
+            "checked": false
+          }
+        ],
+        "existing_triage": {
+          "level": "N/A — Epic / coordination item",
+          "aggregate_risk": "XL — Extra Large"
+        },
+        "release_note": null,
+        "mentions": [
+          567,
+          568,
+          569,
+          570,
+          626,
+          656,
+          728,
+          729,
+          730,
+          731,
+          732
+        ]
+      },
+      "linked_prs": [
+        {
+          "number": 661,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 682,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 683,
+          "state": "MERGED",
+          "base": "develop"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#662",
+      "number": 662,
+      "database_id": 6615916237,
+      "title": "feat(saga): the two pivot outcomes in the event stream, in reports, and a way to continue a stopped saga",
+      "state": "closed",
+      "state_reason": "not_planned",
+      "labels": [
+        "enhancement",
+        "saga"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-25T23:30:06Z",
+      "updated_at": "2026-11-26T12:57:04Z",
+      "closed_at": "2026-11-26T12:57:04Z",
+      "comments": 4,
+      "url": "https://github.com/brunolnetto/sagaz/issues/662",
+      "in_scope": false,
+      "scope_note": "closed; referenced by an open issue",
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          570,
+          571,
+          637
+        ]
+      },
+      "linked_prs": [
+        {
+          "number": 663,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 666,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 668,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 669,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 670,
+          "state": "MERGED",
+          "base": "main"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#665",
+      "number": 665,
+      "database_id": 6620393782,
+      "title": "feat(choreography): forward recovery for a handler that fails after a pivot",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "saga"
+      ],
+      "milestone": "v2.7.0: Choreography Protocol",
+      "created_at": "2026-11-26T05:45:34Z",
+      "updated_at": "2026-11-29T16:06:40Z",
+      "closed_at": null,
+      "comments": 1,
+      "url": "https://github.com/brunolnetto/sagaz/issues/665",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": {
+          "level": "L — Large",
+          "confidence": "Medium",
+          "work_type": "Participant-level forward-recovery policy and distributed status propagation"
+        },
+        "release_note": null,
+        "mentions": [
+          570,
+          571,
+          662,
+          673
+        ]
+      },
+      "linked_prs": [
+        {
+          "number": 666,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 668,
+          "state": "MERGED",
+          "base": "develop"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#672",
+      "number": 672,
+      "database_id": 6626915010,
+      "title": "feat(sagaz): signed choreography events, so that a participant cannot be impersonated",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "epic",
+        "saga",
+        "sagaz"
+      ],
+      "milestone": "v2.7.0: Choreography Protocol",
+      "created_at": "2026-11-26T12:44:28Z",
+      "updated_at": "2026-12-08T20:52:42Z",
+      "closed_at": null,
+      "comments": 2,
+      "url": "https://github.com/brunolnetto/sagaz/issues/672",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": null,
+        "sub_issues": [
+          724,
+          725,
+          726,
+          727
+        ],
+        "blocked_by": [
+          626
+        ]
+      },
+      "declared": {
+        "parent": null,
+        "children": [
+          {
+            "number": 724,
+            "checked": false
+          },
+          {
+            "number": 725,
+            "checked": false
+          },
+          {
+            "number": 726,
+            "checked": false
+          },
+          {
+            "number": 727,
+            "checked": false
+          }
+        ],
+        "existing_triage": {
+          "level": "N/A — Epic / coordination item",
+          "aggregate_risk": "XL — Extra Large"
+        },
+        "release_note": null,
+        "mentions": [
+          571,
+          626,
+          668,
+          724,
+          725,
+          726,
+          727
+        ]
+      },
+      "linked_prs": [
+        {
+          "number": 765,
+          "state": "MERGED",
+          "base": "develop"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#673",
+      "number": 673,
+      "database_id": 6627123362,
+      "title": "fix(saga): the two pivot outcomes in the event stream, the unified log and the reports",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "bug",
+        "epic",
+        "saga"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-26T12:56:36Z",
+      "updated_at": "2026-12-02T09:18:16Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/673",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": null,
+        "sub_issues": [
+          719,
+          720,
+          721,
+          722,
+          723
+        ],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [
+          {
+            "number": 719,
+            "checked": false
+          },
+          {
+            "number": 720,
+            "checked": false
+          },
+          {
+            "number": 721,
+            "checked": false
+          },
+          {
+            "number": 722,
+            "checked": false
+          },
+          {
+            "number": 723,
+            "checked": false
+          }
+        ],
+        "existing_triage": {
+          "level": "N/A — Epic / coordination item",
+          "aggregate_risk": "XL — Extra Large"
+        },
+        "release_note": null,
+        "mentions": [
+          570,
+          571,
+          614,
+          628,
+          641,
+          662,
+          719,
+          720,
+          721,
+          722,
+          723
+        ]
+      },
+      "linked_prs": [
+        {
+          "number": 682,
+          "state": "MERGED",
+          "base": "develop"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#674",
+      "number": 674,
+      "database_id": 6627124335,
+      "title": "feat(cli): list the sagas and transactions that stopped after a pivot and wait for a person",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "cli",
+        "enhancement"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-26T12:56:40Z",
+      "updated_at": "2026-11-29T16:06:46Z",
+      "closed_at": null,
+      "comments": 1,
+      "url": "https://github.com/brunolnetto/sagaz/issues/674",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": [
+          673
+        ]
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": {
+          "level": "M — Medium",
+          "confidence": "High",
+          "work_type": "Operator-facing CLI queries over orchestration and choreography state"
+        },
+        "release_note": null,
+        "mentions": [
+          570,
+          571,
+          637,
+          643,
+          662,
+          668,
+          673
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#675",
+      "number": 675,
+      "database_id": 6627125199,
+      "title": "feat(saga): resume a saga that stopped after a pivot (resume_forward)",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "epic",
+        "saga"
+      ],
+      "milestone": "v2.7.0: Choreography Protocol",
+      "created_at": "2026-11-26T12:56:43Z",
+      "updated_at": "2026-12-02T09:18:18Z",
+      "closed_at": null,
+      "comments": 2,
+      "url": "https://github.com/brunolnetto/sagaz/issues/675",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": null,
+        "sub_issues": [
+          715,
+          716,
+          717,
+          718
+        ],
+        "blocked_by": [
+          673
+        ]
+      },
+      "declared": {
+        "parent": null,
+        "children": [
+          {
+            "number": 715,
+            "checked": false
+          },
+          {
+            "number": 716,
+            "checked": false
+          },
+          {
+            "number": 717,
+            "checked": false
+          },
+          {
+            "number": 718,
+            "checked": false
+          }
+        ],
+        "existing_triage": {
+          "level": "N/A — Epic / coordination item",
+          "aggregate_risk": "XL — Extra Large"
+        },
+        "release_note": null,
+        "mentions": [
+          569,
+          570,
+          662,
+          665,
+          673,
+          715,
+          716,
+          717,
+          718
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#676",
+      "number": 676,
+      "database_id": 6635071052,
+      "title": "fix(sagaz): a choreography handler still running when its transaction is compensated leaves an effect nothing undoes",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "bug",
+        "sagaz"
+      ],
+      "milestone": "v2.7.0: Choreography Protocol",
+      "created_at": "2026-11-26T21:05:16Z",
+      "updated_at": "2026-11-29T16:06:05Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/676",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": {
+          "level": "L — Large",
+          "confidence": "High",
+          "work_type": "Distributed race handling and durable participant-state transition"
+        },
+        "release_note": null,
+        "mentions": [
+          446,
+          571,
+          677
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#677",
+      "number": 677,
+      "database_id": 6635071724,
+      "title": "feat(sagaz): a saga as a node, inside a choreography participant or a step of another saga",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "epic",
+        "sagaz"
+      ],
+      "milestone": "v2.7.0: Choreography Protocol",
+      "created_at": "2026-11-26T21:05:19Z",
+      "updated_at": "2026-12-02T09:18:20Z",
+      "closed_at": null,
+      "comments": 1,
+      "url": "https://github.com/brunolnetto/sagaz/issues/677",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": null,
+        "sub_issues": [
+          710,
+          711,
+          712,
+          713,
+          714
+        ],
+        "blocked_by": [
+          665
+        ]
+      },
+      "declared": {
+        "parent": null,
+        "children": [
+          {
+            "number": 710,
+            "checked": false
+          },
+          {
+            "number": 711,
+            "checked": false
+          },
+          {
+            "number": 712,
+            "checked": false
+          },
+          {
+            "number": 713,
+            "checked": false
+          },
+          {
+            "number": 714,
+            "checked": false
+          }
+        ],
+        "existing_triage": {
+          "level": "N/A — Epic / coordination item",
+          "aggregate_risk": "XL — Extra Large"
+        },
+        "release_note": null,
+        "mentions": [
+          626,
+          627,
+          629,
+          665,
+          675,
+          676,
+          710,
+          711,
+          712,
+          713,
+          714
+        ]
+      },
+      "linked_prs": [
+        {
+          "number": 684,
+          "state": "MERGED",
+          "base": "develop"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#686",
+      "number": 686,
+      "database_id": 6679254054,
+      "title": "fix(outbox): ConsumerInbox can permanently suppress an event after handler failure",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "bug",
+        "epic",
+        "outbox",
+        "storage"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-29T13:25:32Z",
+      "updated_at": "2026-12-02T09:18:22Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/686",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": null,
+        "sub_issues": [
+          706,
+          707,
+          708,
+          709
+        ],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [
+          {
+            "number": 706,
+            "checked": false
+          },
+          {
+            "number": 707,
+            "checked": false
+          },
+          {
+            "number": 708,
+            "checked": false
+          },
+          {
+            "number": 709,
+            "checked": false
+          }
+        ],
+        "existing_triage": {
+          "level": "N/A — Epic / coordination item",
+          "confidence": "High",
+          "aggregate_risk": "XL — Extra Large",
+          "work_type": "Multi-workstream implementation program"
+        },
+        "release_note": null,
+        "mentions": [
+          607,
+          641,
+          706,
+          707,
+          708,
+          709
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#687",
+      "number": 687,
+      "database_id": 6679264940,
+      "title": "feat(outbox): atomically enqueue orchestrated saga events with unified-log transitions",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "epic",
+        "outbox",
+        "saga",
+        "storage"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-29T13:26:38Z",
+      "updated_at": "2026-12-02T09:18:24Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/687",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": null,
+        "sub_issues": [
+          702,
+          703,
+          704,
+          705
+        ],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [
+          {
+            "number": 702,
+            "checked": false
+          },
+          {
+            "number": 703,
+            "checked": false
+          },
+          {
+            "number": 704,
+            "checked": false
+          },
+          {
+            "number": 705,
+            "checked": false
+          }
+        ],
+        "existing_triage": {
+          "level": "N/A — Epic / coordination item",
+          "confidence": "High",
+          "aggregate_risk": "XL — Extra Large",
+          "work_type": "Multi-workstream implementation program"
+        },
+        "release_note": null,
+        "mentions": [
+          466,
+          607,
+          633,
+          641,
+          686,
+          688,
+          702,
+          703,
+          704,
+          705
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#688",
+      "number": 688,
+      "database_id": 6679402227,
+      "title": "fix(storage): unified orchestration silently ignores saga-log write failures",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "bug",
+        "saga",
+        "storage"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-29T13:39:53Z",
+      "updated_at": "2026-11-29T16:06:15Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/688",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": {
+          "level": "L — Large",
+          "confidence": "High",
+          "work_type": "Persistence-failure policy and execution-path correctness"
+        },
+        "release_note": null,
+        "mentions": [
+          465,
+          466,
+          534,
+          641,
+          687
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#689",
+      "number": 689,
+      "database_id": 6679666983,
+      "title": "refactor(core): audit and retire decorator-to-engine compatibility bridge",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "refactor"
+      ],
+      "milestone": "v2.8.0: 3.0 Preparation",
+      "created_at": "2026-11-29T14:06:03Z",
+      "updated_at": "2026-12-02T09:32:40Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/689",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 693,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": {
+          "level": "M — Medium",
+          "confidence": "High",
+          "work_type": "Internal refactor with test-boundary cleanup"
+        },
+        "release_note": "Private cleanup can land in a suitable 2.x release. This is not a public API breaking change and should not be artificially deferred to 3.0.0.",
+        "mentions": []
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#690",
+      "number": 690,
+      "database_id": 6679667311,
+      "title": "refactor(observability): retire transitional metric-name compatibility adapter",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "refactor"
+      ],
+      "milestone": "v3.0.0: Removals",
+      "created_at": "2026-11-29T14:06:05Z",
+      "updated_at": "2026-12-02T09:32:41Z",
+      "closed_at": null,
+      "comments": 1,
+      "url": "https://github.com/brunolnetto/sagaz/issues/690",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 693,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": {
+          "level": "L — Large",
+          "confidence": "High",
+          "work_type": "Cross-cutting telemetry-contract retirement"
+        },
+        "release_note": "Prepare and validate during 2.x. Remove the compatibility adapter and old metric/label aliases in 3.0.0.",
+        "mentions": [
+          572,
+          618,
+          621,
+          690,
+          695
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#691",
+      "number": 691,
+      "database_id": 6679667627,
+      "title": "refactor(cli): retire RenamedOption and obsolete CLI aliases in 3.0.0",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "cli",
+        "refactor"
+      ],
+      "milestone": "v2.8.0: 3.0 Preparation",
+      "created_at": "2026-11-29T14:06:07Z",
+      "updated_at": "2026-12-02T09:32:44Z",
+      "closed_at": null,
+      "comments": 1,
+      "url": "https://github.com/brunolnetto/sagaz/issues/691",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 693,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": {
+          "level": "M — Medium",
+          "confidence": "Medium",
+          "work_type": "CLI compatibility refactor"
+        },
+        "release_note": "Add visible deprecation signaling during 2.x. Remove the compatibility helper and aliases in 3.0.0.",
+        "mentions": [
+          572,
+          620
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#692",
+      "number": 692,
+      "database_id": 6679667953,
+      "title": "refactor(api): audit public class names and define 3.0.0 migration policy",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "refactor"
+      ],
+      "milestone": "v2.8.0: 3.0 Preparation",
+      "created_at": "2026-11-29T14:06:09Z",
+      "updated_at": "2026-12-02T09:32:45Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/692",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 693,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": {
+          "level": "M — Medium",
+          "confidence": "Medium",
+          "work_type": "API inventory and architecture review; implementation only if a concrete rename is approved"
+        },
+        "release_note": "The audit and migration policy can land during 2.x. Any approved breaking public API change belongs at the 3.0.0 boundary.",
+        "mentions": [
+          544,
+          696
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#693",
+      "number": 693,
+      "database_id": 6679670033,
+      "title": "epic(api): coordinate naming and compatibility cleanup for 3.0.0",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "epic"
+      ],
+      "milestone": "v3.0.0: Removals",
+      "created_at": "2026-11-29T14:06:21Z",
+      "updated_at": "2026-12-02T09:32:47Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/693",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": null,
+        "sub_issues": [
+          689,
+          690,
+          691,
+          692,
+          694,
+          695,
+          696
+        ],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": {
+          "level": "N/A — Epic / coordination item",
+          "confidence": "High",
+          "aggregate_implementation_risk": "XL — Extra Large",
+          "work_type": "Release-program coordination across compatibility contracts"
+        },
+        "release_note": "- **2.6.1:** no broad naming/API churn; prioritize distributed correctness and reliability. - **2.7.0:** keep scope focused on the choreography protocol. - **Remaining 2.x:** private cleanup, migration preparation and visible deprecation signaling; keep documented aliases and historical readers working. - **3.0.0:** remove deprecated source/CLI/telemetry compatibility surfaces, retire duplicate an",
+        "mentions": [
+          464,
+          467,
+          544,
+          572,
+          619,
+          620,
+          641,
+          689,
+          690,
+          691,
+          692,
+          693,
+          694,
+          695,
+          696
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#694",
+      "number": 694,
+      "database_id": 6680643269,
+      "title": "refactor(api): retire deprecated tenant keyword aliases in 3.0.0",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "refactor",
+        "sagaz"
+      ],
+      "milestone": "v3.0.0: Removals",
+      "created_at": "2026-11-29T15:38:20Z",
+      "updated_at": "2026-12-02T09:32:49Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/694",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 693,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": {
+          "level": "S — Small",
+          "confidence": "High",
+          "work_type": "Bounded public-signature deprecation removal"
+        },
+        "release_note": "Remove the deprecated keyword aliases in 3.0.0.",
+        "mentions": [
+          572,
+          619,
+          693
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#695",
+      "number": 695,
+      "database_id": 6680643573,
+      "title": "refactor(analytics): retire legacy compensated status projections in 3.0.0",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "refactor",
+        "sagaz"
+      ],
+      "milestone": "v3.0.0: Removals",
+      "created_at": "2026-11-29T15:38:22Z",
+      "updated_at": "2026-12-02T09:32:51Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/695",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 693,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": {
+          "level": "L — Large",
+          "confidence": "High",
+          "work_type": "Cross-engine analytical schema migration"
+        },
+        "release_note": "Keep duplicate projections through the documented 2.x compatibility window. Remove them in 3.0.0 while preserving historical read normalization.",
+        "mentions": [
+          572,
+          621,
+          641,
+          690,
+          693
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#696",
+      "number": 696,
+      "database_id": 6680643937,
+      "title": "feat(storage): complete ADR-041 phase 5 unified-layout cutover",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "epic",
+        "refactor",
+        "storage"
+      ],
+      "milestone": "v3.0.0: Removals",
+      "created_at": "2026-11-29T15:38:24Z",
+      "updated_at": "2026-12-02T09:32:53Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/696",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 693,
+        "sub_issues": [
+          697,
+          698,
+          699,
+          700,
+          701
+        ],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [
+          {
+            "number": 697,
+            "checked": false
+          },
+          {
+            "number": 698,
+            "checked": false
+          },
+          {
+            "number": 699,
+            "checked": false
+          },
+          {
+            "number": 700,
+            "checked": false
+          },
+          {
+            "number": 701,
+            "checked": false
+          }
+        ],
+        "existing_triage": {
+          "level": "N/A — Epic / coordination item",
+          "confidence": "High",
+          "aggregate_risk": "XL — Extra Large",
+          "work_type": "Multi-workstream implementation program"
+        },
+        "release_note": "The cutover is a 3.0.0 breaking storage migration. Preparation, diagnostics, migration validation and documentation should land during 2.x; default change and retirement of classic persistence belong in 3.0.0.",
+        "mentions": [
+          464,
+          465,
+          466,
+          467,
+          578,
+          641,
+          693,
+          697,
+          698,
+          699,
+          700,
+          701
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#697",
+      "number": 697,
+      "database_id": 6681419433,
+      "title": "feat(storage): inventory ADR-041 phase 5 compatibility and deployment contract",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "refactor",
+        "storage"
+      ],
+      "milestone": "v2.8.0: 3.0 Preparation",
+      "created_at": "2026-11-29T16:50:09Z",
+      "updated_at": "2026-12-02T09:32:55Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/697",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 696,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 696,
+        "children": [],
+        "existing_triage": {
+          "target": "S/M — bounded implementation issue"
+        },
+        "release_note": null,
+        "mentions": [
+          696
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#698",
+      "number": 698,
+      "database_id": 6681419777,
+      "title": "feat(storage): harden classic-to-unified migration for scale and resumability",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "refactor",
+        "storage"
+      ],
+      "milestone": "v2.8.0: 3.0 Preparation",
+      "created_at": "2026-11-29T16:50:11Z",
+      "updated_at": "2026-12-02T09:32:57Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/698",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 696,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 696,
+        "children": [],
+        "existing_triage": {
+          "target": "S/M — bounded implementation issue"
+        },
+        "release_note": null,
+        "mentions": [
+          696
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#699",
+      "number": 699,
+      "database_id": 6681420149,
+      "title": "feat(storage): make unified layout the 3.0.0 default",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "refactor",
+        "storage"
+      ],
+      "milestone": "v3.0.0: Removals",
+      "created_at": "2026-11-29T16:50:13Z",
+      "updated_at": "2026-12-02T09:32:59Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/699",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 696,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 696,
+        "children": [],
+        "existing_triage": {
+          "target": "S/M — bounded implementation issue"
+        },
+        "release_note": null,
+        "mentions": [
+          696
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#700",
+      "number": 700,
+      "database_id": 6681420456,
+      "title": "refactor(storage): retire classic persistence after migration path is proven",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "refactor",
+        "storage"
+      ],
+      "milestone": "v3.0.0: Removals",
+      "created_at": "2026-11-29T16:50:15Z",
+      "updated_at": "2026-12-02T09:33:01Z",
+      "closed_at": null,
+      "comments": 2,
+      "url": "https://github.com/brunolnetto/sagaz/issues/700",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 696,
+        "sub_issues": [],
+        "blocked_by": [
+          698,
+          697
+        ]
+      },
+      "declared": {
+        "parent": 696,
+        "children": [],
+        "existing_triage": {
+          "target": "S/M — bounded implementation issue"
+        },
+        "release_note": null,
+        "mentions": [
+          696
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#701",
+      "number": 701,
+      "database_id": 6681420767,
+      "title": "test(storage): validate ADR-041 cutover and deployment recovery",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "refactor",
+        "storage",
+        "tests"
+      ],
+      "milestone": "v3.0.0: Removals",
+      "created_at": "2026-11-29T16:50:16Z",
+      "updated_at": "2026-12-02T09:33:03Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/701",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 696,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 696,
+        "children": [],
+        "existing_triage": {
+          "target": "S/M — bounded implementation issue"
+        },
+        "release_note": null,
+        "mentions": [
+          696
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#702",
+      "number": 702,
+      "database_id": 6681421597,
+      "title": "feat(outbox): define orchestration event selection and outbox mapping",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "outbox",
+        "saga",
+        "storage"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-29T16:50:21Z",
+      "updated_at": "2026-12-02T09:16:09Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/702",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 687,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 687,
+        "children": [],
+        "existing_triage": {
+          "target": "S/M — bounded implementation issue"
+        },
+        "release_note": null,
+        "mentions": [
+          687
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#703",
+      "number": 703,
+      "database_id": 6681421963,
+      "title": "feat(storage): persist orchestration outbox messages in unified LogWrite",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "outbox",
+        "saga",
+        "storage"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-29T16:50:23Z",
+      "updated_at": "2026-12-02T09:16:11Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/703",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 687,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 687,
+        "children": [],
+        "existing_triage": {
+          "target": "S/M — bounded implementation issue"
+        },
+        "release_note": null,
+        "mentions": [
+          687
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#704",
+      "number": 704,
+      "database_id": 6681422319,
+      "title": "feat(outbox): relay unified orchestration messages through existing workers",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "outbox",
+        "saga",
+        "storage"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-29T16:50:25Z",
+      "updated_at": "2026-12-02T09:16:13Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/704",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 687,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 687,
+        "children": [],
+        "existing_triage": {
+          "target": "S/M — bounded implementation issue"
+        },
+        "release_note": null,
+        "mentions": [
+          687
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#705",
+      "number": 705,
+      "database_id": 6681422647,
+      "title": "test(outbox): prove orchestration atomicity and document transaction limits",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "outbox",
+        "saga",
+        "storage",
+        "tests"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-29T16:50:27Z",
+      "updated_at": "2026-12-02T09:16:15Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/705",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 687,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 687,
+        "children": [],
+        "existing_triage": {
+          "target": "S/M — bounded implementation issue"
+        },
+        "release_note": null,
+        "mentions": [
+          641,
+          687
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#706",
+      "number": 706,
+      "database_id": 6681423485,
+      "title": "feat(inbox): define transaction-aware ConsumerInbox API",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "bug",
+        "enhancement",
+        "outbox",
+        "storage"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-29T16:50:32Z",
+      "updated_at": "2026-12-02T09:16:17Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/706",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 686,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 686,
+        "children": [],
+        "existing_triage": {
+          "target": "S/M — bounded implementation issue"
+        },
+        "release_note": null,
+        "mentions": [
+          686
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#707",
+      "number": 707,
+      "database_id": 6681423876,
+      "title": "feat(storage): make inbox claim and handler effects atomic in PostgreSQL",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "bug",
+        "enhancement",
+        "outbox",
+        "storage"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-29T16:50:35Z",
+      "updated_at": "2026-12-02T09:16:19Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/707",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 686,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 686,
+        "children": [],
+        "existing_triage": {
+          "target": "S/M — bounded implementation issue"
+        },
+        "release_note": null,
+        "mentions": [
+          686
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#708",
+      "number": 708,
+      "database_id": 6681424252,
+      "title": "test(inbox): cover rollback, lost acknowledgement and concurrent delivery",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "bug",
+        "outbox",
+        "storage",
+        "tests"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-29T16:50:37Z",
+      "updated_at": "2026-12-02T09:16:20Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/708",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 686,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 686,
+        "children": [],
+        "existing_triage": {
+          "target": "S/M — bounded implementation issue"
+        },
+        "release_note": null,
+        "mentions": [
+          686
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#709",
+      "number": 709,
+      "database_id": 6681424605,
+      "title": "docs(inbox): correct delivery guarantees and consumer transaction examples",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "bug",
+        "documentation",
+        "outbox",
+        "storage"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-29T16:50:39Z",
+      "updated_at": "2026-12-02T09:16:22Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/709",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 686,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 686,
+        "children": [],
+        "existing_triage": {
+          "target": "S/M — bounded implementation issue"
+        },
+        "release_note": null,
+        "mentions": [
+          641,
+          686
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#710",
+      "number": 710,
+      "database_id": 6681429953,
+      "title": "feat(saga): define nested saga identity, lineage and outcome contract",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "saga",
+        "sagaz"
+      ],
+      "milestone": "v2.7.0: Choreography Protocol",
+      "created_at": "2026-11-29T16:51:09Z",
+      "updated_at": "2026-12-02T09:16:24Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/710",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 677,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 677,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          677
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#711",
+      "number": 711,
+      "database_id": 6681430291,
+      "title": "feat(choreography): execute nested sagas as participant work",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "sagaz"
+      ],
+      "milestone": "v2.7.0: Choreography Protocol",
+      "created_at": "2026-11-29T16:51:11Z",
+      "updated_at": "2026-12-02T09:16:26Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/711",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 677,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 677,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          677
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#712",
+      "number": 712,
+      "database_id": 6681430660,
+      "title": "feat(orchestration): execute nested sagas inside parent steps",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "sagaz"
+      ],
+      "milestone": "v2.7.0: Choreography Protocol",
+      "created_at": "2026-11-29T16:51:13Z",
+      "updated_at": "2026-12-02T09:16:29Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/712",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 677,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 677,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          677
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#713",
+      "number": 713,
+      "database_id": 6681431029,
+      "title": "feat(saga): compensate completed nested sagas and honor pivots",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "saga",
+        "sagaz"
+      ],
+      "milestone": "v2.7.0: Choreography Protocol",
+      "created_at": "2026-11-29T16:51:15Z",
+      "updated_at": "2026-12-02T09:16:31Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/713",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 677,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 677,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          677
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#714",
+      "number": 714,
+      "database_id": 6681431426,
+      "title": "test(saga): validate nested saga recovery and compensation",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "saga",
+        "sagaz",
+        "tests"
+      ],
+      "milestone": "v2.7.0: Choreography Protocol",
+      "created_at": "2026-11-29T16:51:17Z",
+      "updated_at": "2026-12-02T09:16:33Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/714",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 677,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 677,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          677
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#715",
+      "number": 715,
+      "database_id": 6681432261,
+      "title": "feat(recovery): define durable forward-recovery transition model",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "saga"
+      ],
+      "milestone": "v2.7.0: Choreography Protocol",
+      "created_at": "2026-11-29T16:51:21Z",
+      "updated_at": "2026-12-02T09:16:35Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/715",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 675,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 675,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          673,
+          675
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#716",
+      "number": 716,
+      "database_id": 6681432589,
+      "title": "feat(recovery): persist forward-resume state in saga execution engine",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "saga"
+      ],
+      "milestone": "v2.7.0: Choreography Protocol",
+      "created_at": "2026-11-29T16:51:23Z",
+      "updated_at": "2026-12-02T09:16:37Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/716",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 675,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 675,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          675
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#717",
+      "number": 717,
+      "database_id": 6681432875,
+      "title": "feat(recovery): expose pending-step and operator recovery API",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "saga"
+      ],
+      "milestone": "v2.7.0: Choreography Protocol",
+      "created_at": "2026-11-29T16:51:25Z",
+      "updated_at": "2026-12-02T09:16:39Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/717",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 675,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 675,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          675
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#718",
+      "number": 718,
+      "database_id": 6681433219,
+      "title": "test(recovery): prove idempotent forward resume across restart and layouts",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "saga",
+        "tests"
+      ],
+      "milestone": "v2.7.0: Choreography Protocol",
+      "created_at": "2026-11-29T16:51:27Z",
+      "updated_at": "2026-12-02T09:16:41Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/718",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 675,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 675,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          673,
+          675
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#719",
+      "number": 719,
+      "database_id": 6681434127,
+      "title": "feat(events): define forward-recovery and partial-commit lifecycle semantics",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "bug",
+        "enhancement",
+        "saga"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-29T16:51:32Z",
+      "updated_at": "2026-12-02T09:16:43Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/719",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 673,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 673,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          673
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#720",
+      "number": 720,
+      "database_id": 6681434486,
+      "title": "feat(storage): persist new saga lifecycle states in unified log",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "bug",
+        "enhancement",
+        "saga",
+        "storage"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-29T16:51:34Z",
+      "updated_at": "2026-12-02T09:16:45Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/720",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 673,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 673,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          673
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#721",
+      "number": 721,
+      "database_id": 6681434846,
+      "title": "feat(projections): expose partial-commit and forward-recovery outcomes",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "bug",
+        "enhancement",
+        "saga"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-29T16:51:36Z",
+      "updated_at": "2026-12-02T09:16:47Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/721",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 673,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 673,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          673
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#722",
+      "number": 722,
+      "database_id": 6681435171,
+      "title": "feat(analytics): align DuckDB, Flink and Iceberg lifecycle contracts",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "bug",
+        "enhancement",
+        "saga"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-29T16:51:38Z",
+      "updated_at": "2026-12-02T09:16:49Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/722",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 673,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 673,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          673
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#723",
+      "number": 723,
+      "database_id": 6681435512,
+      "title": "test(events): validate lifecycle migrations and analytics parity",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "bug",
+        "saga",
+        "tests"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-29T16:51:40Z",
+      "updated_at": "2026-12-02T09:16:51Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/723",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 673,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 673,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          673
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#724",
+      "number": 724,
+      "database_id": 6681438859,
+      "title": "security(choreography): define signed event envelope and canonicalization",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "saga",
+        "sagaz"
+      ],
+      "milestone": "v2.7.0: Choreography Protocol",
+      "created_at": "2026-11-29T16:51:59Z",
+      "updated_at": "2026-12-08T20:52:44Z",
+      "closed_at": null,
+      "comments": 1,
+      "url": "https://github.com/brunolnetto/sagaz/issues/724",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 672,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 672,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          672
+        ]
+      },
+      "linked_prs": [
+        {
+          "number": 765,
+          "state": "MERGED",
+          "base": "develop"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#725",
+      "number": 725,
+      "database_id": 6681439309,
+      "title": "feat(security): add participant key registry and rotation",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "saga",
+        "sagaz"
+      ],
+      "milestone": "v2.7.0: Choreography Protocol",
+      "created_at": "2026-11-29T16:52:02Z",
+      "updated_at": "2026-12-08T22:49:53Z",
+      "closed_at": null,
+      "comments": 3,
+      "url": "https://github.com/brunolnetto/sagaz/issues/725",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 672,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 672,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          626,
+          672
+        ]
+      },
+      "linked_prs": [
+        {
+          "number": 765,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 766,
+          "state": "OPEN",
+          "base": "develop"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#726",
+      "number": 726,
+      "database_id": 6681439885,
+      "title": "feat(security): sign choreography events across transports",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "saga",
+        "sagaz"
+      ],
+      "milestone": "v2.7.0: Choreography Protocol",
+      "created_at": "2026-11-29T16:52:05Z",
+      "updated_at": "2026-12-02T09:16:56Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/726",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 672,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 672,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          672
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#727",
+      "number": 727,
+      "database_id": 6681440264,
+      "title": "feat(security): verify events before delivery claim",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "saga",
+        "sagaz"
+      ],
+      "milestone": "v2.7.0: Choreography Protocol",
+      "created_at": "2026-11-29T16:52:07Z",
+      "updated_at": "2026-12-02T09:16:58Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/727",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 672,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 672,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          672
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#728",
+      "number": 728,
+      "database_id": 6681441212,
+      "title": "test(validation): classify permissiveness corpus",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "bug",
+        "enhancement",
+        "sagaz",
+        "tests"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-29T16:52:12Z",
+      "updated_at": "2026-12-02T09:17:00Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/728",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 660,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 660,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          660
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#729",
+      "number": 729,
+      "database_id": 6681441546,
+      "title": "feat(validation): validate saga definitions and decorator registration",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "bug",
+        "enhancement",
+        "sagaz"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-29T16:52:14Z",
+      "updated_at": "2026-12-02T09:17:02Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/729",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 660,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 660,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          660
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#730",
+      "number": 730,
+      "database_id": 6681441895,
+      "title": "feat(validation): validate configuration and storage factory inputs",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "bug",
+        "enhancement",
+        "sagaz"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-29T16:52:16Z",
+      "updated_at": "2026-12-02T09:17:03Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/730",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 660,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 660,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          660
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#731",
+      "number": 731,
+      "database_id": 6681442254,
+      "title": "feat(validation): validate choreography and engine constructors",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "bug",
+        "enhancement",
+        "sagaz"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-29T16:52:18Z",
+      "updated_at": "2026-12-02T09:17:05Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/731",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 660,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 660,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          660
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#732",
+      "number": 732,
+      "database_id": 6681442615,
+      "title": "feat(cli): validate command options and numeric ranges",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "bug",
+        "cli",
+        "enhancement",
+        "sagaz"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-29T16:52:20Z",
+      "updated_at": "2026-12-02T09:17:07Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/732",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 660,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 660,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          660
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#733",
+      "number": 733,
+      "database_id": 6681448342,
+      "title": "feat(metrics): define missing observability signals and alert contracts",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "monitoring"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-29T16:52:53Z",
+      "updated_at": "2026-12-02T09:17:09Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/733",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 637,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 637,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          637
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#734",
+      "number": 734,
+      "database_id": 6681448695,
+      "title": "feat(metrics): expose stalled saga and transaction gauges",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "monitoring"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-29T16:52:55Z",
+      "updated_at": "2026-12-02T09:17:11Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/734",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 637,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 637,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          637
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#735",
+      "number": 735,
+      "database_id": 6681449103,
+      "title": "feat(metrics): instrument storage and database pool failures",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "monitoring"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-29T16:52:57Z",
+      "updated_at": "2026-12-02T09:17:13Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/735",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 637,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 637,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          637
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#736",
+      "number": 736,
+      "database_id": 6681449472,
+      "title": "feat(metrics): instrument DLQ, outbox, CDC and broker health",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "monitoring"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-29T16:52:59Z",
+      "updated_at": "2026-12-02T09:17:15Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/736",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 637,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 637,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          637
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#737",
+      "number": 737,
+      "database_id": 6681449879,
+      "title": "test(metrics): reconcile missing-signal inventory and shipped alerts",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "monitoring",
+        "tests"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-29T16:53:01Z",
+      "updated_at": "2026-12-02T09:17:17Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/737",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 637,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 637,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          637,
+          690
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#738",
+      "number": 738,
+      "database_id": 6681450770,
+      "title": "perf(choreography): replace repeated full-history status folding",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "performance",
+        "sagaz"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-29T16:53:06Z",
+      "updated_at": "2026-12-02T09:17:19Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/738",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 632,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 632,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          632
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#739",
+      "number": 739,
+      "database_id": 6681451123,
+      "title": "perf(choreography): bound tracker event retention and memory",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "performance",
+        "sagaz"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-29T16:53:08Z",
+      "updated_at": "2026-12-02T09:17:21Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/739",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 632,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 632,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          632
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#740",
+      "number": 740,
+      "database_id": 6681451531,
+      "title": "feat(choreography): isolate listener work with bounded dispatch",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "performance",
+        "sagaz"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-29T16:53:10Z",
+      "updated_at": "2026-12-02T09:17:23Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/740",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 632,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 632,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          632
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#741",
+      "number": 741,
+      "database_id": 6681451884,
+      "title": "perf(choreography): partition event consumption by correlation key",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "performance",
+        "sagaz"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-29T16:53:12Z",
+      "updated_at": "2026-12-02T09:17:26Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/741",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 632,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 632,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          632
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#742",
+      "number": 742,
+      "database_id": 6681452700,
+      "title": "feat(choreography): define durable join contribution and claim model",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "sagaz"
+      ],
+      "milestone": "v2.7.0: Choreography Protocol",
+      "created_at": "2026-11-29T16:53:16Z",
+      "updated_at": "2026-12-02T09:17:28Z",
+      "closed_at": null,
+      "comments": 1,
+      "url": "https://github.com/brunolnetto/sagaz/issues/742",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 629,
+        "sub_issues": [],
+        "blocked_by": [
+          626
+        ]
+      },
+      "declared": {
+        "parent": 629,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          626,
+          629
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#743",
+      "number": 743,
+      "database_id": 6681453087,
+      "title": "feat(choreography): persist partial join contributions",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "sagaz"
+      ],
+      "milestone": "v2.7.0: Choreography Protocol",
+      "created_at": "2026-11-29T16:53:18Z",
+      "updated_at": "2026-12-02T09:17:29Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/743",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 629,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 629,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          629
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#744",
+      "number": 744,
+      "database_id": 6681453403,
+      "title": "feat(choreography): execute joins once and compensate on timeout",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "sagaz"
+      ],
+      "milestone": "v2.7.0: Choreography Protocol",
+      "created_at": "2026-11-29T16:53:20Z",
+      "updated_at": "2026-12-02T09:17:31Z",
+      "closed_at": null,
+      "comments": 1,
+      "url": "https://github.com/brunolnetto/sagaz/issues/744",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 629,
+        "sub_issues": [],
+        "blocked_by": [
+          628
+        ]
+      },
+      "declared": {
+        "parent": 629,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          628,
+          629
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#745",
+      "number": 745,
+      "database_id": 6681453832,
+      "title": "test(choreography): validate joins under redelivery, restart and lateness",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "sagaz",
+        "tests"
+      ],
+      "milestone": "v2.7.0: Choreography Protocol",
+      "created_at": "2026-11-29T16:53:22Z",
+      "updated_at": "2026-12-02T09:17:33Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/745",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 629,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 629,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          629
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#746",
+      "number": 746,
+      "database_id": 6681458228,
+      "title": "feat(events): define event-time and recording-time semantics",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "sagaz"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-29T16:53:46Z",
+      "updated_at": "2026-12-02T09:17:35Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/746",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 628,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 628,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          628
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#747",
+      "number": 747,
+      "database_id": 6681458687,
+      "title": "feat(events): persist recording timestamps in envelopes and saga log",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "sagaz"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-29T16:53:49Z",
+      "updated_at": "2026-12-02T09:17:37Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/747",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 628,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 628,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          628
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#748",
+      "number": 748,
+      "database_id": 6681459041,
+      "title": "feat(choreography): fold tracker state in causal order",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "sagaz"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-29T16:53:51Z",
+      "updated_at": "2026-12-02T09:17:39Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/748",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 628,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 628,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          628
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#749",
+      "number": 749,
+      "database_id": 6681459374,
+      "title": "feat(choreography): implement allowed lateness and late-event policy",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "sagaz"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-29T16:53:52Z",
+      "updated_at": "2026-12-02T09:17:41Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/749",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 628,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 628,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          628
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#750",
+      "number": 750,
+      "database_id": 6681459691,
+      "title": "feat(analytics): expose arrival delay and validate time-axis behavior",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "sagaz"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-11-29T16:53:54Z",
+      "updated_at": "2026-12-02T09:17:43Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/750",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 628,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 628,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          628,
+          629
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#751",
+      "number": 751,
+      "database_id": 6681460463,
+      "title": "feat(choreography): define shared registry and manifest lifecycle",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "sagaz"
+      ],
+      "milestone": "v2.7.0: Choreography Protocol",
+      "created_at": "2026-11-29T16:53:58Z",
+      "updated_at": "2026-12-08T20:52:45Z",
+      "closed_at": null,
+      "comments": 1,
+      "url": "https://github.com/brunolnetto/sagaz/issues/751",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 627,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 627,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          626,
+          627
+        ]
+      },
+      "linked_prs": [
+        {
+          "number": 765,
+          "state": "MERGED",
+          "base": "develop"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#752",
+      "number": 752,
+      "database_id": 6681460804,
+      "title": "feat(choreography): publish and expire participant manifests",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "sagaz"
+      ],
+      "milestone": "v2.7.0: Choreography Protocol",
+      "created_at": "2026-11-29T16:54:00Z",
+      "updated_at": "2026-12-02T09:17:47Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/752",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 627,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 627,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          627
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#753",
+      "number": 753,
+      "database_id": 6681461151,
+      "title": "feat(choreography): compute choreography map and drift",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "sagaz"
+      ],
+      "milestone": "v2.7.0: Choreography Protocol",
+      "created_at": "2026-11-29T16:54:02Z",
+      "updated_at": "2026-12-02T09:17:49Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/753",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 627,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 627,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          627
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#754",
+      "number": 754,
+      "database_id": 6681461480,
+      "title": "feat(cli): expose choreography map and Mermaid views",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "cli",
+        "enhancement",
+        "sagaz"
+      ],
+      "milestone": "v2.7.0: Choreography Protocol",
+      "created_at": "2026-11-29T16:54:04Z",
+      "updated_at": "2026-12-02T09:17:51Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/754",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 627,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 627,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          627
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#755",
+      "number": 755,
+      "database_id": 6681463503,
+      "title": "feat(choreography): define immutable protocol and participant role types",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "sagaz"
+      ],
+      "milestone": "v2.7.0: Choreography Protocol",
+      "created_at": "2026-11-29T16:54:16Z",
+      "updated_at": "2026-12-08T22:49:46Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/755",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 626,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 626,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          626,
+          756,
+          757,
+          758,
+          765
+        ]
+      },
+      "linked_prs": [
+        {
+          "number": 765,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 766,
+          "state": "OPEN",
+          "base": "develop"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#756",
+      "number": 756,
+      "database_id": 6681464172,
+      "title": "feat(choreography): validate event reachability and completion paths",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "sagaz"
+      ],
+      "milestone": "v2.7.0: Choreography Protocol",
+      "created_at": "2026-11-29T16:54:19Z",
+      "updated_at": "2026-12-02T09:17:55Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/756",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 626,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 626,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          626
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#757",
+      "number": 757,
+      "database_id": 6681464510,
+      "title": "feat(choreography): enforce protocol roles during registration and emission",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "sagaz"
+      ],
+      "milestone": "v2.7.0: Choreography Protocol",
+      "created_at": "2026-11-29T16:54:21Z",
+      "updated_at": "2026-12-09T00:22:17Z",
+      "closed_at": null,
+      "comments": 1,
+      "url": "https://github.com/brunolnetto/sagaz/issues/757",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 626,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 626,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          626,
+          765
+        ]
+      },
+      "linked_prs": [
+        {
+          "number": 765,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 766,
+          "state": "OPEN",
+          "base": "develop"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#758",
+      "number": 758,
+      "database_id": 6681464872,
+      "title": "feat(choreography): version shared protocol and migrate engine configuration",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "enhancement",
+        "sagaz"
+      ],
+      "milestone": "v2.7.0: Choreography Protocol",
+      "created_at": "2026-11-29T16:54:23Z",
+      "updated_at": "2026-12-08T22:49:54Z",
+      "closed_at": null,
+      "comments": 3,
+      "url": "https://github.com/brunolnetto/sagaz/issues/758",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": 626,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": 626,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          626
+        ]
+      },
+      "linked_prs": [
+        {
+          "number": 765,
+          "state": "MERGED",
+          "base": "develop"
+        },
+        {
+          "number": 766,
+          "state": "OPEN",
+          "base": "develop"
+        }
+      ],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#767",
+      "number": 767,
+      "database_id": 6884209871,
+      "title": "fix(choreography): close a state built from a URL when the engine stops",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "bug",
+        "sagaz"
+      ],
+      "milestone": null,
+      "created_at": "2026-12-09T00:22:06Z",
+      "updated_at": "2026-12-09T00:22:17Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/767",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          757,
+          765
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#768",
+      "number": 768,
+      "database_id": 6884210048,
+      "title": "fix(choreography): control events have no schema in the schema registry serializer",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "bug",
+        "sagaz"
+      ],
+      "milestone": null,
+      "created_at": "2026-12-09T00:22:07Z",
+      "updated_at": "2026-12-09T00:22:26Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/768",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          765,
+          766
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#772",
+      "number": 772,
+      "database_id": 6979898076,
+      "title": "fix(storage): PostgreSQL saga and snapshot storages create their pool without taking their lock",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "bug",
+        "storage"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-12-13T11:45:18Z",
+      "updated_at": "2026-12-13T11:47:54Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/772",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": []
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#773",
+      "number": 773,
+      "database_id": 6979898541,
+      "title": "fix(outbox): the outbox worker, its Helm chart and OutboxConfig.from_env read different environment variables",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "bug",
+        "outbox"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-12-13T11:45:21Z",
+      "updated_at": "2026-12-13T11:47:55Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/773",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          630
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#774",
+      "number": 774,
+      "database_id": 6979899010,
+      "title": "fix(storage): core migration module imports a nonexistent sagaz.storage.manager and goes through the legacy shim",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "bug",
+        "storage",
+        "typing"
+      ],
+      "milestone": "v2.6.1 — Distributed Correctness & Reliability",
+      "created_at": "2026-12-13T11:45:23Z",
+      "updated_at": "2026-12-13T11:47:57Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/774",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": []
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#775",
+      "number": 775,
+      "database_id": 6979899452,
+      "title": "refactor(storage): deprecate the sagaz.storage re-export shims and schedule their removal for 3.0",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "refactor",
+        "storage"
+      ],
+      "milestone": "v2.8.0: 3.0 Preparation",
+      "created_at": "2026-12-13T11:45:26Z",
+      "updated_at": "2026-12-13T11:47:59Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/775",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          630,
+          774
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#776",
+      "number": 776,
+      "database_id": 6979899907,
+      "title": "refactor(core): sagaz.core imports choreography, projections and observability",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "refactor",
+        "sagaz"
+      ],
+      "milestone": null,
+      "created_at": "2026-12-13T11:45:28Z",
+      "updated_at": "2026-12-13T11:45:38Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/776",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          690,
+          774,
+          775
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#777",
+      "number": 777,
+      "database_id": 6979900364,
+      "title": "refactor(sagaz): three import cycles run through package __init__ modules",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "refactor",
+        "sagaz"
+      ],
+      "milestone": null,
+      "created_at": "2026-12-13T11:45:31Z",
+      "updated_at": "2026-12-13T11:45:41Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/777",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": []
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#778",
+      "number": 778,
+      "database_id": 6979900826,
+      "title": "docs(saga): StepMetadata.region's docstring sits under idempotency_key",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "documentation",
+        "good first issue",
+        "saga"
+      ],
+      "milestone": null,
+      "created_at": "2026-12-13T11:45:34Z",
+      "updated_at": "2026-12-13T11:45:45Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/778",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": [
+          569
+        ]
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#779",
+      "number": 779,
+      "database_id": 6979901396,
+      "title": "refactor(execution): TaintPropagator.can_compensate has a dead branch whose comment contradicts its behaviour",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "execution",
+        "good first issue",
+        "refactor"
+      ],
+      "milestone": null,
+      "created_at": "2026-12-13T11:45:37Z",
+      "updated_at": "2026-12-13T11:45:46Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/779",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": []
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#780",
+      "number": 780,
+      "database_id": 6979901985,
+      "title": "chore(ci): two pull-request templates differ only in letter case",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "chore",
+        "ci"
+      ],
+      "milestone": null,
+      "created_at": "2026-12-13T11:45:40Z",
+      "updated_at": "2026-12-13T11:45:50Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/780",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": []
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    },
+    {
+      "id": "brunolnetto/sagaz#781",
+      "number": 781,
+      "database_id": 6979902632,
+      "title": "docs(ci): copilot-instructions.md describes the pre-rename saga/ layout",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        "chore",
+        "ci",
+        "documentation"
+      ],
+      "milestone": null,
+      "created_at": "2026-12-13T11:45:43Z",
+      "updated_at": "2026-12-13T11:45:53Z",
+      "closed_at": null,
+      "comments": 0,
+      "url": "https://github.com/brunolnetto/sagaz/issues/781",
+      "in_scope": true,
+      "scope_note": null,
+      "native": {
+        "parent": null,
+        "sub_issues": [],
+        "blocked_by": []
+      },
+      "declared": {
+        "parent": null,
+        "children": [],
+        "existing_triage": null,
+        "release_note": null,
+        "mentions": []
+      },
+      "linked_prs": [],
+      "provenance": "observed"
+    }
+  ]
+}

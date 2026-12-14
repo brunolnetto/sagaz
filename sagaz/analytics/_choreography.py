@@ -6,7 +6,7 @@ its events, participants, failure and compensation reports in ``context``.
 This module turns those records into two Silver tables:
 
 - ``fact_choreography_event``: one row per event, with the hop latency from
-  the event that caused it (``causation_id``);
+  the event that caused it (``causation_id``) and its arrival delay;
 - ``fact_choreography_transaction``: one row per transaction (accumulating
   snapshot), with its flow, status, duration, failure and compensations;
 - ``fact_choreography_compensation``: one row per participant that reported
@@ -14,6 +14,13 @@ This module turns those records into two Silver tables:
 
 The *flow* of a transaction is the type of its first business event, such as
 ``order.created``. It plays the role of the saga name in orchestration.
+
+The tables are in event time (``occurred_at`` is the event's ``created_at``). An event
+row also has its recording time, ``recorded_at`` (#750): when the tracker recorded the
+event, on its clock, or, for a transaction read from the unified saga log, when the log
+appended it (#747). ``arrival_delay_ms`` is ``recorded_at - occurred_at``: the delay from
+the publisher to that record, clock skew included, so it can be negative. Both are
+``NULL`` for events recorded before #750 (or, on the log, before #747).
 """
 
 from __future__ import annotations
@@ -21,14 +28,15 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from sagaz.choreography.events import COMPENSATE, COMPENSATED
+from sagaz.choreography._causal import causal_order
+from sagaz.choreography.events import COMPENSATE, COMPENSATED, PIVOTED
 from sagaz.choreography.tracker import RECORD_NAME, transaction_status
 
 if TYPE_CHECKING:
     import duckdb
 
-#: Transaction statuses that end a transaction.
-FINISHED = frozenset({"completed", "rolled_back", "failed"})
+#: Transaction statuses that end a transaction (docs/reference/saga-lifecycle.md).
+FINISHED = frozenset({"completed", "rolled_back", "partially_committed", "failed"})
 
 TABLES_SQL = (
     """
@@ -61,9 +69,14 @@ TABLES_SQL = (
         participant     TEXT,
         occurred_at     TIMESTAMP,
         causation_id    TEXT,
-        hop_ms          DOUBLE
+        hop_ms          DOUBLE,
+        recorded_at     TIMESTAMP,
+        arrival_delay_ms DOUBLE
     )
     """,
+    # A table created before #750 gets the recording time's columns.
+    "ALTER TABLE fact_choreography_event ADD COLUMN IF NOT EXISTS recorded_at TIMESTAMP",
+    "ALTER TABLE fact_choreography_event ADD COLUMN IF NOT EXISTS arrival_delay_ms DOUBLE",
     """
     CREATE TABLE IF NOT EXISTS fact_choreography_compensation (
         tenant_id       TEXT NOT NULL,
@@ -93,12 +106,13 @@ def _naive_utc(raw: Any) -> datetime | None:
     return parsed.astimezone(UTC).replace(tzinfo=None) if parsed.tzinfo else parsed
 
 
+#: Control events by type. A pivot notice is ``pivot`` by its type, whatever kind the
+#: log stored: notices written before #720 say ``business`` (the log's read rule).
+_CONTROL_KINDS = {COMPENSATE: "compensate", COMPENSATED: "compensated", PIVOTED: "pivot"}
+
+
 def _kind(event_type: str) -> str:
-    if event_type == COMPENSATE:
-        return "compensate"
-    if event_type == COMPENSATED:
-        return "compensated"
-    return "business"
+    return _CONTROL_KINDS.get(event_type, "business")
 
 
 def _ms(later: datetime | None, earlier: datetime | None) -> float | None:
@@ -108,8 +122,8 @@ def _ms(later: datetime | None, earlier: datetime | None) -> float | None:
 
 
 def _sorted_events(status: dict[str, Any]) -> list[dict[str, Any]]:
-    events = ({**e, "at": _naive_utc(e.get("at"))} for e in status.get("events") or [])
-    return sorted(events, key=lambda e: (e["at"] is None, e["at"] or datetime.min))
+    """The events in causal order (#748): services' clocks cannot order them."""
+    return [{**e, "at": _naive_utc(e.get("at"))} for e in causal_order(status.get("events") or [])]
 
 
 def _flow(events: list[dict[str, Any]]) -> str:
@@ -123,17 +137,20 @@ def _flow(events: list[dict[str, Any]]) -> str:
 def _transaction_row(
     key: dict[str, Any], status: dict[str, Any], events: list[dict[str, Any]]
 ) -> dict[str, Any]:
+    # The tracker records when the transaction started and ended in causal terms (#748);
+    # a record saved before that has the earliest and the latest event times instead.
     times = [e["at"] for e in events if e["at"] is not None]
-    started_at = min(times, default=None)
+    started_at = _naive_utc(status.get("started_at")) or min(times, default=None)
     state = transaction_status(status.get("status") or "executing")
-    ended_at = max(times, default=None) if state in FINISHED else None
+    ended_at = _naive_utc(status.get("ended_at")) or max(times, default=None)
+    ended_at = ended_at if state in FINISHED else None
     return {
         **key,
         "status": state,
         "started_at": started_at,
         "ended_at": ended_at,
         "duration_ms": _ms(ended_at, started_at),
-        "event_count": len(events),
+        "event_count": status.get("event_count") or len(events),  # a record keeps some (#738)
         "participant_count": len(status.get("participants") or []),
         **_failure_columns(status),
     }
@@ -153,6 +170,7 @@ def _failure_columns(status: dict[str, Any]) -> dict[str, Any]:
 
 def _event_rows(key: dict[str, Any], events: list[dict[str, Any]]) -> list[dict[str, Any]]:
     at_by_id = {e.get("event_id"): e["at"] for e in events}
+    recorded = [_naive_utc(e.get("recorded_at")) for e in events]  # absent before #750
     return [
         {
             **key,
@@ -163,8 +181,10 @@ def _event_rows(key: dict[str, Any], events: list[dict[str, Any]]) -> list[dict[
             "occurred_at": e["at"],
             "causation_id": e.get("causation_id"),
             "hop_ms": _ms(e["at"], at_by_id.get(e.get("causation_id"))),
+            "recorded_at": recorded_at,
+            "arrival_delay_ms": _ms(recorded_at, e["at"]),
         }
-        for e in events
+        for e, recorded_at in zip(events, recorded, strict=True)
     ]
 
 

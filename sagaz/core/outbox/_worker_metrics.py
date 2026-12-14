@@ -124,9 +124,11 @@ try:
         ["state"],
     )
 
+    # Set from storage by the worker's health poll (_worker_health, #736), so it
+    # falls on replay and purge and survives restarts.
     OUTBOX_DLQ_DEPTH = Gauge(
         "sagaz_dlq_depth",
-        "Current number of events in the dead letter queue",
+        "Current number of events in the dead letter queue, read from storage",
     )
 
     # Histograms
@@ -215,12 +217,12 @@ class OutboxWorkerMetricsMixin:
             OUTBOX_RETRY_ATTEMPTS.labels(worker_id=self.worker_id).inc()
 
     def _record_dead_lettered(self, event: OutboxEvent) -> None:
-        """Record an event moved to the dead letter queue."""
-        if (
-            PROMETHEUS_AVAILABLE
-            and OUTBOX_DEAD_LETTER_EVENTS is not None
-            and OUTBOX_DLQ_DEPTH is not None
-        ):
+        """Record an event moved to the dead letter queue.
+
+        ``sagaz_dlq_depth`` is not touched here: the health poll reads it from
+        storage, where replays and purges are seen too (#736).
+        """
+        if PROMETHEUS_AVAILABLE and OUTBOX_DEAD_LETTER_EVENTS is not None:
             event_type = event.event_type or "unknown"
             error_type_label = event.error_type or "unknown"
             OUTBOX_DEAD_LETTER_EVENTS.labels(
@@ -228,4 +230,3 @@ class OutboxWorkerMetricsMixin:
                 event_type=event_type,
                 error_type=error_type_label,
             ).inc()
-            OUTBOX_DLQ_DEPTH.inc()

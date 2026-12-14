@@ -15,6 +15,7 @@ from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any
 
+from sagaz.core.storage._error_metrics import counted
 from sagaz.core.storage.backends.sqlite.outbox import SQLiteOutboxStorage
 
 if TYPE_CHECKING:
@@ -61,4 +62,6 @@ def _locked(method: Callable[..., Awaitable[Any]]) -> Callable[..., Awaitable[An
 
 for _name, _method in inspect.getmembers(SQLiteOutboxStorage, inspect.iscoroutinefunction):
     if not _name.startswith("_") and _name not in _OWN_LIFECYCLE:
-        setattr(SharedSQLiteOutboxStorage, _name, _locked(_method))
+        # Counted outside the lock, so a failure to connect or to take it counts too.
+        _wrapped = counted(_locked(_method), "outbox", "sqlite")
+        setattr(SharedSQLiteOutboxStorage, _name, _wrapped)

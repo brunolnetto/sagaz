@@ -130,6 +130,7 @@ def _inspect_module(module_name: str, file_path: Path) -> list[dict[str, Any]]:
                     }
                 )
     except Exception:
+        # A file that does not import lists no sagas; discovery goes on with the others.
         pass
     return discovered
 

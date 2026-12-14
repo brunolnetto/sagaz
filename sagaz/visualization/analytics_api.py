@@ -24,6 +24,7 @@ ANALYTICS_REPORTS: dict[str, str] = {
     "choreography": "CHOREOGRAPHY_SUMMARY",
     "choreography-participants": "CHOREOGRAPHY_PARTICIPANTS",
     "choreography-hops": "CHOREOGRAPHY_HOP_LATENCY",
+    "choreography-arrivals": "CHOREOGRAPHY_ARRIVAL_DELAY",
     "choreography-failures": "CHOREOGRAPHY_FAILURES",
     "flows": "FLOW_SUMMARY",
 }

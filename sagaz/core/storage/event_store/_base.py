@@ -5,9 +5,10 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, ClassVar
 
 from sagaz.core.events import SagaEvent
+from sagaz.core.storage._error_metrics import InstrumentedStorage
 
 
 def _now() -> datetime:
@@ -25,7 +26,7 @@ class SagaSnapshot:
     created_at: datetime = field(default_factory=_now)
 
 
-class SagaEventStore(ABC):
+class SagaEventStore(InstrumentedStorage, ABC, store="event_store"):
     """Append-only storage of saga event streams, with snapshots.
 
     Each saga's events form a stream numbered 1, 2, 3, ... The store assigns
@@ -33,6 +34,15 @@ class SagaEventStore(ABC):
     Events and snapshots belong to the tenant of the scope that wrote them
     (ADR-020); reads see the current tenant's only, or every tenant's in the
     system scope.
+    """
+
+    authoritative: ClassVar[bool] = False
+    """Whether the store is the saga's record of truth (#688).
+
+    An ADR-033 event store is an optional history: an append that fails is logged and
+    the saga goes on. The unified saga log (ADR-041) is the record itself: a saga whose
+    transition it could not record fails, unless its config sets
+    ``tolerate_persistence_errors``.
     """
 
     @abstractmethod

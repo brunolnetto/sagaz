@@ -36,9 +36,9 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@v10.4.2
         with:
-          version: "0.13.10"
+          version: "0.13.15"
           enable-cache: true
           cache-dependency-glob: "uv.lock"
 
@@ -104,12 +104,12 @@ jobs:
       - name: Set up Python 3.13
         uses: actions/setup-python@v7
         with:
-          python-version: '3.13'
+          python-version: '3.14'
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@v10.4.2
         with:
-          version: "0.13.10"
+          version: "0.13.15"
           enable-cache: true
           cache-dependency-glob: "uv.lock"
 
@@ -150,9 +150,9 @@ jobs:
           python-version: '3.14'
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@v10.4.2
         with:
-          version: "0.13.10"
+          version: "0.13.15"
           enable-cache: true
           cache-dependency-glob: "uv.lock"
 
@@ -194,7 +194,7 @@ jobs:
           python-version: "3.14"
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@v10.4.2
 
       - name: Create virtual environment
         run: uv venv

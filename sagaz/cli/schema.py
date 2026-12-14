@@ -27,9 +27,12 @@ _ENVELOPE = click.option(
 _PAYLOAD = click.option(
     "--payload-schema",
     "payload_file",
-    required=True,
+    default=None,
     type=click.Path(exists=True, dir_okay=False, path_type=Path),
-    help="The schema of the event type's payload (Avro record or JSON Schema), as JSON.",
+    help=(
+        "The schema of the event type's payload (Avro record or JSON Schema), as JSON. "
+        "Not needed for a control event (choreography.*) with --envelope choreography."
+    ),
 )
 _REGISTRY = click.option(
     "--registry",
@@ -49,13 +52,28 @@ def schema_cli() -> None:
     """Event schemas in a schema registry (Avro, JSON Schema)."""
 
 
-def _full_schema(event_type: str, payload_file: Path, fmt: str, envelope: str) -> str:
+def _payload(
+    event_type: str, payload_file: Path | None, fmt: str, envelope: str
+) -> str | dict[str, Any]:
+    from sagaz.integrations.schema_registry import control_payload_schema
+
+    if payload_file is not None:
+        loaded: dict[str, Any] = json.loads(payload_file.read_text())
+        return loaded
+    control = control_payload_schema(event_type, fmt) if envelope == "choreography" else None
+    if control is None:
+        msg = "required, except for a control event with --envelope choreography"
+        raise click.BadParameter(msg, param_hint="--payload-schema")
+    return control
+
+
+def _full_schema(event_type: str, payload_file: Path | None, fmt: str, envelope: str) -> str:
     from sagaz.integrations.schema_registry import SchemaError, envelope_schema
 
     try:
         return envelope_schema(
             event_type,
-            json.loads(payload_file.read_text()),
+            _payload(event_type, payload_file, fmt, envelope),
             format=fmt,  # type: ignore[arg-type]
             envelope=envelope,  # type: ignore[arg-type]
         )
@@ -81,7 +99,7 @@ def _schema(schema_str: str, fmt: str) -> Any:
 @_PAYLOAD
 @_FORMAT
 @_ENVELOPE
-def envelope_cmd(event_type: str, payload_file: Path, fmt: str, envelope: str) -> None:
+def envelope_cmd(event_type: str, payload_file: Path | None, fmt: str, envelope: str) -> None:
     """Print the full schema of EVENT_TYPE's messages: the envelope around its payload."""
     schema = json.loads(_full_schema(event_type, payload_file, fmt, envelope))
     click.echo(json.dumps(schema, indent=2))
@@ -95,7 +113,12 @@ def envelope_cmd(event_type: str, payload_file: Path, fmt: str, envelope: str) -
 @_ENVELOPE
 @_TOPIC
 def check_cmd(
-    event_type: str, payload_file: Path, registry: str, fmt: str, envelope: str, topic: str | None
+    event_type: str,
+    payload_file: Path | None,
+    registry: str,
+    fmt: str,
+    envelope: str,
+    topic: str | None,
 ) -> None:
     """Check EVENT_TYPE's schema against the versions registered for its subject."""
     from sagaz.integrations.schema_registry import registry_client
@@ -129,7 +152,12 @@ def check_cmd(
 @_ENVELOPE
 @_TOPIC
 def register_cmd(
-    event_type: str, payload_file: Path, registry: str, fmt: str, envelope: str, topic: str | None
+    event_type: str,
+    payload_file: Path | None,
+    registry: str,
+    fmt: str,
+    envelope: str,
+    topic: str | None,
 ) -> None:
     """Register EVENT_TYPE's schema under its subject; print the schema id."""
     from sagaz.integrations.schema_registry import registry_client

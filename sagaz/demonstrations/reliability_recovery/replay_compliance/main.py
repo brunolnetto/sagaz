@@ -17,7 +17,6 @@ import asyncio
 import logging
 from datetime import datetime
 from typing import Any
-from uuid import UUID
 
 from sagaz import ReplayConfig, Saga, SagaConfig, SnapshotStrategy, action, compensate
 from sagaz.core.compliance import (

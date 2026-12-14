@@ -79,7 +79,7 @@ CREATE TABLE IF NOT EXISTS saga_log_event (
     event_id        TEXT        NOT NULL UNIQUE,
     event_type      TEXT        NOT NULL,
     kind            TEXT        NOT NULL
-        CHECK (kind IN ('lifecycle', 'business', 'compensate', 'compensated')),
+        CHECK (kind IN ('lifecycle', 'business', 'compensate', 'compensated', 'pivot')),
     source          TEXT,
     causation_id    TEXT,
     payload         JSONB       NOT NULL DEFAULT '{}'::jsonb,
@@ -88,6 +88,30 @@ CREATE TABLE IF NOT EXISTS saga_log_event (
     PRIMARY KEY (tenant_id, transaction_id, sequence)
 );
 CREATE INDEX IF NOT EXISTS idx_saga_log_event_type ON saga_log_event (event_type, occurred_at);
+-- The pivot kind (#720, docs/reference/saga-lifecycle.md): a table created before it
+-- has a CHECK without 'pivot'. Found by what it checks, not by its name, it is replaced
+-- by one added NOT VALID: no scan, since the rows already there passed a narrower check.
+-- Idempotent: a check that allows 'pivot' is left alone. Rows are not touched.
+DO $$
+DECLARE c record;
+BEGIN
+    FOR c IN
+        SELECT conname FROM pg_constraint
+        WHERE conrelid = 'saga_log_event'::regclass AND contype = 'c'
+          AND pg_get_constraintdef(oid) LIKE '%kind%'
+          AND pg_get_constraintdef(oid) NOT LIKE '%pivot%'
+    LOOP
+        EXECUTE format('ALTER TABLE saga_log_event DROP CONSTRAINT %I', c.conname);
+    END LOOP;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'saga_log_event'::regclass AND conname = 'saga_log_event_kind_check'
+    ) THEN
+        ALTER TABLE saga_log_event ADD CONSTRAINT saga_log_event_kind_check
+            CHECK (kind IN ('lifecycle', 'business', 'compensate', 'compensated', 'pivot'))
+            NOT VALID;
+    END IF;
+END $$;
 -- Export order (ADR-013): the writing transaction's id. Exporters read only
 -- rows below the oldest running transaction, so no later commit can land
 -- before their position.
@@ -95,6 +119,13 @@ ALTER TABLE saga_log_event
     ADD COLUMN IF NOT EXISTS writer_xid xid8 NOT NULL DEFAULT pg_current_xact_id();
 CREATE INDEX IF NOT EXISTS idx_saga_log_event_export
     ON saga_log_event (writer_xid, tenant_id, transaction_id, sequence);
+-- Recording time (#747): when this log appended the entry, on the database's clock,
+-- the one clock every writer shares. Added nullable, then given its default, so
+-- the entries recorded before it stay NULL (unknown) instead of all taking the
+-- migration's time; occurred_at is the event time, another axis, so it is not
+-- copied in either.
+ALTER TABLE saga_log_event ADD COLUMN IF NOT EXISTS recorded_at TIMESTAMPTZ;
+ALTER TABLE saga_log_event ALTER COLUMN recorded_at SET DEFAULT now();
 
 CREATE TABLE IF NOT EXISTS saga_export_cursor (
     name        TEXT        PRIMARY KEY,
@@ -116,7 +147,7 @@ CREATE TABLE IF NOT EXISTS saga_delivery (
     tenant_id    TEXT        NOT NULL DEFAULT 'default',
     participant  TEXT        NOT NULL,
     event_id     TEXT        NOT NULL,
-    consumed_at  TIMESTAMPTZ NOT NULL,
+    consumed_at  TIMESTAMPTZ NOT NULL,  -- recording time at this participant (#747)
     claimed_until TIMESTAMPTZ,  -- reserved while handled; NULL: consumed for good (#561)
     PRIMARY KEY (tenant_id, participant, event_id)
 );
@@ -128,13 +159,20 @@ CREATE TABLE IF NOT EXISTS saga_deadline (
     owner           TEXT        NOT NULL,
     due_at          TIMESTAMPTZ NOT NULL,
     claimed_until   TIMESTAMPTZ,
+    event_due_at    TIMESTAMPTZ,  -- an event-time deadline (#749); NULL: processing time
     PRIMARY KEY (tenant_id, transaction_id, owner)
 );
+ALTER TABLE saga_deadline ADD COLUMN IF NOT EXISTS event_due_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS idx_saga_deadline_due ON saga_deadline (due_at);
 
+-- The archive is created LIKE saga_outbox: give it the column too, or the outbox's
+-- export (saga_outbox UNION ALL saga_outbox_archive) fails when its schema ran first.
 DO $$ BEGIN
     IF to_regclass('saga_outbox') IS NOT NULL THEN
         ALTER TABLE saga_outbox ADD COLUMN IF NOT EXISTS log_event_id TEXT;
+    END IF;
+    IF to_regclass('saga_outbox_archive') IS NOT NULL THEN
+        ALTER TABLE saga_outbox_archive ADD COLUMN IF NOT EXISTS log_event_id TEXT;
     END IF;
 END $$;
 

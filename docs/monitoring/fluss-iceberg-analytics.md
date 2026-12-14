@@ -22,7 +22,7 @@ harmless: an event written twice is the same row.
 | Column | |
 |--------|-|
 | `tenant_id`, `transaction_id`, `sequence` | The event's key in the log. |
-| `event_id`, `event_type`, `kind` | The kind is `lifecycle`, `business`, `compensate` or `compensated`. |
+| `event_id`, `event_type`, `kind` | The kind is `lifecycle`, `business`, `compensate`, `compensated` or `pivot` (a choreography's pivot notice; rows written before say `business`, see [the saga lifecycle](../reference/saga-lifecycle.md#the-pivot-notice)). |
 | `coordination`, `flow` | Copied from the transaction: `orchestrated` or `choreographed`, and the saga name or first event type. |
 | `source`, `causation_id`, `payload` | `payload` is JSON. |
 | `occurred_at`, `occurred_at_ms` | `occurred_at_ms` is epoch milliseconds, for Flink SQL. |
@@ -31,7 +31,12 @@ harmless: an event written twice is the same row.
 The log alone tells every transaction's status:
 
 - **Orchestrated sagas** record `SagaStarted`, `CompensationStarted`,
-  `SagaCompleted`, `SagaRolledBack` and `SagaFailed`.
+  `SagaCompleted`, `SagaRolledBack`, `SagaPartiallyCommitted`,
+  `SagaStoppedForRecovery` and `SagaFailed`. The last status is the
+  transaction's: `SagaPartiallyCommitted` is `partially_committed` (ended) and
+  `SagaStoppedForRecovery` is `forward_recovery` (open, waiting for a person). A
+  saga that failed after a pivot before #720 ended with `SagaRolledBack` or
+  `SagaFailed`, and is counted so.
 - **Choreographed transactions:** the `ChoreographyTracker` records each status
   change as a `TransactionStatusChanged` lifecycle event, with the payload
   `{"status": ..., "previous": ...}`. Its source is the transaction's
@@ -131,7 +136,7 @@ scripts/lakehouse/lakehouse.sh sql     # then: SET 'execution.runtime-mode' = 'b
 
 | Report | |
 |--------|-|
-| `flow-summary` | Per coordination style and flow: transactions, completed, rolled back (`rolled_back`; the `compensated` column repeats it until 3.0), failed and in flight; the compensation rate; p50 and p95 durations. Same semantics as the embedded `SagaQueries.FLOW_SUMMARY`. |
+| `flow-summary` | Per coordination style and flow: transactions, completed, rolled back (`rolled_back`; the `compensated` column repeats it until 3.0), `partially_committed`, `forward_recovery`, failed and in flight; the compensation rate; p50 and p95 durations. Same semantics as the embedded `SagaQueries.FLOW_SUMMARY` ([status columns](../reference/saga-lifecycle.md#status-columns)). |
 | `throughput` | Per minute, coordination style and flow: transactions, events and compensations requested. |
 
 On the same log, `flow-summary` in Flink and in the embedded DuckDB pipeline
@@ -156,10 +161,18 @@ failure is counted, and the report's age keeps growing. `--days` limits the scan
 to recent day partitions. `--catalog-name` must equal Fluss's
 `datalake.iceberg.name`, because a SQL catalog files tables under it.
 
+Fluss tiers its primary-key table as upserts. When it redoes a tiering round, for
+instance after a tablet server restarts, it writes equality delete files, which
+pyiceberg cannot read. On such a table the report reads the data files directly
+and keeps one row per primary key `(dt, tenant_id, transaction_id, sequence)`.
+This is exact because a saga log row never changes for its key. Compacting the
+table (rewriting its data files) merges the deletes, and the normal scan applies
+again.
+
 | Metric | Labels |
 |--------|--------|
-| `sagaz_flow_transactions` | `coordination`, `flow`, `status`: completed, rolled_back, failed, in_flight (and `compensated`, rolled_back's name before 2.6.0, while `SAGAZ_METRICS_OLD_NAMES` is on) |
-| `sagaz_flow_compensation_rate_percent` | `coordination`, `flow` |
+| `sagaz_flow_transactions` | `coordination`, `flow`, `status`: completed, rolled_back, partially_committed, forward_recovery, failed, in_flight (and `compensated`, rolled_back's name before 2.6.0, while `SAGAZ_METRICS_OLD_NAMES` is on). `forward_recovery` counts the orchestrated sagas waiting for a person, at the export's freshness |
+| `sagaz_flow_compensation_rate_percent` | `coordination`, `flow`. The ended transactions that did not complete: rolled back, partially committed or failed. `forward_recovery` has not ended and is left out |
 | `sagaz_flow_duration_milliseconds` | `coordination`, `flow`, `quantile`: 0.5, 0.95 |
 | `sagaz_flow_report_age_seconds`, `sagaz_flow_report_errors_total` | none |
 

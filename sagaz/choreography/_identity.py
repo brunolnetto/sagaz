@@ -21,6 +21,8 @@ from uuid import uuid4
 
 from sagaz.choreography.events import PARTICIPANT, AbstractEventBus, Event
 from sagaz.choreography.state import ParticipantState
+from sagaz.choreography.state._base import COMPENSATED
+from sagaz.core import _checks
 from sagaz.core.exceptions import SagaDefinitionError
 from sagaz.core.storage._reserved import RESERVED_SAGA_PREFIX
 
@@ -37,7 +39,8 @@ class Named(Protocol):
 
 def identify(name: str, formerly: Iterable[str] = ()) -> tuple[str, tuple[str, ...]]:
     """*name* and the names the participant had before, checked."""
-    former = tuple(dict.fromkeys(formerly))
+    _checks.text("name", name, error=SagaDefinitionError)
+    former = tuple(dict.fromkeys(_checks.texts("formerly", formerly, error=SagaDefinitionError)))
     for each in (name, *former):
         if each.startswith(RESERVED_SAGA_PREFIX):
             msg = f"participant names starting with {RESERVED_SAGA_PREFIX!r} are reserved"
@@ -67,6 +70,21 @@ async def was_compensated(saga: Named, correlation_id: str) -> bool:
         if await saga._state.was_compensated(name, correlation_id):
             return True
     return False
+
+
+async def ended(saga: Named, correlation_id: str) -> str | None:
+    """How *saga*'s part of *correlation_id* ended, under any of its names (#816).
+
+    ``COMPENSATED`` if it compensated under one of them, else ``COMPLETED`` if it
+    completed under one, else ``None``.
+    """
+    found: str | None = None
+    for name in names(saga):
+        state = await saga._state.ended(name, correlation_id)
+        if state == COMPENSATED:
+            return state
+        found = found or state
+    return found
 
 
 def claim(saga: Named, registered: Iterable[Named]) -> None:

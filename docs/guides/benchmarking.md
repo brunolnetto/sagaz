@@ -133,7 +133,7 @@ env:
 ```yaml
 # k8s/configmap.yaml
 data:
-  WORKER_BATCH_SIZE: "500"  # Default: 100
+  OUTBOX_BATCH_SIZE: "500"  # Default: 100
 ```
 
 ### 2. Scale Workers
@@ -146,7 +146,7 @@ kubectl scale deployment outbox-worker --replicas=10 -nsagaz
 
 ```yaml
 data:
-  WORKER_POLL_INTERVAL_SECONDS: "0.5"  # Default: 1.0
+  OUTBOX_POLL_INTERVAL: "0.5"  # Default: 1.0
 ```
 
 ### 4. Increase DB Connection Pool

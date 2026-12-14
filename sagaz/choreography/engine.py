@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterable
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from sagaz.choreography._attempts import (
     DEFAULT_MAX_RETRIES,
@@ -18,14 +18,18 @@ from sagaz.choreography._attempts import (
 )
 from sagaz.choreography._deadlines import DeadlineWatcher
 from sagaz.choreography._dispatch import Dispatcher, RetryDefaults
+from sagaz.choreography._holds import DEFAULT_HOLD, Holds
 from sagaz.choreography._identity import Identity, claim
+from sagaz.choreography._lateness import DeadlinePolicy
 from sagaz.choreography._observe import DEFAULT_LISTENER_TIMEOUT, Listeners
+from sagaz.choreography._owned import Owned
 from sagaz.choreography._pivot import fragile
 from sagaz.choreography._tenancy import Tenancy
 from sagaz.choreography.events import COMPENSATE, PIVOTED, AbstractEventBus, Event, HandlerT
 from sagaz.choreography.relay import ChoreographyRelay
 from sagaz.choreography.saga import ChoreographedSaga
 from sagaz.choreography.state import ParticipantState, create_participant_state
+from sagaz.core import _checks
 
 if TYPE_CHECKING:
     from sagaz.core.listeners import SagaListener
@@ -47,19 +51,39 @@ class ChoreographyEngine:
     completion_events:
         Event types that end a transaction successfully (e.g. ``"order.shipped"``);
         participants then forget what they would have compensated, and the
-        transaction's deadline is cleared.
+        transaction's deadline is cleared. A participant does not act on a
+        business event of a transaction it saw complete (#816): its handler does
+        not run, and it is counted with ``outcome="after_completion"``.
+    act_after_completion:
+        ``True`` keeps running handlers of business events that arrive after their
+        transaction completed, as releases before #816 did (nothing undoes what they do).
+    shared_deadlines / late_completion_hold:
+        A transaction begun with an event-time deadline (#749) carries it on its events,
+        so every participant judges lateness (#817): a late event is not acted on
+        (``outcome="late"``), and a late completion does not make a participant forget
+        its actions. It holds them until the owner's compensation arrives, or for
+        ``late_completion_hold`` seconds (default 300; ``None``: until it arrives), then
+        forgets them, as the owner judged the completion on time. ``shared_deadlines=False``
+        ignores the deadline events carry: only the owner judges, as before #817.
+    deadline_policy:
+        The ``DeadlinePolicy`` of its participants that declare none (#818). A
+        ``begin(deadline_policy=...)`` takes precedence, then the participant's own
+        ``deadline_policy``, then this; default ``None``: processing time.
     state:
         Where registered participants keep their completed actions, tombstones
         and handled deliveries: a ``ParticipantState`` or a URL
         (``sqlite://...``, ``postgresql://...``). Default: each participant's
         own memory, lost on restart. A shared durable state lets replicas of a
-        participant compensate each other's actions (#448).
+        participant compensate each other's actions (#448). A state given as a
+        URL is created by the engine, and ``stop()`` closes it; one given as an
+        object belongs to the caller, who closes it (#767).
     saga_log:
         A ``SagaLogStore`` or URL (ADR-041): participant state lives on the
         unified saga log, and every published event is written to the log and
         its outbox in one database transaction. ``engine.relay`` then publishes
         the outbox on *bus*, every *relay_interval* seconds while the engine
-        runs (or call ``await engine.relay.relay()``).
+        runs (or call ``await engine.relay.relay()``). As for *state*, ``stop()``
+        closes a log given as a URL, not one given as an object.
     deadline_poll_interval / deadline_lease:
         How often expired deadlines (``begin(..., deadline=...)``) are checked,
         and for how long a replica's claim on one holds (seconds, #449).
@@ -136,6 +160,10 @@ class ChoreographyEngine:
         bus: AbstractEventBus,
         *,
         completion_events: Iterable[str] = (),
+        act_after_completion: bool = False,
+        shared_deadlines: bool = True,
+        deadline_policy: DeadlinePolicy | None = None,
+        late_completion_hold: float | None = DEFAULT_HOLD,
         state: ParticipantState | str | None = None,
         deadline_poll_interval: float = 1.0,
         deadline_lease: float = 60.0,
@@ -150,31 +178,51 @@ class ChoreographyEngine:
         tenant_registry: TenantRegistry | None = None,
         service: str | None = None,
     ) -> None:
+        # Refused here, before anything is built (#731).
+        for setting, seconds in {
+            "deadline_poll_interval": deadline_poll_interval,
+            "deadline_lease": deadline_lease,
+            "relay_interval": relay_interval,
+        }.items():
+            _checks.number(setting, seconds)
+        _checks.number("listener_timeout", listener_timeout, optional=True)
+        _checks.instance("deadline_policy", deadline_policy, DeadlinePolicy, optional=True)
+        self._deadline_policy = deadline_policy
+        self._completion_events = frozenset(_checks.texts("completion_events", completion_events))
+        defaults = RetryDefaults(
+            default_max_retries, default_timeout, retry_backoff_base, delivery_lease
+        )
         self._bus = bus
         self._tenancy = Tenancy(tenant_registry)
         self._listeners = Listeners(listeners, listener_timeout)
         #: The engine's listeners; add to it before registering participants.
         self.listeners: list[SagaListener] = self._listeners.items
-        self._state = create_participant_state(state) if isinstance(state, str) else state
+        self._owned = Owned()  # built here from URLs: stop() closes them (#767)
+        self._state = (
+            self._owned.add(create_participant_state(state)) if isinstance(state, str) else state
+        )
         self.relay: ChoreographyRelay | None = None
         if saga_log is not None:  # ADR-041: state and atomic publishing on the log
             if isinstance(saga_log, str):
                 from sagaz.core.storage.saga_log import create_saga_log_store
 
-                saga_log = create_saga_log_store(saga_log)
+                saga_log = self._owned.add(create_saga_log_store(saga_log))
             from sagaz.choreography.state.unified import UnifiedParticipantState
 
             self._state = UnifiedParticipantState(saga_log)
             self.relay = ChoreographyRelay(
                 saga_log.outbox_storage(), bus, poll_interval=relay_interval
             )
-        self._completion_events = frozenset(completion_events)
         self._dispatcher = Dispatcher(
             bus.publish,
             self._completion_events,
-            RetryDefaults(default_max_retries, default_timeout, retry_backoff_base, delivery_lease),
+            defaults,
             self._tenancy,
+            act_after_completion=act_after_completion,
+            shared_deadlines=shared_deadlines,
         )
+        #: Late completions the participants hold until the owner compensates (#817).
+        self.holds = self._dispatcher.holds = Holds(late_completion_hold, deadline_poll_interval)
         self._sagas: dict[str, ChoreographedSaga] = {}
         self.identity = Identity(bus, service, lambda: self._sagas.values())
         self._running = False
@@ -186,6 +234,7 @@ class ChoreographyEngine:
             poll_interval=deadline_poll_interval,
             lease=deadline_lease,
         )
+        self._dispatcher.deadline_lease = self.deadlines.lease  # late events claim too (#749)
 
     # ------------------------------------------------------------------
     # Lifecycle
@@ -205,8 +254,13 @@ class ChoreographyEngine:
         logger.info("ChoreographyEngine started with %d saga(s)", len(self._sagas))
 
     async def stop(self) -> None:
-        """Deregister all sagas and shut down the engine."""
+        """Deregister all sagas and shut down the engine.
+
+        The pollers stop first, then the relay, then what the engine built from a
+        URL (participant state, saga log) is closed (#767). Safe to call twice.
+        """
         await self.deadlines.stop()
+        await self.holds.stop()
         await self.identity.stop()
         if self.relay is not None:
             await self.relay.close()
@@ -214,6 +268,7 @@ class ChoreographyEngine:
             self._deregister(saga)
         self._sagas.clear()
         self._running = False
+        await self._owned.close()
         logger.info("ChoreographyEngine stopped")
 
     # ------------------------------------------------------------------
@@ -241,6 +296,7 @@ class ChoreographyEngine:
         saga._watch_deadlines = self._watch_deadlines
         saga._listeners = self._listeners
         saga._tenancy = self._tenancy
+        saga._deadline_scope.engine = self._deadline_policy
         if self._state is not None:
             saga._state = self._state
 

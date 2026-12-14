@@ -14,7 +14,10 @@ if TYPE_CHECKING:
     from sagaz.core.storage.interfaces.outbox import OutboxStorage
 
 from sagaz.core.config._broker import BrokerConfigManager, EnvLike
+from sagaz.core.config._outbox_storage import outbox_storage_from_file
+from sagaz.core.config._sources import section, settings_from_env, settings_from_file
 from sagaz.core.config._storage import StorageConfigManager
+from sagaz.core.config._validation import check
 
 logger = logging.getLogger("sagaz.core.config")
 
@@ -88,6 +91,7 @@ class SagaConfig:
     storage_layout: str = "classic"
     saga_log: Any | None = None  # SagaLogStore | str
     participant: str | None = None
+    publish: Any | None = None  # Publication: events queued with the log write (#702)
 
     # Multi-region (ADR-034): runs steps declared with region= on that region's
     # workers. A MultiRegionCoordinator, or built from the sagaz.yaml regions block.
@@ -130,9 +134,7 @@ class SagaConfig:
         """Initialize storage and build listeners list."""
         if self.storage_layout == "legacy":  # the classic layout's former name (#578)
             self.storage_layout = "classic"
-        from sagaz.core.decorators._parallel import failure_strategy
-
-        failure_strategy(self.failure_strategy)  # a name that is no strategy fails here
+        check(self)  # an invalid setting fails here, naming the field (#730)
         # Validate: cannot mix storage_manager with storage/outbox_storage
         if self.storage_manager is not None:
             for other in ("storage", "outbox_storage"):
@@ -261,10 +263,14 @@ class SagaConfig:
             SAGAZ_STORAGE_HOST, PORT, DB, USER, PASSWORD: Individual components
             SAGAZ_BROKER_URL: Broker connection string (auto-detects type)
             SAGAZ_BROKER_TYPE: Broker type (kafka, rabbitmq, redis, memory)
-            SAGAZ_METRICS: Enable metrics (true/false)
-            SAGAZ_TRACING: Enable tracing (true/false)
-            SAGAZ_LOGGING: Enable logging (true/false)
-            SAGAZ_TRACING_ENDPOINT: OpenTelemetry collector endpoint
+            SAGAZ_METRICS (or SAGAZ_METRICS_ENABLED): Enable metrics (true/false)
+            SAGAZ_TRACING (or SAGAZ_TRACING_ENABLED): Enable tracing (true/false)
+            SAGAZ_LOGGING (or SAGAZ_LOGGING_ENABLED): Enable logging (true/false)
+            SAGAZ_DEFAULT_TIMEOUT, SAGAZ_DEFAULT_MAX_RETRIES, SAGAZ_FAILURE_STRATEGY,
+            SAGAZ_FAILURE_GRACE_PERIOD, SAGAZ_LISTENER_TIMEOUT: Execution defaults
+
+        A value that cannot be read (``SAGAZ_METRICS=maybe``) raises ``ValueError``
+        naming the variable (#730).
 
         Args:
             load_dotenv: If True, loads .env file before reading variables
@@ -284,20 +290,16 @@ class SagaConfig:
         storage = StorageConfigManager.from_env(env)
         broker = BrokerConfigManager.from_env(env)
 
-        return cls(
-            storage=storage,
-            broker=broker,
-            metrics=env.get_bool("SAGAZ_METRICS", True),
-            tracing=env.get_bool("SAGAZ_TRACING", False),
-            logging=env.get_bool("SAGAZ_LOGGING", True),
-        )
+        return cls(storage=storage, broker=broker, **settings_from_env(env))
 
     @classmethod
     def from_file(cls, file_path: str | Path, substitute_env: bool = True) -> SagaConfig:
         """
         Load configuration from a YAML or JSON file.
 
-        Supports environment variable substitution using ${VAR} syntax.
+        Supports environment variable substitution using ${VAR} syntax. A key the file
+        format does not know, or a value that cannot be read, raises ``ValueError``
+        naming it (#730). Execution defaults go under ``execution:`` (or ``config:``).
 
         Args:
             file_path: Path to the configuration file (e.g., 'sagaz.yaml')
@@ -326,6 +328,9 @@ class SagaConfig:
 
         if not data:
             return cls()
+        if not isinstance(data, dict):
+            msg = f"{file_path}: expected a mapping of settings, not {type(data).__name__}"
+            raise TypeError(msg)
 
         # Substitute environment variables in the config
         if substitute_env:
@@ -333,28 +338,22 @@ class SagaConfig:
             env.load()  # Load .env if exists
             data = env.substitute_dict(data)
 
-        # Extract sections
-        storage_data = data.get("storage", {})
-        broker_data = data.get("broker", {})
-        obs_data = data.get("observability", {})
-
-        # Build components using manager methods
-        storage = StorageConfigManager.from_config_dict(storage_data)
-        broker = BrokerConfigManager.from_config_dict(broker_data)
+        settings = settings_from_file(data)  # an unknown key fails here (#730)
+        storage = StorageConfigManager.from_config_dict(dict(section(data, "storage")))
+        broker = BrokerConfigManager.from_config_dict(dict(section(data, "broker")))
         regions = None
         if data.get("regions"):
             from sagaz.core.regions._config import coordinator_from_config
 
             regions = coordinator_from_config(data["regions"])
 
-        # Build Config
+        outbox_storage = outbox_storage_from_file(data)  # derived from storage when absent
         return cls(
             storage=storage,
+            outbox_storage=outbox_storage,
             broker=broker,
             regions=regions,
-            metrics=obs_data.get("prometheus", {}).get("enabled", True),
-            tracing=obs_data.get("tracing", {}).get("enabled", False),
-            logging=obs_data.get("logging", {}).get("enabled", True),
+            **settings,
         )
 
     # Backward compatibility: delegate to submodule methods

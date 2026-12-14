@@ -10,7 +10,9 @@ import time
 import uuid
 from typing import TYPE_CHECKING, Any
 
+from sagaz.core import _checks
 from sagaz.core.decorators._attempts import _StepAttemptsMixin
+from sagaz.core.decorators._context import public_context, result_problem
 from sagaz.core.decorators._deadline import within
 from sagaz.core.decorators._durability import _DurabilityMixin
 from sagaz.core.decorators._event_sourcing import _EventSourcingMixin
@@ -22,7 +24,6 @@ from sagaz.core.decorators._snapshots import Snapshots, _EngineSnapshotMixin
 from sagaz.core.decorators._step_chart import _EngineStepChartMixin
 from sagaz.core.decorators._step_ledger import StepLedger
 from sagaz.core.events import (
-    CompensationStarted,
     SagaCompleted,
     SagaStarted,
     StepCompensated,
@@ -30,7 +31,7 @@ from sagaz.core.events import (
     StepExecuted,
     json_safe,
 )
-from sagaz.core.exceptions import SagaFailedError, SagaTimeoutError
+from sagaz.core.exceptions import SagaDefinitionError, SagaFailedError, SagaTimeoutError
 from sagaz.core.listeners._notify import DEFAULT_LISTENER_TIMEOUT, Listeners, notify
 from sagaz.core.logger import get_logger
 from sagaz.core.tenant import capped_retries, capped_timeout
@@ -84,6 +85,9 @@ class ExecutionEngine(
             Exception: If saga fails (compensations will be attempted first)
         """
         self._initialize_run(initial_context, saga_id)
+        if not self.saga._steps:  # nothing would run, and it would be stored completed (#656)
+            msg = f"{self._get_saga_name()!r} has no steps: declare one with @action or add_step()"
+            raise SagaDefinitionError(msg)
         # Unknown dependencies and cycles raise SagaDefinitionError here, before the
         # saga is stored or any step runs (#536). Dry runs can still inspect it.
         self.saga.get_execution_order()
@@ -102,12 +106,7 @@ class ExecutionEngine(
             )
             await within(self.deadline, name, self._execute_all_levels)
         except Exception as e:
-            await self._record(
-                CompensationStarted,
-                failed_step=self._failed_step or "",
-                error_type=type(e).__name__,
-                error_message=str(e),
-            )
+            await self._record_compensation_started(e)  # none before a stop (#720)
             await self._snapshot("failed", self._failed_step or "")  # before compensating
             await self._chart_failed()
             await self._roll_back()  # not when the saga waits to be recovered forward (#570)
@@ -122,6 +121,7 @@ class ExecutionEngine(
                 self._compensation_errors,
             )
             failure.__cause__ = e
+            self._note_unrecorded(failure)
             # Listeners get the SagaFailedError: its status says rolled back or failed (#551).
             await self._notify_listeners(
                 "on_saga_failed", name, self.saga._saga_id, self.saga._context, failure
@@ -130,17 +130,20 @@ class ExecutionEngine(
             raise failure from e
 
         # Every step succeeded: only a step's failure compensates. A failure to save
-        # the outcome raises SagaPersistenceError for a saga that did complete.
+        # the outcome raises SagaPersistenceError for a saga that did complete; on the
+        # unified log it is recorded first, so no listener hears of a success it lacks.
+        await self._record(SagaCompleted, duration_ms=self._elapsed_ms())
         await self._chart_succeeded()
         await self._snapshot("completed")
         await self._notify_listeners(
             "on_saga_complete", name, self.saga._saga_id, self.saga._context
         )
-        await self._record(SagaCompleted, duration_ms=self._elapsed_ms())
         await self._persist(SagaStatus.COMPLETED)
         return public_context(self.saga._context)
 
     def _initialize_run(self, initial_context: dict[str, Any], saga_id: str | None) -> None:
+        if saga_id is not None:  # "" would get a new id: the caller expects this one (#729)
+            _checks.text("saga_id", saga_id)
         """Initialize saga run state."""
         self.saga._saga_id = saga_id or initial_context.get("saga_id") or str(uuid.uuid4())
         self.saga._context = initial_context.copy()
@@ -202,7 +205,8 @@ class ExecutionEngine(
     async def _execute_step(self, step: "SagaStepDefinition") -> None:
         """Execute a single step; ``on_exit`` runs after it, whatever the outcome (#555)."""
         if step.step_id in self._snapshots.adopted:  # a replay: the snapshot completed it
-            return await self._adopt(step)
+            await self._adopt(step)
+            return
         try:
             await self._execute_step_body(step)
         except StepSkippedError:  # forward recovery chose SKIP: the step failed, the saga goes on
@@ -241,8 +245,14 @@ class ExecutionEngine(
             self._ledger.finished(step.step_id)
             await self._chart_step(step.step_id, "succeed")
 
+            problem = result_problem(result, self.saga._context)
+            if problem:  # the step ran: it is compensated with the others (#729)
+                self.saga._compensation_graph.mark_step_executed(step.step_id)
+                msg = f"step {step.step_id!r} {problem}"
+                raise SagaDefinitionError(msg)
+
             # Merge result into context
-            if result and isinstance(result, dict):
+            if isinstance(result, dict):
                 self.saga._context.update(result)
 
             # Mark step as executed for compensation tracking
@@ -359,7 +369,7 @@ class ExecutionEngine(
             self._ledger.compensated(step_id)
             await self._chart_step(step_id, "compensated")
             await self._checkpoint()
-            await self._record(StepCompensated, step_name=step_id)
+            await self._record_after_failure(StepCompensated, step_name=step_id)
 
             # Notify listeners: compensation complete
             await self._notify_listeners(
@@ -374,21 +384,9 @@ class ExecutionEngine(
             await self._notify_listeners(
                 "on_compensation_failed", saga_name, step_id, self.saga._context, e
             )
-            await self._record(
+            await self._record_after_failure(
                 StepCompensationFailed,
                 step_name=step_id,
                 error_type=type(e).__name__,
                 error_message=str(e) or type(e).__name__,
             )
-
-
-_INTERNAL_SUFFIXES = ("_completed", "_compensated", "_compensation_error")
-
-
-def public_context(context: dict[str, Any]) -> dict[str, Any]:
-    """The context a run returns: without the engine's ``__<step>_completed`` markers (#538)."""
-    return {
-        key: value
-        for key, value in context.items()
-        if not (key.startswith("__") and key.endswith(_INTERNAL_SUFFIXES))
-    }

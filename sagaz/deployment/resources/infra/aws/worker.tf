@@ -5,10 +5,10 @@
 locals {
   worker_environment = merge(
     {
-      BROKER_TYPE   = "redis"
-      BATCH_SIZE    = tostring(var.batch_size)
-      POLL_INTERVAL = tostring(var.poll_interval)
-      MAX_RETRIES   = tostring(var.max_retries)
+      BROKER_TYPE          = "redis"
+      OUTBOX_BATCH_SIZE    = tostring(var.batch_size)
+      OUTBOX_POLL_INTERVAL = tostring(var.poll_interval)
+      OUTBOX_MAX_RETRIES   = tostring(var.max_retries)
     },
     local.cdc_enabled ? {
       SAGAZ_OUTBOX_MODE = "cdc"

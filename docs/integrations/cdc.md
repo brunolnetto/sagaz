@@ -57,6 +57,7 @@ selects the mode:
 | `SAGAZ_CDC_SLOT` / `SAGAZ_CDC_PUBLICATION` | `sagaz_outbox` / `sagaz_outbox_pub` | Slot and publication (`pg_logical`) |
 | `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` | Kafka (`debezium`) |
 | `SAGAZ_CDC_TOPIC_PREFIX` / `SAGAZ_CDC_GROUP_ID` | `sagaz` / `sagaz-cdc` | Debezium topic prefix and consumer group |
+| `SAGAZ_CDC_CONNECT_URL` / `SAGAZ_CDC_CONNECTOR` | unset / `sagaz-outbox` | Kafka Connect REST URL and connector name (`debezium`): when set, the worker polls the connector's status for `sagaz_cdc_connector_status` |
 | `SAGAZ_CDC_SWEEP_INTERVAL` | `30` | Seconds between sweeps; `0` disables the sweep |
 | `SAGAZ_CDC_SWEEP_MIN_AGE` | `30` | Only events pending longer than this are swept |
 
@@ -86,15 +87,19 @@ Exported with the worker's other Prometheus metrics (`prometheus-client` install
 | `sagaz_cdc_lag_seconds` | histogram | `source` | From the commit of the outbox insert to the end of its processing |
 | `sagaz_cdc_events_total` | counter | `source` | Events received from the source and processed |
 | `sagaz_cdc_errors_total` | counter | `source`, `kind` | `kind="event"`: an event's processing raised; `kind="stream"`: the source failed and the worker stopped |
+| `sagaz_cdc_connector_status` | gauge | `source`, `connector` | 1 while the source runs, 0 otherwise. `pg_logical` (`connector` is the slot): 1 while the worker consumes the replication stream, 0 once it fails. `debezium` (`connector` is `SAGAZ_CDC_CONNECTOR`): polled from Kafka Connect every `OUTBOX_METRICS_INTERVAL` seconds; 0 when the connector or a task is not `RUNNING` or Kafka Connect cannot be reached |
 
 Publish failures themselves are counted by the existing
-`sagaz_outbox_failed_events_total` and retried by the sweep. The outbox Grafana dashboards
+`sagaz_outbox_failed_events_total` and retried by the sweep. `sagaz_cdc_lag_seconds` is
+observed only when an event is processed; `sagaz_outbox_lag_seconds`, the age of the
+oldest pending event read from storage, keeps growing while nothing is (#736). The outbox Grafana dashboards
 (Kubernetes and local) have a **CDC** row with lag p50/p95/p99, throughput and errors
 per source. Useful alerts:
 
 ```promql
 histogram_quantile(0.99, sum(rate(sagaz_cdc_lag_seconds_bucket[5m])) by (le)) > 1
 increase(sagaz_cdc_errors_total{kind="stream"}[5m]) > 0
+min by (source, connector) (sagaz_cdc_connector_status) == 0   # CDCConnectorDown
 ```
 
 Also watch the slot itself, since lag that the worker cannot see accumulates there:

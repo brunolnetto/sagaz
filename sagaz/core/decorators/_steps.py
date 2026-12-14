@@ -14,6 +14,8 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any, TypeVar
 
+from sagaz.core import _checks
+from sagaz.core.exceptions import SagaDefinitionError
 from sagaz.core.execution.graph import CompensationType
 
 #: A step's idempotency key (#569): a format string over the saga context, or a function of it.
@@ -52,6 +54,22 @@ class StepMetadata:
     region: str | None = None
     idempotency_key: StepKey | None = None
     """Region whose workers run this step and its compensation (ADR-034); None = local."""
+
+    def __post_init__(self) -> None:
+        """Refuse what cannot be right where the step is declared (#729)."""
+        error = SagaDefinitionError
+        _checks.text("a step's name", self.name, error=error)
+        where = f"step {self.name!r}:"
+        self.depends_on = _checks.texts(f"{where} depends_on", self.depends_on, error=error)
+        _checks.number(f"{where} timeout_seconds", self.timeout_seconds, optional=True, error=error)
+        _checks.number(
+            f"{where} max_retries",
+            self.max_retries,
+            inclusive=True,
+            integer=True,
+            optional=True,
+            error=error,
+        )
 
 
 @dataclass
@@ -259,3 +277,45 @@ def forward_recovery(
 
 # Public alias matching original API
 action = step
+
+
+@dataclass
+class SagaStepDefinition:
+    """
+    Complete definition of a saga step with its compensation.
+
+    Used internally to track step and compensation pairs.
+
+    Extended in v1.3.0 with pivot support.
+    """
+
+    step_id: str
+    forward_fn: Callable[[dict[str, Any]], Awaitable[dict[str, Any] | None]]
+    compensation_fn: Callable[[dict[str, Any]], Awaitable[None]] | None = None
+    depends_on: list[str] = field(default_factory=list)
+    compensation_depends_on: list[str] = field(default_factory=list)
+    compensation_type: CompensationType = CompensationType.MECHANICAL
+    aggregate_type: str | None = None
+    event_type: str | None = None
+    timeout_seconds: float | None = None
+    """None: ``SagaConfig.default_timeout`` (60 s unless configured)."""
+    compensation_timeout_seconds: float = 30.0
+    compensation_max_retries: int = 3
+    """Retries of a failing compensation (``@compensate(max_retries=)``), with backoff."""
+    max_retries: int | None = None
+    """None: ``SagaConfig.default_max_retries`` (3 unless configured)."""
+    description: str | None = None
+    # Lifecycle hooks
+    on_enter: OnEnterHook | None = None
+    on_success: OnSuccessHook | None = None
+    on_failure: OnFailureHook | None = None
+    on_exit: OnExitHook | None = None
+    on_compensate: OnCompensateHook | None = None
+    # v1.3.0: Pivot support
+    pivot: bool = False
+    """If True, marks this step as a point of no return (irreversible)."""
+    # v2.0.0: Region affinity (ADR-034)
+    region: str | None = None
+    """Region whose workers run this step and its compensation; None = local."""
+    idempotency_key: StepKey | None = None
+    """What makes the step's effect unique per tenant, across sagas (#569)."""

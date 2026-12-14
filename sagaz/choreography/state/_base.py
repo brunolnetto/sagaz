@@ -5,8 +5,8 @@ per transaction (correlation id):
 
 - the actions it completed that have a ``@compensate`` method;
 - whether the transaction is finished (completed or compensated), so late
-  actions are not remembered, and whether it was compensated (a tombstone:
-  later business events are not acted on, #446);
+  actions are not remembered and later business events are not acted on: a
+  tombstone, after a compensation (#446) or a completion (#816);
 - which deliveries (``event_id``) it already handled, and which it is
   handling now (a reservation that expires if the handler dies, #561).
 
@@ -23,21 +23,30 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from sagaz.choreography.events import Event
+from sagaz.core.storage._error_metrics import InstrumentedStorage
 
 COMPLETED, COMPENSATED = "completed", "compensated"
 
 
 @dataclass(frozen=True)
 class Deadline:
-    """A transaction that *participant* wants completed by *due_at* (#449)."""
+    """A transaction that *participant* wants completed by *due_at* (#449).
+
+    *due_at* is when the engine compensates, on its clock. *event_due_at* is set for an
+    event-time deadline (#749): the deadline events' ``created_at`` is judged against,
+    *due_at* being that plus the allowed lateness. ``None`` (every deadline stored before
+    #749) is a processing-time deadline. *claimed_until* is the current claim, if any.
+    """
 
     tenant_id: str
     participant: str
     correlation_id: str
     due_at: datetime
+    event_due_at: datetime | None = None
+    claimed_until: datetime | None = None
 
 
-class ParticipantState(ABC):
+class ParticipantState(InstrumentedStorage, ABC, store="saga"):
     """Per-participant, per-transaction memory of a choreography participant."""
 
     @abstractmethod
@@ -62,6 +71,18 @@ class ParticipantState(ABC):
     async def was_compensated(self, participant: str, correlation_id: str) -> bool:
         """True if *participant* compensated *correlation_id*."""
 
+    async def ended(self, participant: str, correlation_id: str) -> str | None:
+        """How *participant*'s part of *correlation_id* ended (#816).
+
+        ``COMPENSATED``, ``COMPLETED``, or ``None`` while it has not ended (or was
+        forgotten: pruned, or evicted from a bounded store).
+
+        This default knows compensations only (:meth:`was_compensated`): with a state
+        that does not implement it, participants keep acting on business events that
+        arrive after a completion, as before #816.
+        """
+        return COMPENSATED if await self.was_compensated(participant, correlation_id) else None
+
     @abstractmethod
     async def first_delivery(self, participant: str, event_id: str) -> bool:
         """Claim *event_id* for *participant*: True the first time only."""
@@ -83,8 +104,35 @@ class ParticipantState(ABC):
         """Mark *event_id* handled by *participant* for good: it is never claimed again."""
 
     @abstractmethod
-    async def set_deadline(self, participant: str, correlation_id: str, due_at: datetime) -> None:
-        """Expect *correlation_id* to finish by *due_at* (ignored if it already ended)."""
+    async def set_deadline(
+        self,
+        participant: str,
+        correlation_id: str,
+        due_at: datetime,
+        event_due_at: datetime | None = None,
+    ) -> None:
+        """Expect *correlation_id* to finish by *due_at* (ignored if it already ended).
+
+        *event_due_at* makes it an event-time deadline (#749, see :class:`Deadline`).
+        """
+
+    async def deadline(self, participant: str, correlation_id: str) -> Deadline | None:
+        """*participant*'s deadline for *correlation_id*, if it has one (#749).
+
+        This default has none: a state without it supports processing-time deadlines only,
+        and ``begin()`` refuses an event-time deadline on it.
+        """
+        return None
+
+    async def claim_deadline(
+        self, participant: str, correlation_id: str, now: datetime, lease: timedelta
+    ) -> bool:
+        """Claim *participant*'s deadline for *correlation_id* for *lease* (#749).
+
+        True if it exists and no claim holds it at *now*: the caller then publishes the
+        compensation, as :meth:`claim_due_deadlines` claimers do.
+        """
+        return False
 
     @abstractmethod
     async def claim_due_deadlines(

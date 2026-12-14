@@ -11,7 +11,7 @@ import asyncio
 import logging
 import shutil
 
-from sagaz.core.exceptions import SagaFailedError, SagaStepError
+from sagaz.core.exceptions import SagaFailedError
 from sagaz.examples.software_technology.ai.training.saga import MLTrainingPipelineSaga
 
 logging.basicConfig(

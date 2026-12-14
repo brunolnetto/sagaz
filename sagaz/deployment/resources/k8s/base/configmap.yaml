@@ -1,12 +1,4 @@
----
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: sagaz
-  labels:
-    name: sagaz
-    app: saga-pattern
-
+# The sagaz Namespace is in namespace.yaml; defining it here too broke kustomize build (#836).
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -14,22 +6,15 @@ metadata:
   name: outbox-worker-config
   namespace: sagaz
 data:
-  # Worker configuration
-  WORKER_BATCH_SIZE: "100"
-  WORKER_POLL_INTERVAL_SECONDS: "1.0"
-  WORKER_TIMEOUT_SECONDS: "30.0"
-  
-  # Retry configuration
-  MAX_RETRY_ATTEMPTS: "10"
-  INITIAL_RETRY_DELAY_SECONDS: "2"
-  MAX_RETRY_DELAY_SECONDS: "3600"
-  
-  # Stuck claim timeout
-  STUCK_CLAIM_TIMEOUT_SECONDS: "300"
-  
-  # Optimistic sending
-  ENABLE_OPTIMISTIC_SEND: "true"
-  OPTIMISTIC_SEND_TIMEOUT_SECONDS: "0.5"
+  # Outbox worker (OutboxConfig.from_env, #773)
+  OUTBOX_BATCH_SIZE: "100"
+  OUTBOX_POLL_INTERVAL: "1.0"
+  OUTBOX_MAX_RETRIES: "10"
+  # Seconds before a claimed event is considered stuck
+  OUTBOX_CLAIM_TIMEOUT: "300"
+  # Optimistic publish right after the commit
+  OUTBOX_OPTIMISTIC: "true"
+  OUTBOX_OPTIMISTIC_TIMEOUT_MS: "500"
   
   # Logging
   LOG_LEVEL: "INFO"

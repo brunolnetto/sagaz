@@ -14,7 +14,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Protocol
 
-from sagaz.core.events import SagaFailed, SagaRolledBack
 from sagaz.core.exceptions import SagaPersistenceError
 from sagaz.core.execution.step_statechart import (
     build_step_statechart,
@@ -123,9 +122,11 @@ class _EngineStepChartMixin:
         def _register_compensations(self) -> None: ...
         async def _open_recorder(self, saga_name: str) -> None: ...
         async def _record(self, event_type: Any, **fields: Any) -> None: ...
+        async def _record_resumed_outcome(self, status: SagaStatus) -> None: ...
         async def _compensate(self) -> None: ...
         async def _persist(self, status: SagaStatus, phase: str | None = None) -> None: ...
         def _elapsed_ms(self, since: float | None = None) -> float: ...
+        def _raise_unrecorded(self) -> None: ...
 
     # The chart's guards read these from its host, the engine.
     @property
@@ -245,13 +246,9 @@ class _EngineStepChartMixin:
         await self._compensate()
         await self._chart_compensation_done()
         status = self._failure_status()
-        if status == SagaStatus.FAILED:
-            await self._record(
-                SagaFailed, error_message="resumed compensation failed", duration_ms=0.0
-            )
-        else:
-            await self._record(SagaRolledBack, duration_ms=self._elapsed_ms())
+        await self._record_resumed_outcome(status)  # SagaPartiallyCommitted after a pivot (#720)
         await self._persist(status)
+        self._raise_unrecorded()  # a compensation the unified log missed (#688)
         return status
 
     def _compensable(self, step_id: str) -> bool:

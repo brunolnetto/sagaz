@@ -8,6 +8,7 @@ Provides good balance between resource efficiency and graceful handling.
 import asyncio
 from typing import Any
 
+from sagaz.core import _checks
 from sagaz.core.strategies.base import ParallelExecutionStrategy
 
 
@@ -28,7 +29,9 @@ class FailFastWithGraceStrategy(ParallelExecutionStrategy):
         Args:
             grace_period: Maximum time to wait for in-flight steps to complete
         """
-        self.grace_period = grace_period
+        self.grace_period = _checks.number(
+            "FailFastWithGraceStrategy.grace_period", grace_period, inclusive=True
+        )
 
     async def execute_parallel_steps(self, steps: list[Any]) -> list[Any]:
         """

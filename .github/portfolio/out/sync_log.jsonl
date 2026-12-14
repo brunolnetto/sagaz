@@ -1,0 +1,176 @@
+{"event": "preflight", "mode": "dry_run", "to_do": {"create_label": 1, "add_sub_issue": 69, "add_blocked_by": 4, "comment": 6, "set_milestone": 57, "add_label": 15}, "skipped": 0, "conflicts": [], "at": "2026-12-02T09:10:27+00:00"}
+{"event": "preflight", "mode": "dry_run", "to_do": {"create_label": 1, "add_sub_issue": 69, "add_blocked_by": 4, "comment": 6, "set_milestone": 57, "add_label": 15}, "skipped": 0, "conflicts": [], "at": "2026-12-02T09:11:22+00:00"}
+{"event": "preflight", "mode": "dry_run", "to_do": {"create_label": 1, "add_sub_issue": 69, "add_blocked_by": 4, "comment": 6, "set_milestone": 57, "add_label": 15}, "skipped": 0, "conflicts": [], "at": "2026-12-02T09:12:27+00:00"}
+{"event": "preflight", "mode": "apply", "to_do": {"create_label": 1, "add_sub_issue": 69, "add_blocked_by": 4, "comment": 6, "set_milestone": 57, "add_label": 15}, "skipped": 0, "conflicts": [], "at": "2026-12-02T09:13:37+00:00"}
+{"event": "applied", "op": "create_label", "name": "epic", "color": "5319e7", "description": "Coordination issue; work happens in its sub-issues", "at": "2026-12-02T09:13:38+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 626, "child": 755, "child_db": 6681463503, "at": "2026-12-02T09:13:39+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 626, "child": 756, "child_db": 6681464172, "at": "2026-12-02T09:13:41+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 626, "child": 757, "child_db": 6681464510, "at": "2026-12-02T09:13:43+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 626, "child": 758, "child_db": 6681464872, "at": "2026-12-02T09:13:44+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 627, "child": 751, "child_db": 6681460463, "at": "2026-12-02T09:13:46+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 627, "child": 752, "child_db": 6681460804, "at": "2026-12-02T09:13:48+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 627, "child": 753, "child_db": 6681461151, "at": "2026-12-02T09:13:49+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 627, "child": 754, "child_db": 6681461480, "at": "2026-12-02T09:13:51+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 628, "child": 746, "child_db": 6681458228, "at": "2026-12-02T09:13:53+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 628, "child": 747, "child_db": 6681458687, "at": "2026-12-02T09:13:55+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 628, "child": 748, "child_db": 6681459041, "at": "2026-12-02T09:13:57+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 628, "child": 749, "child_db": 6681459374, "at": "2026-12-02T09:13:58+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 628, "child": 750, "child_db": 6681459691, "at": "2026-12-02T09:14:02+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 629, "child": 742, "child_db": 6681452700, "at": "2026-12-02T09:14:04+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 629, "child": 743, "child_db": 6681453087, "at": "2026-12-02T09:14:06+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 629, "child": 744, "child_db": 6681453403, "at": "2026-12-02T09:14:13+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 629, "child": 745, "child_db": 6681453832, "at": "2026-12-02T09:14:14+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 632, "child": 738, "child_db": 6681450770, "at": "2026-12-02T09:14:16+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 632, "child": 739, "child_db": 6681451123, "at": "2026-12-02T09:14:18+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 632, "child": 740, "child_db": 6681451531, "at": "2026-12-02T09:14:19+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 632, "child": 741, "child_db": 6681451884, "at": "2026-12-02T09:14:21+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 637, "child": 733, "child_db": 6681448342, "at": "2026-12-02T09:14:23+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 637, "child": 734, "child_db": 6681448695, "at": "2026-12-02T09:14:25+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 637, "child": 735, "child_db": 6681449103, "at": "2026-12-02T09:14:27+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 637, "child": 736, "child_db": 6681449472, "at": "2026-12-02T09:14:28+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 637, "child": 737, "child_db": 6681449879, "at": "2026-12-02T09:14:30+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 660, "child": 728, "child_db": 6681441212, "at": "2026-12-02T09:14:31+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 660, "child": 729, "child_db": 6681441546, "at": "2026-12-02T09:14:36+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 660, "child": 730, "child_db": 6681441895, "at": "2026-12-02T09:14:37+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 660, "child": 731, "child_db": 6681442254, "at": "2026-12-02T09:14:39+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 660, "child": 732, "child_db": 6681442615, "at": "2026-12-02T09:14:41+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 672, "child": 724, "child_db": 6681438859, "at": "2026-12-02T09:14:43+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 672, "child": 725, "child_db": 6681439309, "at": "2026-12-02T09:14:44+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 672, "child": 726, "child_db": 6681439885, "at": "2026-12-02T09:14:46+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 672, "child": 727, "child_db": 6681440264, "at": "2026-12-02T09:14:48+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 673, "child": 719, "child_db": 6681434127, "at": "2026-12-02T09:14:49+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 673, "child": 720, "child_db": 6681434486, "at": "2026-12-02T09:14:51+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 673, "child": 721, "child_db": 6681434846, "at": "2026-12-02T09:14:53+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 673, "child": 722, "child_db": 6681435171, "at": "2026-12-02T09:14:54+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 673, "child": 723, "child_db": 6681435512, "at": "2026-12-02T09:14:56+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 675, "child": 715, "child_db": 6681432261, "at": "2026-12-02T09:14:58+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 675, "child": 716, "child_db": 6681432589, "at": "2026-12-02T09:14:59+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 675, "child": 717, "child_db": 6681432875, "at": "2026-12-02T09:15:01+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 675, "child": 718, "child_db": 6681433219, "at": "2026-12-02T09:15:03+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 677, "child": 710, "child_db": 6681429953, "at": "2026-12-02T09:15:05+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 677, "child": 711, "child_db": 6681430291, "at": "2026-12-02T09:15:06+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 677, "child": 712, "child_db": 6681430660, "at": "2026-12-02T09:15:10+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 677, "child": 713, "child_db": 6681431029, "at": "2026-12-02T09:15:12+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 677, "child": 714, "child_db": 6681431426, "at": "2026-12-02T09:15:14+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 686, "child": 706, "child_db": 6681423485, "at": "2026-12-02T09:15:16+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 686, "child": 707, "child_db": 6681423876, "at": "2026-12-02T09:15:17+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 686, "child": 708, "child_db": 6681424252, "at": "2026-12-02T09:15:19+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 686, "child": 709, "child_db": 6681424605, "at": "2026-12-02T09:15:21+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 687, "child": 702, "child_db": 6681421597, "at": "2026-12-02T09:15:22+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 687, "child": 703, "child_db": 6681421963, "at": "2026-12-02T09:15:24+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 687, "child": 704, "child_db": 6681422319, "at": "2026-12-02T09:15:26+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 687, "child": 705, "child_db": 6681422647, "at": "2026-12-02T09:15:27+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 693, "child": 689, "child_db": 6679666983, "at": "2026-12-02T09:15:29+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 693, "child": 690, "child_db": 6679667311, "at": "2026-12-02T09:15:31+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 693, "child": 691, "child_db": 6679667627, "at": "2026-12-02T09:15:32+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 693, "child": 692, "child_db": 6679667953, "at": "2026-12-02T09:15:34+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 693, "child": 694, "child_db": 6680643269, "at": "2026-12-02T09:15:36+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 693, "child": 695, "child_db": 6680643573, "at": "2026-12-02T09:15:38+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 693, "child": 696, "child_db": 6680643937, "at": "2026-12-02T09:15:40+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 696, "child": 697, "child_db": 6681419433, "at": "2026-12-02T09:15:41+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 696, "child": 698, "child_db": 6681419777, "at": "2026-12-02T09:15:45+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 696, "child": 699, "child_db": 6681420149, "at": "2026-12-02T09:15:47+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 696, "child": 700, "child_db": 6681420456, "at": "2026-12-02T09:15:49+00:00"}
+{"event": "applied", "op": "add_sub_issue", "parent": 696, "child": 701, "child_db": 6681420767, "at": "2026-12-02T09:15:50+00:00"}
+{"event": "applied", "op": "add_blocked_by", "blocker": 626, "blocked": 742, "blocker_db": 6542999533, "at": "2026-12-02T09:15:52+00:00"}
+{"event": "applied", "op": "add_blocked_by", "blocker": 628, "blocked": 744, "blocker_db": 6543443500, "at": "2026-12-02T09:15:53+00:00"}
+{"event": "applied", "op": "add_blocked_by", "blocker": 697, "blocked": 700, "blocker_db": 6681419433, "at": "2026-12-02T09:15:55+00:00"}
+{"event": "applied", "op": "add_blocked_by", "blocker": 698, "blocked": 700, "blocker_db": 6681419777, "at": "2026-12-02T09:15:56+00:00"}
+{"event": "applied", "op": "comment", "issue": 742, "marker": "<!-- portfolio:dep:626->742 -->", "at": "2026-12-02T09:15:58+00:00"}
+{"event": "applied", "op": "comment", "issue": 744, "marker": "<!-- portfolio:dep:628->744 -->", "at": "2026-12-02T09:16:00+00:00"}
+{"event": "applied", "op": "comment", "issue": 700, "marker": "<!-- portfolio:dep:697->700 -->", "at": "2026-12-02T09:16:01+00:00"}
+{"event": "applied", "op": "comment", "issue": 700, "marker": "<!-- portfolio:dep:698->700 -->", "at": "2026-12-02T09:16:03+00:00"}
+{"event": "applied", "op": "comment", "issue": 691, "marker": "<!-- portfolio:HD-05 -->", "at": "2026-12-02T09:16:04+00:00"}
+{"event": "applied", "op": "comment", "issue": 630, "marker": "<!-- portfolio:HD-05 -->", "at": "2026-12-02T09:16:06+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 702, "milestone": "v2.6.1 \u2014 Distributed Correctness & Reliability", "milestone_number": 28, "at": "2026-12-02T09:16:08+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 703, "milestone": "v2.6.1 \u2014 Distributed Correctness & Reliability", "milestone_number": 28, "at": "2026-12-02T09:16:10+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 704, "milestone": "v2.6.1 \u2014 Distributed Correctness & Reliability", "milestone_number": 28, "at": "2026-12-02T09:16:12+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 705, "milestone": "v2.6.1 \u2014 Distributed Correctness & Reliability", "milestone_number": 28, "at": "2026-12-02T09:16:13+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 706, "milestone": "v2.6.1 \u2014 Distributed Correctness & Reliability", "milestone_number": 28, "at": "2026-12-02T09:16:15+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 707, "milestone": "v2.6.1 \u2014 Distributed Correctness & Reliability", "milestone_number": 28, "at": "2026-12-02T09:16:19+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 708, "milestone": "v2.6.1 \u2014 Distributed Correctness & Reliability", "milestone_number": 28, "at": "2026-12-02T09:16:21+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 709, "milestone": "v2.6.1 \u2014 Distributed Correctness & Reliability", "milestone_number": 28, "at": "2026-12-02T09:16:23+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 710, "milestone": "v2.7.0: Choreography Protocol", "milestone_number": 26, "at": "2026-12-02T09:16:25+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 711, "milestone": "v2.7.0: Choreography Protocol", "milestone_number": 26, "at": "2026-12-02T09:16:26+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 712, "milestone": "v2.7.0: Choreography Protocol", "milestone_number": 26, "at": "2026-12-02T09:16:29+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 713, "milestone": "v2.7.0: Choreography Protocol", "milestone_number": 26, "at": "2026-12-02T09:16:31+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 714, "milestone": "v2.7.0: Choreography Protocol", "milestone_number": 26, "at": "2026-12-02T09:16:32+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 715, "milestone": "v2.7.0: Choreography Protocol", "milestone_number": 26, "at": "2026-12-02T09:16:34+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 716, "milestone": "v2.7.0: Choreography Protocol", "milestone_number": 26, "at": "2026-12-02T09:16:36+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 717, "milestone": "v2.7.0: Choreography Protocol", "milestone_number": 26, "at": "2026-12-02T09:16:38+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 718, "milestone": "v2.7.0: Choreography Protocol", "milestone_number": 26, "at": "2026-12-02T09:16:40+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 719, "milestone": "v2.6.1 \u2014 Distributed Correctness & Reliability", "milestone_number": 28, "at": "2026-12-02T09:16:42+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 720, "milestone": "v2.6.1 \u2014 Distributed Correctness & Reliability", "milestone_number": 28, "at": "2026-12-02T09:16:44+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 721, "milestone": "v2.6.1 \u2014 Distributed Correctness & Reliability", "milestone_number": 28, "at": "2026-12-02T09:16:46+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 722, "milestone": "v2.6.1 \u2014 Distributed Correctness & Reliability", "milestone_number": 28, "at": "2026-12-02T09:16:47+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 723, "milestone": "v2.6.1 \u2014 Distributed Correctness & Reliability", "milestone_number": 28, "at": "2026-12-02T09:16:49+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 724, "milestone": "v2.7.0: Choreography Protocol", "milestone_number": 26, "at": "2026-12-02T09:16:53+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 725, "milestone": "v2.7.0: Choreography Protocol", "milestone_number": 26, "at": "2026-12-02T09:16:55+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 726, "milestone": "v2.7.0: Choreography Protocol", "milestone_number": 26, "at": "2026-12-02T09:16:56+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 727, "milestone": "v2.7.0: Choreography Protocol", "milestone_number": 26, "at": "2026-12-02T09:16:58+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 728, "milestone": "v2.6.1 \u2014 Distributed Correctness & Reliability", "milestone_number": 28, "at": "2026-12-02T09:17:00+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 729, "milestone": "v2.6.1 \u2014 Distributed Correctness & Reliability", "milestone_number": 28, "at": "2026-12-02T09:17:02+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 730, "milestone": "v2.6.1 \u2014 Distributed Correctness & Reliability", "milestone_number": 28, "at": "2026-12-02T09:17:04+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 731, "milestone": "v2.6.1 \u2014 Distributed Correctness & Reliability", "milestone_number": 28, "at": "2026-12-02T09:17:05+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 732, "milestone": "v2.6.1 \u2014 Distributed Correctness & Reliability", "milestone_number": 28, "at": "2026-12-02T09:17:07+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 733, "milestone": "v2.6.1 \u2014 Distributed Correctness & Reliability", "milestone_number": 28, "at": "2026-12-02T09:17:09+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 734, "milestone": "v2.6.1 \u2014 Distributed Correctness & Reliability", "milestone_number": 28, "at": "2026-12-02T09:17:11+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 735, "milestone": "v2.6.1 \u2014 Distributed Correctness & Reliability", "milestone_number": 28, "at": "2026-12-02T09:17:13+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 736, "milestone": "v2.6.1 \u2014 Distributed Correctness & Reliability", "milestone_number": 28, "at": "2026-12-02T09:17:15+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 737, "milestone": "v2.6.1 \u2014 Distributed Correctness & Reliability", "milestone_number": 28, "at": "2026-12-02T09:17:16+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 738, "milestone": "v2.6.1 \u2014 Distributed Correctness & Reliability", "milestone_number": 28, "at": "2026-12-02T09:17:19+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 739, "milestone": "v2.6.1 \u2014 Distributed Correctness & Reliability", "milestone_number": 28, "at": "2026-12-02T09:17:20+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 740, "milestone": "v2.6.1 \u2014 Distributed Correctness & Reliability", "milestone_number": 28, "at": "2026-12-02T09:17:23+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 741, "milestone": "v2.6.1 \u2014 Distributed Correctness & Reliability", "milestone_number": 28, "at": "2026-12-02T09:17:25+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 742, "milestone": "v2.7.0: Choreography Protocol", "milestone_number": 26, "at": "2026-12-02T09:17:26+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 743, "milestone": "v2.7.0: Choreography Protocol", "milestone_number": 26, "at": "2026-12-02T09:17:28+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 744, "milestone": "v2.7.0: Choreography Protocol", "milestone_number": 26, "at": "2026-12-02T09:17:30+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 745, "milestone": "v2.7.0: Choreography Protocol", "milestone_number": 26, "at": "2026-12-02T09:17:34+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 746, "milestone": "v2.6.1 \u2014 Distributed Correctness & Reliability", "milestone_number": 28, "at": "2026-12-02T09:17:36+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 747, "milestone": "v2.6.1 \u2014 Distributed Correctness & Reliability", "milestone_number": 28, "at": "2026-12-02T09:17:37+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 748, "milestone": "v2.6.1 \u2014 Distributed Correctness & Reliability", "milestone_number": 28, "at": "2026-12-02T09:17:39+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 749, "milestone": "v2.6.1 \u2014 Distributed Correctness & Reliability", "milestone_number": 28, "at": "2026-12-02T09:17:41+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 750, "milestone": "v2.6.1 \u2014 Distributed Correctness & Reliability", "milestone_number": 28, "at": "2026-12-02T09:17:43+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 751, "milestone": "v2.7.0: Choreography Protocol", "milestone_number": 26, "at": "2026-12-02T09:17:45+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 752, "milestone": "v2.7.0: Choreography Protocol", "milestone_number": 26, "at": "2026-12-02T09:17:47+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 753, "milestone": "v2.7.0: Choreography Protocol", "milestone_number": 26, "at": "2026-12-02T09:17:48+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 754, "milestone": "v2.7.0: Choreography Protocol", "milestone_number": 26, "at": "2026-12-02T09:17:50+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 755, "milestone": "v2.7.0: Choreography Protocol", "milestone_number": 26, "at": "2026-12-02T09:17:52+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 756, "milestone": "v2.7.0: Choreography Protocol", "milestone_number": 26, "at": "2026-12-02T09:17:54+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 757, "milestone": "v2.7.0: Choreography Protocol", "milestone_number": 26, "at": "2026-12-02T09:17:56+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 758, "milestone": "v2.7.0: Choreography Protocol", "milestone_number": 26, "at": "2026-12-02T09:17:58+00:00"}
+{"event": "applied", "op": "add_label", "issue": 626, "label": "epic", "at": "2026-12-02T09:18:00+00:00"}
+{"event": "applied", "op": "add_label", "issue": 627, "label": "epic", "at": "2026-12-02T09:18:01+00:00"}
+{"event": "applied", "op": "add_label", "issue": 628, "label": "epic", "at": "2026-12-02T09:18:03+00:00"}
+{"event": "applied", "op": "add_label", "issue": 629, "label": "epic", "at": "2026-12-02T09:18:05+00:00"}
+{"event": "applied", "op": "add_label", "issue": 632, "label": "epic", "at": "2026-12-02T09:18:07+00:00"}
+{"event": "applied", "op": "add_label", "issue": 637, "label": "epic", "at": "2026-12-02T09:18:09+00:00"}
+{"event": "applied", "op": "add_label", "issue": 660, "label": "epic", "at": "2026-12-02T09:18:11+00:00"}
+{"event": "applied", "op": "add_label", "issue": 672, "label": "epic", "at": "2026-12-02T09:18:12+00:00"}
+{"event": "applied", "op": "add_label", "issue": 673, "label": "epic", "at": "2026-12-02T09:18:14+00:00"}
+{"event": "applied", "op": "add_label", "issue": 675, "label": "epic", "at": "2026-12-02T09:18:16+00:00"}
+{"event": "applied", "op": "add_label", "issue": 677, "label": "epic", "at": "2026-12-02T09:18:18+00:00"}
+{"event": "applied", "op": "add_label", "issue": 686, "label": "epic", "at": "2026-12-02T09:18:20+00:00"}
+{"event": "applied", "op": "add_label", "issue": 687, "label": "epic", "at": "2026-12-02T09:18:22+00:00"}
+{"event": "applied", "op": "add_label", "issue": 693, "label": "epic", "at": "2026-12-02T09:18:24+00:00"}
+{"event": "applied", "op": "add_label", "issue": 696, "label": "epic", "at": "2026-12-02T09:18:25+00:00"}
+{"event": "preflight", "mode": "dry_run", "to_do": {"create_label": 0, "add_sub_issue": 0, "add_blocked_by": 0, "comment": 0, "set_milestone": 0, "add_label": 0}, "skipped": 147, "conflicts": [], "at": "2026-12-02T09:19:26+00:00"}
+{"event": "preflight", "mode": "dry_run", "to_do": {"create_milestone": 1, "create_label": 0, "add_sub_issue": 0, "add_blocked_by": 0, "comment": 1, "set_milestone": 13, "add_label": 0}, "skipped": 17, "conflicts": [], "at": "2026-12-02T09:31:47+00:00"}
+{"event": "preflight", "mode": "dry_run", "to_do": {"create_milestone": 1, "create_label": 0, "add_sub_issue": 0, "add_blocked_by": 0, "comment": 1, "set_milestone": 13, "add_label": 0}, "skipped": 17, "conflicts": [], "at": "2026-12-02T09:32:08+00:00"}
+{"event": "preflight", "mode": "apply", "to_do": {"create_milestone": 1, "create_label": 0, "add_sub_issue": 0, "add_blocked_by": 0, "comment": 1, "set_milestone": 13, "add_label": 0}, "skipped": 17, "conflicts": [], "at": "2026-12-02T09:32:35+00:00"}
+{"event": "applied", "op": "create_milestone", "title": "v2.8.0: 3.0 Preparation", "description": "Preparation for 3.0.0 that ships in 2.x: the private decorator bridge cleanup (#689), the public-API audit (#692), the deprecation warning for the former CLI spellings (#691), and the ADR-041 phase 5 migration design and hardening (#697, #698). The removals themselves stay in v3.0.0 (#693).", "at": "2026-12-02T09:32:35+00:00"}
+{"event": "applied", "op": "comment", "issue": 690, "marker": "<!-- portfolio:HD-03-690 -->", "at": "2026-12-02T09:32:37+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 689, "milestone": "v2.8.0: 3.0 Preparation", "at": "2026-12-02T09:32:39+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 690, "milestone": "v3.0.0: Removals", "at": "2026-12-02T09:32:40+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 691, "milestone": "v2.8.0: 3.0 Preparation", "at": "2026-12-02T09:32:42+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 692, "milestone": "v2.8.0: 3.0 Preparation", "at": "2026-12-02T09:32:44+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 693, "milestone": "v3.0.0: Removals", "at": "2026-12-02T09:32:46+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 694, "milestone": "v3.0.0: Removals", "at": "2026-12-02T09:32:48+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 695, "milestone": "v3.0.0: Removals", "at": "2026-12-02T09:32:50+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 696, "milestone": "v3.0.0: Removals", "at": "2026-12-02T09:32:51+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 697, "milestone": "v2.8.0: 3.0 Preparation", "at": "2026-12-02T09:32:54+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 698, "milestone": "v2.8.0: 3.0 Preparation", "at": "2026-12-02T09:32:58+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 699, "milestone": "v3.0.0: Removals", "at": "2026-12-02T09:33:00+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 700, "milestone": "v3.0.0: Removals", "at": "2026-12-02T09:33:02+00:00"}
+{"event": "applied", "op": "set_milestone", "issue": 701, "milestone": "v3.0.0: Removals", "at": "2026-12-02T09:33:04+00:00"}
+{"event": "preflight", "mode": "dry_run", "to_do": {"create_milestone": 0, "create_label": 0, "add_sub_issue": 0, "add_blocked_by": 0, "comment": 0, "set_milestone": 0, "add_label": 0}, "skipped": 31, "conflicts": [], "at": "2026-12-02T09:33:21+00:00"}

@@ -17,7 +17,7 @@ services:
   # PostgreSQL Primary (OLTP - Write Master)
   # ============================================================================
   postgres-primary:
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     container_name: sagaz-postgres-primary
     environment:
       POSTGRES_DB: sagaz
@@ -45,7 +45,7 @@ services:
   # PostgreSQL Read Replica (OLAP - Analytics)
   # ============================================================================
   postgres-replica:
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     container_name: sagaz-postgres-replica
     environment:
       POSTGRES_USER: postgres
@@ -139,7 +139,7 @@ services:
   # PostgreSQL Initialization (Partitioning)
   # ============================================================================
   postgres-init:
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     container_name: sagaz-postgres-init
     environment:
       PGHOST: postgres-primary
@@ -181,11 +181,7 @@ services:
   # Prometheus (Monitoring)
   # ============================================================================
   prometheus:
-<<<<<<< HEAD:sagaz/resources/local/postgres/docker-compose.yaml
-    image: prom/prometheus:v3.11.1
-=======
-    image: prom/prometheus:v3.11.2
->>>>>>> develop:sagaz/deployment/resources/local/postgres/docker-compose.yaml
+    image: prom/prometheus:v3.17.0
     container_name: sagaz-prometheus
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
@@ -203,11 +199,7 @@ services:
   # Grafana (Dashboards)
   # ============================================================================
   grafana:
-<<<<<<< HEAD:sagaz/resources/local/postgres/docker-compose.yaml
-    image: grafana/grafana:12.4.2
-=======
-    image: grafana/grafana:13.0.0
->>>>>>> develop:sagaz/deployment/resources/local/postgres/docker-compose.yaml
+    image: grafana/grafana:13.4.0
     container_name: sagaz-grafana
     environment:
       - GF_AUTH_ANONYMOUS_ENABLED=true

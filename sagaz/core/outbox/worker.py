@@ -33,6 +33,7 @@ from sagaz.core.outbox._worker_bootstrap import get_cdc_source as get_cdc_source
 from sagaz.core.outbox._worker_bootstrap import get_storage as get_storage
 from sagaz.core.outbox._worker_cdc import OutboxWorkerCDCMixin
 from sagaz.core.outbox._worker_failures import OutboxWorkerFailureMixin
+from sagaz.core.outbox._worker_health import OutboxWorkerHealthMixin
 from sagaz.core.outbox._worker_logging import configure_worker_logging, logger
 from sagaz.core.outbox._worker_logging import log_level as log_level
 
@@ -86,7 +87,7 @@ if TYPE_CHECKING:
     from sagaz.integrations.cdc import CDCSource
 
 
-class OutboxWorker(OutboxWorkerCDCMixin, OutboxWorkerFailureMixin):
+class OutboxWorker(OutboxWorkerCDCMixin, OutboxWorkerFailureMixin, OutboxWorkerHealthMixin):
     """
     Background worker that processes outbox events.
 
@@ -97,6 +98,7 @@ class OutboxWorker(OutboxWorkerCDCMixin, OutboxWorkerFailureMixin):
         - Graceful shutdown on SIGTERM/SIGINT
         - Stuck event recovery
         - Dead letter queue handling
+        - Health gauges (outbox lag, DLQ age and depth) polled from storage
         - Multi-tenant (ADR-020): claims run in the system scope, so the worker
           publishes every tenant's events; each event is then published and
           updated inside its own tenant's scope, and the broker message carries
@@ -172,10 +174,11 @@ class OutboxWorker(OutboxWorkerCDCMixin, OutboxWorkerFailureMixin):
 
         try:
             with system_scope():
-                if self.cdc_source is not None:
-                    await self.run_cdc(self.cdc_source)
-                else:
-                    await self._run_processing_loop()
+                async with self._health_poll():
+                    if self.cdc_source is not None:
+                        await self.run_cdc(self.cdc_source)
+                    else:
+                        await self._run_processing_loop()
         finally:
             self._running = False
             logger.info(f"Outbox worker {self.worker_id} stopped")
@@ -359,12 +362,7 @@ async def main() -> None:
     storage = get_storage()
     broker = get_broker()
 
-    config = OutboxConfig(
-        batch_size=int(os.getenv("BATCH_SIZE", "100")),
-        poll_interval_seconds=float(os.getenv("POLL_INTERVAL", "1.0")),
-        max_retries=int(os.getenv("MAX_RETRIES", "5")),
-        **cdc_config_from_env(),
-    )
+    config = OutboxConfig.from_env()  # the one environment loader (#773)
 
     worker = OutboxWorker(
         storage=storage,

@@ -4,7 +4,7 @@ Where Sagaz is and where it goes next. The release ordering, entry conditions
 and gates live in the [release plan](planning/release-plan.md); this page
 summarizes it.
 
-> **Latest release**: v2.2.0 (2026-11-20) | **Next**: v2.3.0, Maintenance, CDC & Ecosystem
+> **Latest release**: v2.6.1 (2026-12-14) | **In development**: v2.7.0, Choreography Protocol | **Next**: v2.8.0, 3.0 Preparation
 
 ---
 
@@ -13,7 +13,7 @@ summarizes it.
 **"The open-source distributed transaction platform that just works."**
 
 Sagaz competes with AWS Step Functions, Temporal, and Azure Durable Functions by offering:
-- ✅ **Exactly-once guarantees** (they don't have this)
+- ✅ **Transactional consistency**: state, events and consumer deduplication commit in one database transaction ([execution guarantees](reference/execution-guarantees.md))
 - ✅ **Transactional outbox pattern** (they don't have this)
 - ✅ **True code-first Python** (not JSON/YAML)
 - ✅ **No vendor lock-in**
@@ -35,33 +35,39 @@ Sagaz competes with AWS Step Functions, Temporal, and Azure Durable Functions by
 | v2.0.0 | 5 | Core extensions | Event sourcing, multi-region routing with data residency |
 | v2.1.0 | 6 | Unified saga log | One OLTP model for orchestrated and choreographed sagas (ADR-041) |
 | v2.2.0 | 7 | Streaming & historical analytics | Saga log exported to Fluss and tiered to Iceberg, Flink SQL, Prometheus (ADR-013) |
+| v2.3.0 | 8 | Maintenance, CDC & ecosystem | Step charts with pivot/taint states, a CDC reader for the saga log export, a Gradio monitor, a schema registry for saga events |
+| v2.4.0 | 9 | Developer experience | Retries, durability and run-once saga ids that hold, one failure contract (`SagaFailedError`), documentation that runs, the feature × mode matrix |
+| v2.5.0 | 10 | Security & typing | Signed external context storage, dependencies without known advisories, CI gates on mypy, bandit, pip-audit and coverage |
+| v2.6.0 | 11 | Mode parity | Orchestrated and choreographed sagas offer the same capabilities; `sagaz.Saga` replaces the classic engine; pivots and forward recovery; an event lineage |
+| v2.6.1 | 11b | Distributed correctness & reliability | Two time axes for choreography; the pivot outcomes in the stream, the log, the reports and the CLI; every alert backed by a metric; a tracker that scales; configuration checked where it is written |
 
 Details for each release are in the [changelog](development/changelog.md).
 
-## Next: v2.3.0, Maintenance, CDC & Ecosystem
+## In development: v2.7.0, Choreography Protocol
 
-One release instead of several patch and minor versions
-([milestone](https://github.com/brunolnetto/sagaz/milestone/22)).
+A choreography declared once and visible as a whole
+([milestone](https://github.com/brunolnetto/sagaz/milestone/26)).
 
-| Issue | Theme |
-|-------|-------|
-| [#498](https://github.com/brunolnetto/sagaz/issues/498) | Dependency updates, staying below Python 3.15 |
-| [#499](https://github.com/brunolnetto/sagaz/issues/499) | Docs refresh: README, roadmap, ADR statuses, links |
-| [#500](https://github.com/brunolnetto/sagaz/issues/500) | Test connection leak, SQLite write contention |
-| [#495](https://github.com/brunolnetto/sagaz/issues/495) | CDC reader for the saga log export |
-| [#501](https://github.com/brunolnetto/sagaz/issues/501) | Gradio saga asset monitor (ADR-039) |
-| [#502](https://github.com/brunolnetto/sagaz/issues/502) | Schema registry for saga events (ADR-014) |
-| [#190](https://github.com/brunolnetto/sagaz/issues/190) | StateChart phase 2: step charts and compensation re-entry (ADR-040) |
-| [#522](https://github.com/brunolnetto/sagaz/issues/522) | StateChart phase 3: the declarative engine and pivot/taint states (ADR-040) |
-| [#517](https://github.com/brunolnetto/sagaz/issues/517) | Saga final state agrees with the result; PostgreSQL snapshots keep the configuration |
+| Theme | Issues |
+|-------|--------|
+| The protocol and its map | Declared once and shared ([#626](https://github.com/brunolnetto/sagaz/issues/626)); the map across services, and acyclicity ([#627](https://github.com/brunolnetto/sagaz/issues/627)); a join ([#629](https://github.com/brunolnetto/sagaz/issues/629)); signed events ([#672](https://github.com/brunolnetto/sagaz/issues/672)) |
+| After a point of no return | Forward recovery for a choreography ([#665](https://github.com/brunolnetto/sagaz/issues/665)); resuming a stopped saga ([#675](https://github.com/brunolnetto/sagaz/issues/675)) |
+| Composition | A saga as a node of a choreography or of another saga ([#677](https://github.com/brunolnetto/sagaz/issues/677)); a handler still running when its transaction is compensated ([#676](https://github.com/brunolnetto/sagaz/issues/676)) |
+
+## Next: v2.8.0, 3.0 Preparation
+
+What must land before 3.0 removes the deprecated APIs
+([milestone](https://github.com/brunolnetto/sagaz/milestone/29)).
+
+## Later: v3.0.0, Removals
+
+What 2.x deprecated goes away ([#630](https://github.com/brunolnetto/sagaz/issues/630)): the classic
+`sagaz.core.saga.Saga`, the old metric names, the former keyword and option spellings.
 
 ## Backlog
 
-- **Saga forward recovery** ([#570](https://github.com/brunolnetto/sagaz/issues/570)): done in 2.6.0 for orchestrated sagas. `@forward_recovery` handlers run, and a
-  saga that fails after a pivot ends `PARTIALLY_COMMITTED` or `FORWARD_RECOVERY` (ADR-023).
-- **One Saga engine** ([#544](https://github.com/brunolnetto/sagaz/issues/544)): done in 2.6.0. Snapshot replay, `SagaOrchestrator` and the
-  compensation resume run on `sagaz.Saga`, and `sagaz.core.saga.Saga` is deprecated (removal in 3.0).
 - **Python 3.15**: not supported yet. Renovate stays on 3.14.
+- **An API reference generated from docstrings** on the documentation site.
 
 The planning history before v2.0 (sprint calendars, alternative schedules) is archived in
 [ROADMAP_2026_PLANNING.md](archive/ROADMAP_2026_PLANNING.md).

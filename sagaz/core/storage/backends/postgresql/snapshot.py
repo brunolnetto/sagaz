@@ -19,7 +19,8 @@ from uuid import UUID
 
 from sagaz.core.exceptions import MissingDependencyError
 from sagaz.core.replay import SagaSnapshot
-from sagaz.core.storage.backends.postgresql._schema_version import apply_schema
+from sagaz.core.storage._pool_metrics import track_pool, untrack_pool
+from sagaz.core.storage.backends.postgresql._schema_version import apply_schema, close_quietly
 from sagaz.core.storage.backends.postgresql._snapshot_replay import _PostgreSQLReplayLogMixin
 from sagaz.core.storage.backends.postgresql._snapshot_schema import SNAPSHOT_TABLES_SQL
 from sagaz.core.storage.interfaces.snapshot import SnapshotStorage
@@ -89,21 +90,35 @@ class PostgreSQLSnapshotStorage(_PostgreSQLReplayLogMixin, SnapshotStorage):
         self._lock = asyncio.Lock()
 
     async def _get_pool(self) -> "asyncpg.Pool":
-        """Get connection pool, creating if necessary"""
-        if self._pool is None:
-            try:
-                self._pool = await asyncpg.create_pool(
-                    self.connection_string,
-                    min_size=self.pool_min_size,
-                    max_size=self.pool_max_size,
-                    **self.pool_kwargs,
-                )
-                # Create tables if they don't exist
-                async with self._pool.acquire() as conn:
-                    await apply_schema(conn, "snapshot", self.CREATE_TABLES_SQL)
-            except Exception as e:
-                msg = f"Failed to connect to PostgreSQL: {e}"
-                raise ConnectionError(msg) from e
+        """Get the connection pool, creating it and its schema on first use.
+
+        The lock makes concurrent first calls share one pool: without it each
+        would create its own and the losers would leak their connections. The
+        pool is published only once its schema is in place.
+        """
+        if self._pool is not None:
+            return self._pool
+        async with self._lock:
+            if self._pool is None:
+                try:
+                    pool = await asyncpg.create_pool(
+                        self.connection_string,
+                        min_size=self.pool_min_size,
+                        max_size=self.pool_max_size,
+                        **self.pool_kwargs,
+                    )
+                    try:
+                        # Create tables if they don't exist
+                        async with pool.acquire() as conn:
+                            await apply_schema(conn, "snapshot", self.CREATE_TABLES_SQL)
+                    except BaseException:
+                        await close_quietly(pool)
+                        raise
+                    self._pool = pool
+                    track_pool(pool, "snapshot")
+                except Exception as e:
+                    msg = f"Failed to connect to PostgreSQL: {e}"
+                    raise ConnectionError(msg) from e
 
         return self._pool
 
@@ -301,6 +316,7 @@ class PostgreSQLSnapshotStorage(_PostgreSQLReplayLogMixin, SnapshotStorage):
     async def close(self) -> None:
         """Close connection pool"""
         if self._pool:
+            untrack_pool(self._pool)
             await self._pool.close()
             self._pool = None
 
