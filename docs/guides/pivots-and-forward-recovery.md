@@ -168,4 +168,7 @@ recovery for a choreography yet
   `SagaOrchestrator.get_statistics()` report the four statuses above.
 - **Event-sourced sagas and the unified saga log** record a partially committed saga as
   rolled back, and one that stopped for forward recovery as failed: their event stream has
-  no event of its own for the two statuses yet.
+  no event of its own for the two statuses yet. The
+  [saga lifecycle reference](../reference/saga-lifecycle.md) defines the events
+  (`SagaPartiallyCommitted`, `SagaStoppedForRecovery`), the transitions and how reports
+  count both statuses, which #673 implements.

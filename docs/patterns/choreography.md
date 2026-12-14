@@ -562,6 +562,10 @@ from the events alone:
 | `partially_committed` | The same, after a [pivot](#pivots) completed: what led to the pivot stays done |
 | `failed` | A compensation itself raised |
 
+How each status is recorded on the saga log and counted in the reports, and how the
+`choreography.pivoted` notice is classified there, is defined in the
+[saga lifecycle reference](../reference/saga-lifecycle.md) (#673).
+
 The status does not depend on the order events arrive in. The events are reported in
 causal order: an event after the event that caused it, unrelated events in the order
 they were recorded, never by the services' clocks. An event that arrives before its
