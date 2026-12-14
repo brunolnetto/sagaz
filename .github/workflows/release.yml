@@ -27,6 +27,7 @@ jobs:
   verify:
     name: Verify tag
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -64,6 +65,7 @@ jobs:
   build:
     name: Test & build
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     needs: verify
     steps:
       - name: Check out the tagged commit
@@ -110,6 +112,7 @@ jobs:
   publish:
     name: Publish to PyPI
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     needs: [verify, build]
     permissions:
       id-token: write  # trusted publishing: no stored token
@@ -126,6 +129,7 @@ jobs:
   github-release:
     name: GitHub Release
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     needs: [verify, publish]
     permissions:
       contents: write
