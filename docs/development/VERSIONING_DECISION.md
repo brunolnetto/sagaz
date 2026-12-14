@@ -55,8 +55,8 @@ Pipeline:
 1. verify          → the tag matches pyproject.toml, points at a commit on main, and the
                      changelog has a dated section for the version
 2. build           → unit tests, uv build, twine check, scripts/check_dist.py
-3. publish         → PyPI by trusted publishing (environment `pypi`), the only job that
-                     can mint a token
+3. publish         → PyPI by trusted publishing, the only job that can mint
+                     a token
 4. github-release  → a GitHub Release for the tag, with the changelog section as notes
 ```
 

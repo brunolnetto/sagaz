@@ -177,8 +177,8 @@ The `main` branch represents production-ready code:
 3. Tag the merge commit and push the tag:
    `git tag -a vX.Y.Z -m "Release vX.Y.Z" && git push origin vX.Y.Z`
 4. `.github/workflows/release.yml` checks the tag against the version, `main` and the
-   changelog, runs the unit tests, builds, publishes to PyPI (trusted publishing,
-   environment `pypi`) and creates the GitHub Release. Closing a milestone publishes
+   changelog, runs the unit tests, builds, publishes to PyPI (trusted publishing)
+   and creates the GitHub Release. Closing a milestone publishes
    nothing. Manual fallback: `rm -rf dist && uv build && uv publish`
 
 Only `develop` pushes to `main` — never feature branches directly.

@@ -51,7 +51,8 @@ def test_only_the_publish_job_can_mint_a_pypi_token() -> None:
     for name, job in jobs.items():
         token = job.get("permissions", {}).get("id-token")
         assert (token == "write") == (name == "publish"), name
-    assert jobs["publish"]["environment"]["name"] == "pypi"
+    # The PyPI trusted publisher was set up for this file with no environment.
+    assert "environment" not in jobs["publish"]
     assert _workflow()["permissions"] == {"contents": "read"}
 
 

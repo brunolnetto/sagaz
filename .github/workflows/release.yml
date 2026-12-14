@@ -10,7 +10,7 @@ name: Release
 #
 # The tag must match the version in pyproject.toml and point at a commit on main.
 # Building and testing run without credentials; only the publish job can mint the
-# PyPI token (trusted publishing). Closing a milestone no longer publishes anything.
+# PyPI token (trusted publishing, with no GitHub environment, as the previous workflow had). Closing a milestone no longer publishes anything.
 # Manual fallback: rm -rf dist && uv build && uv publish
 
 on:
@@ -111,9 +111,6 @@ jobs:
     name: Publish to PyPI
     runs-on: ubuntu-latest
     needs: [verify, build]
-    environment:
-      name: pypi
-      url: https://pypi.org/project/sagaz/${{ needs.verify.outputs.version }}/
     permissions:
       id-token: write  # trusted publishing: no stored token
     steps:
