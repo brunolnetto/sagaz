@@ -118,7 +118,7 @@ class SagaQueries:
         FROM fact_saga_lifecycle sl
         JOIN dim_saga ds ON sl.saga_id = ds.saga_id
         ORDER BY sl.created_at DESC NULLS LAST
-    """
+    """  # nosec B608 - only constant SQL fragments are interpolated
 
     # ------------------------------------------------------------------
     # Choreographed sagas (#459): from the choreography fact tables
@@ -135,7 +135,7 @@ class SagaQueries:
         FROM fact_choreography_transaction
         GROUP BY flow
         ORDER BY transactions DESC, flow
-    """
+    """  # nosec B608 - only constant SQL fragments are interpolated
 
     CHOREOGRAPHY_PARTICIPANTS = """
         WITH emitted AS (
@@ -243,4 +243,4 @@ class SagaQueries:
         FROM flows
         GROUP BY coordination, flow
         ORDER BY transactions DESC, coordination, flow
-    """
+    """  # nosec B608 - only constant SQL fragments are interpolated
