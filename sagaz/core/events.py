@@ -241,6 +241,42 @@ class SagaStoppedForRecovery(SagaEvent):
     duration_ms: float = 0.0
 
 
+#: The statuses a person may resolve a stopped saga to (``SagaResolved.resolution``, #715).
+RESOLUTIONS = ("completed", "partially_committed")
+
+
+@dataclass(frozen=True)
+class SagaResumed(SagaEvent):
+    """A saga stopped for forward recovery goes on, in the same run and id (#715).
+
+    It leaves ``forward_recovery`` for ``executing``; the run then ends with one of the
+    events above. ``context_update`` is merged into the context first: the alternative the
+    steps read. ``skipped_steps`` do not run, have no result and are not compensated, as
+    for a handler's ``SKIP``. ``resumed_by`` names who decided.
+    """
+
+    failed_step: str = ""
+    resumed_by: str = ""
+    skipped_steps: list[str] = field(default_factory=list)
+    context_update: dict[str, Any] = field(default_factory=dict)
+    note: str = ""
+
+
+@dataclass(frozen=True)
+class SagaResolved(SagaEvent):
+    """A person settled a saga stopped for forward recovery, without running it (#715).
+
+    ``resolution`` is the status it ends in, one of :data:`RESOLUTIONS`: ``completed``
+    when the remaining work was done outside sagaz or by a replay (``replayed_as``, the
+    replay's saga id), ``partially_committed`` when it is left undone. Terminal.
+    """
+
+    resolution: str = ""
+    resolved_by: str = ""
+    note: str = ""
+    replayed_as: str | None = None
+
+
 @dataclass(frozen=True)
 class UnrecognizedEvent(SagaEvent):
     """An event of a type this version of sagaz does not know."""
@@ -269,12 +305,15 @@ _EVENT_TYPES: dict[str, type[SagaEvent]] = {
         SagaFailed,
         SagaPartiallyCommitted,
         SagaStoppedForRecovery,
+        SagaResumed,
+        SagaResolved,
     )
 }
 
-#: Event types that end a saga. ``SagaStoppedForRecovery`` is not one: the saga waits.
+#: Event types that end a saga. ``SagaStoppedForRecovery`` is not one: the saga waits;
+#: nor is ``SagaResumed``: the run goes on.
 TERMINAL_EVENTS: frozenset[type[SagaEvent]] = frozenset(
-    {SagaCompleted, SagaRolledBack, SagaFailed, SagaPartiallyCommitted}
+    {SagaCompleted, SagaRolledBack, SagaFailed, SagaPartiallyCommitted, SagaResolved}
 )
 
 
@@ -285,12 +324,15 @@ def event_class(event_type: str) -> type[SagaEvent] | None:
 
 __all__ = [
     "EVENT_VERSION",
+    "RESOLUTIONS",
     "TERMINAL_EVENTS",
     "CompensationStarted",
     "SagaCompleted",
     "SagaEvent",
     "SagaFailed",
     "SagaPartiallyCommitted",
+    "SagaResolved",
+    "SagaResumed",
     "SagaRolledBack",
     "SagaStarted",
     "SagaStoppedForRecovery",

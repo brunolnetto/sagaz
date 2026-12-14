@@ -89,12 +89,21 @@ def _details(event: SagaEvent) -> str:
 
 
 def _outcome(payload: dict[str, Any]) -> list[str]:
-    """What a pivot outcome adds (#721): the pivots kept and why recovery stopped."""
+    """What a pivot outcome adds (#721): the pivots kept and why recovery stopped.
+
+    A resume or a resolution (#715) adds who decided, the skipped steps and the outcome.
+    """
     parts = []
     if payload.get("pivot_steps"):
         parts.append("pivots " + ",".join(payload["pivot_steps"]))
     if payload.get("reason"):
         parts.append(f"{payload['reason']} after {payload.get('attempts', 0)} attempt(s)")
+    if payload.get("skipped_steps"):
+        parts.append("skipped " + ",".join(payload["skipped_steps"]))
+    if payload.get("resolution"):
+        parts.append(f"resolved {payload['resolution']}")
+    if who := payload.get("resumed_by") or payload.get("resolved_by"):
+        parts.append(f"by {who}")
     return parts
 
 

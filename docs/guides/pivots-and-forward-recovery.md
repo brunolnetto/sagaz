@@ -91,7 +91,10 @@ class OrderSaga(Saga):
 - **A stopped saga:** its state is stored with the status `forward_recovery`, and
   `failure.failed_step` names the step. Nothing continues it on its own. If the saga
   takes snapshots, replay it from that step once the cause is fixed
-  ([saga replay](saga-replay.md)).
+  ([saga replay](saga-replay.md)). Resuming it in the same run (`resume_forward`, with a
+  retry, an alternative in the context or skipped steps) and resolving it by hand are
+  defined in the [saga lifecycle](../reference/saga-lifecycle.md#forward-recovery-resume-and-resolve)
+  reference (#715); their API comes with #716 and #717.
 
 ## Without a class
 
