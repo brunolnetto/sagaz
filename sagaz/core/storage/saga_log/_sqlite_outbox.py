@@ -13,15 +13,25 @@ import functools
 import inspect
 from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from sagaz.core.storage._error_metrics import counted
 from sagaz.core.storage.backends.sqlite.outbox import SQLiteOutboxStorage
 
 if TYPE_CHECKING:
+    import asyncio
+
     from aiosqlite import Connection
 
-    from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
+
+class _LogStore(Protocol):
+    """What the outbox uses of a ``SQLiteSagaLogStore`` (not imported: it imports this)."""
+
+    db_path: str
+    _lock: asyncio.Lock
+
+    async def _connection(self) -> Connection: ...
+
 
 _OWN_LIFECYCLE = frozenset({"initialize", "close"})
 # Set while this task holds the store's lock: outbox methods call one another
@@ -32,7 +42,7 @@ _HOLDING: ContextVar[bool] = ContextVar("sagaz_sqlite_outbox_holding", default=F
 class SharedSQLiteOutboxStorage(SQLiteOutboxStorage):
     """``SQLiteOutboxStorage`` on a ``SQLiteSagaLogStore``'s connection and lock."""
 
-    def __init__(self, store: SQLiteSagaLogStore) -> None:
+    def __init__(self, store: _LogStore) -> None:
         super().__init__(store.db_path)
         self._store = store
 

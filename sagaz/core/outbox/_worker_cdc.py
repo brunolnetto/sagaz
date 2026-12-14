@@ -22,6 +22,7 @@ import time
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from sagaz.core.outbox._worker_failures import OutboxWorkerFailureMixin
 from sagaz.core.outbox._worker_logging import logger
 from sagaz.core.tenant import system_scope, tenant_scope
 
@@ -90,8 +91,8 @@ def _record_change(source: str, change: CDCChange, now: datetime, failed: bool) 
         CDC_LAG.labels(source=source).observe(max(0.0, (now - change.committed_at).total_seconds()))
 
 
-class OutboxWorkerCDCMixin:
-    """``run_cdc`` and ``process_changes`` for :class:`OutboxWorker`."""
+class OutboxWorkerCDCMixin(OutboxWorkerFailureMixin):
+    """``run_cdc`` and ``process_changes`` for :class:`OutboxWorker` (failures: its base)."""
 
     config: OutboxConfig
     worker_id: str
@@ -102,11 +103,7 @@ class OutboxWorkerCDCMixin:
     _events_processed: int
     _on_event_published: Any
 
-    if TYPE_CHECKING:  # provided by OutboxWorker and its other mixins
-
-        async def _handle_publish_failure(self, event: OutboxEvent, error: Exception) -> None: ...
-
-        def _record_published(self, event_type: str, start_time: float) -> None: ...
+    if TYPE_CHECKING:  # provided by OutboxWorker
 
         async def process_batch(self, older_than_seconds: float = 0.0) -> int: ...
 

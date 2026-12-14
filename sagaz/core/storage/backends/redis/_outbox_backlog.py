@@ -30,6 +30,9 @@ from sagaz.core.storage.backends.redis._outbox_base import logger
 from sagaz.core.storage.backends.redis._outbox_pending import RedisOutboxPendingCountMixin
 from sagaz.core.storage.interfaces.outbox import OutboxBacklog
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
 #: Undelivered entries looked at for the head of the queue; entries of events no
 #: longer pending (dead-lettered before a claim, expired) are skipped.
 _HEAD_WINDOW = 50
@@ -43,8 +46,7 @@ class RedisOutboxBacklogMixin(RedisOutboxPendingCountMixin):
     """``get_backlog`` and the dead letter index it reads."""
 
     if TYPE_CHECKING:  # the other mixins', in RedisOutboxStorage
-
-        def _meta_key(self, event_id: str) -> str: ...
+        _meta_key: Callable[[str], str]
 
         @staticmethod
         def _decode_status(value: bytes | str | None) -> OutboxStatus | None: ...

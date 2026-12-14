@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Import cycles and conflicting mixin attributes** flagged by CodeQL. The saga storage
+  exceptions live in `sagaz.core.storage._saga_errors`, re-exported from
+  `sagaz.core.storage.base` as before, so the storage error metrics no longer import `base`.
+  `Saga` builds the engine `resume_compensation()` uses, and the step chart mixin no longer
+  imports it. The SQLite saga log's shared outbox types its store with a protocol. The
+  outbox worker's CDC mixin inherits its failure handling instead of declaring it again,
+  and the Redis outbox backlog annotates `_meta_key` instead of redefining it. No public
+  name or behaviour changes.
+- `StepMetadata.region` and `idempotency_key` each document their own field, and
+  `TaintPropagator.can_compensate()` drops a branch that contradicted its comment; it
+  still refuses only tainted steps (#778, #779).
+
 ## [2.6.1] - 2026-12-14
 
 Distributed correctness and reliability. Choreography gets two explicit time axes: event
