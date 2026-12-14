@@ -169,11 +169,17 @@ Use **lightweight testcontainers** (e.g. `testcontainers-python`) for integratio
 
 The `main` branch represents production-ready code:
 
-1. When ready to release, create a PR from `develop` → `main`
-2. Title: `ci(ci): release vX.Y.Z` or similar
-3. Wait for all checks to pass
-4. Merge via GitHub UI
-5. Tag the merge commit with version: `v1.2.3`
+1. Open a `chore(release): prepare X.Y.Z` PR into `develop`: the version in
+   `pyproject.toml`, `uv.lock`, the Helm chart's `appVersion` and the README, and a dated
+   changelog section `## [X.Y.Z] - YYYY-MM-DD`
+2. Promote `develop` to `main` with a PR (`chore(release): promote develop to main for
+   vX.Y.Z`), merged with a merge commit
+3. Tag the merge commit and push the tag:
+   `git tag -a vX.Y.Z -m "Release vX.Y.Z" && git push origin vX.Y.Z`
+4. `.github/workflows/release.yml` checks the tag against the version, `main` and the
+   changelog, runs the unit tests, builds, publishes to PyPI (trusted publishing)
+   and creates the GitHub Release. Closing a milestone publishes
+   nothing. Manual fallback: `rm -rf dist && uv build && uv publish`
 
 Only `develop` pushes to `main` — never feature branches directly.
 
