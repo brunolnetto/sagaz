@@ -326,7 +326,8 @@ kubectl get pods -n sagaz
 ```
 
 See the [Kubernetes guide](guides/kubernetes.md) for the broker variables and a
-local `kind` walkthrough.
+local `kind` walkthrough. [Deployment topologies](reference/deployment-topologies.md) lists
+the services each topology needs, locally and on Kubernetes, and the template that runs it.
 
 ---
 

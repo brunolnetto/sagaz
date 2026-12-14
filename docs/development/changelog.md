@@ -25,6 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `docker compose up -d --wait` and runs `scripts/template_e2e/<template>.py`: one saga
   completes and one compensates, and the check asserts what the stack did with them. It
   runs when the templates or `sagaz/cli/_deploy_*` change, weekly, and on demand.
+- **A deployment topology reference (#863).** `docs/reference/deployment-topologies.md`
+  lists each topology (orchestrated, choreographed, observability, analytics, the
+  monitors) with its necessary and sufficient services, the optional ones and what they
+  add, the configuration that selects it, and the template, demonstration and tests that
+  cover it; a section maps `k8s/` and the Helm chart to the same topologies. A test checks
+  that every path the page names exists and that every template under `local/` is on it.
 
 ### Fixed
 
