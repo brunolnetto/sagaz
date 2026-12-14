@@ -1,0 +1,87 @@
+name: Deployment templates
+
+# Brings each local template of sagaz/deployment/resources/local/ up and runs a saga
+# through it: one that completes and one that compensates (#866). The images that
+# run sagaz are built from this commit, not from PyPI.
+# Runs when the templates or the CLI that copies them change, weekly, and on demand.
+
+on:
+  pull_request:
+    branches: [main, develop]
+    paths:
+      - "sagaz/deployment/**"
+      - "sagaz/cli/_deploy_*"
+      - "scripts/template_e2e/**"
+      - ".github/workflows/deployment-templates.yml"
+  push:
+    branches: [main, develop]
+    paths:
+      - "sagaz/deployment/**"
+      - "sagaz/cli/_deploy_*"
+      - "scripts/template_e2e/**"
+      - ".github/workflows/deployment-templates.yml"
+  schedule:
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CI: true
+  PYTHONDONTWRITEBYTECODE: 1
+
+jobs:
+  template:
+    name: Template ${{ matrix.template }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        template: [outbox, cdc, choreography, multi_region, observability]
+    defaults:
+      run:
+        working-directory: sagaz/deployment/resources/local/${{ matrix.template }}
+    env:
+      # The template images install sagaz from this commit's source archive.
+      SAGAZ_SOURCE: https://github.com/${{ github.repository }}/archive/${{ github.event.pull_request.head.sha || github.sha }}.tar.gz
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.13.15"
+          enable-cache: true
+          cache-dependency-glob: "uv.lock"
+
+      - name: Install dependencies
+        working-directory: .
+        run: >
+          uv sync --python 3.13 --extra postgres --extra redis --extra kafka --extra cdc
+          --extra prometheus --extra tracing
+
+      - name: Check the compose file
+        run: docker compose config -q
+
+      - name: Start the template
+        run: docker compose up -d --build --wait --wait-timeout 600
+
+      - name: Run a saga through it
+        working-directory: .
+        run: timeout 600 uv run python scripts/template_e2e/${{ matrix.template }}.py
+
+      - name: Service logs
+        if: failure()
+        run: docker compose logs --tail 200
+
+      - name: Stop the template
+        if: always()
+        run: docker compose down -v

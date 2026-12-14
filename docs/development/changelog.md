@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Local templates for the outbox, CDC, choreography, multi-region and observability
+  topologies (#864),** under `sagaz/deployment/resources/local/`, each with the services
+  it needs and a README listing them, the optional ones, how to run it and what its
+  check asserts. `outbox/` runs PostgreSQL, Redis and the outbox worker. `cdc/` runs
+  PostgreSQL with `wal_level=logical`, Kafka in KRaft mode, Kafka Connect with Debezium
+  (registering the shipped connector), and the worker in CDC mode. `choreography/` runs
+  two participants and a tracker on Redis Streams. `multi_region/` runs a worker for
+  each of two regions on a shared Redis Streams bus. `observability/` runs Prometheus with
+  the shipped alert rules, Alertmanager, Loki, promtail, Jaeger, and Grafana with the
+  shipped dashboards. The images that run sagaz are built from a small `Dockerfile` that
+  installs it from PyPI, or from `SAGAZ_SOURCE`.
+- **CI brings each template up and runs a saga through it (#866).**
+  `.github/workflows/deployment-templates.yml` starts every template with
+  `docker compose up -d --wait` and runs `scripts/template_e2e/<template>.py`: one saga
+  completes and one compensates, and the check asserts what the stack did with them. It
+  runs when the templates or `sagaz/cli/_deploy_*` change, weekly, and on demand.
+
 ### Fixed
 
 - **`sagaz init --local` and `sagaz setup` copy deployment templates that exist (#861).**

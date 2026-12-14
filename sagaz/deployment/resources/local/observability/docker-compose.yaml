@@ -1,0 +1,67 @@
+# Observability: metrics (Prometheus, with the sagaz alert rules, and Alertmanager),
+# logs (promtail ships container logs to Loki), traces (Jaeger, over OTLP) and
+# Grafana with the sagaz dashboards. The alert rules and the dashboards are the
+# ones shipped under k8s/monitoring/, mounted, not copied. See README.md.
+
+services:
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    container_name: sagaz-obs-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../../k8s/monitoring/alertmanager-rules.yml:/etc/prometheus/rules/sagaz-alerts.yml:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway" # scrapes your application on the host
+
+  # Default configuration of the image: routes every alert to a placeholder
+  # webhook. Mount your own /etc/alertmanager/alertmanager.yml to notify someone.
+  alertmanager:
+    image: prom/alertmanager:v0.35.1
+    container_name: sagaz-obs-alertmanager
+    ports:
+      - "9093:9093"
+
+  # Default configuration of the image: single binary, filesystem storage.
+  loki:
+    image: grafana/loki:3.7.11
+    container_name: sagaz-obs-loki
+    ports:
+      - "3100:3100"
+
+  promtail:
+    image: grafana/promtail:3.6.11
+    container_name: sagaz-obs-promtail
+    command: ["-config.file=/etc/promtail/promtail.yml"]
+    volumes:
+      - ./promtail.yml:/etc/promtail/promtail.yml:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+    depends_on:
+      - loki
+
+  # All in one, in memory: OTLP on 4317 (gRPC) and 4318 (HTTP), the UI on 16686.
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    container_name: sagaz-obs-jaeger
+    ports:
+      - "16686:16686"
+      - "4317:4317"
+      - "4318:4318"
+
+  grafana:
+    image: grafana/grafana:13.4.0
+    container_name: sagaz-obs-grafana
+    environment:
+      - GF_AUTH_ANONYMOUS_ENABLED=true
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Admin
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../../k8s/monitoring/dashboards:/var/lib/grafana/dashboards/sagaz:ro
+      - ../../k8s/monitoring/grafana-dashboard-logs.json:/var/lib/grafana/dashboards/logs/sagaz-logs.json:ro
+    depends_on:
+      - prometheus
+      - loki
+      - jaeger
