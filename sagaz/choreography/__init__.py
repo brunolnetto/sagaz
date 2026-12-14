@@ -27,6 +27,8 @@ Public API::
 
 The protocol every participant shares (#626): ``Choreography``, ``Role``, and the
 ``Choreographer`` with its ``RoleScript`` skeletons (``@handles``, ``@compensates``).
+``Choreography.check_graph()`` / ``validate()`` check its event graph (``GraphFinding``,
+``ChoreographyGraphError``).
 
 Quick start (in-process bus)::
 
@@ -72,7 +74,13 @@ from sagaz.choreography.events import (
     Event,
     EventBus,
 )
-from sagaz.choreography.protocol import Choreography, Role
+from sagaz.choreography.protocol import (
+    GRAPH_RULES,
+    Choreography,
+    ChoreographyGraphError,
+    GraphFinding,
+    Role,
+)
 from sagaz.choreography.saga import ChoreographedSaga
 from sagaz.choreography.tracker import ChoreographyTracker, TransactionStatus, load_status
 
@@ -88,6 +96,7 @@ __all__ = [
     "COMPENSATE",
     "COMPENSATED",
     "EVENT_TIME",
+    "GRAPH_RULES",
     "LATE_EVENT",
     "PIVOTED",
     "PROCESSING_TIME",
@@ -97,10 +106,12 @@ __all__ = [
     "Choreographer",
     "Choreography",
     "ChoreographyEngine",
+    "ChoreographyGraphError",
     "ChoreographyTracker",
     "DeadlinePolicy",
     "Event",
     "EventBus",
+    "GraphFinding",
     "KafkaEventBus",
     "KafkaEventBusConfig",
     "PartitionedBus",
