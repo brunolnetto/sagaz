@@ -16,6 +16,7 @@ on:
       - "sagaz/cli/_deploy_*"
       - "scripts/template_e2e/**"
       - ".github/workflows/deployment-templates.yml"
+      - ".github/actions/setup-uv-env/**"
   push:
     branches: [main, develop]
     paths:
@@ -23,6 +24,7 @@ on:
       - "sagaz/cli/_deploy_*"
       - "scripts/template_e2e/**"
       - ".github/workflows/deployment-templates.yml"
+      - ".github/actions/setup-uv-env/**"
   schedule:
     - cron: "0 4 * * 1"
   workflow_dispatch:
