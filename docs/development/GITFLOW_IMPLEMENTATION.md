@@ -124,9 +124,8 @@ npm run validate:commits # Check last 10 commits for compliance
    - Provides examples for correct format
 
 5. **`.github/copilot-instructions.md`**
-   - Updated with new "Commit Validation & Gitflow Enforcement" section
-   - Links to documentation
-   - Hook installation instructions
+   - A short guide for AI assistants: the package layout, the `make` targets and the
+     branch, commit and PR conventions, linking to these documents for detail
 
 ## How It Works (Layered Prevention)
 
