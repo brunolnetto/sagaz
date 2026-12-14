@@ -94,7 +94,8 @@ class OrderSaga(Saga):
   ([saga replay](saga-replay.md)). Resuming it in the same run (`resume_forward`, with a
   retry, an alternative in the context or skipped steps) and resolving it by hand are
   defined in the [saga lifecycle](../reference/saga-lifecycle.md#forward-recovery-resume-and-resolve)
-  reference (#715); their API comes with #716 and #717.
+  reference (#715). The engine resumes a stopped saga from its stored state (#716); the
+  public API comes with #717.
 
 ## Without a class
 
