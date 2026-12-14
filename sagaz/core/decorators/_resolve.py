@@ -21,6 +21,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 import sagaz.core.decorators._recovery_claim as _claim
+import sagaz.core.decorators._stored_run as _stored
 from sagaz.core.events import RESOLUTIONS, SagaResolved
 from sagaz.core.storage.saga_log._model import NotAwaitingRecoveryError
 from sagaz.core.types import SagaStatus
@@ -28,6 +29,7 @@ from sagaz.core.types import SagaStatus
 if TYPE_CHECKING:
     from sagaz.core.storage.event_store import SagaEventStore
     from sagaz.core.storage.interfaces import SagaStorage
+    from sagaz.core.storage.saga_log.event_store import SagaLogEventStore
 
 #: The ``metadata`` key of a classic record that holds the resolution.
 RESOLVED = "resolved"
@@ -59,8 +61,8 @@ async def resolve_stored(
     *event_store* is the unified saga log's adapter (the authority) or an ADR-033 event
     store (a history, recorded after the classic *storage*); *required* makes a failure
     to record in the latter an error. Raises ``NotAwaitingRecoveryError`` unless the
-    saga is in ``forward_recovery`` (``ConcurrencyError``, its subclass, when another
-    operator won in between) and ``ValueError`` for an unknown saga or resolution.
+    saga is in ``forward_recovery`` (or its parent ``ConcurrencyError``, when another
+    operator won between the read and the write) and ``ValueError`` for an unknown saga or resolution.
     """
     check_resolution(resolution, replayed_as)
     fields = {
@@ -69,7 +71,9 @@ async def resolve_stored(
         "note": note,
         "replayed_as": replayed_as,
     }
-    if getattr(event_store, "authoritative", False) is True:
+    from sagaz.core.storage.saga_log.event_store import SagaLogEventStore
+
+    if isinstance(event_store, SagaLogEventStore):
         event = await _resolve_on_log(saga_id, event_store, fields)
         if storage is not None:
             await _follow_on_storage(storage, saga_id, fields)
@@ -84,7 +88,9 @@ async def resolve_stored(
     return event
 
 
-async def _resolve_on_log(saga_id: str, event_store: Any, fields: dict[str, Any]) -> SagaResolved:
+async def _resolve_on_log(
+    saga_id: str, event_store: SagaLogEventStore, fields: dict[str, Any]
+) -> SagaResolved:
     transaction = await event_store.log.get_transaction(saga_id)
     if transaction is None:
         msg = f"no stored state for saga {saga_id}"
@@ -112,7 +118,7 @@ async def _write_resolution(
         saga_id,
         str(state.get("saga_name") or ""),
         SagaStatus(fields["resolution"]),
-        list(state.get("steps") or []),
+        _stored.from_record(state).records,  # times as datetimes: some load ISO strings
         dict(state.get("context") or {}),
         metadata=_resolved_metadata(state, fields),
         configuration=configuration,

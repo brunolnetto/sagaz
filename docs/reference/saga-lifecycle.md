@@ -414,7 +414,8 @@ await saga.resolve(
 - **`resolve(saga_id, *, resolution, resolved_by, note="", replayed_as=None, tenant=None)`**
   returns the `SagaResolved` it recorded.
 - **Refusals:** `NotAwaitingRecoveryError` when the saga is not in `forward_recovery`, or
-  another operator decided first (`ConcurrencyError`, its subclass, on the unified log);
+  another operator decided first (on the unified log, a loser that read the status before
+  the winner wrote it gets `ConcurrencyError`, its parent);
   `ValueError` for an unknown saga, a `skip` that is not allowed, a `context` that changes
   `saga_id` or `tenant_id`, or a `resolution` outside `RESOLUTIONS`. Nothing is recorded
   or run.

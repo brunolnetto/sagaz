@@ -81,7 +81,9 @@ class _DecoratorRecoveryApiMixin:
         Raises:
             NotAwaitingRecoveryError: the saga is not in ``forward_recovery`` (a
                 ``partially_committed`` saga is ended), or another operator resumed or
-                resolved it first (``ConcurrencyError`` on the unified log).
+                resolved it first.
+            ConcurrencyError: on the unified log, another operator wrote between this
+                request's read and its write (the parent of ``NotAwaitingRecoveryError``).
             ValueError: a ``skip`` that is not allowed, a ``context`` that changes the
                 run's keys, or no stored state for the saga. Nothing is recorded.
             SagaFailedError: the resumed run failed or stopped again.
@@ -133,7 +135,8 @@ class _DecoratorRecoveryApiMixin:
 
         Raises:
             NotAwaitingRecoveryError: the saga is not in ``forward_recovery``, or another
-                operator resumed or resolved it first.
+                operator resumed or resolved it first (``ConcurrencyError``, its parent,
+                when that happened between this request's read and its write).
             ValueError: an unknown *resolution*, or no stored state for the saga.
         """
         _resolve.check_resolution(resolution, replayed_as)

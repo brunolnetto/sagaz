@@ -21,19 +21,21 @@ import asyncio
 import importlib
 import inspect
 import json
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, TypeVar
 
 import click
 
 from sagaz.core.events import RESOLUTIONS
 from sagaz.core.exceptions import SagaFailedError
-from sagaz.core.storage.saga_log import NotAwaitingRecoveryError
+from sagaz.core.storage.saga_log import ConcurrencyError
 from sagaz.core.tenant import DEFAULT_TENANT, TenantError, tenant_scope
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
     from sagaz.core.decorators import Saga
+
+T = TypeVar("T")
 
 _SAGA_HELP = (
     "The saga, as module:attr: its class (built with no arguments), an instance, or a "
@@ -63,15 +65,18 @@ def load_saga(path: str) -> Saga:
     return target
 
 
-async def _awaited(value: Awaitable[Any]) -> Any:
+async def _awaited(value: Awaitable[object]) -> object:
     return await value
 
 
-def _decide(run: Callable[[], Awaitable[Any]]) -> Any:
-    """Run an operator request; a refusal is a usage error, not a traceback."""
+def _decide(run: Callable[[], Awaitable[T]]) -> T:
+    """Run an operator request; a refusal is an error message, not a traceback.
+
+    ``ConcurrencyError`` covers ``NotAwaitingRecoveryError``, its subclass.
+    """
     try:
         return asyncio.run(run())
-    except (NotAwaitingRecoveryError, ValueError, TypeError, TenantError) as error:
+    except (ConcurrencyError, ValueError, TypeError, TenantError) as error:
         raise click.ClickException(str(error)) from error
 
 

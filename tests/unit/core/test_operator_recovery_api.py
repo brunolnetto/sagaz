@@ -24,7 +24,11 @@ from sagaz.core.events import SagaResolved
 from sagaz.core.storage.backends.memory.saga import InMemorySagaStorage
 from sagaz.core.storage.event_store._summary import load_projection
 from sagaz.core.storage.event_store.memory import InMemoryEventStore
-from sagaz.core.storage.saga_log import InMemorySagaLogStore, NotAwaitingRecoveryError
+from sagaz.core.storage.saga_log import (
+    ConcurrencyError,
+    InMemorySagaLogStore,
+    NotAwaitingRecoveryError,
+)
 from sagaz.core.storage.saga_log.event_store import SagaLogEventStore
 from sagaz.core.tenant import tenant_scope
 from tests.unit.core.test_forward_resume_engine import (  # noqa: F401 - the fixture
@@ -164,7 +168,7 @@ class TestOneOperatorWins:
 
         errors = [o for o in outcomes if isinstance(o, BaseException)]
         assert len(errors) == 1
-        assert isinstance(errors[0], NotAwaitingRecoveryError)
+        assert isinstance(errors[0], ConcurrencyError)  # NotAwaitingRecoveryError, or its parent
         assert await layout.status() == "completed"
 
     async def test_a_refused_skip_gives_the_claim_back(self, layout):
