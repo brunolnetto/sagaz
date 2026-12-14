@@ -18,7 +18,6 @@ from datetime import timedelta
 from typing import TYPE_CHECKING
 
 import sagaz.choreography._lateness as _lateness
-import sagaz.choreography._retention as _retention
 import sagaz.core._checks as _checks
 from sagaz.choreography._fold import LogFolds, stored_events
 from sagaz.choreography._fold import change as _change
@@ -29,6 +28,8 @@ from sagaz.choreography._retention import (
     DEFAULT_RETENTION_GRACE,
     Retention,
 )
+from sagaz.choreography._retention import gauge as _retention_gauge
+from sagaz.choreography._retention import late as _retention_late
 from sagaz.choreography._transaction import (  # re-exported: their public home stays here
     TransactionStatus,
     _as_timedelta,
@@ -213,7 +214,7 @@ class ChoreographyTracker:
         key = (event.tenant_id, event.saga_id or "")
         ended = self._retention.ended_with(key) if self._storage is None else None
         if ended is not None:  # dropped from memory: it keeps the status it ended with
-            _retention.late(key[1], ended)
+            _retention_late(key[1], ended)
             return None
         stored = await self._stored(key[1])
         status = stored or TransactionStatus(key[1], tenant_id=event.tenant_id)
@@ -233,7 +234,7 @@ class ChoreographyTracker:
                 self._folds.forget(key)
             elif (status := self._memory.pop(key[1], None)) is not None:
                 self._retention.evicted(key, status.status)
-        _retention.gauge(self._retention, self.held)
+        _retention_gauge(self._retention, self.held)
 
     @property
     def held(self) -> int:
