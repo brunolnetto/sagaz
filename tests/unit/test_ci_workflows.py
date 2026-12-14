@@ -1,4 +1,4 @@
-"""Hygiene of the GitHub Actions workflows (#886, #888, #889, #891, #892, #893, #896)."""
+"""Hygiene of the GitHub Actions workflows (#886, #888, #889, #890, #891, #892, #893, #896)."""
 
 from __future__ import annotations
 
@@ -410,3 +410,198 @@ def test_dependabot_bumps_the_pinned_actions_on_develop() -> None:
     config = _load(GITHUB / "dependabot.yml")
     (actions,) = [u for u in config["updates"] if u["package-ecosystem"] == "github-actions"]
     assert actions["target-branch"] == "develop"
+
+
+# ─── Promotion gate (#890) ────────────────────────────────────────────────────
+
+GATED = {
+    "test-gates.yml": {
+        "unit-tests": "Unit Tests (Python ${{ matrix.python-version }})",
+        "coverage-gate": "Coverage Gate (codebase-stats)",
+        "integration-tests": "Integration Tests",
+        "benchmark": "Run Benchmarks",
+    },
+    "quality-gates.yml": {
+        "lint": "Lint & Format (Python 3.13)",
+        "security": "Security Checks",
+        "codeql": "CodeQL Analysis",
+        "complexity": "Code Complexity",
+    },
+    "lakehouse.yml": {"gates": "Lakehouse release gates (${{ matrix.reader }})"},
+    "deployment-templates.yml": {"template": "Template ${{ matrix.template }}"},
+}
+# Code scanning keeps an analysis per branch, so these still run on the push to main.
+SCANNING = {"quality-gates.yml:security", "quality-gates.yml:codeql"}
+GATE_SCRIPT = SCRIPTS / "promotion-gate.sh"
+
+
+@pytest.mark.parametrize("name", sorted(GATED))
+def test_the_heavy_workflows_start_with_a_promotion_gate(name: str) -> None:
+    gate = _workflow(name)["jobs"]["gate"]
+    assert gate["name"] == "Promotion gate"
+    assert "needs" not in gate
+    assert "if" not in gate
+    assert gate["permissions"] == {"contents": "read", "actions": "read"}
+    assert int(gate["timeout-minutes"]) <= 5
+    assert gate["outputs"] == {"skip": "${{ steps.gate.outputs.skip }}"}
+    checkout, compare = gate["steps"]
+    assert checkout["uses"].startswith("actions/checkout@")
+    assert checkout["with"]["fetch-depth"] == "2"
+    assert compare["id"] == "gate"
+    assert compare["run"] == "bash .github/scripts/promotion-gate.sh"
+    # A crash of the script leaves skip unset: the jobs run.
+    assert compare["continue-on-error"] == "true"
+    assert compare["env"] == {
+        "GH_TOKEN": "${{ github.token }}",
+        "PR_HEAD_SHA": "${{ github.event.pull_request.head.sha }}",
+        "PR_HEAD_REPO": "${{ github.event.pull_request.head.repo.full_name }}",
+    }
+    # The four gate jobs are copies of one another.
+    assert gate == _workflow("test-gates.yml")["jobs"]["gate"]
+
+
+@pytest.mark.parametrize("name", sorted(GATED))
+def test_every_heavy_job_waits_for_the_gate_and_keeps_its_name(name: str) -> None:
+    jobs = _workflow(name)["jobs"]
+    assert {job: jobs[job]["name"] for job in jobs if job != "gate"} == GATED[name]
+    for job_id in GATED[name]:
+        job = jobs[job_id]
+        needs = job["needs"] if isinstance(job["needs"], list) else [job["needs"]]
+        assert "gate" in needs, job_id
+        condition = job["if"]
+        # !cancelled(): a failed gate job runs the jobs instead of skipping them.
+        assert condition.startswith("${{ !cancelled() && "), job_id
+        if f"{name}:{job_id}" in SCANNING:
+            assert "(needs.gate.outputs.skip != 'true' || github.event_name == 'push')" in condition
+        else:
+            assert condition.endswith("needs.gate.outputs.skip != 'true' }}"), job_id
+        for upstream in needs:
+            if upstream != "gate":
+                assert f"needs.{upstream}.result == 'success'" in condition, job_id
+
+
+def test_the_release_workflow_has_no_gate() -> None:
+    assert "gate" not in _workflow("release.yml")["jobs"]
+
+
+def _git(repo: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(repo), *args], capture_output=True, text=True, check=True
+    ).stdout.strip()
+
+
+@pytest.fixture
+def history(tmp_path: Path) -> dict[str, str]:
+    """main <- develop promotion merges: one with develop's tree, one after a main hotfix."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init", "-q", "-b", "main")
+    _git(repo, "config", "user.email", "ci@example.com")
+    _git(repo, "config", "user.name", "ci")
+    _git(repo, "config", "commit.gpgsign", "false")
+    (repo / "a.txt").write_text("a\n")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "base")
+    _git(repo, "checkout", "-q", "-b", "develop")
+    (repo / "b.txt").write_text("b\n")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "feature")
+    develop = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "checkout", "-q", "main")
+    _git(repo, "merge", "-q", "--no-ff", "-m", "promote", "develop")
+    same = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "checkout", "-q", "-b", "hotfixed", "main~1")
+    (repo / "hotfix.txt").write_text("fix\n")
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-q", "-m", "hotfix")
+    _git(repo, "merge", "-q", "--no-ff", "-m", "promote", "develop")
+    differs = _git(repo, "rev-parse", "HEAD")
+    return {"repo": str(repo), "develop": develop, "same": same, "differs": differs}
+
+
+# A stand-in for gh: the run's workflow id, then the URL the --jq filter selects.
+_FAKE_GH = """#!/usr/bin/env bash
+[[ "$FAKE_GH" == fail ]] && exit 1
+case "$2" in
+  */actions/runs/*) echo 42 ;;
+  */actions/runs\\?*) echo "$FAKE_GH" ;;
+esac
+"""
+_RUN = "https://github.com/o/r/actions/runs/1"
+
+
+def _gate(history: dict[str, str], head: str, gh: str = _RUN, **env: str) -> str:
+    bash = shutil.which("bash")
+    if bash is None:
+        pytest.skip("bash is not installed")
+    repo = Path(history["repo"])
+    _git(repo, "checkout", "-q", "--detach", history[head])
+    bin_dir = repo.parent / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    fake = bin_dir / "gh"
+    fake.write_text(_FAKE_GH)
+    fake.chmod(0o755)
+    output = repo.parent / "output"
+    output.write_text("")
+    base = {
+        "PATH": f"{bin_dir}:/usr/bin:/bin",
+        "FAKE_GH": gh,
+        "GITHUB_OUTPUT": str(output),
+        "GITHUB_REPOSITORY": "o/r",
+        "GITHUB_RUN_ID": "7",
+    }
+    subprocess.run([bash, str(GATE_SCRIPT)], cwd=repo, env={**base, **env}, check=True, timeout=60)
+    return output.read_text()
+
+
+def _push(ref: str = "refs/heads/main") -> dict[str, str]:
+    return {"GITHUB_EVENT_NAME": "push", "GITHUB_REF": ref}
+
+
+def _pr(history: dict[str, str], head: str = "develop", base: str = "main", **extra: str) -> dict:
+    return {
+        "GITHUB_EVENT_NAME": "pull_request",
+        "GITHUB_HEAD_REF": head,
+        "GITHUB_BASE_REF": base,
+        "PR_HEAD_SHA": history["develop"],
+        "PR_HEAD_REPO": "o/r",
+        **extra,
+    }
+
+
+def test_the_gate_skips_a_promotion_pr_whose_tree_passed_on_develop(history) -> None:
+    assert _gate(history, "same", **_pr(history)) == "skip=true\n"
+
+
+def test_the_gate_skips_the_push_to_main_that_merges_a_tested_tree(history) -> None:
+    assert _gate(history, "same", **_push()) == "skip=true\n"
+
+
+@pytest.mark.parametrize(
+    ("head", "gh", "case"),
+    [
+        ("differs", _RUN, "push"),  # a hotfix on main: the trees differ
+        ("same", "", "push"),  # no successful push run on develop
+        ("same", "fail", "push"),  # the API fails
+        ("develop", _RUN, "push"),  # not a merge commit
+        ("same", _RUN, "push-develop"),
+        ("differs", _RUN, "pr"),
+        ("same", "", "pr"),
+        ("same", "fail", "pr"),
+        ("same", _RUN, "pr-feature"),
+        ("same", _RUN, "pr-fork"),
+        ("same", _RUN, "pr-unknown-head"),
+        ("same", _RUN, "schedule"),
+    ],
+)
+def test_the_gate_fails_closed(history, head: str, gh: str, case: str) -> None:
+    env = {
+        "push": _push(),
+        "push-develop": _push("refs/heads/develop"),
+        "pr": _pr(history),
+        "pr-feature": _pr(history, head="feat/x", base="develop"),
+        "pr-fork": _pr(history, PR_HEAD_REPO="someone/r"),
+        "pr-unknown-head": _pr(history, PR_HEAD_SHA="f" * 40),
+        "schedule": {"GITHUB_EVENT_NAME": "schedule"},
+    }[case]
+    assert _gate(history, head, gh, **env) == "skip=false\n"
