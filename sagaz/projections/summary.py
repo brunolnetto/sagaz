@@ -8,20 +8,26 @@ snapshot (:func:`load_projection`).
 A saga that fails after a pivot ends ``partially_committed`` (ended) or stops in
 ``forward_recovery`` (open, waiting for a person): docs/reference/saga-lifecycle.md.
 Streams recorded before #720 have neither event and keep their old reading
-(``rolled_back`` and ``failed``).
+(``rolled_back`` and ``failed``). A stopped saga leaves ``forward_recovery`` with
+``SagaResumed`` (``executing``, same run) or ``SagaResolved`` (``completed`` or
+``partially_committed``), and only from it (#715).
 """
 
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from sagaz.core.events import (
+    RESOLUTIONS,
     CompensationStarted,
     SagaCompleted,
     SagaEvent,
     SagaFailed,
     SagaPartiallyCommitted,
+    SagaResolved,
+    SagaResumed,
     SagaRolledBack,
     SagaStarted,
     SagaStoppedForRecovery,
@@ -43,6 +49,9 @@ PENDING, EXECUTING, COMPENSATING, COMPLETED, ROLLED_BACK, FAILED = (
     "failed",
 )
 PARTIALLY_COMMITTED, FORWARD_RECOVERY = "partially_committed", "forward_recovery"
+#: A step a person chose to skip when resuming: not run, no result, not compensated.
+SKIPPED = "skipped"
+_MS = timedelta(milliseconds=1)
 #: Statuses a saga does not leave on its own. ``forward_recovery`` is not one: it is open.
 ENDED = frozenset({COMPLETED, ROLLED_BACK, PARTIALLY_COMMITTED, FAILED})
 
@@ -90,6 +99,15 @@ class SagaSummaryProjection:
     recovery_reason: str | None = None
     #: Times the failed step ran before forward recovery stopped, retries included.
     recovery_attempts: int = 0
+    #: Times a person resumed the saga from ``forward_recovery`` (``SagaResumed``, #715).
+    resumes: int = 0
+    #: Who resumed it last, and the steps skipped by every resume.
+    resumed_by: str | None = None
+    skipped_steps: list[str] = field(default_factory=list)
+    #: Who resolved it (``SagaResolved``), the note, and the replay that did the work.
+    resolved_by: str | None = None
+    resolution_note: str | None = None
+    replayed_as: str | None = None
     #: Sequence of the last event applied.
     last_sequence: int = 0
     #: Events applied, including those a snapshot already accounted for.
@@ -132,6 +150,8 @@ class SagaSummaryProjection:
         self.failed_step = self.error = self.recovery_reason = None
         self.duration_ms = 0.0
         self.pivot_steps, self.kept_steps, self.recovery_attempts = [], [], 0
+        self.resumes, self.skipped_steps = 0, []
+        self.resumed_by = self.resolved_by = self.resolution_note = self.replayed_as = None
 
     def _on_step_executed(self, event: StepExecuted) -> None:
         step = self._step(event.step_name)
@@ -191,6 +211,37 @@ class SagaSummaryProjection:
         self.recovery_reason = event.reason or None
         self.recovery_attempts = event.attempts
 
+    def _on_resumed(self, event: SagaResumed) -> None:
+        """The run goes on: the failed step runs again, the skipped ones do not."""
+        if self.status != FORWARD_RECOVERY:  # it leaves only forward_recovery
+            return
+        self.status, self.stopped_at = EXECUTING, None
+        self.failed_step = self.error = self.recovery_reason = None
+        self.recovery_attempts = 0
+        self.resumes += 1
+        self.resumed_by = event.resumed_by or None
+        self.context.update(event.context_update)
+        if event.failed_step in self.steps:
+            again = self.steps[event.failed_step]
+            again.status, again.error = PENDING, None
+        for name in event.skipped_steps:
+            self._step(name).status = SKIPPED
+            if name not in self.skipped_steps:
+                self.skipped_steps.append(name)
+
+    def _on_resolved(self, event: SagaResolved) -> None:
+        """A person settled it: ended, the time waited included in its duration."""
+        if self.status != FORWARD_RECOVERY or event.resolution not in RESOLUTIONS:
+            return
+        start = self.started_at
+        span = (event.occurred_at - datetime.fromisoformat(start)) / _MS if start else 0.0
+        self._finish(event.resolution, event, max(span, self.duration_ms))
+        if event.resolution == PARTIALLY_COMMITTED:  # nothing was undone: every done step
+            self.kept_steps = [n for n, s in self.steps.items() if s.status == COMPLETED]
+        self.resolved_by = event.resolved_by or None
+        self.resolution_note = event.note or None
+        self.replayed_as = event.replayed_as
+
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
@@ -218,6 +269,8 @@ _HANDLERS: dict[type[SagaEvent], Any] = {
     SagaFailed: SagaSummaryProjection._on_failed,
     SagaPartiallyCommitted: SagaSummaryProjection._on_partially_committed,
     SagaStoppedForRecovery: SagaSummaryProjection._on_stopped_for_recovery,
+    SagaResumed: SagaSummaryProjection._on_resumed,
+    SagaResolved: SagaSummaryProjection._on_resolved,
 }
 
 

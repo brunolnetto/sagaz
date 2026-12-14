@@ -8,11 +8,10 @@
 - choreography participant state (``choreography_*``), the outbox consumers'
   ``consumer_inbox`` and the replay snapshots (``saga_snapshots``);
 
-and writes them into the unified tables of the same database (or of
-*target_url*). The old tables are left untouched. Running it again changes
-nothing: transactions are inserted once, activities and snapshots are upserted,
-deliveries are claimed once, and a transaction's log is only filled while empty.
-Copied events keep ``occurred_at``; their ``recorded_at`` (#747) is the copy's time.
+and writes them into the unified tables of the same database (or of *target_url*). The old tables
+are left untouched. Running it again changes nothing: transactions are inserted once, activities
+and snapshots are upserted, deliveries are claimed once, and a transaction's log is only filled
+while empty. Copied events keep ``occurred_at``; their ``recorded_at`` (#747) is the copy's time.
 """
 
 from __future__ import annotations
@@ -23,7 +22,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from sagaz.core.events import SagaEvent
+from sagaz.core.events import RESOLUTIONS, SagaEvent
 from sagaz.core.storage.saga_log import _codec as codec
 from sagaz.core.storage.saga_log._base import SagaLogStore
 from sagaz.core.storage.saga_log._model import (
@@ -331,10 +330,13 @@ def _status_from(events: list[LogEvent]) -> str:
         "SagaFailed": "failed",
         "SagaPartiallyCommitted": "partially_committed",
         "SagaStoppedForRecovery": "forward_recovery",
+        "SagaResumed": "executing",  # the stopped run goes on (#715)
     }
     for event in reversed(events):
-        if event.event_type in terminal:
-            return terminal[event.event_type]
+        resolved = event.event_type == "SagaResolved"  # the status a person settled it to
+        status = event.payload.get("resolution") if resolved else terminal.get(event.event_type)
+        if status is not None and (not resolved or status in RESOLUTIONS):
+            return str(status)
     return "executing"
 
 

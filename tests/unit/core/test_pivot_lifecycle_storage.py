@@ -80,9 +80,10 @@ class TestEvents:
         assert SagaPartiallyCommitted in TERMINAL_EVENTS
         assert SagaStoppedForRecovery not in TERMINAL_EVENTS
 
-    def test_the_reserved_names_are_not_registered(self):
-        assert event_class("SagaResumed") is None
-        assert event_class("SagaResolved") is None
+    def test_resume_and_resolve_are_registered(self):
+        """Reserved by #720, defined by #715: tests/unit/core/test_forward_recovery_model.py."""
+        assert event_class("SagaResumed") is not None
+        assert event_class("SagaResolved") is not None
 
 
 class TestPublication:

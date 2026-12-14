@@ -258,8 +258,9 @@ storage now.
   `saga_transaction` rows; an orchestrated saga on the unified layout is covered when it
   also has `SagaConfig.storage`. On the log, `sagaz_flow_transactions{status}` of the
   Iceberg collector counts them at the export's freshness (#722).
-- **A count, not a queue.** Nothing resolves a stopped saga yet (`SagaResolved` is
-  reserved), so a `partially_committed` saga counts until its record is deleted, for
+- **A count, not a queue.** Nothing records `SagaResolved` yet (#715 defines it, the
+  operator API of #717 will write it), and a `partially_committed` saga is ended and not
+  resumed, so it counts until its record is deleted, for
   example by `cleanup_completed_sagas(older_than, statuses=[SagaStatus.PARTIALLY_COMMITTED])`
   once a person has dealt with it. `sagaz saga list --status <status>` and `sagaz
   choreography list --status partially_committed` list them, per tenant.

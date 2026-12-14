@@ -35,6 +35,8 @@ from sagaz.core.events import (
     SagaEvent,
     SagaFailed,
     SagaPartiallyCommitted,
+    SagaResolved,
+    SagaResumed,
     SagaRolledBack,
     SagaStarted,
     SagaStoppedForRecovery,
@@ -60,6 +62,8 @@ _SAGA_EVENTS = tuple(
         SagaFailed,
         SagaPartiallyCommitted,
         SagaStoppedForRecovery,
+        SagaResumed,
+        SagaResolved,
     )
 )
 _STEP_EVENTS = tuple(
