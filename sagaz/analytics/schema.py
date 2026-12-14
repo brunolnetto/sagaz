@@ -83,7 +83,7 @@ class FactSagaLifecycle(AccumulatingFact, table=True):  # type: ignore[call-arg]
 
     ``AccumulatingFact`` (Kimball accumulating snapshot grain) models processes
     that have a well-defined set of milestone dates.  For a saga the milestones
-    are: creation, first step execution, completion or rollback.  The row is
+    are: creation, first step execution, and completion, rollback or partial commit.  The row is
     *upserted* each time a new milestone is reached.
     """
 
@@ -94,6 +94,7 @@ class FactSagaLifecycle(AccumulatingFact, table=True):  # type: ignore[call-arg]
     started_at: datetime | None = Field(default=None)
     completed_at: datetime | None = Field(default=None)
     rolled_back_at: datetime | None = Field(default=None)
+    partially_committed_at: datetime | None = Field(default=None)
     total_duration_ms: float = Field(default=0.0, measure=True)
     step_count: int = Field(default=0, measure=True, additive=True)
     compensation_count: int = Field(default=0, measure=True, additive=True)

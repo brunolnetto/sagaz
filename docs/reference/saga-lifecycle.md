@@ -4,8 +4,8 @@ A saga that fails after a [pivot](../guides/pivots-and-forward-recovery.md) ends
 two statuses that #570 and #571 added: `partially_committed` or `forward_recovery`.
 `SagaFailedError.status`, the classic stored state, listeners, metrics and the
 choreography tracker report them. The event stream and the unified saga log record them
-since #720; the reports built on them do not yet (#673). This page is the contract that
-closes the gap.
+since #720, and the reports built on them count them since #722 (#673). This page is the
+contract that closed the gap.
 
 The issues that implement it are #720 (events, recorder and unified log), #721
 (projections and status reporting), #722 (analytics: DuckDB, Flink SQL, Iceberg) and the
@@ -13,7 +13,9 @@ tests of #723 (transitions, migration and parity). Until each one ships, its par
 this page describes intended behaviour. #720 has shipped: the events, the recorder, the
 unified log's statuses, the `pivot` kind with its read rule and migration, and `migrate`
 are what sagaz does. #721 has shipped: the summary projection, `sagaz event-log` and the
-asset monitor show both statuses. [Who implements what](#who-implements-what) maps each
+asset monitor show both statuses. #722 has shipped: the embedded (DuckDB), Flink SQL and
+Iceberg reports count both statuses, and leave the pivot notice out of the business
+events and of the steps. [Who implements what](#who-implements-what) maps each
 section to its issue. The `sagaz saga list` and `sagaz choreography list` commands
 of #674 read the statuses defined here.
 
@@ -294,7 +296,7 @@ status `completed`: a compensation reads it back (`_actions`, then `split()`) to
 stays done, so it is state, not a report. Readers that show or count a participant's work
 leave out an activity named `choreography.pivoted`, as they leave out the
 `__transaction__` marker: the visualization's transaction detail (`steps`), and any
-report on `saga_activity`.
+report on `saga_activity` (the analytics step records, `fact_execution`, since #722).
 
 ## Rows written before
 
@@ -436,8 +438,8 @@ Choreographed: the tracker's records or the log's rows with status
 | Writing `pivot` (`PIVOT_NOTICE_KIND`) | one minor release after #720 |
 | `migrate`: `FINISHED` and `_status_from` with the new statuses and events, `choreography_kind` for the notice | #720 (shipped) |
 | `SagaSummaryProjection`, status reporting, the visualization leaving out the notice activity | #721 (shipped) |
-| `FLOW_SUMMARY`, `CHOREOGRAPHY_SUMMARY`, `SAGA_SUMMARY`, `fact_saga_lifecycle.partially_committed_at`, the analytics `FINISHED`, `_CHOREOGRAPHY_STATUSES` and `_kind` | #722 |
-| The Flink SQL and Iceberg summaries, `sagaz_flow_transactions{status}` | #722 |
+| `FLOW_SUMMARY`, `CHOREOGRAPHY_SUMMARY`, `SAGA_SUMMARY`, `fact_saga_lifecycle.partially_committed_at`, the analytics `FINISHED`, `_CHOREOGRAPHY_STATUSES` and `_kind`, the notice activity left out of the steps | #722 (shipped) |
+| The Flink SQL and Iceberg summaries, `sagaz_flow_transactions{status}` | #722 (shipped) |
 | Transition tests for both styles, the migration on an old schema, old-row fixtures (including the `migrate` exception), embedded and lakehouse parity, the execution-guarantee matrix | #723 |
 | `sagaz saga list` and `sagaz choreography list --status`, and the waiting gauge | #674 |
 | `SagaResumed`, `SagaResolved` and the API that records them | not in #673: a follow-up issue |

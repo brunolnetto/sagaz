@@ -169,7 +169,9 @@ storage:
 
 A `compensation_failed` activity counts as a `failed` step, as the old layout
 recorded it. `SagaQueries.FLOW_SUMMARY` (`/api/v1/analytics/flows`) reports both
-coordination styles side by side, per flow. On a database converted with
+coordination styles side by side, per flow; since #722 it also counts the two outcomes
+of a saga that fails after a pivot, `partially_committed` and `forward_recovery`
+([saga lifecycle](../../reference/saga-lifecycle.md#reports)). On a database converted with
 `sagaz migrate unify`, the Gold reports are identical to the old layout's, apart
 from timings.
 

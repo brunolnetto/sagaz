@@ -49,6 +49,8 @@ WITH events AS (
             WHEN event_type = 'CompensationStarted' THEN 'compensating'
             WHEN event_type = 'SagaCompleted' THEN 'completed'
             WHEN event_type = 'SagaRolledBack' THEN 'rolled_back'
+            WHEN event_type = 'SagaPartiallyCommitted' THEN 'partially_committed'
+            WHEN event_type = 'SagaStoppedForRecovery' THEN 'forward_recovery'
             WHEN event_type = 'SagaFailed' THEN 'failed'
             WHEN event_type = 'TransactionStatusChanged'
                 -- a choreographed rollback was 'compensated' before 2.6.0 (#572)
@@ -74,9 +76,11 @@ flows AS (
     SELECT t.coordination, t.flow, COALESCE(l.status, 'executing') AS status,
            CASE
                WHEN t.coordination = 'choreographed'
-                    AND COALESCE(l.status, 'executing') IN ('completed', 'rolled_back', 'failed')
+                    AND COALESCE(l.status, 'executing') IN (
+                        'completed', 'rolled_back', 'partially_committed', 'failed')
                    THEN CAST(t.last_event_ms - t.first_event_ms AS DOUBLE)
-               WHEN t.coordination = 'orchestrated' AND l.status IN ('completed', 'rolled_back')
+               WHEN t.coordination = 'orchestrated' AND l.status IN (
+                        'completed', 'rolled_back', 'partially_committed')
                    THEN CAST(l.status_ms - t.first_ms AS DOUBLE)
            END AS duration_ms
     FROM transactions t
@@ -87,11 +91,14 @@ SELECT coordination, flow,
        COUNT(*) FILTER (WHERE status = 'completed') AS completed,
        COUNT(*) FILTER (WHERE status = 'rolled_back') AS rolled_back,
        COUNT(*) FILTER (WHERE status = 'rolled_back') AS compensated,  -- old name, until 3.0
+       COUNT(*) FILTER (WHERE status = 'partially_committed') AS partially_committed,
+       COUNT(*) FILTER (WHERE status = 'forward_recovery') AS forward_recovery,
        COUNT(*) FILTER (WHERE status = 'failed') AS failed,
        COUNT(*) FILTER (WHERE status IN ('executing', 'compensating')) AS in_flight,
-       ROUND(100.0 * COUNT(*) FILTER (WHERE status IN ('rolled_back', 'failed'))
-           / NULLIF(COUNT(*) FILTER (WHERE status IN ('completed', 'rolled_back', 'failed')), 0),
-           2) AS compensation_rate_pct,
+       ROUND(100.0 * COUNT(*) FILTER (WHERE status IN ('rolled_back', 'partially_committed', 'failed'))
+           / NULLIF(COUNT(*) FILTER (WHERE status IN (
+               'completed', 'rolled_back', 'partially_committed', 'failed')), 0),
+           2) AS compensation_rate_pct,  -- forward_recovery has not ended: in neither part
        ROUND(PERCENTILE_CONT(0.50) WITHIN GROUP (ORDER BY duration_ms), 2) AS p50_duration_ms,
        ROUND(PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY duration_ms), 2) AS p95_duration_ms
 FROM flows
@@ -112,7 +119,7 @@ _COLUMNS = (
 )
 # A row's identity in the Fluss table (sagaz.integrations.fluss.PRIMARY_KEY).
 _PRIMARY_KEY = ("dt", "tenant_id", "transaction_id", "sequence")
-_STATUSES = ("completed", "rolled_back", "failed", "in_flight")
+_STATUSES = ("completed", "rolled_back", "partially_committed", "forward_recovery", "failed")
 
 
 def flow_summary(log: Table) -> list[dict[str, Any]]:
@@ -239,9 +246,9 @@ class IcebergFlowCollector:
 
     Metrics, labelled by ``coordination`` and ``flow``:
 
-    - ``sagaz_flow_transactions{status}``: completed, rolled_back, failed, in_flight (and
-      ``compensated``, rolled_back's name before 2.6.0, while ``SAGAZ_METRICS_OLD_NAMES``
-      is on);
+    - ``sagaz_flow_transactions{status}``: the flow summary's status columns and in_flight
+      (and ``compensated``, rolled_back's name before 2.6.0, while ``SAGAZ_METRICS_OLD_NAMES``
+      is on). ``forward_recovery`` counts orchestrated sagas that wait for a person;
     - ``sagaz_flow_compensation_rate_percent``;
     - ``sagaz_flow_duration_milliseconds{quantile="0.5"|"0.95"}``;
     - ``sagaz_flow_report_age_seconds``, ``sagaz_flow_report_errors_total``.
@@ -322,7 +329,7 @@ class IcebergFlowCollector:
         )
         rate = GaugeMetricFamily(
             "sagaz_flow_compensation_rate_percent",
-            "Finished transactions compensated or failed, in percent",
+            "Ended transactions rolled back, partially committed or failed, in percent",
             labels=labels,
         )
         duration = GaugeMetricFamily(
@@ -332,7 +339,7 @@ class IcebergFlowCollector:
         )
         for row in rows:
             key = [str(row["coordination"]), str(row["flow"])]
-            for status in _STATUSES:
+            for status in (*_STATUSES, "in_flight"):
                 transactions.add_metric([*key, status], float(row[status]))
             if emit_old_names():  # rolled_back was "compensated" before 2.6.0 (#572)
                 transactions.add_metric([*key, "compensated"], float(row["rolled_back"]))

@@ -80,11 +80,18 @@ class _SilverLoaderMixin:
                 started_at         TIMESTAMP,
                 completed_at       TIMESTAMP,
                 rolled_back_at     TIMESTAMP,
+                partially_committed_at TIMESTAMP,
                 total_duration_ms  DOUBLE DEFAULT 0.0,
                 step_count         INTEGER DEFAULT 0,
                 compensation_count INTEGER DEFAULT 0
             )
         """)
+
+        # A table created before #722 gets the partially committed milestone.
+        self._conn.execute(
+            "ALTER TABLE fact_saga_lifecycle"
+            " ADD COLUMN IF NOT EXISTS partially_committed_at TIMESTAMP"
+        )
 
         self._initialised = True
         logger.debug("Analytics schema initialised")
@@ -170,9 +177,10 @@ class _SilverLoaderMixin:
             self._conn.execute(
                 """
                 INSERT OR REPLACE INTO fact_saga_lifecycle
-                    (saga_id, created_at, started_at, completed_at,
-                     rolled_back_at, total_duration_ms, step_count, compensation_count)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    (saga_id, created_at, started_at, completed_at, rolled_back_at,
+                     partially_committed_at, total_duration_ms, step_count,
+                     compensation_count)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     lifecycle_rec["saga_id"],
@@ -180,6 +188,7 @@ class _SilverLoaderMixin:
                     lifecycle_rec["started_at"],
                     lifecycle_rec["completed_at"],
                     lifecycle_rec["rolled_back_at"],
+                    lifecycle_rec["partially_committed_at"],
                     lifecycle_rec["total_duration_ms"],
                     lifecycle_rec["step_count"],
                     lifecycle_rec["compensation_count"],

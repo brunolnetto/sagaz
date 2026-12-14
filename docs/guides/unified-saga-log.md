@@ -203,8 +203,9 @@ async with create_saga_log_store("postgresql://...") as log:
 ```
 
 Every existing Gold report works on the log. `FLOW_SUMMARY` adds one row per
-coordination style and flow, with completed, compensated, failed and in-flight counts,
-the compensation rate and p50/p95 durations. After `sagaz migrate unify`, the reports
+coordination style and flow, with completed, rolled back, partially committed, forward
+recovery, failed and in-flight counts, the compensation rate and p50/p95 durations (the
+columns are listed in [the saga lifecycle](../reference/saga-lifecycle.md#status-columns)). After `sagaz migrate unify`, the reports
 match those of the old layout, apart from timings.
 
 ## Exporting the log

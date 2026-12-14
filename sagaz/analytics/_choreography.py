@@ -29,14 +29,14 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from sagaz.choreography._causal import causal_order
-from sagaz.choreography.events import COMPENSATE, COMPENSATED
+from sagaz.choreography.events import COMPENSATE, COMPENSATED, PIVOTED
 from sagaz.choreography.tracker import RECORD_NAME, transaction_status
 
 if TYPE_CHECKING:
     import duckdb
 
-#: Transaction statuses that end a transaction.
-FINISHED = frozenset({"completed", "rolled_back", "failed"})
+#: Transaction statuses that end a transaction (docs/reference/saga-lifecycle.md).
+FINISHED = frozenset({"completed", "rolled_back", "partially_committed", "failed"})
 
 TABLES_SQL = (
     """
@@ -106,12 +106,13 @@ def _naive_utc(raw: Any) -> datetime | None:
     return parsed.astimezone(UTC).replace(tzinfo=None) if parsed.tzinfo else parsed
 
 
+#: Control events by type. A pivot notice is ``pivot`` by its type, whatever kind the
+#: log stored: notices written before #720 say ``business`` (the log's read rule).
+_CONTROL_KINDS = {COMPENSATE: "compensate", COMPENSATED: "compensated", PIVOTED: "pivot"}
+
+
 def _kind(event_type: str) -> str:
-    if event_type == COMPENSATE:
-        return "compensate"
-    if event_type == COMPENSATED:
-        return "compensated"
-    return "business"
+    return _CONTROL_KINDS.get(event_type, "business")
 
 
 def _ms(later: datetime | None, earlier: datetime | None) -> float | None:
