@@ -9,7 +9,7 @@ import inspect
 from collections.abc import Callable, Iterable
 from typing import Any
 
-from sagaz.core import _checks
+import sagaz.core._checks as _checks
 from sagaz.core.exceptions import SagaDefinitionError
 
 _HANDLER_ATTR = "_choreography_event_type"

@@ -7,9 +7,9 @@ from collections.abc import Collection
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
+import sagaz.core._checks as _checks
 from sagaz.choreography.events import Event
 from sagaz.choreography.state._base import COMPENSATED, COMPLETED, Deadline, ParticipantState
-from sagaz.core import _checks
 from sagaz.core.storage._tenancy import write_tenant
 
 

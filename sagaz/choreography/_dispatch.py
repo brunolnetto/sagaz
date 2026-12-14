@@ -13,7 +13,8 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
-from sagaz.choreography import _arrival
+import sagaz.choreography._arrival as _arrival
+import sagaz.core._checks as _checks
 from sagaz.choreography._attempts import (
     DEFAULT_MAX_RETRIES,
     DEFAULT_RETRY_BACKOFF_BASE,
@@ -28,7 +29,6 @@ from sagaz.choreography._tenancy import REFUSED, Tenancy
 from sagaz.choreography._tombstone import after_compensation, after_completion, ended_state
 from sagaz.choreography.events import COMPENSATE, COMPENSATED, PIVOTED, Event
 from sagaz.choreography.saga import ChoreographedSaga, current_cause
-from sagaz.core import _checks
 from sagaz.core.tenant import tenant_scope
 
 if TYPE_CHECKING:

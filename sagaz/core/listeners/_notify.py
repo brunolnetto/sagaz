@@ -14,7 +14,7 @@ import logging
 from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
-from sagaz.core import _checks
+import sagaz.core._checks as _checks
 
 if TYPE_CHECKING:
     from sagaz.core.listeners._base import SagaListener

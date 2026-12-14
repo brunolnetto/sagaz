@@ -7,7 +7,7 @@ They are refused where they are given, the same way on every backend.
 
 from __future__ import annotations
 
-from sagaz.core import _checks
+import sagaz.core._checks as _checks
 
 #: The URL schemes redis-py connects to.
 REDIS_SCHEMES = ("redis://", "rediss://", "unix://")

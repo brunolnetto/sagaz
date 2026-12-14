@@ -11,6 +11,7 @@ import logging
 from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
+import sagaz.core._checks as _checks
 from sagaz.choreography._attempts import (
     DEFAULT_MAX_RETRIES,
     DEFAULT_RETRY_BACKOFF_BASE,
@@ -29,7 +30,6 @@ from sagaz.choreography.events import COMPENSATE, PIVOTED, AbstractEventBus, Eve
 from sagaz.choreography.relay import ChoreographyRelay
 from sagaz.choreography.saga import ChoreographedSaga
 from sagaz.choreography.state import ParticipantState, create_participant_state
-from sagaz.core import _checks
 
 if TYPE_CHECKING:
     from sagaz.core.listeners import SagaListener

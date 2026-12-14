@@ -23,7 +23,7 @@ from sagaz.core.events import SagaEvent
 from sagaz.core.exceptions import SagaPersistenceError
 from sagaz.core.storage._tenancy import write_tenant
 from sagaz.core.storage.event_store._base import SagaEventStore, SagaSnapshot
-from sagaz.projections.summary import SagaSummaryProjection, load_projection
+from sagaz.core.storage.event_store._summary import SagaSummaryProjection, load_projection
 
 if TYPE_CHECKING:
     from sagaz.core.storage.saga_log import SagaLogStore
@@ -268,7 +268,7 @@ def _unified_store(
         if saga_log not in _logs_by_url:
             _logs_by_url[saga_log] = create_saga_log_store(saga_log)
         saga_log = _logs_by_url[saga_log]
-    from sagaz.core import _checks
+    import sagaz.core._checks as _checks
     from sagaz.core.outbox.publication import Publication
 
     _checks.instance("publish", publication, Publication, optional=True)

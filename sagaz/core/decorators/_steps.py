@@ -14,7 +14,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any, TypeVar
 
-from sagaz.core import _checks
+import sagaz.core._checks as _checks
 from sagaz.core.exceptions import SagaDefinitionError
 from sagaz.core.execution.graph import CompensationType
 

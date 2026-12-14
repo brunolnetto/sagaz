@@ -17,7 +17,9 @@ from collections.abc import Iterable
 from datetime import timedelta
 from typing import TYPE_CHECKING
 
-from sagaz.choreography import _lateness, _retention
+import sagaz.choreography._lateness as _lateness
+import sagaz.choreography._retention as _retention
+import sagaz.core._checks as _checks
 from sagaz.choreography._fold import LogFolds, stored_events
 from sagaz.choreography._fold import change as _change
 from sagaz.choreography._listener_dispatch import INLINE, ListenerDispatch
@@ -40,7 +42,6 @@ from sagaz.choreography._transaction import (  # re-exported: their public home 
 )
 from sagaz.choreography._transaction_hooks import Change
 from sagaz.choreography.events import AbstractEventBus, Event
-from sagaz.core import _checks
 from sagaz.core.storage.saga_log._model import LogWrite
 from sagaz.core.tenant import tenant_scope
 from sagaz.core.types import SagaStatus
