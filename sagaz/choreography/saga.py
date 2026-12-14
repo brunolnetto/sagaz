@@ -17,10 +17,10 @@ from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from sagaz.choreography._attempts import DEFAULT_RETRY_BACKOFF_BASE, attempt
-from sagaz.choreography._begin import check_policy, claim_correlation_id, first_event, set_deadline
+from sagaz.choreography._begin import claim_correlation_id, first_event, policy_of, set_deadline
 from sagaz.choreography._compensation import compensate_all
 from sagaz.choreography._identity import finish, identify, was_compensated
-from sagaz.choreography._lateness import DeadlinePolicy
+from sagaz.choreography._lateness import UNDECLARED, DeadlinePolicy, PolicyScope
 from sagaz.choreography._observe import Listeners, span, with_trace_context
 from sagaz.choreography._pivot import announce
 from sagaz.choreography._tenancy import Tenancy
@@ -94,6 +94,7 @@ class ChoreographedSaga:
         # Set by the engine: its listeners (#563).
         self._listeners: Listeners = Listeners()
         self._tenancy: Tenancy = Tenancy()  # set by the engine: registry and quotas (#564)
+        self._deadline_scope = PolicyScope()  # the engine's deadline policy (#818)
         self._discover_handlers()
         self._declarative = bool(self._handlers)
 
@@ -248,7 +249,7 @@ class ChoreographedSaga:
     #: Transactions whose completed actions are remembered for compensation.
     max_tracked_transactions = 10_000
     #: The axis ``begin(deadline=)`` is measured on, and its allowed lateness (#749).
-    deadline_policy = DeadlinePolicy()
+    deadline_policy: DeadlinePolicy = UNDECLARED
 
     async def _remember(self, event: Event) -> None:
         """Record *event*'s action as completed, so it can be compensated later.
@@ -302,6 +303,7 @@ class ChoreographedSaga:
         correlation_id: str | None = None,
         tenant: TenantContext | str | None = None,
         deadline: timedelta | float | None = None,
+        deadline_policy: DeadlinePolicy | None = None,
         tenant_id: str | None = None,
         allow_rerun: bool = False,
     ) -> Event:
@@ -321,9 +323,9 @@ class ChoreographedSaga:
 
         With a *deadline* (a ``timedelta`` or seconds), this participant owns
         the transaction's time limit: if no completion event arrives in time,
-        its engine publishes ``choreography.compensate`` (#449). It is measured on this
-        participant's clock, unless its ``deadline_policy`` measures it in event time,
-        with an allowed lateness (#749, ``DeadlinePolicy``).
+        its engine publishes ``choreography.compensate`` (#449). It is measured on the
+        axis of *deadline_policy* (this transaction's, #818), else of the participant's
+        ``deadline_policy`` (#749), else of its engine's, else on its clock.
 
         The tenant is checked against the engine's tenant registry (#564): an unknown
         or suspended tenant raises ``TenantNotFoundError`` / ``TenantSuspendedError``,
@@ -337,7 +339,7 @@ class ChoreographedSaga:
             msg = f"{self.name} is not registered with a ChoreographyEngine"
             raise RuntimeError(msg)
         event = first_event(self.name, event_type, data, correlation_id, given, deadline)
-        policy = check_policy(self._state, self.deadline_policy)
+        policy = policy_of(self, deadline, deadline_policy)
         # A refused tenant, or one over its quota, raises before the id is claimed (#564).
         tenant = self._tenancy.resolve(
             given if isinstance(given, TenantContext) else event.tenant_id

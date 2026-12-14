@@ -196,3 +196,38 @@ async def test_a_late_event_after_completion_is_refused_across_restarts(database
     assert restarted.store.reserved == again.store.reserved == []
     assert counted("after_completion") == refused + 1
     assert counted("duplicate") == duplicates + 1
+
+
+async def test_a_deadline_policy_override_survives_a_restart(database_url, state, monkeypatch):
+    """#818: begin(deadline_policy=) is kept with the deadline: a restart judges by it."""
+    from datetime import UTC, datetime
+
+    from sagaz.choreography import LATE_EVENT, DeadlinePolicy, _lateness
+    from tests.unit.test_choreography_compensation import Orders
+    from tests.unit.test_choreography_lateness import SHIPPED, Shop, compensations
+
+    class Clock:
+        at: datetime | None = None
+
+    clock = Clock()
+    monkeypatch.setattr(_lateness, "utcnow", lambda: clock.at or datetime.now(UTC))
+    policy = DeadlinePolicy.event_time(allowed_lateness=10)
+    async with Shop(clock, state, owner=Orders(name="orders")) as shop:
+        first = await shop.orders.begin(
+            "order.created",
+            {"order_id": "o-1"},
+            deadline=30,
+            deadline_policy=policy,
+            correlation_id="t-policy",
+        )
+    reopened = PostgreSQLParticipantState(database_url)
+    try:
+        async with Shop(clock, reopened, owner=Orders(name="orders")) as restarted:
+            restarted.first = first
+            stored = await reopened.deadline("orders", "t-policy")
+            assert stored.event_due_at == restarted.at(30)
+            await restarted.deliver(SHIPPED, created=31, arrives=32)
+            (request,) = compensations(restarted.bus)
+            assert request.data["reason"] == LATE_EVENT
+    finally:
+        await reopened.close()

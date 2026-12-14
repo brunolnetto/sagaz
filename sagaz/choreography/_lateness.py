@@ -1,8 +1,10 @@
 """Event-time deadlines, allowed lateness and late events (#749, docs/reference/time-axes.md).
 
 A deadline is measured in processing time by default: on the owner's clock, from when
-it recorded the transaction (#449). A participant whose ``deadline_policy`` is
-``DeadlinePolicy(axis="event", allowed_lateness=...)`` measures it in event time instead:
+it recorded the transaction (#449). A transaction whose policy is
+``DeadlinePolicy(axis="event", allowed_lateness=...)`` measures it in event time instead.
+The policy is ``begin(deadline_policy=)``'s, else the participant's declared
+``deadline_policy``, else its engine's ``deadline_policy`` (#818):
 
 - the deadline runs from the first event's ``created_at``;
 - an event concluded before it (its own ``created_at``) is on time, even if it arrives
@@ -24,7 +26,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
@@ -47,6 +49,7 @@ class Judge(Protocol):
     formerly: tuple[str, ...]
     deadline_policy: DeadlinePolicy
     _state: ParticipantState
+    _deadline_scope: PolicyScope
 
 
 def utcnow() -> datetime:
@@ -97,6 +100,44 @@ class DeadlinePolicy:
             event_due_at = first.created_at + timedelta(seconds=seconds)
             return event_due_at + self.lateness, event_due_at
         return utcnow() + timedelta(seconds=seconds), None
+
+
+#: ``ChoreographedSaga.deadline_policy`` when its class declares none (#818): told apart
+#: by identity from a declared ``DeadlinePolicy()``, which it equals.
+UNDECLARED = DeadlinePolicy()
+
+
+@dataclass
+class PolicyScope:
+    """What decides a participant's deadline policy besides its class (#818).
+
+    *engine* is its engine's ``deadline_policy``. *event_time_begun* is True once it
+    began a transaction with an event-time deadline in this process.
+    """
+
+    engine: DeadlinePolicy | None = None
+    event_time_begun: bool = field(default=False, compare=False)
+
+
+def default_policy(saga: Judge) -> DeadlinePolicy:
+    """*saga*'s policy for a ``begin()`` that gives none (#818).
+
+    Its class's (or instance's) ``deadline_policy`` if declared, else its engine's, else
+    processing time.
+    """
+    if saga.deadline_policy is not UNDECLARED:
+        return saga.deadline_policy
+    return saga._deadline_scope.engine or UNDECLARED
+
+
+def may_own_event_time(saga: Judge) -> bool:
+    """True if *saga* may own event-time deadlines: its state may hold one (#818).
+
+    Its default policy is event time, or it began one (``begin(deadline_policy=)``)
+    in this process. Only then does it look an event's deadline up in its state.
+    """
+    scope = saga._deadline_scope
+    return scope.event_time_begun or getattr(default_policy(saga), "axis", None) == EVENT_TIME
 
 
 def supports_event_time(state: ParticipantState) -> bool:
@@ -154,14 +195,14 @@ def owns(saga: Judge, deadline: SharedDeadline) -> bool:
 async def deadline_of(saga: Judge, event: Event, *, shared: bool = True) -> SharedDeadline | None:
     """The event-time deadline *saga* judges *event* against, if any.
 
-    The one *event* carries (#817), unless *shared* is False; otherwise, for the owner of
-    one (its ``deadline_policy`` is event time), the one in its state, as before #817:
-    an event from a publisher that predates #817 does not carry it.
+    The one *event* carries (#817), unless *shared* is False; otherwise, for a participant
+    that may own one (:func:`may_own_event_time`, #818), the one in its state, as before
+    #817: an event from a publisher that predates #817 does not carry it.
     """
     carried = event.deadline
     if shared and carried is not None:
         return carried if carried.axis == EVENT_TIME else None  # an axis added later
-    if saga.deadline_policy.axis != EVENT_TIME or not event.saga_id:
+    if not event.saga_id or not may_own_event_time(saga):
         return None
     stored = await saga._state.deadline(saga.name, event.saga_id)
     if stored is None or stored.event_due_at is None:
