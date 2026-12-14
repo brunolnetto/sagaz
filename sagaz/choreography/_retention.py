@@ -27,6 +27,7 @@ What a later event of a dropped transaction does depends on where the status liv
 from __future__ import annotations
 
 import logging
+import weakref
 from collections import OrderedDict
 from collections.abc import Callable, Hashable
 from datetime import datetime, timedelta
@@ -54,7 +55,8 @@ try:
 
     TRACKED = Gauge(
         "sagaz_choreography_tracker_transactions",
-        "Transactions the choreography tracker holds in memory (statuses or log folds)",
+        "Transactions the choreography trackers of the process hold in memory "
+        "(statuses or log folds)",
     )
 except ImportError:  # pragma: no cover - prometheus_client is optional
     TRACKED = None
@@ -134,7 +136,15 @@ def late(correlation_id: str, status: str) -> None:
     )
 
 
-def gauge(held: int) -> None:
-    """Set the gauge of transactions held in memory."""
-    if TRACKED is not None:
-        TRACKED.set(held)
+#: What each live tracker of the process holds, by its retention: the gauge is their sum,
+#: so that partitioned trackers in one process (#741) are all counted. A tracker that is
+#: garbage collected leaves the sum.
+_HELD: weakref.WeakKeyDictionary[object, int] = weakref.WeakKeyDictionary()
+
+
+def gauge(owner: object, held: int) -> None:
+    """Record that *owner*'s tracker holds *held* transactions; set the gauge to the sum."""
+    if TRACKED is None:
+        return
+    _HELD[owner] = held
+    TRACKED.set(sum(_HELD.values()))

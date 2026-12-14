@@ -645,8 +645,8 @@ deadline (#817), is not folded after the grace: give a grace at least as long as
 participants' `allowed_lateness` plus their engines' `late_completion_hold`, or use a
 store. On the log and in a store, `on_saga_start` is still announced once per transaction
 for the last 10 000 transactions announced, eviction or not.
-`sagaz_choreography_tracker_transactions` is the number of transactions held
-([observability signals](../monitoring/observability-signals.md)).
+`sagaz_choreography_tracker_transactions` is the number of transactions held, summed
+over the trackers of the process ([observability signals](../monitoring/observability-signals.md)).
 
 `sagaz choreography list --status <status>` lists the transactions in a status, with the
 participant whose failure started the compensation and when the transaction ended:
@@ -691,7 +691,8 @@ ignores them). `PartitionedBus` is a view of a bus: what subscribes to it receiv
 its partition's events, whatever the event type; it publishes to the bus beneath, and
 has no lifecycle of its own (start and stop the bus itself). `PartitionedTrackers` takes
 the tracker's own arguments and gives them to each tracker, so they share a store and
-listeners.
+listeners; `retention_grace` and `max_transactions` apply to each tracker, so *n*
+trackers hold up to *n* times `max_transactions` ended transactions.
 
 | Bus | How the trackers split the work | Order per transaction | A key's owner |
 |---|---|---|---|
@@ -958,12 +959,12 @@ a p99 of 0.07 ms per delivery, including deduplication, tenant scoping and metri
 real broker, the broker's own latency dominates.
 
 The same file guards the tracker (#741). On a laptop, a tracker kept in memory observed
-about 14,000 events/s, and four partitioned trackers on one bus about 13,000 (each
-event is observed once, by its owner, never once per partition). It kept about 13 MiB
-per 10,000 transactions of two events. On the unified log it reads two log rows per
+5,000 to 14,000 events/s from run to run, and four partitioned trackers on one bus as
+many (each event is observed once, by its owner, never once per partition). It kept
+about 15 MiB per 10,000 transactions of two events. On the unified log it reads two log rows per
 event, however long the transaction: 1,201 for a chain of 601 events, where folding the
 whole transaction again for each event read 180,901 (#738). The tests assert counts and
-ratios, and time and memory bounds ten times above these figures, so that a loaded CI
+ratios, and time and memory bounds about ten times beyond these figures, so that a loaded CI
 runner does not fail them.
 
 [#628]: https://github.com/brunolnetto/sagaz/issues/628

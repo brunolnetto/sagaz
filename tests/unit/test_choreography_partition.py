@@ -9,6 +9,8 @@ its end again.
 
 from __future__ import annotations
 
+import gc
+import weakref
 import zlib
 from collections import Counter, defaultdict
 from typing import Any
@@ -25,6 +27,7 @@ from sagaz.choreography import (
     PartitionedTrackers,
     partition_of,
 )
+from sagaz.choreography import _retention as retention
 from sagaz.choreography.buses.kafka import partition_key
 from sagaz.core.listeners import SagaListener
 from sagaz.core.storage import InMemorySagaStorage
@@ -340,6 +343,27 @@ class TestPartitionedTrackers:
     def test_a_partition_count_below_one_is_refused(self) -> None:
         with pytest.raises(ValueError):
             PartitionedTrackers(EventBus(), 0)
+
+    async def test_the_memory_gauge_sums_the_trackers_of_the_process(self, monkeypatch) -> None:
+        """``sagaz_choreography_tracker_transactions`` counts every partition (#739)."""
+        if retention.TRACKED is None:  # pragma: no cover - prometheus_client is optional
+            pytest.skip("prometheus_client is not installed")
+        monkeypatch.setattr(retention, "_HELD", weakref.WeakKeyDictionary())  # this test's
+        bus = EventBus()
+        trackers = PartitionedTrackers(bus, 4, completion_events=["order.done"])
+        await trackers.start()
+        try:
+            for n in range(40):  # left executing: held whatever the retention
+                await bus.publish(Event("order.placed", saga_id=f"t-{n}", source="svc-a"))
+        finally:
+            await trackers.stop()
+        held = [t.held for t in trackers.trackers]
+        assert sum(held) == 40
+        assert sum(1 for h in held if h) > 1  # spread over several trackers
+        assert retention.TRACKED._value.get() == 40
+        del trackers
+        gc.collect()  # a tracker that is gone leaves the sum at its next update
+        assert sum(retention._HELD.values()) == 0
 
 
 # -- a rebalance on the unified log ----------------------------------------------------------
