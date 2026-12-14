@@ -835,3 +835,42 @@ class TestPivotBranches:
 
 # ==========================================================================
 # monitoring/logging.py  – 292-295
+
+
+class TestCanCompensate:
+    """Which steps TaintPropagator.can_compensate allows (#779)."""
+
+    @staticmethod
+    def _propagator() -> TaintPropagator:
+        # reserve -> charge (pivot) -> ship; audit is unrelated
+        return TaintPropagator(
+            step_names={"reserve", "charge", "ship", "audit"},
+            dependencies={
+                "reserve": set(),
+                "charge": {"reserve"},
+                "ship": {"charge"},
+                "audit": set(),
+            },
+            pivots={"charge"},
+        )
+
+    def test_a_pivot_that_has_not_completed_can_be_compensated(self):
+        propagator = self._propagator()
+        assert propagator.can_compensate("charge") is True
+        assert propagator.can_compensate("reserve") is True
+
+    def test_a_tainted_step_cannot_be_compensated(self):
+        propagator = self._propagator()
+        propagator.propagate_taint("charge")
+        assert propagator.can_compensate("reserve") is False
+
+    def test_a_completed_pivot_is_the_boundary_not_tainted(self):
+        propagator = self._propagator()
+        propagator.propagate_taint("charge")
+        assert propagator.can_compensate("charge") is True
+
+    def test_an_ordinary_step_can_be_compensated(self):
+        propagator = self._propagator()
+        propagator.propagate_taint("charge")
+        assert propagator.can_compensate("ship") is True
+        assert propagator.can_compensate("audit") is True
