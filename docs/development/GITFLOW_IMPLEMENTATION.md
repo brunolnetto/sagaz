@@ -119,7 +119,9 @@ npm run validate:commits # Check last 10 commits for compliance
    - Bash script to configure rules via GitHub API
    - Usage: `./scripts/setup-branch-protection.sh $GITHUB_TOKEN`
 
-4. **`.github/pull_request_template.md`**
+4. **`.github/PULL_REQUEST_TEMPLATE/dependencies.md`**
+   - Template for dependency and bot updates, selected with `?template=dependencies.md`
+     (the default template is `.github/PULL_REQUEST_TEMPLATE.md`)
    - Reminds developers and bots about commit message requirements
    - Provides examples for correct format
 
