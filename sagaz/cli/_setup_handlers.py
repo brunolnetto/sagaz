@@ -105,7 +105,7 @@ def _prompt_oltp_storage(mode: str) -> tuple[str, bool]:
     oltp_storage = ["postgresql", "in-memory", "sqlite"][oltp_choice - 1]
 
     with_ha = False
-    if oltp_storage == "postgresql" and mode in ["k8s", "selfhost"]:
+    if oltp_storage == "postgresql" and mode in ["local", "k8s", "selfhost"]:
         with_ha = click.confirm(
             "  Enable high-availability (primary + replicas + PgBouncer)?", default=False
         )
@@ -210,11 +210,10 @@ def _execute_setup(config: dict) -> None:
         _init_local(
             config["broker"],
             config["with_observability"],
-            config["with_ha"],
-            config["separate_outbox"],
-            config["oltp_storage"],
-            config["outbox_storage"],
-            config["dev_mode"],
+            with_ha=config["with_ha"],
+            oltp_storage=config["oltp_storage"],
+            outbox_storage=config["outbox_storage"],
+            dev_mode=config["dev_mode"],
         )
     elif mode == "selfhost":
         _init_selfhost(
@@ -228,10 +227,9 @@ def _execute_setup(config: dict) -> None:
         _init_k8s(
             config["with_observability"],
             config["with_benchmarks"],
-            config["with_ha"],
-            config["separate_outbox"],
-            config["oltp_storage"],
-            config["outbox_storage"],
+            with_ha=config["with_ha"],
+            oltp_storage=config["oltp_storage"],
+            outbox_storage=config["outbox_storage"],
         )
     elif mode == "hybrid":
         _init_hybrid(config["broker"], config["oltp_storage"], config["outbox_storage"])

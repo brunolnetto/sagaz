@@ -10,7 +10,7 @@ from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime
 from typing import Any
 
-from sagaz.core.storage import _checks as checks
+import sagaz.core.storage._checks as checks
 from sagaz.core.storage._reserved import is_reserved_saga_name
 from sagaz.core.storage._saga_attention import SagaAttentionRow, count_waiting
 from sagaz.core.storage._saga_idle import ACTIVE_STATUSES, SagaIdleRow, summarize

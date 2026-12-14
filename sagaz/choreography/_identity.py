@@ -19,10 +19,10 @@ from collections.abc import Callable, Iterable
 from typing import Any, Protocol
 from uuid import uuid4
 
+import sagaz.core._checks as _checks
 from sagaz.choreography.events import PARTICIPANT, AbstractEventBus, Event
 from sagaz.choreography.state import ParticipantState
 from sagaz.choreography.state._base import COMPENSATED
-from sagaz.core import _checks
 from sagaz.core.exceptions import SagaDefinitionError
 from sagaz.core.storage._reserved import RESERVED_SAGA_PREFIX
 

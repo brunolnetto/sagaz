@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
+from sagaz.core._choreography_status import RECORD_NAME, transaction_status
 from sagaz.core.events import SagaEvent
 from sagaz.core.storage.saga_log import _codec as codec
 from sagaz.core.storage.saga_log._base import SagaLogStore
@@ -145,8 +146,6 @@ def _tracked_events(tid: str, status: dict[str, Any]) -> list[LogEvent]:
 
 
 def _choreographed(record: dict[str, Any]) -> LogWrite:
-    from sagaz.choreography.tracker import transaction_status
-
     status = dict(record.get("context") or {})
     tid = status.get("correlation_id") or record["saga_id"]
     events = _tracked_events(tid, status)
@@ -234,7 +233,6 @@ class Unifier:
             await self.log.write(batch)
 
     async def sagas(self, records: list[dict[str, Any]]) -> None:
-        from sagaz.choreography.tracker import RECORD_NAME
         from sagaz.versioning.registry import VERSION_RECORD_SAGA_NAME
 
         for record in records:

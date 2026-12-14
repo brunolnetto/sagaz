@@ -14,7 +14,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any, TypeVar
 
-from sagaz.core import _checks
+import sagaz.core._checks as _checks
 from sagaz.core.exceptions import SagaDefinitionError
 from sagaz.core.execution.graph import CompensationType
 
@@ -52,8 +52,10 @@ class StepMetadata:
     pivot: bool = False
     """If True, marks this step as a point of no return (irreversible)."""
     region: str | None = None
-    idempotency_key: StepKey | None = None
     """Region whose workers run this step and its compensation (ADR-034); None = local."""
+    idempotency_key: StepKey | None = None
+    """What makes the step's effect unique (#569): a format string filled from the saga
+    context, or a function of the context. Per tenant, a key runs once across sagas."""
 
     def __post_init__(self) -> None:
         """Refuse what cannot be right where the step is declared (#729)."""

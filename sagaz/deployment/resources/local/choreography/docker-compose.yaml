@@ -1,0 +1,48 @@
+# Choreography: services react to each other's events on a shared Redis Streams
+# bus, and a tracker records each transaction's status. See README.md.
+
+x-service: &service
+  image: sagaz-choreography:local
+  build:
+    context: .
+    args:
+      SAGAZ_EXTRAS: redis
+      SAGAZ_SOURCE: ${SAGAZ_SOURCE:-}
+  environment:
+    REDIS_URL: redis://redis:6379
+  volumes:
+    - ./services.py:/app/services.py:ro
+  restart: unless-stopped
+  healthcheck:
+    test: ["CMD", "test", "-f", "/tmp/ready"]
+    interval: 2s
+    timeout: 2s
+    retries: 30
+  depends_on:
+    redis:
+      condition: service_healthy
+
+services:
+  # The event bus, and the store of the tracker.
+  redis:
+    image: redis:8-alpine
+    container_name: sagaz-choreography-redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  inventory:
+    <<: *service
+    command: ["python", "/app/services.py", "inventory"]
+
+  payments:
+    <<: *service
+    command: ["python", "/app/services.py", "payments"]
+
+  tracker:
+    <<: *service
+    command: ["python", "/app/services.py", "tracker"]

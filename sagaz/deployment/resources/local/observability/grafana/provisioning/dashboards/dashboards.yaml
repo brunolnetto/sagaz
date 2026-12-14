@@ -1,0 +1,9 @@
+apiVersion: 1
+
+# The sagaz dashboards, mounted from k8s/monitoring/ by the compose file.
+providers:
+  - name: sagaz
+    folder: Sagaz
+    type: file
+    options:
+      path: /var/lib/grafana/dashboards

@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from enum import Enum
 from typing import Any
 
-from sagaz.core import _checks
+import sagaz.core._checks as _checks
 
 
 class TransferErrorPolicy(Enum):

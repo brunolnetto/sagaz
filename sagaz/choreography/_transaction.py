@@ -12,6 +12,7 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
+import sagaz.core._checks as _checks
 from sagaz.choreography._causal import causal_order, end_at, start_at
 from sagaz.choreography._causal import entry as event_entry
 from sagaz.choreography._fold import extend, fold_log, started_at
@@ -27,7 +28,6 @@ from sagaz.choreography._status import (
     transaction_status,
 )
 from sagaz.choreography.events import COMPENSATE, COMPENSATED, PIVOTED, Event
-from sagaz.core import _checks
 from sagaz.core.storage.saga_log._model import Transaction, ended_at
 
 if TYPE_CHECKING:
@@ -92,7 +92,7 @@ class TransactionStatus:
             self.failure = self.failure or dict(event.data)
         elif event.event_type == COMPENSATED:
             participant = event.data.get("participant") or event.source or "?"
-            self.compensated_by[participant] = dict(event.data)
+            self.compensated_by[participant] = merged(self.compensated_by.get(participant), event)
         elif event.event_type == PIVOTED:
             if dict(event.data) not in self.pivots:
                 self.pivots.append(dict(event.data))
@@ -130,6 +130,28 @@ class TransactionStatus:
             return FAILED
         # A pivot stays done: the transaction was undone only up to it (#571, ADR-023).
         return PARTIALLY_COMMITTED if self.pivots else ROLLED_BACK
+
+
+#: The lists of a ``choreography.compensated`` report: the event types of the actions.
+_REPORTED = ("undone", "failed", "kept")
+
+
+def merged(before: dict[str, Any] | None, report: Event) -> dict[str, Any]:
+    """A participant's compensation *report* merged into the one it sent *before*, if any.
+
+    A participant sends a second report when it undid an action late (#676): its handler
+    completed after the participant compensated. Its actions add up, in either order;
+    the report says ``late`` if one of them does.
+    """
+    data = dict(report.data)
+    if before is None:
+        return data
+    out = {**before, **data}
+    for key in _REPORTED:
+        out[key] = list(dict.fromkeys([*before.get(key, ()), *data.get(key, ())]))
+    if before.get("late") or data.get("late"):
+        out["late"] = True
+    return out
 
 
 def _row_ended_at(current: Transaction, status: TransactionStatus, event: Event) -> datetime | None:

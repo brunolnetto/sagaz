@@ -8,7 +8,9 @@ per transaction (correlation id):
   actions are not remembered and later business events are not acted on: a
   tombstone, after a compensation (#446) or a completion (#816);
 - which deliveries (``event_id``) it already handled, and which it is
-  handling now (a reservation that expires if the handler dies, #561).
+  handling now (a reservation that expires if the handler dies, #561);
+- which actions are settled: returned by the end of their transaction, or claimed
+  for a late undo, so an action is never undone twice (#676).
 
 :class:`ParticipantState` stores this. The in-memory implementation is the
 default; the SQL ones survive restarts and are shared by every replica of a
@@ -50,11 +52,18 @@ class ParticipantState(InstrumentedStorage, ABC, store="saga"):
     """Per-participant, per-transaction memory of a choreography participant."""
 
     @abstractmethod
-    async def record_action(self, participant: str, event: Event) -> None:
+    async def record_action(self, participant: str, event: Event) -> bool:
         """Remember that *participant* completed the action triggered by *event*.
 
         Ignored when the event's transaction is already finished, and for an
         event already recorded.
+
+        Returns True when the caller must undo the action now (#676): its handler was
+        still running when *participant* compensated the transaction, so the
+        compensation could not find it. The check and the claim are one atomic step,
+        and True is returned once per action: never for one the end of the transaction
+        returned (:meth:`finish`), nor twice for one action. A state that returns
+        ``None`` (before #676) never undoes such an action.
         """
 
     @abstractmethod
@@ -154,16 +163,19 @@ class ParticipantState(InstrumentedStorage, ABC, store="saga"):
         cause: Event | None = None,
         remember: bool = False,
         begin: bool = False,
-    ) -> None:
+    ) -> bool:
         """Publish *event* for *participant*, first recording *cause* if *remember*.
 
         *begin* marks the first event of a transaction. Here the two steps are
         separate (record, then ``send`` on the bus); the unified saga log does
-        both in one database transaction through its outbox (ADR-041).
+        both in one database transaction through its outbox (ADR-041). Returns
+        what :meth:`record_action` returned for *cause* (False if not recorded).
         """
+        late = False
         if remember and cause is not None:
-            await self.record_action(participant, cause)
+            late = bool(await self.record_action(participant, cause))
         await send(event)
+        return late
 
     async def prune(self, older_than: timedelta) -> int:
         """Delete finished transactions and handled deliveries older than *older_than*.

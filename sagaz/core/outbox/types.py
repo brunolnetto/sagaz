@@ -26,7 +26,7 @@ from datetime import UTC, datetime
 from enum import Enum
 from typing import Any, cast
 
-from sagaz.core import _checks
+import sagaz.core._checks as _checks
 from sagaz.core.tenant._context import DEFAULT_TENANT
 
 

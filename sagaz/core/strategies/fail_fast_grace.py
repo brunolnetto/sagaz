@@ -8,7 +8,7 @@ Provides good balance between resource efficiency and graceful handling.
 import asyncio
 from typing import Any
 
-from sagaz.core import _checks
+import sagaz.core._checks as _checks
 from sagaz.core.strategies.base import ParallelExecutionStrategy
 
 

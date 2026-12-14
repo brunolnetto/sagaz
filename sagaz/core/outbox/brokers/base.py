@@ -9,7 +9,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Protocol, runtime_checkable
 
-from sagaz.core import _checks
+import sagaz.core._checks as _checks
 from sagaz.core.outbox.serialization import EventSerializer, JsonEventSerializer
 from sagaz.core.outbox.types import OutboxEvent
 

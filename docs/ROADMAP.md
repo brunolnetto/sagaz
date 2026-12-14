@@ -4,7 +4,7 @@ Where Sagaz is and where it goes next. The release ordering, entry conditions
 and gates live in the [release plan](planning/release-plan.md); this page
 summarizes it.
 
-> **Latest release**: v2.6.1 (2026-12-14) | **In development**: v2.7.0, Choreography Protocol | **Next**: v2.8.0, 3.0 Preparation
+> **Latest release**: v2.6.2 (2026-12-14) | **In development**: v2.7.0, Choreography Protocol | **Next**: v2.8.0, 3.0 Preparation
 
 ---
 
@@ -40,6 +40,7 @@ Sagaz competes with AWS Step Functions, Temporal, and Azure Durable Functions by
 | v2.5.0 | 10 | Security & typing | Signed external context storage, dependencies without known advisories, CI gates on mypy, bandit, pip-audit and coverage |
 | v2.6.0 | 11 | Mode parity | Orchestrated and choreographed sagas offer the same capabilities; `sagaz.Saga` replaces the classic engine; pivots and forward recovery; an event lineage |
 | v2.6.1 | 11b | Distributed correctness & reliability | Two time axes for choreography; the pivot outcomes in the stream, the log, the reports and the CLI; every alert backed by a metric; a tracker that scales; configuration checked where it is written |
+| v2.6.2 | 11c | Deployment templates & fixes | `sagaz init` copies templates that exist; templates for five more topologies, each brought up in CI with a saga run through it; a topology reference of the services each needs; a compensated in-flight choreography handler undone; `sagaz.core` without upward imports or cycles |
 
 Details for each release are in the [changelog](development/changelog.md).
 

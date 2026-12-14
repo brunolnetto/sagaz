@@ -1,6 +1,6 @@
 [project]
 name = "sagaz"
-version = "2.6.1"
+version = "2.6.2"
 description = "Production-ready Saga pattern with DAG support"
 readme = "README.md"
 license = "MIT"
@@ -398,7 +398,7 @@ exclude = [
 # is kept. ANN401 is the one annotation rule not enabled yet (#595).
 [tool.sagaz.typing-budget]
 ANN401 = 290        # a bare Any as a whole annotation
-"type-ignore" = 46  # "# type: ignore" comments
+"type-ignore" = 45  # "# type: ignore" comments
 
 # ============================================================================
 # Pytest Configuration

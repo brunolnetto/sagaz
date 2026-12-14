@@ -368,5 +368,9 @@ class Saga(
         engine.deadline = deadline_seconds(self.deadline if deadline is None else deadline)
         return engine
 
+    def _resume_engine(self) -> ExecutionEngine:
+        """The engine ``resume_compensation`` and ``pending_compensations`` use."""
+        return ExecutionEngine(self)
+
     def __repr__(self) -> str:
         return f"{self.__class__.__name__}(steps={len(self._steps)})"

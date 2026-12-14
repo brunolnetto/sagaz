@@ -139,13 +139,15 @@ kubectl wait --for=condition=Ready pod -l app=pgbouncer -n sagaz --timeout=120s
 ### Scenario 3: Kubernetes-only (Production) 
 
 ```bash
-# Use sagaz CLI
-sagaz init --k8s --with-ha
+# Use sagaz CLI: mode k8s, PostgreSQL, high availability.
+# Copies base/, database/ha/, jobs/migration-job.yaml and monitoring/ into ./k8s
+sagaz setup
 cd k8s
 
-# Deploy
+# Deploy (the message broker is external: see base/secrets.yaml)
 kubectl apply -k base/
 kubectl apply -k database/ha/
+kubectl apply -f jobs/migration-job.yaml
 kubectl apply -k monitoring/  # optional
 ```
 
@@ -312,11 +314,11 @@ Operational runbooks with step-by-step troubleshooting:
 - Dead letter queue handling
 - Loki/Promtail issues
 
-See `monitoring/RUNBOOKS.md` for complete procedures.
+See the [runbooks](../../../../docs/monitoring/alerting.md#runbooks) for complete procedures.
 
 ## Troubleshooting
 
-For detailed troubleshooting procedures, see the [Monitoring Runbooks](monitoring/RUNBOOKS.md).
+For detailed troubleshooting procedures, see the [Monitoring Runbooks](../../../../docs/monitoring/alerting.md#runbooks).
 
 ### Quick Checks
 
@@ -428,8 +430,8 @@ kubectl delete -k k8s/base
 
 ## 📚 Additional Resources
 
-- **Architecture Guide:** [docs/architecture/README.md](../../docs/architecture/README.md)
-- **HA PostgreSQL Deep Dive:** [docs/guides/ha-postgres-quickref.md](../../docs/guides/ha-postgres-quickref.md)
+- **Architecture Guide:** [docs/architecture/README.md](../../../../docs/architecture/README.md)
+- **HA PostgreSQL Deep Dive:** [docs/guides/ha-postgres-quickref.md](../../../../docs/guides/ha-postgres-quickref.md)
 - **Monitoring Setup:** [k8s/monitoring/README.md](monitoring/README.md)
 
 ---

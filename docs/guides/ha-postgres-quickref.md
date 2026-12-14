@@ -10,8 +10,9 @@
 ### Local Development (Docker Compose)
 
 ```bash
-# Initialize HA setup
-sagaz init --with-ha
+# Initialize HA setup: answer yes to high availability
+# (copies local/postgres/docker-compose.yaml, init-primary.sh and partitioning/)
+sagaz init --local
 
 # Start all services (PostgreSQL primary + replica + PgBouncer + monitoring)
 docker-compose up -d
@@ -29,21 +30,18 @@ docker-compose exec postgres-primary psql -U postgres -d sagaz -c "SELECT * FROM
 ### Kubernetes (Production)
 
 ```bash
-# Initialize K8s manifests with HA
-sagaz init --k8s --with-ha
+# Copy the K8s manifests: mode k8s, PostgreSQL, high availability
+sagaz setup
 
-# Create namespace
-kubectl create namespace sagaz
+# Namespace, config, secrets and outbox workers
+# (edit k8s/base/secrets.yaml first; the broker is external)
+kubectl apply -k k8s/base
 
-# Deploy secrets (edit k8s/secrets-example.yaml first)
-kubectl apply -f k8s/secrets-example.yaml
+# Deploy HA PostgreSQL (StatefulSet + PgBouncer + partitioning SQL)
+kubectl apply -k k8s/database/ha
 
-# Deploy HA PostgreSQL (StatefulSet + PgBouncer)
-kubectl apply -f k8s/postgresql-ha.yaml
-kubectl apply -f k8s/pgbouncer.yaml
-
-# Deploy outbox workers
-kubectl apply -f k8s/outbox-worker.yaml
+# Run migrations
+kubectl apply -f k8s/jobs/migration-job.yaml
 
 # Monitor deployment
 kubectl get pods -n sagaz -w
@@ -414,7 +412,7 @@ REINDEX INDEX CONCURRENTLY idx_saga_executions_status_created;
 ## 📚 Additional Resources
 
 - **Full Documentation:** [docs/architecture/scalable-deployment-plan.md](../architecture/implementation-plans/scalable-deployment-plan.md)
-- **Local Setup Guide:** [sagaz/resources/local/postgres/README.md](../../sagaz/deployment/resources/local/postgres/README.md)
+- **Local Setup Guide:** [sagaz/deployment/resources/local/postgres/README.md](../../sagaz/deployment/resources/local/postgres/README.md)
 - **Partitioning Guide:** docs/guides/partitioning.md (TODO)
 - **Connection Pooling Guide:** docs/guides/connection-pooling.md (TODO)
 

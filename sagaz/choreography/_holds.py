@@ -26,9 +26,9 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Protocol
 
-from sagaz.choreography import _lateness
+import sagaz.choreography._lateness as _lateness
+import sagaz.core._checks as _checks
 from sagaz.choreography._identity import Named, ended
-from sagaz.core import _checks
 from sagaz.core._poller import Poller
 from sagaz.core.tenant import tenant_scope
 

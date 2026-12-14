@@ -32,7 +32,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
-from sagaz.core import _checks
+import sagaz.core._checks as _checks
 
 
 class FaultType(StrEnum):

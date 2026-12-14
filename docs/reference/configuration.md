@@ -62,7 +62,7 @@ that cannot be read raises `ValueError` naming the variable, before the worker s
 
 ## Kubernetes ConfigMap
 
-Default configuration in `k8s/configmap.yaml`:
+Default configuration in `k8s/base/configmap.yaml`:
 
 ```yaml
 apiVersion: v1

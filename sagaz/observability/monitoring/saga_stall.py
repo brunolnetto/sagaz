@@ -37,7 +37,7 @@ import contextlib
 import logging
 from typing import TYPE_CHECKING
 
-from sagaz.core import _checks
+import sagaz.core._checks as _checks
 from sagaz.core.tenant import system_scope
 
 if TYPE_CHECKING:
