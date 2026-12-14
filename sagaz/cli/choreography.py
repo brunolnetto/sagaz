@@ -45,7 +45,7 @@ def _describe(status: TransactionStatus) -> list[str]:
     lines = [
         f"Transaction {status.correlation_id} (tenant {status.tenant_id}): {status.status}",
         f"  participants: {', '.join(status.participants) or '-'}",
-        f"  events: {len(status.events)}",
+        f"  events: {max(status.event_count, len(status.events))}",
     ]
     if status.failure:
         failure = status.failure

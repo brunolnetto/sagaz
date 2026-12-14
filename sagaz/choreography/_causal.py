@@ -70,6 +70,30 @@ def causal_order(events: Sequence[EventDict]) -> list[EventDict]:
     return [_marked(dict(events[index]), first_at) for index in order]
 
 
+def append(events: Sequence[EventDict], new: EventDict) -> list[EventDict]:
+    """``causal_order([*events, new])``, for *events* already in causal order (#738).
+
+    *new* goes last, with its mark, without sorting again, unless an event of *events*
+    waits for it (it is their cause) or *events* holds a cycle of causes: then the
+    events are sorted again. A linear scan instead of a sort for the usual arrival.
+    """
+    first = _first_positions(events)
+    new_id = new.get("event_id")
+    waited = new_id is not None and new_id not in first
+    if waited:
+        waited = any(event.get("causation_id") == new_id for event in events)
+    if waited or not _ordered(events, first):
+        return causal_order([*events, new])
+    if new_id is not None:
+        first.setdefault(new_id, len(events))
+    return [*events, _marked(dict(new), first)]
+
+
+def _ordered(events: Sequence[EventDict], first: dict[object, int]) -> bool:
+    """Whether every event of *events* comes after its cause, when the cause is there."""
+    return all(first.get(e.get("causation_id"), -1) <= i for i, e in enumerate(events))
+
+
 def _first_positions(events: Sequence[EventDict]) -> dict[object, int]:
     """Each event id's first recording position (a redelivery repeats an id)."""
     positions: dict[object, int] = {}

@@ -595,6 +595,24 @@ sagaz choreography status <correlation-id> --json
 sagaz choreography list --status partially_committed --storage-url postgresql://...
 ```
 
+The tracker folds each event into the status it already has, so a transaction's events
+cost the same each, however many came before (#738):
+
+- On the unified saga log it keeps, per transaction, the status folded so far and the
+  last log entry it folded, and reads only from that entry on: one entry it has, and
+  the new ones. If that entry is not there any more, or the transaction row is not the
+  one it folded (a transaction recreated under the same id), it folds the transaction
+  again from its first entry: a restart or a second tracker makes it slower once, never
+  wrong. It keeps the 10 000 transactions it observed last this way.
+- With a saga storage, the record keeps the latest 100 events, plus the ones that decide
+  when the transaction started and ended (uncaused events, compensation orders and
+  reports, pivot notices, completion events), and `event_count`, how many events it
+  folded. The facts the status comes from (the failure, the compensations, the pivots,
+  the participants) are kept whole, so the status never depends on the cap. Once events
+  were dropped, none is marked `cause_pending` (a dropped cause cannot be told from one
+  never seen), and `--events` lists the events kept. Records stored before are read as
+  they are, and capped at their next event.
+
 `sagaz choreography list --status <status>` lists the transactions in a status, with the
 participant whose failure started the compensation and when the transaction ended:
 `partially_committed` ones failed after a [pivot](#pivots) and wait for a person. It reads
