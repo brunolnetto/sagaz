@@ -82,6 +82,15 @@ POSTGRES_REPLICA="postgresql://postgres:postgres@localhost:5433/sagaz"
 | `prometheus` | 9090 | Metrics | http://localhost:9090 |
 | `grafana` | 3000 | Dashboards | http://localhost:3000 |
 
+Grafana is provisioned with the Prometheus datasource
+(`monitoring/grafana/provisioning/`) and the sagaz dashboards of
+`k8s/monitoring/dashboards/`, mounted from there. `sagaz init` copies those dashboards to
+`./monitoring/grafana/dashboards` and mounts that copy instead.
+
+The PostgreSQL volumes are mounted at `/var/lib/postgresql`: since PostgreSQL 18 the
+image keeps its data in `/var/lib/postgresql/<major>/docker`. The replica keeps its own
+in `/var/lib/postgresql/replica`.
+
 ---
 
 ## Table Partitioning
@@ -304,6 +313,17 @@ docker-compose exec postgres-primary psql -U postgres -d sagaz -c \
 
 ---
 
+## End-to-end check
+
+`.github/workflows/deployment-templates.yml` brings this preset up with
+`docker compose up -d --wait` and runs `scripts/template_e2e/presets.py postgres`. Two
+sagas record on the unified saga log in the primary, one that completes and one that
+compensates. The check reads both transactions back from the replica through
+`pgbouncer-ro` (6433), which must be a standby, and checks that `pgbouncer-rw` (6432)
+reaches the primary.
+
+---
+
 ## Production Deployment
 
 For production use:
@@ -345,8 +365,7 @@ docker volume rm local-postgres_postgres_primary_data
 ---
 
 **Documentation:**
-- [Partitioning Strategy](../../../docs/guides/partitioning.md)
-- [Connection Pooling Guide](../../../docs/guides/connection-pooling.md)
-- [High Availability Guide](../../../docs/guides/high-availability.md)
+- [HA PostgreSQL quick reference](../../../../../docs/guides/ha-postgres-quickref.md): partitioning, pooling and replication
+- [Kubernetes guide](../../../../../docs/guides/kubernetes.md): the same topology on Kubernetes
 
 **Support:** https://github.com/brunolnetto/sagaz/issues

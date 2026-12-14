@@ -44,6 +44,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   support; the ZooKeeper service is gone and the node is broker and controller.
 - **The local RabbitMQ compose had a broken Grafana service**: a missing line folded the
   environment into the image name.
+- **The older local presets start, and CI runs a saga against each (#877).**
+  - The PostgreSQL volumes of `local/postgres`, `local/kafka`, `local/rabbitmq` and
+    `local/redis` move from `/var/lib/postgresql/data` to `/var/lib/postgresql`: since
+    PostgreSQL 18 the image keeps its data in `/var/lib/postgresql/<major>/docker`, so the
+    named volumes held nothing.
+  - The HA preset's Grafana mounted `./monitoring/grafana/{provisioning,dashboards}`,
+    which were not shipped. It now gets a shipped Prometheus datasource and dashboard
+    provider, and mounts the dashboards of `k8s/monitoring/dashboards/`; `sagaz init`
+    copies them next to the compose file. The unused `grafana-piechart-panel` plugin is
+    no longer installed.
+  - The HA preset pulled `edoburu/pgbouncer:1.21.0`, a tag that does not exist; it now
+    runs `v1.26.1-p1`, and the pool health checks pass the password. The replica ran its
+    server as root, which PostgreSQL refuses; it now runs as `postgres`. The write pool
+    starts once the partitioning job has run.
+  - `.github/workflows/deployment-templates.yml` also brings up these four presets.
+    `scripts/template_e2e/presets.py` runs a saga that completes and one that compensates
+    from the runner: against the broker presets, an outbox worker publishes their outcome
+    to the broker and the check reads it back; against the HA preset, the check reads both
+    transactions back from the replica through the read pool.
+  - The broken links of `resources/k8s/README.md` and `resources/local/postgres/README.md`
+    are fixed, and `scripts/check_doc_links.py` also checks the Markdown files under
+    `sagaz/deployment/resources/`.
 - **Development mode uses the broker service of the matching local preset,** so its
   images are the current ones instead of `redis:7`, `rabbitmq:3` and `cp-kafka:latest`.
   Observability adds the preset's Prometheus and Grafana to it; without observability, the

@@ -26,6 +26,9 @@ except ImportError:
 
 BROKERS = ("redis", "rabbitmq", "kafka")
 HA_DIR = "local/postgres"
+# The HA preset mounts the dashboards shipped for Kubernetes; a copy gets its own.
+DASHBOARDS = "k8s/monitoring/dashboards"
+COPIED_DASHBOARDS = "monitoring/grafana/dashboards"
 OBSERVABILITY_SERVICES = ("prometheus", "grafana")
 
 
@@ -109,6 +112,7 @@ def _copy_docker_compose_files(
 
     if with_ha:
         _copy_resource(f"{HA_DIR}/docker-compose.yaml", "docker-compose.yaml")
+        _point_at_copied_dashboards(Path("docker-compose.yaml"))
         _copy_resource(f"{HA_DIR}/init-primary.sh", "init-primary.sh")
         _copy_dir_resource(f"{HA_DIR}/partitioning", "partitioning")
     else:
@@ -116,6 +120,12 @@ def _copy_docker_compose_files(
 
     if not with_observability:
         _drop_observability_services(Path("docker-compose.yaml"))
+
+
+def _point_at_copied_dashboards(target: Path) -> None:
+    """Mount the dashboards ``_init_monitoring`` copies, not the package's k8s tree."""
+    text = target.read_text(encoding="utf-8")
+    target.write_text(text.replace(f"../../{DASHBOARDS}", f"./{COPIED_DASHBOARDS}"), "utf-8")
 
 
 def _load_compose(resource_path: str) -> dict[str, Any]:
@@ -169,6 +179,7 @@ def _init_monitoring(broker: str, with_ha: bool) -> None:
     """Copy monitoring configuration."""
     if with_ha:
         _copy_dir_resource(f"{HA_DIR}/monitoring", "monitoring")
+        _copy_dir_resource(DASHBOARDS, COPIED_DASHBOARDS, required=True)
     else:
         _copy_dir_resource(f"local/{_broker_or_default(broker)}/monitoring", "monitoring")
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 from pathlib import Path
 
 import yaml
@@ -9,6 +10,20 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "deployment-templates.yml"
 LOCAL = REPO_ROOT / "sagaz" / "deployment" / "resources" / "local"
+CHECKS = REPO_ROOT / "scripts" / "template_e2e"
+# The lakehouse runs in its own workflow (lakehouse.yml).
+OWN_WORKFLOW = {"lakehouse"}
+
+
+def _preset_checks() -> set[str]:
+    """The presets ``scripts/template_e2e/presets.py`` checks: the keys of its PRESETS."""
+    tree = ast.parse((CHECKS / "presets.py").read_text(encoding="utf-8"))
+    for node in tree.body:
+        if isinstance(node, ast.AnnAssign) and ast.unparse(node.target) == "PRESETS":
+            assert isinstance(node.value, ast.Dict)
+            return {ast.literal_eval(key) for key in node.value.keys if key is not None}
+    msg = "presets.py defines no PRESETS"
+    raise AssertionError(msg)
 
 
 def _workflow() -> dict:
@@ -35,12 +50,26 @@ def test_one_job_per_template_and_each_has_a_check() -> None:
     assert strategy["fail-fast"] == "false"
     templates = strategy["matrix"]["template"]
     assert len(templates) == len(set(templates))
+    presets = _preset_checks()
     for template in templates:
         assert (LOCAL / template / "docker-compose.yaml").is_file(), template
-        assert (REPO_ROOT / "scripts" / "template_e2e" / f"{template}.py").is_file(), template
+        # Its own script, or presets.py for the presets that run no sagaz service (#877).
+        assert (CHECKS / f"{template}.py").is_file() or template in presets, template
+    assert not presets & {p.stem for p in CHECKS.glob("*.py")}
     # Every template with an end-to-end check runs in the matrix.
-    scripts = {p.stem for p in (REPO_ROOT / "scripts" / "template_e2e").glob("[!_]*.py")}
-    assert scripts == set(templates)
+    scripts = {p.stem for p in CHECKS.glob("[!_]*.py")} - {"presets"}
+    assert scripts | presets == set(templates)
+
+
+def test_every_local_compose_runs_in_the_matrix() -> None:
+    composes = {p.parent.name for p in LOCAL.glob("*/docker-compose.yaml")}
+    assert composes - OWN_WORKFLOW == set(_job()["strategy"]["matrix"]["template"])
+
+
+def test_the_preset_checks_need_the_broker_extras() -> None:
+    install = next(s["run"] for s in _job()["steps"] if "uv sync" in s.get("run", ""))
+    for extra in ("postgres", "redis", "kafka", "rabbitmq"):
+        assert f"--extra {extra}" in install, extra
 
 
 def test_brings_the_stack_up_runs_the_check_and_tears_it_down() -> None:

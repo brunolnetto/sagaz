@@ -31,7 +31,8 @@ services:
     ports:
       - "5432:5432"
     volumes:
-      - postgres_primary_data:/var/lib/postgresql/data
+      # PostgreSQL 18+ keeps its data under /var/lib/postgresql/<major>/docker.
+      - postgres_primary_data:/var/lib/postgresql
       - ./init-primary.sh:/docker-entrypoint-initdb.d/01-init-primary.sh:ro
     networks:
       - sagaz-network
@@ -47,25 +48,27 @@ services:
   postgres-replica:
     image: postgres:19-alpine
     container_name: sagaz-postgres-replica
+    # The command bypasses the image entrypoint, so it runs as postgres itself:
+    # the server refuses to start as root.
+    user: postgres
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
-      PGDATA: /var/lib/postgresql/data/pgdata
+      PGDATA: /var/lib/postgresql/replica
+    # pg_basebackup -R writes standby.signal and primary_conninfo.
     command: >
-      bash -c " if [ ! -f /var/lib/postgresql/data/pgdata/PG_VERSION ]; then
+      bash -c "if [ ! -s $$PGDATA/PG_VERSION ]; then
         echo 'Initializing replica from primary...';
-        rm -rf /var/lib/postgresql/data/pgdata/*;
-        until pg_basebackup -h postgres-primary -U postgres -D /var/lib/postgresql/data/pgdata -Fp -Xs -P -R; do
+        until pg_basebackup -h postgres-primary -U postgres -D $$PGDATA -Fp -Xs -P -R; do
           echo 'Waiting for primary to be ready...';
           sleep 2;
         done;
-        echo 'standby_mode = on' >> /var/lib/postgresql/data/pgdata/standby.signal;
-        echo 'primary_conninfo = ''host=postgres-primary port=5432 user=postgres password=postgres''' >> /var/lib/postgresql/data/pgdata/postgresql.auto.conf;
-      fi; postgres -c hot_standby=on -c wal_level=replica "
+      fi; exec postgres -c hot_standby=on -c wal_level=replica"
     ports:
       - "5433:5432"
     volumes:
-      - postgres_replica_data:/var/lib/postgresql/data
+      # PostgreSQL 18+ keeps its data under /var/lib/postgresql, not .../data.
+      - postgres_replica_data:/var/lib/postgresql
     networks:
       - sagaz-network
     depends_on:
@@ -81,7 +84,7 @@ services:
   # PgBouncer for Write Traffic (Transaction Pooling)
   # ============================================================================
   pgbouncer-rw:
-    image: edoburu/pgbouncer:1.21.0
+    image: edoburu/pgbouncer:v1.26.1-p1
     container_name: sagaz-pgbouncer-rw
     environment:
       DATABASE_URL: postgres://postgres:postgres@postgres-primary:5432/sagaz
@@ -100,8 +103,10 @@ services:
     depends_on:
       postgres-primary:
         condition: service_healthy
+      postgres-init:
+        condition: service_completed_successfully
     healthcheck:
-      test: [ "CMD-SHELL", "psql -h 127.0.0.1 -p 5432 -U postgres -d pgbouncer -c 'SHOW POOLS;' || exit 1" ]
+      test: [ "CMD-SHELL", "PGPASSWORD=postgres psql -h 127.0.0.1 -p 5432 -U postgres -d pgbouncer -c 'SHOW POOLS;' || exit 1" ]
       interval: 10s
       timeout: 5s
       retries: 3
@@ -110,7 +115,7 @@ services:
   # PgBouncer for Read Traffic (Session Pooling)
   # ============================================================================
   pgbouncer-ro:
-    image: edoburu/pgbouncer:1.21.0
+    image: edoburu/pgbouncer:v1.26.1-p1
     container_name: sagaz-pgbouncer-ro
     environment:
       DATABASE_URL: postgres://postgres:postgres@postgres-replica:5432/sagaz
@@ -130,7 +135,7 @@ services:
       postgres-replica:
         condition: service_healthy
     healthcheck:
-      test: [ "CMD-SHELL", "psql -h 127.0.0.1 -p 5432 -U postgres -d pgbouncer -c 'SHOW POOLS;' || exit 1" ]
+      test: [ "CMD-SHELL", "PGPASSWORD=postgres psql -h 127.0.0.1 -p 5432 -U postgres -d pgbouncer -c 'SHOW POOLS;' || exit 1" ]
       interval: 10s
       timeout: 5s
       retries: 3
@@ -205,10 +210,12 @@ services:
       - GF_AUTH_ANONYMOUS_ENABLED=true
       - GF_AUTH_ANONYMOUS_ORG_ROLE=Admin
       - GF_SECURITY_ADMIN_PASSWORD=admin
-      - GF_INSTALL_PLUGINS=grafana-piechart-panel
     volumes:
+      # The Prometheus datasource and the dashboard provider.
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
-      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      # The sagaz dashboards shipped under k8s/monitoring/, mounted, not copied.
+      # `sagaz init` copies them to ./monitoring/grafana/dashboards instead.
+      - ../../k8s/monitoring/dashboards:/var/lib/grafana/dashboards:ro
       - grafana_data:/var/lib/grafana
     ports:
       - "3000:3000"
