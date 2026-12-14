@@ -50,7 +50,7 @@ All metrics require `prometheus-client` to be installed (`pip install prometheus
 | `sagaz_outbox_lag_seconds` | Gauge | - | Seconds since the oldest pending event was created (0 when none); read from storage by the worker's health poll, so it grows while nothing is published (#736) |
 | `sagaz_dlq_depth` | Gauge | - | Events in the dead letter queue, read from storage by the health poll: falls on replay and purge, survives restarts |
 | `sagaz_dlq_oldest_message_age_seconds` | Gauge | - | Seconds since the oldest DLQ event entered the queue (`dead_letter_at`, else `created_at`); 0 when empty |
-| `sagaz_broker_connection_errors_total` | Counter | `broker`, `operation` | Outbox broker connection errors: failed connects, publishes while disconnected, failed health-check probes |
+| `sagaz_broker_connection_errors_total` | Counter | `broker`, `operation` | Outbox broker connection errors: failed connects, publishes while disconnected, failed health-check probes, RabbitMQ queue declarations while disconnected (`operation`: `connect`, `publish`, `health_check`, `declare`) |
 | `sagaz_cdc_connector_status` | Gauge | `source`, `connector` | 1 while the CDC source runs (`pg_logical`: the stream is consumed; `debezium`: Kafka Connect reports it `RUNNING`), 0 otherwise |
 
 The storage-derived gauges (`sagaz_outbox_lag_seconds`, `sagaz_dlq_depth`,

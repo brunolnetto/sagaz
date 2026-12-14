@@ -75,6 +75,7 @@
         "batchSize": {"type": "integer", "minimum": 1},
         "pollInterval": {"type": "number", "exclusiveMinimum": 0},
         "maxRetries": {"type": "integer", "minimum": 0},
+        "metricsInterval": {"$ref": "#/definitions/nonNegativeNumber"},
         "cdc": {
           "type": "object",
           "additionalProperties": false,
@@ -99,7 +100,9 @@
               "properties": {
                 "bootstrapServers": {"type": "string"},
                 "topicPrefix": {"type": "string", "minLength": 1},
-                "groupId": {"type": "string", "minLength": 1}
+                "groupId": {"type": "string", "minLength": 1},
+                "connectUrl": {"type": "string"},
+                "connector": {"type": "string", "minLength": 1}
               }
             }
           }

@@ -11,3 +11,4 @@ outbox:
     source: debezium
     debezium:
       bootstrapServers: kafka:9092
+      connectUrl: http://kafka-connect:8083
