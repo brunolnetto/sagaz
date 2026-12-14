@@ -96,7 +96,7 @@ _KIND_BY_NAME = {
 
 def _sagaz_kinds() -> tuple[tuple[type[BaseException], str], ...]:
     """The storage errors of sagaz and their kinds (imported late: they import storage)."""
-    from sagaz.core.storage.base import SagaStorageConnectionError
+    from sagaz.core.storage._saga_errors import SagaStorageConnectionError
     from sagaz.core.storage.core import errors
 
     return (
@@ -111,7 +111,7 @@ def _sagaz_kinds() -> tuple[tuple[type[BaseException], str], ...]:
 
 def _not_errors() -> tuple[type[BaseException], ...]:
     """Exceptions that do not count: misses, and operations a backend does not offer."""
-    from sagaz.core.storage.base import SagaNotFoundError
+    from sagaz.core.storage._saga_errors import SagaNotFoundError
     from sagaz.core.storage.core.errors import NotFoundError
 
     return (NotFoundError, SagaNotFoundError, KeyError, FileNotFoundError, NotImplementedError)
