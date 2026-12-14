@@ -578,8 +578,9 @@ causal order: an event after the event that caused it, unrelated events in the o
 they were recorded, never by the services' clocks. An event that arrives before its
 cause is marked `cause_pending` until the cause arrives. `started_at` and `ended_at` are
 the event times of the events that started and ended the transaction, not of the last
-one to arrive ([time axes](../reference/time-axes.md)). Run **one** tracker with a
-saga storage so that other processes can read it:
+one to arrive ([time axes](../reference/time-axes.md)). Run **one** tracker (or one per
+partition, see [Scaling the tracker](#scaling-the-tracker)) with a saga storage so that
+other processes can read it:
 
 ```python
 from sagaz.choreography import ChoreographyTracker
@@ -644,8 +645,8 @@ deadline (#817), is not folded after the grace: give a grace at least as long as
 participants' `allowed_lateness` plus their engines' `late_completion_hold`, or use a
 store. On the log and in a store, `on_saga_start` is still announced once per transaction
 for the last 10 000 transactions announced, eviction or not.
-`sagaz_choreography_tracker_transactions` is the number of transactions held
-([observability signals](../monitoring/observability-signals.md)).
+`sagaz_choreography_tracker_transactions` is the number of transactions held, summed
+over the trackers of the process ([observability signals](../monitoring/observability-signals.md)).
 
 `sagaz choreography list --status <status>` lists the transactions in a status, with the
 participant whose failure started the compensation and when the transaction ended:
@@ -653,6 +654,82 @@ participant whose failure started the compensation and when the transaction ende
 the tracker's records (`--storage-url`) or the unified saga log (`--saga-log-url`), one
 tenant (`--tenant`) or every tenant (`--all-tenants`), a page at a time (`--limit`,
 `--offset`), and prints a table or, with `--json`, a list.
+
+## Scaling the tracker
+
+One tracker sees every event of every transaction. To spread that work, cut the
+correlation ids into partitions and run one tracker per partition (#741): each
+transaction has one owner, which receives its events in the order the bus delivers them
+and announces it to its listeners once. A single tracker stays the default, unchanged.
+
+```python
+from sagaz.choreography import (
+    ChoreographyTracker,
+    EventBus,
+    PartitionedBus,
+    PartitionedTrackers,
+    partition_of,
+)
+from sagaz.core.storage.saga_log import InMemorySagaLogStore
+
+bus, log = EventBus(), InMemorySagaLogStore()
+
+# In one process: four trackers, each owning a quarter of the transactions.
+trackers = PartitionedTrackers(bus, 4, saga_log=log, completion_events={"order.shipped"})
+await trackers.start()
+status = await trackers.status("order-42")  # asked of its owner
+await trackers.stop()
+
+# One tracker per process: this one owns partition 2 of 4.
+tracker = ChoreographyTracker(PartitionedBus(bus, 2, 4), saga_log=log)
+assert partition_of("order-42", 4) in range(4)
+```
+
+`partition_of(correlation_id, n)` is a CRC-32 of the id modulo `n`: the same in every
+process and every run. Events without a correlation id belong to partition 0 (a tracker
+ignores them). `PartitionedBus` is a view of a bus: what subscribes to it receives only
+its partition's events, whatever the event type; it publishes to the bus beneath, and
+has no lifecycle of its own (start and stop the bus itself). `PartitionedTrackers` takes
+the tracker's own arguments and gives them to each tracker, so they share a store and
+listeners; `retention_grace` and `max_transactions` apply to each tracker, so *n*
+trackers hold up to *n* times `max_transactions` ended transactions.
+
+| Bus | How the trackers split the work | Order per transaction | A key's owner |
+|---|---|---|---|
+| In-process `EventBus` | `PartitionedTrackers(bus, n)` | publish order | fixed |
+| Kafka | the trackers share a consumer group, for example `KafkaEventBusConfig(consumer_group="sagaz-trackers", consumer_name=<unique>)`, without a view. The bus keys each message by correlation id, so a transaction stays on one topic partition, and the group gives each partition to one tracker. More trackers than topic partitions sit idle | partition order | moves on a rebalance |
+| Redis Streams | each tracker reads with a consumer group of its own (`consumer_group=f"sagaz-tracker-{i}"`) through `PartitionedBus(bus, i, n)` | stream order: one consumer per group | fixed |
+| RabbitMQ | each tracker consumes a queue of its own (`queue_name=f"sagaz.tracker.{i}"`, `prefetch_count=1`) through `PartitionedBus(bus, i, n)` | queue order: `prefetch_count=1` handles one message at a time | fixed |
+
+A Redis consumer group shares its messages among its consumers in turn, not by key, so
+two trackers in one group would each get some events of the same transaction. With a
+group, or a queue, per tracker, every tracker reads every event and drops the others':
+reading grows with the trackers, but the folds, the store writes and the listener calls
+are shared out. Streams partitioned by key hash, and a RabbitMQ consistent-hash exchange,
+would send each tracker only its share; they are not provided yet.
+
+The guarantees, with several trackers:
+
+- **Order per transaction.** A transaction's events reach its owner in the order of the
+  table above. The fold still puts them in causal order when they arrive out of it.
+- **Announced once.** With one owner per key, each transaction's `on_saga_start`,
+  `on_saga_complete` and `on_saga_failed` are announced once across the trackers, as with
+  one tracker. The listeners are each tracker's own: a listener that counts, counts per
+  process.
+- **Rebalances.** A fixed owner never changes. On Kafka, a partition moves when a tracker
+  joins or leaves the group. Its new owner resumes from the last committed offset, and
+  the bus commits after each event's handlers, so an event in flight during the move can
+  reach both the old and the new owner. What that does depends on where the status is
+  kept:
+
+| The tracker's state | Several trackers |
+|---|---|
+| The unified saga log (`saga_log=`) | **Safe**, also across rebalances. The status is a projection of the log, and the tracker moves the transaction row with a compare-and-set, recording a `TransactionStatusChanged` entry: of two trackers that fold the same change, the one whose write succeeds tells its listeners, and the other, refused with a `ConcurrencyError` or finding the row already moved, tells nobody. So `on_saga_complete` and `on_saga_failed` are announced at most once across trackers. `on_saga_start` is remembered per process: a transaction's first event redelivered to a new owner announces its start again |
+| A saga storage (`storage=`) | Safe with fixed owners. On Kafka, during a rebalance two trackers can read and write the same record at once, and the last write wins: an event's fold can be lost, and an end announced twice |
+| In memory (neither) | Fixed owners only. On Kafka, a moved partition's new owner knows nothing of its transactions: it folds them from the next event it receives, and announces their start again |
+
+So on Kafka, keep the trackers' state in the unified saga log, or keep their number
+fixed while they run.
 
 ## Diagram
 
@@ -794,7 +871,9 @@ tracker = ChoreographyTracker(bus, completion_events={"order.completed"},
 
 The tracker's hooks use the saga name `choreography`. Their `ctx` holds the correlation
 id, the tenant, `initiators` (the participants that started it), `participants` and
-`status`. Run one tracker: two would each tell their listeners.
+`status`. Give each transaction one tracker: two that observe the same transactions
+would each tell their listeners. To run several, partition them
+([Scaling the tracker](#scaling-the-tracker)).
 
 Listeners run on the hot path: a handler, or the tracker's observation of an event,
 waits for them. A listener that raises is logged and ignored, and an async listener
@@ -878,6 +957,15 @@ With the in-memory bus on a laptop, the engine dispatched about 24,800 events/s 
 a p99 of 0.07 ms per delivery, including deduplication, tenant scoping and metrics
 (`tests/integration/test_choreography_performance.py`, marker `performance`). Over a
 real broker, the broker's own latency dominates.
+
+The same file guards the tracker (#741). On a laptop, a tracker kept in memory observed
+5,000 to 14,000 events/s from run to run, and four partitioned trackers on one bus as
+many (each event is observed once, by its owner, never once per partition). It kept
+about 15 MiB per 10,000 transactions of two events. On the unified log it reads two log rows per
+event, however long the transaction: 1,201 for a chain of 601 events, where folding the
+whole transaction again for each event read 180,901 (#738). The tests assert counts and
+ratios, and time and memory bounds about ten times beyond these figures, so that a loaded CI
+runner does not fail them.
 
 [#628]: https://github.com/brunolnetto/sagaz/issues/628
 [#626]: https://github.com/brunolnetto/sagaz/issues/626

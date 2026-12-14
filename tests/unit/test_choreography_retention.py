@@ -9,6 +9,7 @@ and in a saga storage the status is read back.
 from __future__ import annotations
 
 import logging
+import weakref
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -270,9 +271,10 @@ class TestMemory:
         assert t._locks == {}
         assert t._in_flight == {}
 
-    async def test_the_gauge_counts_what_is_held(self, clock):
+    async def test_the_gauge_counts_what_is_held(self, clock, monkeypatch):
         if retention.TRACKED is None:  # pragma: no cover - prometheus_client is optional
             pytest.skip("prometheus_client is not installed")
+        monkeypatch.setattr(retention, "_HELD", weakref.WeakKeyDictionary())  # this test's
         t = tracker(retention_grace=0)
         await t.observe(placed("open"))
         await run(t, "done")

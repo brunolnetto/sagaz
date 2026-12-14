@@ -232,7 +232,7 @@ class ChoreographyTracker:
                 self._folds.forget(key)
             elif (status := self._memory.pop(key[1], None)) is not None:
                 self._retention.evicted(key, status.status)
-        _retention.gauge(self.held)
+        _retention.gauge(self._retention, self.held)
 
     @property
     def held(self) -> int:
