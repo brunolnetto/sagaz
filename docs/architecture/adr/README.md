@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-**Last Updated**: 2026-12-08
+**Last Updated**: 2026-12-14
 
 This directory contains Architecture Decision Records (ADRs) documenting significant technical decisions for Sagaz.
 
@@ -55,6 +55,7 @@ and compensation re-entry, [#190](https://github.com/brunolnetto/sagaz/issues/19
 | ADR | Title | Target | Date |
 |-----|-------|--------|------|
 | [ADR-044](adr-044-choreography-blueprint-and-role-scripts.md) | Choreography blueprint and role scripts (the Choreographer) | next minor after v2.6.0 | 2026-12 |
+| [ADR-045](adr-045-choreography-forward-recovery.md) | Forward recovery in a choreography | v2.7.0 | 2026-12 |
 
 ---
 
