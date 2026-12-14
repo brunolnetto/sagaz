@@ -150,7 +150,7 @@ def _transaction_row(
         "started_at": started_at,
         "ended_at": ended_at,
         "duration_ms": _ms(ended_at, started_at),
-        "event_count": len(events),
+        "event_count": status.get("event_count") or len(events),  # a record keeps some (#738)
         "participant_count": len(status.get("participants") or []),
         **_failure_columns(status),
     }
