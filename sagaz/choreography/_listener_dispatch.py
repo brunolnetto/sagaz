@@ -29,8 +29,8 @@ import logging
 from collections import OrderedDict, deque
 from typing import TYPE_CHECKING
 
+import sagaz.core._checks as _checks
 from sagaz.choreography._transaction_hooks import Call, Change, call, plan
-from sagaz.core import _checks
 
 if TYPE_CHECKING:
     import prometheus_client

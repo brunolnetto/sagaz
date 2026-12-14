@@ -52,6 +52,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `StepMetadata.region` and `idempotency_key` each document their own field, and
   `TaintPropagator.can_compensate()` drops a branch that contradicted its comment; it
   still refuses only tainted steps (#778, #779).
+- **`sagaz.core` no longer imports the packages above it** (#776). The event envelope and
+  bus contract (`Event`, `AbstractEventBus`), the shared event-time deadline, the
+  choreography transaction statuses, the saga summary projection and the renamed-metrics
+  helper now live in `sagaz.core`; `sagaz.choreography.events`,
+  `sagaz.projections.summary` and the other old modules re-export them, so every import
+  path still works. Only optional integrations (the region bus transports, the default
+  tracer and metrics of the listeners, `to_mermaid()`) import them lazily; a test keeps it
+  that way.
+- **No import cycles through package `__init__` modules** (#777). The cron trigger source
+  imports `fire_event` from the trigger engine, so it no longer depends on the order of
+  the lines in `sagaz.core.triggers`, and modules import their sibling submodules
+  directly, not through their package. A test fails on any module-level import cycle in
+  `sagaz`.
 
 ## [2.6.1] - 2026-12-14
 

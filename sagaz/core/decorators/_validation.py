@@ -10,7 +10,7 @@ from __future__ import annotations
 import warnings
 from typing import TYPE_CHECKING
 
-from sagaz.core import _checks
+import sagaz.core._checks as _checks
 from sagaz.core.exceptions import ParallelPivotsWarning, SagaDefinitionError
 
 if TYPE_CHECKING:

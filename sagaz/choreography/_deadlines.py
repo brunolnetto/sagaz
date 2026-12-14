@@ -13,7 +13,7 @@ import logging
 from collections.abc import Awaitable, Callable, Iterable
 from datetime import UTC, datetime, timedelta
 
-from sagaz.choreography import _dispatch
+import sagaz.choreography._dispatch as _dispatch
 from sagaz.choreography._lateness import EVENT_TIME
 from sagaz.choreography.events import COMPENSATE, Event
 from sagaz.choreography.saga import ChoreographedSaga

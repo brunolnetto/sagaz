@@ -32,9 +32,9 @@ from contextlib import AbstractAsyncContextManager
 from datetime import UTC, datetime
 from typing import Any, Protocol, TypeVar, cast
 
+from sagaz.core._renamed import renamed
 from sagaz.core.outbox._metrics import PROMETHEUS_AVAILABLE as PROMETHEUS_AVAILABLE
 from sagaz.core.outbox._metrics import Counter, Histogram
-from sagaz.observability._renamed import renamed
 
 logger = logging.getLogger(__name__)
 

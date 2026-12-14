@@ -23,7 +23,7 @@ import asyncio
 from datetime import datetime
 
 from sagaz.core.logger import get_logger
-from sagaz.core.triggers import fire_event
+from sagaz.core.triggers.engine import fire_event
 from sagaz.core.triggers.registry import TriggerRegistry
 
 logger = get_logger(__name__)

@@ -42,9 +42,9 @@ from dataclasses import dataclass
 from datetime import UTC
 from typing import TYPE_CHECKING, Any
 
+import sagaz.core._checks as _checks
 from sagaz.choreography._shared_deadline import carried
 from sagaz.choreography.events import AbstractEventBus, Event, HandlerT
-from sagaz.core import _checks
 from sagaz.core.exceptions import MissingDependencyError
 
 # mypy reads the imports alone: no ignore is needed with or without the dependency.

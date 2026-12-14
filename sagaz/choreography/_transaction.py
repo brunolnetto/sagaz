@@ -12,6 +12,7 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
+import sagaz.core._checks as _checks
 from sagaz.choreography._causal import causal_order, end_at, start_at
 from sagaz.choreography._causal import entry as event_entry
 from sagaz.choreography._fold import extend, fold_log, started_at
@@ -27,7 +28,6 @@ from sagaz.choreography._status import (
     transaction_status,
 )
 from sagaz.choreography.events import COMPENSATE, COMPENSATED, PIVOTED, Event
-from sagaz.core import _checks
 from sagaz.core.storage.saga_log._model import Transaction, ended_at
 
 if TYPE_CHECKING:

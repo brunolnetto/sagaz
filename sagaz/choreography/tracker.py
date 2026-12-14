@@ -17,7 +17,8 @@ from collections.abc import Iterable
 from datetime import timedelta
 from typing import TYPE_CHECKING
 
-from sagaz.choreography import _lateness, _retention
+import sagaz.choreography._lateness as _lateness
+import sagaz.core._checks as _checks
 from sagaz.choreography._fold import LogFolds, stored_events
 from sagaz.choreography._fold import change as _change
 from sagaz.choreography._listener_dispatch import INLINE, ListenerDispatch
@@ -27,6 +28,8 @@ from sagaz.choreography._retention import (
     DEFAULT_RETENTION_GRACE,
     Retention,
 )
+from sagaz.choreography._retention import gauge as _retention_gauge
+from sagaz.choreography._retention import late as _retention_late
 from sagaz.choreography._transaction import (  # re-exported: their public home stays here
     TransactionStatus,
     _as_timedelta,
@@ -40,7 +43,6 @@ from sagaz.choreography._transaction import (  # re-exported: their public home 
 )
 from sagaz.choreography._transaction_hooks import Change
 from sagaz.choreography.events import AbstractEventBus, Event
-from sagaz.core import _checks
 from sagaz.core.storage.saga_log._model import LogWrite
 from sagaz.core.tenant import tenant_scope
 from sagaz.core.types import SagaStatus
@@ -212,7 +214,7 @@ class ChoreographyTracker:
         key = (event.tenant_id, event.saga_id or "")
         ended = self._retention.ended_with(key) if self._storage is None else None
         if ended is not None:  # dropped from memory: it keeps the status it ended with
-            _retention.late(key[1], ended)
+            _retention_late(key[1], ended)
             return None
         stored = await self._stored(key[1])
         status = stored or TransactionStatus(key[1], tenant_id=event.tenant_id)
@@ -232,7 +234,7 @@ class ChoreographyTracker:
                 self._folds.forget(key)
             elif (status := self._memory.pop(key[1], None)) is not None:
                 self._retention.evicted(key, status.status)
-        _retention.gauge(self._retention, self.held)
+        _retention_gauge(self._retention, self.held)
 
     @property
     def held(self) -> int:
