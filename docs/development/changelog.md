@@ -37,6 +37,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   benchmark now gets the pinned uv and the cache too. Every third-party action, including
   `pypa/gh-action-pypi-publish` (was the `release/v1` branch), is pinned to a full commit
   SHA with its release as a comment, and Dependabot keeps the SHAs current.
+- **A promotion no longer re-tests the tree develop already passed (#890).** Tests, Quality
+  Gates, Lakehouse and Deployment templates start with a `Promotion gate` job. On a
+  `develop` to `main` pull request, it compares the merge ref's tree with the head commit's.
+  On the push to `main` that merges it, it compares the merge commit's tree with its
+  second parent's. When the trees match and the same workflow's push run on `develop`
+  succeeded for that commit, the heavy jobs are skipped. Otherwise, after an API error or
+  on any other event, everything runs. On the push to `main`, CodeQL and Security Checks
+  still run to refresh `main`'s code scanning. Job names are unchanged, and the release
+  workflow keeps its unit test run.
 
 ## [2.6.2] - 2026-12-14
 

@@ -25,6 +25,39 @@ env:
 
 jobs:
 
+  # Promotion gate (#890): on a develop to main pull request, or the push to main that
+  # merges it, the jobs below skip when develop already passed the same tree. Any other
+  # event, or any doubt, runs everything. Skipped jobs count as passed checks.
+  gate:
+    name: Promotion gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      skip: ${{ steps.gate.outputs.skip }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # HEAD and its parents: the pull request's head commit, or the develop commit
+          # that a push to main merged.
+          fetch-depth: 2
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Compare the tree with the one develop tested
+        id: gate
+        # A failure here leaves skip unset, which runs everything.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: bash .github/scripts/promotion-gate.sh
+
 # ─── Lint & Format ────────────────────────────────────────────────────────────
 
   # One Python version: ruff, the doc scripts and the budgets do not depend on it, and mypy
@@ -33,6 +66,8 @@ jobs:
   lint:
     name: Lint & Format (Python 3.13)
     runs-on: ubuntu-latest
+    needs: gate
+    if: ${{ !cancelled() && needs.gate.outputs.skip != 'true' }}
     timeout-minutes: 15
 
     steps:
@@ -87,6 +122,10 @@ jobs:
   security:
     name: Security Checks
     runs-on: ubuntu-latest
+    needs: gate
+    # Its bandit results go to code scanning (#896), which keeps an analysis per branch:
+    # the push to main still runs, to refresh main's.
+    if: ${{ !cancelled() && (needs.gate.outputs.skip != 'true' || github.event_name == 'push') }}
     timeout-minutes: 15
 
     steps:
@@ -119,6 +158,10 @@ jobs:
   codeql:
     name: CodeQL Analysis
     runs-on: ubuntu-latest
+    needs: gate
+    # Code scanning keeps an analysis per branch: the push to main still runs, to refresh
+    # main's.
+    if: ${{ !cancelled() && (needs.gate.outputs.skip != 'true' || github.event_name == 'push') }}
     timeout-minutes: 15
 
     permissions:
@@ -161,6 +204,8 @@ jobs:
   complexity:
     name: Code Complexity
     runs-on: ubuntu-latest
+    needs: gate
+    if: ${{ !cancelled() && needs.gate.outputs.skip != 'true' }}
     timeout-minutes: 15
 
     steps:
