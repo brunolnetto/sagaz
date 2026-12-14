@@ -115,8 +115,8 @@ GitFlow-compliance workflow validates:
   - **Optional for**: Other types (via `Relates to #<n>` or `Ref #<n>`)
   - **Exempt**: `test/*`, `ci/*`, `build/*`, `chore/*`, `docs/*`
   - Patterns accepted: `Closes #<n>`, `Fixes #<n>`, `Resolves #<n>`, `Relates to #<n>`, `Ref #<n>`
-- ✅ **Branch Flow**: Ensures correct source/target branches per GitFlow rules
-- ✅ **Commit Lint**: All commits must follow conventional format
+- ✅ **Branch Name and Flow** (`Validate Branch Name`): `<type>/<topic>` names, and the correct source/target branches per GitFlow rules
+- ✅ **Commit Lint** (`Validate Commit Messages`): All commits must follow conventional format
 - ✅ **CI/CD Checks**: All tests and linters must pass
 
 ## Issue References in PRs

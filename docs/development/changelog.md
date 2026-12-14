@@ -11,6 +11,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The forward recovery model: `SagaResumed` and `SagaResolved` (#715).** A saga stopped in `forward_recovery` leaves it with `SagaResumed` (to `executing`, the same run and saga id: `failed_step`, `resumed_by`, `skipped_steps`, `context_update`, `note`) or `SagaResolved` (terminal, to `completed` or `partially_committed`: `resolution`, `resolved_by`, `note`, `replayed_as`), both in `sagaz.core.events` with `RESOLUTIONS`; `SagaResolved` joins `TERMINAL_EVENTS`. Nothing writes them yet: `resume_forward` and the operator API come with #716 and #717. The readers understand them now: the unified log's adapter moves the transaction row, keeps the stored context merged with `context_update`, and refuses either event unless the row is in `forward_recovery` (`NotAwaitingRecoveryError`, a `ConcurrencyError`: of two concurrent operators one wins); `SagaSummaryProjection` gains `resumes`, `resumed_by`, `skipped_steps`, `resolved_by`, `resolution_note` and `replayed_as`, and a `skipped` step status; `migrate`, `Publication` selectors and `sagaz event-log` read both. `docs/reference/saga-lifecycle.md` defines the model: what a resume runs, skip and alternative as for a handler's `SKIP` and `RETRY_WITH_ALTERNATE`, the same decisions for a choreography (#665), concurrency, idempotency with the #569 step keys, and why a `partially_committed` saga is not resumed (a replay does its remaining work). The Flink SQL and Iceberg summaries do not map the two events yet: a follow-up.
 
+### Changed
+
+- **CI cancels superseded runs and drops duplicate checks (#886, #888, #889).** A new push
+  to a pull request cancels the previous run of every PR-triggered workflow, and the
+  lakehouse gates run on a push only when their paths change. The workflows default to
+  `contents: read` and every job has a timeout. Commitlint runs once (`Validate Commit
+  Messages`), the two branch checks are one job (`Validate Branch Name`), the two type
+  labelers are one, and lint runs on one Python version instead of three. Bandit runs
+  once: its SARIF upload only ever sent an empty placeholder. The benchmark's `config`
+  dispatch input moved to the Tests workflow, which reads it, and the integration tests
+  drop an unused `docker:dind` service.
+
 ## [2.6.2] - 2026-12-14
 
 Deployment templates and fixes. `sagaz init` copies templates that exist in every mode,

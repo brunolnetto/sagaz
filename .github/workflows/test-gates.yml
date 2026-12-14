@@ -9,6 +9,20 @@ on:
     # Run daily at 2 AM UTC
     - cron: '0 2 * * *'
   workflow_dispatch:
+    inputs:
+      config:
+        description: 'Benchmark configuration: production adds the stress profile (local/production)'
+        required: false
+        default: 'local'
+
+# A new push to a pull request cancels the run of the previous one. Pushes, schedules and
+# manual runs each get their own group (run_id), so none of them is queued or cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
 
 env:
   CI: true
@@ -20,6 +34,7 @@ jobs:
   unit-tests:
     name: Unit Tests (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     strategy:
       max-parallel: 4
       fail-fast: false
@@ -101,7 +116,7 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v7
 
-      - name: Set up Python 3.13
+      - name: Set up Python 3.14
         uses: actions/setup-python@v7
         with:
           python-version: '3.14'
@@ -134,11 +149,9 @@ jobs:
     name: Integration Tests
     runs-on: ubuntu-latest
     needs: unit-tests
-
-    services:
-      docker:
-        image: docker:dind
-        options: --privileged
+    timeout-minutes: 30
+    # testcontainers talks to the runner's own Docker daemon (/var/run/docker.sock); no
+    # docker:dind service is needed.
 
     steps:
       - name: Check out repository
@@ -184,6 +197,7 @@ jobs:
   benchmark:
     name: "Run Benchmarks"
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
       - uses: actions/checkout@v7
@@ -213,7 +227,7 @@ jobs:
         continue-on-error: true
 
       - name: Run benchmark (stress profile)
-        if: github.event_name == 'schedule' || github.event.inputs.config == 'production'
+        if: github.event_name == 'schedule' || inputs.config == 'production'
         run: |
           source .venv/bin/activate
           sagaz benchmark --profile stress --output bench-stress.json

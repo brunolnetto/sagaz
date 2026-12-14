@@ -45,7 +45,7 @@ The repository enforces GitFlow discipline via automated workflow checks:
 
 5. **Address PR feedback** and ensure all checks pass:
    - Commitlint validation
-   - Branch flow validation
+   - Branch name and flow validation
    - CI/CD pipeline tests
    - Code review approval (if required)
 
