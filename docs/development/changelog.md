@@ -9,7 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-<<<<<<< HEAD
 - **`sagaz init --local` and `sagaz setup` copy deployment templates that exist (#861).**
   Local HA copied from a `local/postgres-ha/` directory that was never shipped and
   failed; it now uses `local/postgres/`, and the local mode offers high availability.
@@ -32,7 +31,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The internal `separate_outbox` argument of the local and Kubernetes init helpers is
   removed: it did nothing. Choosing a separate outbox database now prints how to point
   sagaz at one.
-=======
 - **Import cycles and conflicting mixin attributes** flagged by CodeQL. The saga storage
   exceptions live in `sagaz.core.storage._saga_errors`, re-exported from
   `sagaz.core.storage.base` as before, so the storage error metrics no longer import `base`.
@@ -44,7 +42,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `StepMetadata.region` and `idempotency_key` each document their own field, and
   `TaintPropagator.can_compensate()` drops a branch that contradicted its comment; it
   still refuses only tainted steps (#778, #779).
->>>>>>> origin/develop
 
 ## [2.6.1] - 2026-12-14
 
