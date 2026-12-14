@@ -54,6 +54,12 @@ def choreographed() -> list[dict[str, str]]:
     return table("Transitions: choreographed transactions")
 
 
+def planned_choreographed() -> list[dict[str, str]]:
+    """The choreographed transitions #665 plans (ADR-045), not implemented: ``From``,
+    ``Fact``, ``To``. Kept apart from :func:`choreographed` until they are."""
+    return table("Choreographed forward recovery (planned)")
+
+
 def targets(row: dict[str, str]) -> list[str]:
     """The ``To`` cell's statuses: ``SagaResolved`` may end in more than one (#715)."""
     return [s.strip() for s in row["To"].split(",")]
