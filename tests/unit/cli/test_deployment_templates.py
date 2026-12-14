@@ -46,8 +46,11 @@ class TestTemplatesAreReallyCopied:
         assert Path(str(handlers._resources())) == PACKAGE_ROOT / "deployment" / "resources"
 
 
-def _compose(directory: Path) -> dict:
-    """Load a copied compose file and check what Docker would trip on."""
+def _compose(directory: Path, *, directories: bool = False) -> dict:
+    """Load a copied compose file and check what Docker would trip on.
+
+    With ``directories``, mounted directories must exist too.
+    """
     compose = yaml.safe_load((directory / "docker-compose.yaml").read_text())
     for name, service in compose["services"].items():
         # A stray line once folded into "grafana/grafana:13.0.0 - GF_...": one token only.
@@ -55,8 +58,10 @@ def _compose(directory: Path) -> dict:
         for volume in service.get("volumes", []):
             source = str(volume).split(":", 1)[0]
             # A missing file is mounted as an empty directory and breaks the container.
-            if source.startswith("./") and Path(source).suffix:
+            if source.startswith(("./", "../")) and Path(source).suffix:
                 assert (directory / source).is_file(), f"{name} mounts missing {source}"
+            elif directories and source.startswith(("./", "../")):
+                assert (directory / source).exists(), f"{name} mounts missing {source}"
     return compose
 
 
@@ -186,3 +191,61 @@ def test_docker_compose_accepts_the_preset(compose):
         timeout=60,
     )
     assert result.returncode == 0, result.stderr
+
+
+# The topology templates (#864): each runs as shipped, and a CI job runs a saga
+# through it (.github/workflows/deployment-templates.yml, #866).
+TOPOLOGIES = {
+    "outbox": {"postgres", "redis", "outbox-worker"},
+    "cdc": {"postgres", "kafka", "connect", "register-connector", "outbox-worker"},
+    "choreography": {"redis", "inventory", "payments", "tracker"},
+    "multi_region": {"redis", "worker-eu-west-1", "worker-ap-south-1"},
+    "observability": {"prometheus", "alertmanager", "loki", "promtail", "jaeger", "grafana"},
+}
+
+
+@pytest.mark.parametrize("topology", sorted(TOPOLOGIES))
+class TestTopologyTemplates:
+    def test_runs_the_sufficient_services(self, topology):
+        directory = RESOURCES / "local" / topology
+        assert set(_compose(directory, directories=True)["services"]) == TOPOLOGIES[topology]
+
+    def test_builds_sagaz_from_a_dockerfile_in_the_template(self, topology):
+        directory = RESOURCES / "local" / topology
+        for name, service in _compose(directory)["services"].items():
+            if "build" not in service:
+                continue
+            assert service["build"]["context"] == ".", name
+            assert (directory / "Dockerfile").is_file()
+            # CI builds this commit instead of the PyPI release.
+            assert service["build"]["args"]["SAGAZ_SOURCE"] == "${SAGAZ_SOURCE:-}", name
+            extras = service["build"]["args"]["SAGAZ_EXTRAS"]
+            assert f"ARG SAGAZ_EXTRAS={extras}" in (directory / "Dockerfile").read_text()
+
+    def test_readme_names_services_run_and_check(self, topology):
+        readme = (RESOURCES / "local" / topology / "README.md").read_text(encoding="utf-8")
+        for section in ("## Services", "**Optional:**", "## Run it", "## End-to-end check"):
+            assert section in readme, f"{topology}/README.md lacks {section}"
+        for service in TOPOLOGIES[topology]:
+            assert f"`{service}`" in readme, f"{topology}/README.md does not list {service}"
+        assert f"scripts/template_e2e/{topology}.py" in readme
+
+    def test_has_an_end_to_end_check(self, topology):
+        assert (REPO_ROOT / "scripts" / "template_e2e" / f"{topology}.py").is_file()
+
+
+def test_observability_mounts_the_shipped_rules_and_dashboards():
+    """The alert rules and dashboards are the k8s/monitoring ones, not copies."""
+    services = _compose(RESOURCES / "local" / "observability")["services"]
+    mounts = [v.split(":", 1)[0] for s in services.values() for v in s.get("volumes", [])]
+    assert "../../k8s/monitoring/alertmanager-rules.yml" in mounts
+    assert "../../k8s/monitoring/dashboards" in mounts
+    assert not list((RESOURCES / "local" / "observability").rglob("*.json"))
+
+
+def test_cdc_registers_the_shipped_connector():
+    services = _compose(RESOURCES / "local" / "cdc")["services"]
+    assert "wal_level=logical" in services["postgres"]["command"]
+    mounts = [v.split(":", 1)[0] for v in services["register-connector"]["volumes"]]
+    assert "../postgres/debezium/saga-outbox-connector.json" in mounts
+    assert services["outbox-worker"]["environment"]["SAGAZ_OUTBOX_MODE"] == "cdc"

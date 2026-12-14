@@ -315,7 +315,7 @@ For production use:
 5. **Add monitoring alerts** (replication lag, pool saturation)
 6. **Use external volumes** for data persistence
 
-See Kubernetes deployment: `sagaz/resources/k8s/postgresql-ha.yaml`
+See the Kubernetes deployment: `sagaz/deployment/resources/k8s/database/ha/postgresql-ha.yaml`
 
 ---
 

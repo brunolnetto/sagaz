@@ -27,7 +27,12 @@ sagaz/deployment/resources/
 │   │   ├── monitoring/prometheus.yml
 │   │   ├── debezium/               # Debezium outbox connector (CDC)
 │   │   └── README.md
-│   └── lakehouse/                  # Fluss + Iceberg + Flink analytics stack
+│   ├── lakehouse/                  # Fluss + Iceberg + Flink analytics stack
+│   ├── outbox/                     # PostgreSQL + Redis + outbox worker
+│   ├── cdc/                        # PostgreSQL (logical WAL) + Kafka + Debezium + CDC worker
+│   ├── choreography/               # Redis Streams bus + two participants + tracker
+│   ├── multi_region/               # shared Redis Streams bus + a worker per region
+│   └── observability/              # Prometheus + Alertmanager + Loki + promtail + Jaeger + Grafana
 │
 ├── k8s/                            # Kustomize manifests
 │   ├── base/                       # namespace, configmap, secrets, outbox-worker
@@ -98,6 +103,35 @@ point the outbox worker at it:
 
 The Secrets are in `k8s/base/secrets.yaml`. Edit them before applying, or create them
 with `kubectl create secret generic`.
+
+---
+
+## Topology templates
+
+Each runs the services one topology needs, with a README listing them, the optional
+ones, how to run it and what its end-to-end check asserts. They are not copied by
+`sagaz setup`: run them where they are, or copy the directory.
+
+| Template | Topology |
+|----------|----------|
+| [`local/outbox/`](local/outbox/README.md) | transactional outbox: the worker polls `saga_outbox` and publishes to Redis Streams |
+| [`local/cdc/`](local/cdc/README.md) | change data capture: Debezium streams `saga_outbox` to Kafka, the worker publishes in CDC mode |
+| [`local/choreography/`](local/choreography/README.md) | choreographed participants and a tracker on Redis Streams |
+| [`local/multi_region/`](local/multi_region/README.md) | regional workers on a shared Redis Streams bus |
+| [`local/observability/`](local/observability/README.md) | metrics, alerts, logs and traces, with the rules and dashboards of `k8s/monitoring/` |
+
+`.github/workflows/deployment-templates.yml` brings each one up with
+`docker compose up -d --wait` and runs `scripts/template_e2e/<template>.py`: a saga that
+completes and one that compensates. The images that run sagaz install it from PyPI; set
+`SAGAZ_SOURCE` to a pip requirement URL to build another version.
+
+**Image versions.** The templates use the current images: `postgres:19-alpine`,
+`redis:8-alpine`, `confluentinc/cp-kafka:8.4.1` (KRaft) and
+`quay.io/debezium/connect:3.7.1.Final`. The integration tests
+(`tests/conftest_containers.py`) keep `postgres:16-alpine`, `redis:7-alpine` and
+`confluentinc/cp-kafka:7.6.0`. They start single containers through testcontainers, and
+moving them changes what the whole integration suite runs against, so they are not moved
+with the templates. The templates' workflow is what runs the shipped images.
 
 ---
 

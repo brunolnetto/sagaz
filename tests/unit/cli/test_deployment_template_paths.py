@@ -83,7 +83,8 @@ def _doc_files() -> list[Path]:
         for p in (REPO_ROOT / "docs").rglob("*.md")
         if not p.relative_to(REPO_ROOT).as_posix().startswith(HISTORICAL_DOCS)
     ]
-    return [*sorted(docs), RESOURCES / "README.md"]
+    # The READMEs of the local templates name the files they mount (#864).
+    return [*sorted(docs), RESOURCES / "README.md", *sorted(RESOURCES.glob("local/*/README.md"))]
 
 
 def _exists(path: str) -> bool:
