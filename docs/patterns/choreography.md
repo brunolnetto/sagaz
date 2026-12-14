@@ -924,6 +924,50 @@ On the in-memory `EventBus`, wildcard subscribers such as the tracker run before
 event's handlers, so they see each event before its effects. Across services, events
 of one transaction can still arrive out of causal order ([#628]).
 
+## A protocol shared by the participants
+
+Each service configures its own engine, so what the participants must agree on (which
+event types exist, who handles and emits each, who compensates, which events end a
+transaction) is implicit. Declare it once, in a package every participating service
+imports:
+
+```python
+from sagaz.choreography import Choreography, Role
+
+checkout = Choreography(
+    "checkout",
+    version="1.2.0",
+    completion_events={"order.completed"},
+    roles={
+        "orders": Role(emits={"order.created"}, handles={"payment.done": {"order.completed"}}),
+        "inventory": Role(
+            handles={"order.created": {"stock.reserved"}}, compensates={"order.created"}
+        ),
+        "payments": Role(handles={"stock.reserved": {"payment.done"}}),
+    },
+)
+```
+
+A role's name is the participant's `name=`. `Role.handles` maps each handled event type to
+what its handler may emit (an empty set is a terminal handler), and `Role.emits` lists the
+entry points. The definition is frozen, checked when it is built (`SagaDefinitionError`
+naming the field), serializable with `to_dict()` / `from_dict()`, and identified by a
+`digest` that is the same in every process.
+
+The shared package can also ship **role scripts**: skeletons of the methods every service
+playing a role implements, marked `@handles(event_type)` and `@compensates(event_type)`,
+with the signature `(self, event: Event)`. A `Choreographer(checkout, scripts=[...])`
+refuses a script whose handled or compensated types differ from its role, two scripts for
+one role, and a script for an undeclared role. A script carries no routing between
+participants, no local policy (retries, timeouts, state, listeners) and no business logic:
+each service owns its implementation.
+
+Engines do not read the definition yet: enforcing it at `register()` and `emit()` is
+[#757], checking the graph (every event reachable, every transaction able to complete) is
+[#756], and versioning is [#758]. The types, the checks, the serialized form and what is
+protocol versus local policy are in
+[The protocol of a choreography](../reference/choreography-protocol.md).
+
 ## Invalid input is refused
 
 A mistake raises where it is written, with a message naming the parameter and the
@@ -969,4 +1013,7 @@ runner does not fail them.
 
 [#628]: https://github.com/brunolnetto/sagaz/issues/628
 [#626]: https://github.com/brunolnetto/sagaz/issues/626
+[#756]: https://github.com/brunolnetto/sagaz/issues/756
+[#757]: https://github.com/brunolnetto/sagaz/issues/757
+[#758]: https://github.com/brunolnetto/sagaz/issues/758
 [#627]: https://github.com/brunolnetto/sagaz/issues/627
