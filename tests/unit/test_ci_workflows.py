@@ -1,4 +1,4 @@
-"""Hygiene of the GitHub Actions workflows (#886, #888, #889, #890, #891, #892, #893, #896)."""
+"""Hygiene of the GitHub Actions workflows (#886, #888, #889, #890, #891, #892, #893, #894, #896)."""
 
 from __future__ import annotations
 
@@ -11,7 +11,8 @@ from pathlib import Path
 import pytest
 import yaml
 
-GITHUB = Path(__file__).resolve().parents[2] / ".github"
+ROOT = Path(__file__).resolve().parents[2]
+GITHUB = ROOT / ".github"
 SCRIPTS = GITHUB / "scripts"
 WORKFLOWS = GITHUB / "workflows"
 ALL = sorted(WORKFLOWS.glob("*.yml"))
@@ -433,6 +434,8 @@ GATED = {
 # Code scanning keeps an analysis per branch, so these still run on the push to main.
 SCANNING = {"quality-gates.yml:security", "quality-gates.yml:codeql"}
 GATE_SCRIPT = SCRIPTS / "promotion-gate.sh"
+# The gate itself, and the aggregate check branch protection requires (#894).
+UNGATED = {"gate", "unit-tests-result"}
 
 
 @pytest.mark.parametrize("name", sorted(GATED))
@@ -463,7 +466,7 @@ def test_the_heavy_workflows_start_with_a_promotion_gate(name: str) -> None:
 @pytest.mark.parametrize("name", sorted(GATED))
 def test_every_heavy_job_waits_for_the_gate_and_keeps_its_name(name: str) -> None:
     jobs = _workflow(name)["jobs"]
-    assert {job: jobs[job]["name"] for job in jobs if job != "gate"} == GATED[name]
+    assert {job: jobs[job]["name"] for job in jobs if job not in UNGATED} == GATED[name]
     for job_id in GATED[name]:
         job = jobs[job_id]
         needs = job["needs"] if isinstance(job["needs"], list) else [job["needs"]]
@@ -605,3 +608,57 @@ def test_the_gate_fails_closed(history, head: str, gh: str, case: str) -> None:
         "schedule": {"GITHUB_EVENT_NAME": "schedule"},
     }[case]
     assert _gate(history, head, gh, **env) == "skip=false\n"
+
+
+# ─── Branch protection (#894) ─────────────────────────────────────────────────
+
+PROTECTION_SCRIPT = ROOT / "scripts" / "setup-branch-protection.sh"
+
+
+def test_one_unit_tests_check_stands_for_the_matrix() -> None:
+    """A matrix skipped by the promotion gate may report an unexpanded name."""
+    job = _workflow("test-gates.yml")["jobs"]["unit-tests-result"]
+    assert job["name"] == "Unit Tests"
+    assert job["needs"] == ["gate", "unit-tests"]
+    assert job["if"] == "${{ !cancelled() }}"
+    assert job["permissions"] == {}
+    (step,) = job["steps"]
+    assert step["env"] == {
+        "RESULT": "${{ needs.unit-tests.result }}",
+        "SKIP": "${{ needs.gate.outputs.skip }}",
+    }
+    assert "exit 1" in step["run"]
+
+
+def _required_checks() -> set[str]:
+    text = PROTECTION_SCRIPT.read_text(encoding="utf-8")
+    block = text.split("REQUIRED_CHECKS=(", 1)[1].split(")", 1)[0]
+    return set(re.findall(r'"([^"]+)"', block))
+
+
+def _check_names() -> set[str]:
+    names = set()
+    for path in ALL:
+        for job in _load(path).get("jobs", {}).values():
+            names.add(job.get("name", ""))
+    return names
+
+
+def test_every_required_check_is_a_job_that_exists() -> None:
+    required = _required_checks()
+    assert required, "no required checks parsed"
+    assert required <= _check_names(), required - _check_names()
+
+
+def test_no_required_check_is_a_matrix_or_path_filtered() -> None:
+    """A skipped matrix or an untriggered workflow would leave a required check pending."""
+    filtered = {"lakehouse.yml", "deployment-templates.yml"}
+    filtered_names = {
+        job.get("name", "")
+        for path in ALL
+        if path.name in filtered
+        for job in _load(path)["jobs"].values()
+    }
+    for check in _required_checks():
+        assert "${{" not in check, check
+        assert check not in filtered_names, check

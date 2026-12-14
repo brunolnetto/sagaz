@@ -31,6 +31,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`main` and `develop` require their checks to pass (#894).** Branch protection requires
+  twelve checks, blocks force pushes and deletion, and on `develop` requires the branch to
+  be up to date. A new `Unit Tests` job stands for the unit test matrix, whose name a
+  skipped matrix may report unexpanded. `scripts/setup-branch-protection.sh` applies the
+  rules with `gh` and `docs/development/github-branch-protection.md` lists them.
 - **CI cancels superseded runs and drops duplicate checks (#886, #888, #889).** A new push
   to a pull request cancels the previous run of every PR-triggered workflow, and the
   lakehouse gates run on a push only when their paths change. The workflows default to
