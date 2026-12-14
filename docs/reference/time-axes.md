@@ -103,6 +103,14 @@ saga log:
   transaction started (#653).
 - The analytics table `fact_choreography_transaction` takes `started_at` and `ended_at`
   from the tracker, and `fact_choreography_event` lists the events in causal order.
+- An ended transaction stays in the tracker's memory for `retention_grace` seconds (300
+  by default) after the tracker saw it end, in processing time on its clock (#739). A
+  tracker without a store does not fold an event that arrives after that: the
+  transaction keeps the status it ended with, and nothing is announced again. Give it a
+  grace at least as long as `allowed_lateness` plus `late_completion_hold`, so the
+  compensation that answers a late completion is folded. On the unified log and in a
+  saga storage the status is read back, so the grace only costs a re-read. See
+  [the tracker](../patterns/choreography.md#status-of-a-transaction).
 
 ## Deadlines and allowed lateness
 
