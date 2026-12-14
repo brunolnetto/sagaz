@@ -15,15 +15,12 @@ them; reachability follows every declared edge, so "reachable" means "on some pa
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import Protocol
 
 import sagaz.choreography._protocol_checks as checks
 from sagaz.core.exceptions import SagaDefinitionError
-
-if TYPE_CHECKING:
-    from sagaz.choreography.protocol import Choreography
 
 __all__ = ["RULES", "ChoreographyGraphError", "GraphFinding", "check_graph"]
 
@@ -39,6 +36,30 @@ RULES = (
     "emits_after_completion",
     "compensated_pivot",
 )
+
+
+class _Role(Protocol):
+    @property
+    def handles(self) -> Mapping[str, frozenset[str]]: ...
+    @property
+    def emits(self) -> frozenset[str]: ...
+    @property
+    def compensates(self) -> frozenset[str]: ...
+    @property
+    def pivots(self) -> frozenset[str]: ...
+
+
+class Choreography(Protocol):
+    """What the checks read of a ``protocol.Choreography`` (no import: no cycle)."""
+
+    @property
+    def roles(self) -> Mapping[str, _Role]: ...
+    @property
+    def completion_events(self) -> frozenset[str]: ...
+    @property
+    def event_types(self) -> frozenset[str]: ...
+    def handlers_of(self, event_type: str) -> frozenset[str]: ...
+    def emitters_of(self, event_type: str) -> frozenset[str]: ...
 
 
 @dataclass(frozen=True)
