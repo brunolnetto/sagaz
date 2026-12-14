@@ -370,6 +370,74 @@ records the events after it.
 from the start, the wait included. A replay is not checked: `replayed_as` is recorded as
 given.
 
+What a resolution writes on each layout (#717, #835):
+
+- **The unified saga log:** `SagaResolved` and the row's status, in one version-checked
+  `LogWrite`; the row gets `ended_at` and keeps its context. A classic record kept beside
+  the log (`SagaConfig.storage` with the unified layout) follows, if it still waits.
+- **The classic saga storage:** the record moves to the resolution's status, with its
+  steps and context as they were and the decision in `metadata.resolved` (`resolution`,
+  `resolved_by`, `note`, `replayed_as`, `resolved_at`). An ADR-033 event store records
+  `SagaResolved` after it.
+
+A resolution runs no step and notifies no listener: nothing ran.
+
+### The operator API
+
+`sagaz.Saga` has the three entry points (#717, #835). They wrap the engine's
+([Rebuilding the run](#rebuilding-the-run)):
+
+```python
+saga = OrderSaga(config=config)  # the saga's class and configuration: its storage
+
+await saga.pending_steps("order-42")            # ["ship", "notify"]: nothing runs
+await saga.resume_forward(
+    "order-42",
+    context={"carrier": "backup"},                  # the alternative the steps read
+    skip=["gift_wrap"],                             # pending steps that do not run
+    resumed_by="alice",
+    note="the truck broke down",
+)
+await saga.resolve(
+    "order-43",
+    resolution="completed",                         # or "partially_committed"
+    resolved_by="bob",
+    note="shipped by hand",
+    replayed_as=None,                               # the replay's saga id, if one did it
+)
+```
+
+- **`resume_forward(saga_id, *, skip=(), context=None, resumed_by="", note="", tenant=None)`**
+  returns the final context, as `run` does, or raises `SagaFailedError` if the resumed
+  run fails or stops again. A single step name is accepted as `skip="ship"`.
+- **`pending_steps(saga_id, *, tenant=None)`** returns the step names, in execution order.
+- **`resolve(saga_id, *, resolution, resolved_by, note="", replayed_as=None, tenant=None)`**
+  returns the `SagaResolved` it recorded.
+- **Refusals:** `NotAwaitingRecoveryError` when the saga is not in `forward_recovery`, or
+  another operator decided first (`ConcurrencyError`, its subclass, on the unified log);
+  `ValueError` for an unknown saga, a `skip` that is not allowed, a `context` that changes
+  `saga_id` or `tenant_id`, or a `resolution` outside `RESOLUTIONS`. Nothing is recorded
+  or run.
+- **The tenant:** each runs in the ambient tenant scope, or as `tenant=` (a
+  `TenantContext` or a tenant id, resolved through `SagaConfig.tenant_registry`). A
+  resume runs steps, so the tenant's quotas apply to it, as to `run`.
+
+The CLI, next to `sagaz saga list --status forward_recovery`:
+
+```bash
+sagaz saga pending order-42 --saga shop.sagas:OrderSaga
+sagaz saga resume order-42 --saga shop.sagas:OrderSaga \
+    --context '{"carrier": "backup"}' --skip gift_wrap --by alice --note "truck broke down"
+sagaz saga resolve order-43 --resolution completed --by bob --note "shipped by hand" \
+    --storage-url postgresql://app@db/orders     # or --saga-log-url, or --saga
+```
+
+`pending` and `resume` run the saga's code, so `--saga module:attr` names its class
+(built with no arguments), an instance, or a factory that returns one; its configuration
+gives the storage. `resolve` runs no code: `--storage-url` or `--saga-log-url` is enough,
+and `--saga` uses the saga's configured stores (an ADR-033 event store among them). Each
+takes `--tenant`. A refusal exits with status 1 and says why.
+
 ### A partially committed saga is not resumed
 
 **Decision:** `resume_forward` refuses a `partially_committed` saga; the transition table
@@ -401,7 +469,13 @@ the other gets an error, and nothing of theirs is recorded or run.
 - **The classic saga storage** has no compare-and-set on a status. #717 claims the
   decision there with an atomic insert, as the #569 step keys do (`create_saga_state` of a
   reserved record), keyed by the saga id and the stop it answers, so the next stop of the
-  same saga can be resumed again.
+  same saga can be resumed again. The stop is the `stop_id` the engine writes in
+  `metadata.forward_recovery` when the run stops (a record without one has one claim,
+  for its stopped step). After the insert the record is read again: a claim taken on a
+  stale read (the stop was already decided, or the saga stopped again) is given back and
+  refused. A claim whose request then recorded nothing (a refused `skip`, a store that
+  failed) is given back too, so a corrected request can win it. A won claim stays, as a
+  record named `__sagaz_recovery_claims__`, which listings and maintenance leave out.
 - **An ADR-033 event store** is a history, not the authority: it records what the claim
   decided, after it.
 - The claim comes first; nothing runs before it is won. A decision is not queued or
@@ -452,16 +526,17 @@ the summaries' choreographed `forward_recovery` stays 0.
 | Issue | Writes |
 |---|---|
 | #716 | `resume_forward` in the engine: the pending steps from the stored state and step configuration, the context, `SagaResumed` before the first step, the classic record back to `executing`; an `executing` saga whose last event is `SagaResumed` picked up after a restart ([Rebuilding the run](#rebuilding-the-run)). Internal entry points, which #717 wraps: `Saga._resume_forward`, `Saga._pending_steps`, `Saga._continue_resumed` |
-| #717 | The public `resume_forward(saga_id, skip=, context=, resumed_by=, note=)` and `pending_steps(saga_id)`; the checks on `skip`; the claim on the classic storage; `NotAwaitingRecoveryError` for a saga that is not stopped |
-| #717, #835 | Resolving: the API and the CLI next to #674's listings, recording `SagaResolved` |
+| #717 | The public `Saga.resume_forward(saga_id, *, skip=, context=, resumed_by=, note=, tenant=)` and `Saga.pending_steps(saga_id, *, tenant=)`, wrapping the engine's; the claim on the classic storage, keyed by the `stop_id` the engine now writes at a stop; `NotAwaitingRecoveryError` for a saga that is not stopped ([The operator API](#the-operator-api)) |
+| #717, #835 | Resolving: `Saga.resolve(saga_id, *, resolution, resolved_by, note=, replayed_as=, tenant=)`, recording `SagaResolved` and moving the saga on both layouts; the CLI `sagaz saga pending`, `resume` and `resolve`, next to #674's `sagaz saga list` |
 | #718 | The tests across restarts, repeated failures and both layouts |
 
 ### Upgrading to the resume events
 
-Readers first, as for the `pivot` kind: this release reads `SagaResumed` and
-`SagaResolved` and nothing writes them. A reader older than it, given a stream with them,
-reads them as `UnrecognizedEvent` and keeps the saga in `forward_recovery`, so the release
-that writes them (#716, #717) says, in its changelog, to upgrade the readers first:
+Readers first, as for the `pivot` kind: #715 reads `SagaResumed` and `SagaResolved`, and
+the operator API of #717 and #835 writes them. A reader older than #715, given a stream
+with them, reads them as `UnrecognizedEvent` and keeps the saga in `forward_recovery`, so
+the release that writes them (#716, #717) says, in its changelog, to upgrade the readers
+first:
 projections, `sagaz event-log`, the listings and the analytics. The embedded reports read
 the unified log's row, which the adapter keeps right. The Flink SQL and Iceberg summaries
 read the events and do not map these two yet: they keep a resumed or resolved saga in

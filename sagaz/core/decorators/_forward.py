@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import functools
 import inspect
+import uuid
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -86,6 +87,8 @@ class _ForwardRecoveryMixin:
     #: Why recovery stopped, and how many times the step ran (``SagaStoppedForRecovery``).
     _stop_reason: str = "manual_intervention"
     _stop_attempts: int = 0
+    #: Identifies this stop: the classic storage's claim of a decision on it is keyed by it.
+    _stop_id: str = ""
 
     if TYPE_CHECKING:
         saga: Any
@@ -136,6 +139,7 @@ class _ForwardRecoveryMixin:
     def _stop(self, step_id: str, action: RecoveryAction | None, runs: int) -> None:
         """Stop for a person: *step_id* needs forward recovery after *runs* runs."""
         self._needs_forward_recovery, self._stop_attempts = step_id, runs
+        self._stop_id = uuid.uuid4().hex
         if action in _RETRY:
             self._stop_reason = "retries_exhausted"
         elif action is RecoveryAction.MANUAL_INTERVENTION:
