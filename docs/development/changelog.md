@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **CI cancels superseded runs and drops duplicate checks (#886, #888, #889).** A new push
+  to a pull request cancels the previous run of every PR-triggered workflow, and the
+  lakehouse gates run on a push only when their paths change. The workflows default to
+  `contents: read` and every job has a timeout. Commitlint runs once (`Validate Commit
+  Messages`), the two branch checks are one job (`Validate Branch Name`), the two type
+  labelers are one, and lint runs on one Python version instead of three. Bandit runs
+  once: its SARIF upload only ever sent an empty placeholder. The benchmark's `config`
+  dispatch input moved to the Tests workflow, which reads it, and the integration tests
+  drop an unused `docker:dind` service.
+
 ## [2.6.2] - 2026-12-14
 
 Deployment templates and fixes. `sagaz init` copies templates that exist in every mode,
