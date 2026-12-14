@@ -28,6 +28,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`PrometheusMetrics()` registers its metrics in the global registry (#876).** It
+  documented `prometheus_client.REGISTRY` as the default but passed `registry=None`, which
+  registers nowhere, so `start_metrics_server` served none of the saga metrics. A second
+  default instance with the same prefix now raises `Duplicated timeseries`, as documented:
+  give each its own `CollectorRegistry` or prefix.
 - **`sagaz init --local` and `sagaz setup` copy deployment templates that exist (#861).**
   Local HA copied from a `local/postgres-ha/` directory that was never shipped and
   failed; it now uses `local/postgres/`, and the local mode offers high availability.

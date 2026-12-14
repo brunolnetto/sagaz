@@ -89,14 +89,12 @@ async def dashboards() -> set[str] | None:
 
 async def main() -> None:
     from opentelemetry import trace
-    from prometheus_client import REGISTRY
 
     start_metrics_server(port=8000)
     tracer = setup_tracing(SERVICE, endpoint=os.getenv("OTLP_ENDPOINT", "http://localhost:4317"))
     config = SagaConfig(
-        # PrometheusMetrics() alone registers its metrics nowhere: pass the registry
-        # that start_metrics_server serves.
-        metrics=MetricsSagaListener(metrics=PrometheusMetrics(registry=REGISTRY)),
+        # The default registry is the one start_metrics_server serves.
+        metrics=MetricsSagaListener(metrics=PrometheusMetrics()),
         tracing=TracingSagaListener(tracer),
         logging=False,
         default_max_retries=0,
