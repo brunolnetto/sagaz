@@ -1,167 +1,82 @@
-# GitHub Branch Protection Setup
+# GitHub Branch Protection
 
-This guide explains how to configure GitHub branch protection rules to enforce gitflow compliance.
+`main` and `develop` are protected so that a pull request merges only when its checks
+pass (#894). The rules are applied by `scripts/setup-branch-protection.sh`, the source of
+truth for the list below; `tests/unit/test_ci_workflows.py` checks that every required
+check is a job that exists.
 
-## Quick Setup (Manual)
+## The rules
 
-1. **Go to Repository Settings**
-   - Navigate to `https://github.com/pingu/sagaz/settings/branches`
+| Setting | `develop` | `main` |
+|---|---|---|
+| Required status checks | the list below | the list below |
+| Branch up to date before merging | yes | no (see below) |
+| Pull request reviews | not required | not required |
+| Force pushes | blocked | blocked |
+| Deletion | blocked | blocked |
+| Enforced for administrators | no | no |
 
-2. **Add Branch Protection Rule**
-   - Click "Add rule"
-   - Branch name pattern: `develop`
-   - Click "Create"
+**Required checks**, each a job that runs on every pull request under a fixed name:
 
-3. **Configure Protection Settings**
+| Check | Workflow |
+|---|---|
+| `Unit Tests` | Tests: passes when every Python version of the unit test matrix passed |
+| `Coverage Gate (codebase-stats)` | Tests |
+| `Integration Tests` | Tests |
+| `Lint & Format (Python 3.13)` | Quality Gates |
+| `Security Checks` | Quality Gates |
+| `CodeQL Analysis` | Quality Gates |
+| `Code Complexity` | Quality Gates |
+| `Validate Commit Messages` | GitFlow Compliance |
+| `Validate Branch Name` | GitFlow Compliance |
+| `Validate PR Title Format` | GitFlow Compliance |
+| `Validate PR Description` | GitFlow Compliance |
+| `Require Issue Reference` | GitFlow Compliance |
 
-### Required Settings
+A job skipped by its `if:` counts as passed. That is how the promotion gate (#890) lets a
+`develop` → `main` pull request skip the jobs `develop` already passed on the same tree,
+and how the GitFlow checks skip on bot and promotion pull requests.
 
-#### ✅ Require pull request reviews before merging
-- **Number of approving reviews**: 1
-- ☑️ Dismiss stale pull request approvals when new commits are pushed
-- ☑️ Require review from Code Owners (if CODEOWNERS file exists)
+**Not required, on purpose:**
 
-#### ✅ Require status checks to pass before merging
-- ☑️ Require branches to be up to date before merging
+- **Matrix jobs** (`Unit Tests (Python 3.x)`): skipped as a whole, a matrix job may report
+  its name unexpanded, which would leave the required name pending. `Unit Tests` stands
+  for them.
+- **Path-filtered workflows** (Lakehouse, Deployment templates): when a pull request does
+  not touch their paths the workflow does not run, and its checks would stay pending.
+- **Benchmarks**: informative only.
 
-**Required status checks:**
-- `Validate Commit Messages` (commitlint validation)
-- `Validate Branch Name` (branch naming validation)
-- Any other required checks (tests, linting, coverage, etc.)
+**Why `main` does not require "up to date":** a promotion's head is `develop`, and
+`main`'s merge commits never come back to `develop`, so `develop` is never up to date
+with `main`. The promotion gate compares trees instead.
 
-#### ✅ Require conversation resolution before merging
-- ☑️ All conversations must be resolved before merge is allowed
+**Why administrators are not bound:** the project has one maintainer, so a required review
+or a binding rule would leave no way past a broken check. An administrator still has to
+ask for it explicitly (`gh pr merge --admin`).
 
-#### ✅ Require a linear history
-- ☐ Keep disabled (allows merge commits and squash merges)
-
-#### ✅ Restrict who can push to matching branches
-- Leave unset (allow all)
-
-#### ✅ Additional restrictions
-- ☑️ Enforce all the above settings for administrators
-- ☑️ Allow force pushes: Disabled
-- ☑️ Allow deletions: Disabled
-
-## Automated Setup (via Script)
-
-If you have GitHub CLI access, run:
-
-```bash
-# Install gh if needed: https://cli.github.com
-gh auth login
-
-# Make script executable
-chmod +x scripts/setup-branch-protection.sh
-
-# Run setup (requires GitHub token with repo access)
-scripts/setup-branch-protection.sh $GITHUB_TOKEN
-```
-
-## For All Feature Branches
-
-Create a second rule for all feature branches:
-
-1. **Branch name pattern**: `feature/*`
-2. **Status checks**:
-   - Require: `Validate Commit Messages`
-   - Require: `Validate Branch Name`
-3. **Dismiss stale reviews on new commits**: ✅
-
-Repeat for other branch patterns:
-- `fix/*`
-- `docs/*`
-- `ci/*`
-- `chore/*`
-
-## Verification
-
-After configuration, verify that:
-
-1. **Feature branch PRs are blocked** until:
-   - ✅ At least 1 approval from code owner
-   - ✅ All status checks pass (commitlint, tests, etc.)
-   - ✅ All conversations are resolved
-
-2. **Admins cannot bypass** the protection rules
-
-3. **Force pushes are disabled**
-
-4. **Branch deletion is prevented**
-
-## Testing the Rules
-
-### Test 1: Empty commit message (should fail)
+## Applying the rules
 
 ```bash
-# Clone a feature branch
-git checkout -b test/empty-commit
-
-# Try to make a commit with empty message
-echo "test" > test.txt
-git add test.txt
-git commit -m ""  # Empty message
-# This should be rejected by the commit-msg hook
-
-# Try to push anyway (bypassing hook)
-git push origin test/empty-commit --no-verify
-# This will fail at GitHub with status check failure
+gh auth status                                  # an account with admin rights on the repository
+scripts/setup-branch-protection.sh --dry-run    # print the payloads
+scripts/setup-branch-protection.sh              # apply them to develop and main
 ```
 
-### Test 2: Invalid branch name (should fail at push)
+The script prints each branch's number of required checks after applying them.
+
+## Changing a required check
+
+Renaming or removing a job listed above leaves the rule waiting for a check that never
+reports, and every pull request blocks. Change the job, the list in
+`scripts/setup-branch-protection.sh` and the table above in one pull request, and run the
+script again after it merges.
+
+## Verifying
 
 ```bash
-# Create branch with invalid name
-git checkout -b my-feature  # Missing type/
-
-# Try to push
-git push origin my-feature
-# pre-push hook should reject this
+gh api repos/brunolnetto/sagaz/branches/develop/protection \
+  -q '.required_status_checks | {strict, contexts}'
 ```
 
-### Test 3: Valid commit (should succeed)
-
-```bash
-git checkout -b feature/test-validation
-
-echo "test" > test.txt
-git add test.txt
-git commit -m "feat(test): validate commit message format"
-git push origin feature/test-validation
-# This should succeed and create a PR
-```
-
-## Troubleshooting
-
-### "Branch protection rule not working"
-
-If commits are still allowed without status checks:
-
-1. Verify the rule is **not disabled**
-2. Check that status checks are actually **required** (not just recommended)
-3. Make sure the workflow file (`.github/workflows/validate-commits.yml`) is:
-   - In the default branch (develop)
-   - Properly formatted YAML
-   - Triggering on the right events
-
-### "Status check is missing"
-
-If a status check isn't showing up:
-
-1. Run the workflow manually: `gh workflow run validate-commits.yml`
-2. Wait for the workflow to complete (it must run at least once)
-3. The status should then appear in the branch protection UI
-
-### "Admins can still bypass"
-
-If admins can bypass protection:
-
-1. Uncheck "Allow administrators to bypass required status checks"
-2. Save the rule
-3. Now admins are also bound by the rules
-
-## References
-
-- [GitHub Branch Protection Rules](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches)
-- [GitHub Status Checks](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories/about-status-checks)
-- [GitHub CLI](https://cli.github.com)
+A pull request whose required checks have not passed shows "Merging is blocked", and
+`gh pr merge` refuses it without `--admin`.

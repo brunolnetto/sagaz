@@ -173,7 +173,14 @@ The `main` branch represents production-ready code:
    `pyproject.toml`, `uv.lock`, the Helm chart's `appVersion` and the README, and a dated
    changelog section `## [X.Y.Z] - YYYY-MM-DD`
 2. Promote `develop` to `main` with a PR (`chore(release): promote develop to main for
-   vX.Y.Z`), merged with a merge commit
+   vX.Y.Z`), merged with a merge commit. Open it once the `push` runs of Tests, Quality
+   Gates, Lakehouse and Deployment templates on the `develop` head are green: each
+   workflow's `Promotion gate` job then sees that the PR's merge tree is the tree `develop`
+   already passed, and its heavy jobs are skipped (they report as passed). The push to
+   `main` that merges the PR is gated the same way, except CodeQL and Security Checks,
+   which refresh `main`'s code scanning results. If `main` has a commit `develop` lacks (a
+   hotfix), the trees differ and everything runs. The gate's summary says why it skipped
+   or not; re-running a workflow re-evaluates it
 3. Tag the merge commit and push the tag:
    `git tag -a vX.Y.Z -m "Release vX.Y.Z" && git push origin vX.Y.Z`
 4. `.github/workflows/release.yml` checks the tag against the version, `main` and the

@@ -18,10 +18,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`@handles`, `@compensates`) and refuses a script that differs from its role. Engines
   do not read the definition yet (#757). See
   [The protocol of a choreography](../reference/choreography-protocol.md).
+- **A choreography's event graph can be checked before it is deployed (#756).**
+  `Choreography.check_graph()` returns every defect at once, each a `GraphFinding`
+  naming its rule, events and roles; `validate()` raises `ChoreographyGraphError` listing
+  them. It reports a handled event nobody produces or no path reaches, an emitted event
+  nobody handles, a completion event or a role's entry point with no path between them, a
+  cycle, a handler of a completion event that emits, and a compensated pivot.
+  `external_events=` declares types produced outside the choreography. It runs on demand,
+  typically in the CI of the shared package, not on construction. See
+  [Checking the graph](../reference/choreography-protocol.md#checking-the-graph).
 - **The forward recovery model: `SagaResumed` and `SagaResolved` (#715).** A saga stopped in `forward_recovery` leaves it with `SagaResumed` (to `executing`, the same run and saga id: `failed_step`, `resumed_by`, `skipped_steps`, `context_update`, `note`) or `SagaResolved` (terminal, to `completed` or `partially_committed`: `resolution`, `resolved_by`, `note`, `replayed_as`), both in `sagaz.core.events` with `RESOLUTIONS`; `SagaResolved` joins `TERMINAL_EVENTS`. Nothing writes them yet: `resume_forward` and the operator API come with #716 and #717. The readers understand them now: the unified log's adapter moves the transaction row, keeps the stored context merged with `context_update`, and refuses either event unless the row is in `forward_recovery` (`NotAwaitingRecoveryError`, a `ConcurrencyError`: of two concurrent operators one wins); `SagaSummaryProjection` gains `resumes`, `resumed_by`, `skipped_steps`, `resolved_by`, `resolution_note` and `replayed_as`, and a `skipped` step status; `migrate`, `Publication` selectors and `sagaz event-log` read both. `docs/reference/saga-lifecycle.md` defines the model: what a resume runs, skip and alternative as for a handler's `SKIP` and `RETRY_WITH_ALTERNATE`, the same decisions for a choreography (#665), concurrency, idempotency with the #569 step keys, and why a `partially_committed` saga is not resumed (a replay does its remaining work). The Flink SQL and Iceberg summaries do not map the two events yet: a follow-up.
 
 ### Changed
 
+- **`main` and `develop` require their checks to pass (#894).** Branch protection requires
+  twelve checks, blocks force pushes and deletion, and on `develop` requires the branch to
+  be up to date. A new `Unit Tests` job stands for the unit test matrix, whose name a
+  skipped matrix may report unexpanded. `scripts/setup-branch-protection.sh` applies the
+  rules with `gh` and `docs/development/github-branch-protection.md` lists them.
 - **CI cancels superseded runs and drops duplicate checks (#886, #888, #889).** A new push
   to a pull request cancels the previous run of every PR-triggered workflow, and the
   lakehouse gates run on a push only when their paths change. The workflows default to
@@ -38,6 +52,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   benchmark now gets the pinned uv and the cache too. Every third-party action, including
   `pypa/gh-action-pypi-publish` (was the `release/v1` branch), is pinned to a full commit
   SHA with its release as a comment, and Dependabot keeps the SHAs current.
+- **Bandit's findings reach code scanning again (#896).** The dev group installs
+  `bandit[sarif,toml]`, and the Security Checks job runs bandit once with `-f sarif`,
+  uploads the report (category `bandit`) and gates on that run's exit code, as before
+  (medium severity and up).
+- **A failed scheduled run opens an issue (#893).** The new `Scheduled runs` workflow watches
+  the scheduled runs of Tests, Quality Gates, Lakehouse and Deployment templates: a failure
+  opens `ci: scheduled <workflow> failed on main` (label `ci`) or comments on it, and the
+  next successful scheduled run closes it. The Tests schedule is weekly instead of daily,
+  since every push to `develop` and `main` runs them. The lakehouse and deployment template
+  workflows also run when `.github/actions/setup-uv-env` changes.
+- **A promotion no longer re-tests the tree develop already passed (#890).** Tests, Quality
+  Gates, Lakehouse and Deployment templates start with a `Promotion gate` job. On a
+  `develop` to `main` pull request, it compares the merge ref's tree with the head commit's.
+  On the push to `main` that merges it, it compares the merge commit's tree with its
+  second parent's. When the trees match and the same workflow's push run on `develop`
+  succeeded for that commit, the heavy jobs are skipped. Otherwise, after an API error or
+  on any other event, everything runs. On the push to `main`, CodeQL and Security Checks
+  still run to refresh `main`'s code scanning. Job names are unchanged, and the release
+  workflow keeps its unit test run.
 
 ## [2.6.2] - 2026-12-14
 
