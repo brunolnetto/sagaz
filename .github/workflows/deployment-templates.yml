@@ -58,25 +58,14 @@ jobs:
       SAGAZ_SOURCE: https://github.com/${{ github.repository }}/archive/${{ github.event.pull_request.head.sha || github.sha }}.tar.gz
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Python 3.13
-        uses: actions/setup-python@v7
+        uses: ./.github/actions/setup-uv-env
         with:
           python-version: "3.13"
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.2
-        with:
-          version: "0.13.15"
-          enable-cache: true
-          cache-dependency-glob: "uv.lock"
-
-      - name: Install dependencies
-        working-directory: .
-        run: >
-          uv sync --python 3.13 --extra postgres --extra redis --extra kafka --extra rabbitmq
-          --extra cdc --extra prometheus --extra tracing
+          extras: postgres redis kafka rabbitmq cdc prometheus tracing
+          sync-args: --python 3.13
 
       - name: Check the compose file
         run: docker compose config -q

@@ -1,4 +1,4 @@
-"""Hygiene of the GitHub Actions workflows (#886, #888, #889)."""
+"""Hygiene of the GitHub Actions workflows (#886, #888, #889, #891, #892)."""
 
 from __future__ import annotations
 
@@ -8,8 +8,14 @@ from pathlib import Path
 import pytest
 import yaml
 
-WORKFLOWS = Path(__file__).resolve().parents[2] / ".github" / "workflows"
+GITHUB = Path(__file__).resolve().parents[2] / ".github"
+WORKFLOWS = GITHUB / "workflows"
 ALL = sorted(WORKFLOWS.glob("*.yml"))
+ACTIONS = sorted((GITHUB / "actions").glob("*/action.yml"))
+SETUP_ACTION = "./.github/actions/setup-uv-env"
+# owner/repo[/path]@<commit SHA> # vX.Y.Z
+PINNED = re.compile(r"[\w.-]+/[\w.-]+(/[\w./-]+)?@[0-9a-f]{40} # v\d+\.\d+\.\d+")
+USES = re.compile(r"^\s*(?:- )?uses:\s*(.+?)\s*$", re.MULTILINE)
 
 
 def _load(path: Path) -> dict:
@@ -134,3 +140,111 @@ def test_lint_runs_once_and_bandit_runs_once() -> None:
         assert check in lint, check
     assert _runs(jobs["security"]).count("bandit ") == 1
     assert "commitlint" not in jobs
+
+
+# ─── Shared setup action (#891) ───────────────────────────────────────────────
+
+
+def _setup_steps() -> dict[str, dict]:
+    """The setup-uv-env step of each job that uses it, keyed ``workflow:job``."""
+    return {
+        f"{path.name}:{name}": step
+        for path in ALL
+        for name, job in _load(path)["jobs"].items()
+        for step in job.get("steps", [])
+        if step.get("uses") == SETUP_ACTION
+    }
+
+
+def test_the_setup_action_pins_uv_and_caches_on_the_lock_file() -> None:
+    action = _load(GITHUB / "actions" / "setup-uv-env" / "action.yml")
+    assert action["runs"]["using"] == "composite"
+    assert set(action["inputs"]) == {"python-version", "groups", "extras", "sync-args"}
+    assert action["inputs"]["python-version"]["required"] == "true"
+    steps = action["runs"]["steps"]
+    python = next(s for s in steps if s.get("uses", "").startswith("actions/setup-python@"))
+    assert python["with"]["python-version"] == "${{ inputs.python-version }}"
+    uv = next(s for s in steps if s.get("uses", "").startswith("astral-sh/setup-uv@"))
+    assert re.fullmatch(r"\d+\.\d+\.\d+", uv["with"]["version"])
+    assert uv["with"]["enable-cache"] == "true"
+    assert uv["with"]["cache-dependency-glob"] == "uv.lock"
+    sync = steps[-1]
+    assert "uv sync" in sync["run"]
+    # A job's defaults.run.working-directory does not reach the action's steps.
+    assert sync["working-directory"] == "${{ github.workspace }}"
+
+
+def test_no_workflow_sets_up_python_or_uv_itself() -> None:
+    for path in ALL:
+        for name, job in _load(path)["jobs"].items():
+            for step in job.get("steps", []):
+                uses = step.get("uses", "")
+                assert not uses.startswith(("actions/setup-python@", "astral-sh/setup-uv@")), (
+                    f"{path.name}:{name} should use {SETUP_ACTION}"
+                )
+            assert "uv sync" not in _runs(job), f"{path.name}:{name}"
+
+
+def test_each_job_syncs_its_python_version_groups_and_extras() -> None:
+    expected = {
+        "test-gates.yml:unit-tests": (
+            "${{ matrix.python-version }}",
+            "dev",
+            "analytics fluss iceberg gradio schema-registry",
+            "",
+        ),
+        "test-gates.yml:coverage-gate": ("3.14", "dev", "", ""),
+        "test-gates.yml:integration-tests": (
+            "3.14",
+            "dev",
+            "integration-tests analytics fluss iceberg schema-registry",
+            "",
+        ),
+        "test-gates.yml:benchmark": ("3.14", "dev", "prometheus", ""),
+        "quality-gates.yml:lint": ("3.13", "dev", "", ""),
+        "quality-gates.yml:security": ("3.14", "dev", "", ""),
+        "quality-gates.yml:complexity": ("3.14", "dev", "", ""),
+        "lakehouse.yml:gates": ("3.12", "dev", "analytics fluss iceberg cdc", "--python 3.12"),
+        "deployment-templates.yml:template": (
+            "3.13",
+            "",
+            "postgres redis kafka rabbitmq cdc prometheus tracing",
+            "--python 3.13",
+        ),
+        "release.yml:build": (
+            "3.13",
+            "dev",
+            "analytics fluss iceberg gradio schema-registry",
+            "--locked",
+        ),
+    }
+    actual = {
+        job: (
+            step["with"]["python-version"],
+            step["with"].get("groups", ""),
+            step["with"].get("extras", ""),
+            step["with"].get("sync-args", ""),
+        )
+        for job, step in _setup_steps().items()
+    }
+    assert actual == expected
+
+
+# ─── Actions pinned to commits (#892) ─────────────────────────────────────────
+
+
+@pytest.mark.parametrize("path", ALL + ACTIONS, ids=lambda p: f"{p.parent.name}/{p.name}")
+def test_every_action_is_pinned_to_a_commit_sha(path: Path) -> None:
+    # Read the text, not the YAML: the "# vX.Y.Z" comment is what Dependabot updates.
+    refs = USES.findall(path.read_text(encoding="utf-8"))
+    assert refs, path
+    for ref in refs:
+        if ref.startswith("./"):
+            continue  # an action of this repository, checked out with it
+        assert PINNED.fullmatch(ref), f"{path.name}: {ref}"
+
+
+def test_dependabot_bumps_the_pinned_actions_on_develop() -> None:
+    config = _load(GITHUB / "dependabot.yml")
+    (actions,) = [u for u in config["updates"] if u["package-ecosystem"] == "github-actions"]
+    assert actions["target-branch"] == "develop"
