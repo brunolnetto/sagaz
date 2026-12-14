@@ -611,7 +611,41 @@ cost the same each, however many came before (#738):
   the participants) are kept whole, so the status never depends on the cap. Once events
   were dropped, none is marked `cause_pending` (a dropped cause cannot be told from one
   never seen), and `--events` lists the events kept. Records stored before are read as
-  they are, and capped at their next event.
+  they are, and capped at their next event. A tracker without a store caps its
+  in-memory statuses the same way (#739).
+
+What a tracker keeps in memory is bounded too (#739). An ended transaction (`completed`,
+`rolled_back`, `partially_committed` or `failed`) leaves memory `retention_grace` seconds
+after the tracker saw it end, on its clock; while it holds more than `max_transactions`
+transactions, the one that ended first leaves early (and, if the transactions that have
+not ended are more than that alone, each one as it ends). Without a store, a transaction
+that has not ended never leaves, nor one with an event being observed; on the log, the
+least recently observed fold also leaves past the bound, whatever its status, since the
+log still has it.
+
+```python
+tracker = ChoreographyTracker(bus, completion_events={"order.shipped"},
+                              retention_grace=300,     # seconds, or a timedelta (the default)
+                              max_transactions=10_000)  # the default
+```
+
+| The tracker | What leaves memory | An event of a transaction that left |
+|---|---|---|
+| On the unified saga log | The transaction's fold of the log (#738) | Folded again from the log: the same status, the same announcements |
+| With a saga storage | Nothing: the record is read for each event | Folded into the record, as before |
+| In memory | The whole status: `status()` returns `None` | Not folded. Logged as a warning; the transaction keeps the status it ended with and is never announced again |
+
+Without a store, the tracker remembers how each of the last 100 000 transactions it
+dropped ended, so a late event of one is never taken for a new transaction: no second
+`on_saga_start`, `on_saga_complete` or `on_saga_failed` (so a correlation id is not
+reused for a new transaction there). An event that would still have
+changed the status, such as the compensation that answers a completion late for its
+deadline (#817), is not folded after the grace: give a grace at least as long as the
+participants' `allowed_lateness` plus their engines' `late_completion_hold`, or use a
+store. On the log and in a store, `on_saga_start` is still announced once per transaction
+for the last 10 000 transactions announced, eviction or not.
+`sagaz_choreography_tracker_transactions` is the number of transactions held
+([observability signals](../monitoring/observability-signals.md)).
 
 `sagaz choreography list --status <status>` lists the transactions in a status, with the
 participant whose failure started the compensation and when the transaction ended:
@@ -830,9 +864,10 @@ value, instead of misbehaving later (#731):
   tracker); a `deadline_poll_interval`, `deadline_lease`, `relay_interval`,
   `default_timeout`, `delivery_lease` or `listener_timeout` that is not positive; a
   negative `default_max_retries`, `retry_backoff_base`, tracker `stall_after` or
-  `listener_drain_timeout` (`stall_after=0` reports anything still executing as
-  stalled; a backoff of 0 retries at once); a tracker `listener_queue_size` that is not
-  an integer above 0, or a `listener_dispatch` other than `"inline"` and `"queued"`; an
+  `listener_drain_timeout` or `retention_grace` (`stall_after=0` reports anything still
+  executing as stalled; a backoff of 0 retries at once; `retention_grace=0` drops an
+  ended transaction at once); a tracker `listener_queue_size` or `max_transactions` that
+  is not an integer above 0, or a `listener_dispatch` other than `"inline"` and `"queued"`; an
   `InMemoryParticipantState` limit below 1; and a
   `RedisStreamsBusConfig` with a negative `block_timeout_ms` (0 blocks until a
   message arrives) or a `max_stream_length` or `read_count` below 1.

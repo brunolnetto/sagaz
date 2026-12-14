@@ -17,11 +17,16 @@ from collections.abc import Iterable
 from datetime import timedelta
 from typing import TYPE_CHECKING
 
-from sagaz.choreography import _lateness
+from sagaz.choreography import _lateness, _retention
 from sagaz.choreography._fold import LogFolds, stored_events
 from sagaz.choreography._fold import change as _change
 from sagaz.choreography._listener_dispatch import INLINE, ListenerDispatch
 from sagaz.choreography._observe import DEFAULT_LISTENER_TIMEOUT, Listeners
+from sagaz.choreography._retention import (
+    DEFAULT_MAX_TRANSACTIONS,
+    DEFAULT_RETENTION_GRACE,
+    Retention,
+)
 from sagaz.choreography._transaction import (  # re-exported: their public home stays here
     TransactionStatus,
     _as_timedelta,
@@ -97,6 +102,13 @@ class ChoreographyTracker:
         cancelled, logged and skipped; ``None`` waits as long as it takes.
     listener_dispatch, listener_queue_size, listener_drain_timeout:
         ``"queued"`` calls them off :meth:`observe`, via a bounded queue (#740); default inline.
+    retention_grace:
+        Seconds (or a ``timedelta``) an ended transaction stays in memory after the
+        tracker saw it end, for its late events (default 300); ``None``: until the bound.
+    max_transactions:
+        Transactions held in memory (statuses without a store, log folds on the saga
+        log) before ended ones leave early (default 10 000). One that has not ended
+        never leaves memory without a store. See ``_retention`` (#739) for late events.
     """
 
     def __init__(
@@ -111,6 +123,8 @@ class ChoreographyTracker:
         listener_dispatch: str = INLINE,
         listener_queue_size: int = 1000,
         listener_drain_timeout: float | None = 10.0,
+        retention_grace: timedelta | float | None = DEFAULT_RETENTION_GRACE,
+        max_transactions: int = DEFAULT_MAX_TRANSACTIONS,
     ) -> None:
         self._completion_events = frozenset(_checks.texts("completion_events", completion_events))
         self._stall_after = _as_timedelta(stall_after)
@@ -123,7 +137,10 @@ class ChoreographyTracker:
             self._listeners, listener_dispatch, listener_queue_size, listener_drain_timeout
         )
         self._log = saga_log
-        self._folds = LogFolds(_blank)  # per transaction: its fold of the log so far (#738)
+        # Ended transactions leave memory after a grace, or early past the bound (#739).
+        self._retention: Retention[tuple[str, str]] = Retention(retention_grace, max_transactions)
+        # Per transaction: its fold of the log so far (#738).
+        self._folds = LogFolds(_blank, self._retention.max_transactions)
         self._storage = storage
         self._memory: dict[str, TransactionStatus] = {}
         self._locks: dict[str, asyncio.Lock] = {}
@@ -151,6 +168,8 @@ class ChoreographyTracker:
         if folded is None:
             return None
         status = _completed_view(folded, current)
+        key = (current.tenant_id, current.transaction_id)
+        self._retention.note(key, status.status, _lateness.utcnow())
         started = bool(status.events) and status.events[0]["event_id"] == event.event_id
         if current.status == status.status:
             return _change(started, status.status, status)
@@ -185,16 +204,40 @@ class ChoreographyTracker:
             if not self._in_flight[key]:  # nobody else waits: the lock is not needed
                 del self._in_flight[key]
                 self._locks.pop(key, None)
+        self._evict()
         if change is not None and self.listeners:
             await self._dispatch.submit(change)
 
     async def _observe_stored(self, event: Event) -> Change | None:
-        stored = await self._stored(event.saga_id or "")
-        status = stored or TransactionStatus(event.saga_id or "", tenant_id=event.tenant_id)
+        key = (event.tenant_id, event.saga_id or "")
+        ended = self._retention.ended_with(key) if self._storage is None else None
+        if ended is not None:  # dropped from memory: it keeps the status it ended with
+            _retention.late(key[1], ended)
+            return None
+        stored = await self._stored(key[1])
+        status = stored or TransactionStatus(key[1], tenant_id=event.tenant_id)
         before = status.status if stored is not None else None
-        status.apply(event, self._completion_events, _lateness.utcnow())  # the tracker's clock
+        now = _lateness.utcnow()  # the tracker's clock
+        status.apply(event, self._completion_events, now)
         await self._save(status)
+        if self._storage is None:
+            self._retention.note((status.tenant_id, key[1]), status.status, now)
         return _change(stored is None, before, status)
+
+    def _evict(self) -> None:
+        """Drop the ended transactions whose grace passed, or past the bound (#739)."""
+        busy = self._in_flight
+        for key in self._retention.due(self.held, _lateness.utcnow(), lambda k: k[1] in busy):
+            if self._log is not None:
+                self._folds.forget(key)
+            elif (status := self._memory.pop(key[1], None)) is not None:
+                self._retention.evicted(key, status.status)
+        _retention.gauge(self.held)
+
+    @property
+    def held(self) -> int:
+        """Transactions held in memory: statuses without a store, folds on the saga log."""
+        return len(self._folds) if self._log is not None else len(self._memory)
 
     async def status(self, correlation_id: str) -> TransactionStatus | None:
         """The status of *correlation_id* in the current tenant scope, if known."""
@@ -213,7 +256,8 @@ class ChoreographyTracker:
         return await load_status(self._storage, correlation_id)
 
     async def _save(self, status: TransactionStatus) -> None:
-        if self._storage is None:
+        if self._storage is None:  # capped as a stored record is (#738)
+            status.events = stored_events(status.events, self._completion_events)
             self._memory[status.correlation_id] = status
             return
         await self._storage.save_saga_state(
