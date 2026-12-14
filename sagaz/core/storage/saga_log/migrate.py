@@ -23,7 +23,6 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
 
-from sagaz.choreography.events import COMPENSATE, COMPENSATED
 from sagaz.core.events import SagaEvent
 from sagaz.core.storage.saga_log import _codec as codec
 from sagaz.core.storage.saga_log._base import SagaLogStore
@@ -39,11 +38,13 @@ from sagaz.core.storage.saga_log._model import (
     Snapshot,
     SnapshotKind,
     Transaction,
+    choreography_kind,
     status_changed,
 )
 from sagaz.core.tenant import system_scope, tenant_scope
 
-FINISHED = frozenset({"completed", "rolled_back", "failed", "compensated"})
+#: Ended statuses (ended_at set). ``forward_recovery`` is open: the saga waits (#720).
+FINISHED = frozenset({"completed", "rolled_back", "partially_committed", "failed", "compensated"})
 OLD_TABLES = (
     "saga_events",
     "saga_event_snapshots",
@@ -115,14 +116,6 @@ def _orchestrated(record: dict[str, Any]) -> LogWrite:
     return LogWrite(transaction=transaction, activities=[_step_activity(tid, s) for s in steps])
 
 
-def _kind(event_type: str) -> EventKind:
-    if event_type == COMPENSATE:
-        return EventKind.COMPENSATE
-    if event_type == COMPENSATED:
-        return EventKind.COMPENSATED
-    return EventKind.BUSINESS
-
-
 def _payload(kind: EventKind, source: str | None, status: dict[str, Any]) -> dict[str, Any]:
     """The tracker kept compensation data beside its events; put it back on them."""
     if kind == EventKind.COMPENSATE:
@@ -135,7 +128,7 @@ def _payload(kind: EventKind, source: str | None, status: dict[str, Any]) -> dic
 def _tracked_events(tid: str, status: dict[str, Any]) -> list[LogEvent]:
     events = []
     for e in sorted(status.get("events") or [], key=lambda e: str(e.get("at"))):
-        kind = _kind(str(e.get("event_type")))
+        kind = choreography_kind(str(e.get("event_type")))  # the notice: PIVOT_NOTICE_KIND
         events.append(
             LogEvent(
                 tid,
@@ -167,7 +160,7 @@ def _choreographed(record: dict[str, Any]) -> LogWrite:
 
 def _flow_transaction(tid: str, state: str, events: list[LogEvent]) -> Transaction:
     """A choreographed transaction: its flow and initiator come from its first business event."""
-    first = next((e for e in events if e.kind == EventKind.BUSINESS), None)
+    first = next((e for e in events if e.classified_kind == EventKind.BUSINESS), None)
     if not events:
         return Transaction(tid, "unknown", Coordination.CHOREOGRAPHED, status=state)
     return Transaction(
@@ -333,6 +326,8 @@ def _status_from(events: list[LogEvent]) -> str:
         "SagaCompleted": "completed",
         "SagaRolledBack": "rolled_back",
         "SagaFailed": "failed",
+        "SagaPartiallyCommitted": "partially_committed",
+        "SagaStoppedForRecovery": "forward_recovery",
     }
     for event in reversed(events):
         if event.event_type in terminal:

@@ -24,7 +24,6 @@ from sagaz.core.decorators._snapshots import Snapshots, _EngineSnapshotMixin
 from sagaz.core.decorators._step_chart import _EngineStepChartMixin
 from sagaz.core.decorators._step_ledger import StepLedger
 from sagaz.core.events import (
-    CompensationStarted,
     SagaCompleted,
     SagaStarted,
     StepCompensated,
@@ -107,12 +106,7 @@ class ExecutionEngine(
             )
             await within(self.deadline, name, self._execute_all_levels)
         except Exception as e:
-            await self._record_after_failure(
-                CompensationStarted,
-                failed_step=self._failed_step or "",
-                error_type=type(e).__name__,
-                error_message=str(e),
-            )
+            await self._record_compensation_started(e)  # none before a stop (#720)
             await self._snapshot("failed", self._failed_step or "")  # before compensating
             await self._chart_failed()
             await self._roll_back()  # not when the saga waits to be recovered forward (#570)

@@ -34,8 +34,10 @@ from sagaz.core.events import (
     SagaCompleted,
     SagaEvent,
     SagaFailed,
+    SagaPartiallyCommitted,
     SagaRolledBack,
     SagaStarted,
+    SagaStoppedForRecovery,
     StepCompensated,
     StepCompensationFailed,
     StepExecuted,
@@ -50,7 +52,15 @@ PayloadFunction = Callable[[SagaEvent, Mapping[str, object]], Mapping[str, objec
 
 _SAGA_EVENTS = tuple(
     e.event_type
-    for e in (SagaStarted, CompensationStarted, SagaCompleted, SagaRolledBack, SagaFailed)
+    for e in (
+        SagaStarted,
+        CompensationStarted,
+        SagaCompleted,
+        SagaRolledBack,
+        SagaFailed,
+        SagaPartiallyCommitted,
+        SagaStoppedForRecovery,
+    )
 )
 _STEP_EVENTS = tuple(
     e.event_type for e in (StepExecuted, StepFailed, StepCompensated, StepCompensationFailed)

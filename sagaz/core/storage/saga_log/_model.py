@@ -37,6 +37,29 @@ class EventKind(StrEnum):
     BUSINESS = "business"  # a choreography business event
     COMPENSATE = "compensate"  # choreography.compensate
     COMPENSATED = "compensated"  # choreography.compensated
+    PIVOT = "pivot"  # choreography.pivoted: read since #720; see PIVOT_NOTICE_KIND
+
+
+#: Event type of a choreography's pivot notice (``sagaz.choreography.events.PIVOTED``).
+PIVOT_NOTICE = "choreography.pivoted"
+
+#: The kind writers give a pivot notice. A reader older than #720 fails on ``pivot``
+#: (``EventKind(row["kind"])``), so writers keep ``business`` for one minor release and
+#: switch to ``EventKind.PIVOT`` in the next: docs/reference/saga-lifecycle.md, "Upgrading".
+#: Readers classify by event type whatever was written (:func:`is_pivot_notice`).
+PIVOT_NOTICE_KIND: EventKind = EventKind.BUSINESS
+
+_CONTROL_KINDS = {
+    "choreography.compensate": EventKind.COMPENSATE,
+    "choreography.compensated": EventKind.COMPENSATED,
+}
+
+
+def choreography_kind(event_type: str) -> EventKind:
+    """The kind a choreography event is written with (the live log and ``migrate``)."""
+    if event_type == PIVOT_NOTICE:
+        return PIVOT_NOTICE_KIND
+    return _CONTROL_KINDS.get(event_type, EventKind.BUSINESS)
 
 
 class SnapshotKind(StrEnum):
@@ -121,6 +144,20 @@ class LogEvent:
         ``None`` on an entry not yet written, or stored before #747.
         """
         return None if self.recorded_at is None else self.recorded_at - self.occurred_at
+
+    @property
+    def is_pivot_notice(self) -> bool:
+        """Whether this entry is a pivot notice: by event type, whatever ``kind`` says.
+
+        Entries written before #720, and by writers of the release that reads ``pivot``
+        but keeps writing ``business``, are pivot notices of kind ``business``.
+        """
+        return self.event_type == PIVOT_NOTICE
+
+    @property
+    def classified_kind(self) -> EventKind:
+        """The kind readers count this entry under: ``pivot`` for any pivot notice."""
+        return EventKind.PIVOT if self.is_pivot_notice else self.kind
 
 
 @dataclass(frozen=True)

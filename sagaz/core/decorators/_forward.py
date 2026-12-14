@@ -83,12 +83,16 @@ class _ForwardRecoveryMixin:
     _needs_forward_recovery: str | None = None
     #: The handler chose COMPENSATE_PIVOT: pivots and tainted steps are undone too.
     _compensate_pivots: bool = False
+    #: Why recovery stopped, and how many times the step ran (``SagaStoppedForRecovery``).
+    _stop_reason: str = "manual_intervention"
+    _stop_attempts: int = 0
 
     if TYPE_CHECKING:
         saga: Any
         _failed_step: str | None
 
         async def _attempt_step(self, step: _Step) -> object: ...
+        def _step_retries(self, step: _Step) -> int: ...
         async def _compensate(self) -> None: ...
 
     def _after_completed_pivot(self, step: _Step) -> bool:
@@ -107,11 +111,12 @@ class _ForwardRecoveryMixin:
     async def _recover_forward(self, step: _Step) -> object:
         """Run *step*'s attempts; if they fail after a pivot, let its handler decide."""
         handler = self.saga._forward_recovery_handlers.get(step.step_id)
-        retries = 0
+        retries = runs = 0
         while True:
             try:
                 return await self._attempt_step(step)
             except Exception as error:
+                runs += self._step_retries(step) + 1  # an attempt raises after its last retry
                 if handler is None or not self._after_completed_pivot(step):
                     raise
                 action = await self._ask(handler, step.step_id, error)
@@ -125,8 +130,17 @@ class _ForwardRecoveryMixin:
                 if action is RecoveryAction.COMPENSATE_PIVOT:
                     self._compensate_pivots = True
                 else:  # MANUAL_INTERVENTION, retries that ran out, or no usable answer
-                    self._needs_forward_recovery = step.step_id
+                    self._stop(step.step_id, action, runs)
                 raise
+
+    def _stop(self, step_id: str, action: RecoveryAction | None, runs: int) -> None:
+        """Stop for a person: *step_id* needs forward recovery after *runs* runs."""
+        self._needs_forward_recovery, self._stop_attempts = step_id, runs
+        if action in _RETRY:
+            self._stop_reason = "retries_exhausted"
+        elif action is RecoveryAction.MANUAL_INTERVENTION:
+            self._stop_reason = "manual_intervention"
+        # Otherwise _ask said why there is no answer (handler_error or invalid_answer).
 
     async def _ask(
         self, handler: _Handler, step_id: str, error: Exception
@@ -139,9 +153,11 @@ class _ForwardRecoveryMixin:
                 answer = await asyncio.wait_for(answer, timeout)
         except Exception as handler_error:
             logger.error(f"Forward recovery handler of '{step_id}' failed: {handler_error}")
+            self._stop_reason = "handler_error"
             return None
         if not isinstance(answer, RecoveryAction):
             logger.error(f"Forward recovery handler of '{step_id}' returned {answer!r}")
+            self._stop_reason = "invalid_answer"
             return None
         return answer
 

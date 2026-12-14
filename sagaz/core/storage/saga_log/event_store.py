@@ -8,7 +8,9 @@ adapter. Each lifecycle event becomes **one** atomic ``LogWrite``:
   duration) for step events;
 - the transaction's ``saga_transaction`` row: inserted on ``SagaStarted``, and
   moved through ``executing`` → ``compensating`` → ``completed`` /
-  ``rolled_back`` / ``failed`` with version-checked status changes.
+  ``rolled_back`` / ``partially_committed`` / ``failed``, or ``executing`` →
+  ``forward_recovery`` (open: context written, no ``ended_at``), with version-checked
+  status changes (docs/reference/saga-lifecycle.md).
 
 So the current state and the log are written together and cannot diverge.
 Reading returns the lifecycle events as ``SagaEvent``s, which is what the
@@ -24,8 +26,10 @@ from sagaz.core.events import (
     SagaCompleted,
     SagaEvent,
     SagaFailed,
+    SagaPartiallyCommitted,
     SagaRolledBack,
     SagaStarted,
+    SagaStoppedForRecovery,
     StepCompensated,
     StepCompensationFailed,
     StepExecuted,
@@ -56,7 +60,13 @@ _STATUS: dict[type[SagaEvent], str] = {
     SagaCompleted: "completed",
     SagaRolledBack: "rolled_back",
     SagaFailed: "failed",
+    SagaPartiallyCommitted: "partially_committed",
+    SagaStoppedForRecovery: "forward_recovery",
 }
+#: Statuses a saga does not leave: the row gets ``ended_at`` and the context.
+_ENDED = frozenset({"completed", "rolled_back", "partially_committed", "failed"})
+#: Open statuses that still write the context: a person, or a later resume, needs it.
+_STOPPED = frozenset({"forward_recovery"})
 #: Activity status after each step-level event.
 _ACTIVITY: dict[type[SagaEvent], str] = {
     StepExecuted: "completed",
@@ -184,15 +194,18 @@ class SagaLogEventStore(SagaEventStore):
             version, started = 1, event.occurred_at
         else:
             version, started = current.version, current.started_at
-        ended = status in ("completed", "rolled_back", "failed")
+        ended = status in _ENDED
         # Never before the transaction started, whatever the wall clock did (#653).
         end = ended_at(started, event.occurred_at, getattr(event, "duration_ms", None))
+        # forward_recovery is open (ended_at NULL); updated_at tells when it stopped.
         batch.status = StatusChange(
             event.saga_id,
             status,
             version,
             ended_at=end if ended else None,
-            context=self._contexts.pop(event.saga_id, None) if ended else None,
+            context=self._contexts.pop(event.saga_id, None)
+            if ended or status in _STOPPED
+            else None,
         )
 
     def _activity(self, event: SagaEvent) -> Activity:
