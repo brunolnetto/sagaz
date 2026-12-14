@@ -17,6 +17,7 @@ from sagaz.core.tenant import capped_retries, capped_timeout
 
 if TYPE_CHECKING:
     from sagaz.core.decorators import Saga, SagaStepDefinition
+    from sagaz.core.decorators._idempotency import StepKeys
     from sagaz.core.decorators._step_ledger import StepLedger
 
 logger = get_logger("sagaz.core.decorators")
@@ -37,6 +38,7 @@ class _StepAttemptsMixin:
 
     saga: Saga
     _ledger: StepLedger
+    _step_keys: StepKeys
 
     if TYPE_CHECKING:
 
@@ -77,6 +79,19 @@ class _StepAttemptsMixin:
                 await asyncio.sleep(delay)
         msg = "unreachable: the last attempt returns or raises"
         raise AssertionError(msg)
+
+    async def _attempt_keyed(self, step: SagaStepDefinition) -> object:
+        """The step's attempts, once per idempotency key (#569).
+
+        Inside forward recovery, so a key left in doubt (``StepInDoubtError``) is a failure
+        the step's handler decides on, like any other (docs/reference/saga-lifecycle.md).
+        """
+        return await self._step_keys.run(
+            step.step_id,
+            step.idempotency_key,
+            self.saga._context,
+            lambda: self._attempt_step(step),
+        )
 
     async def _attempt_compensation(self, step_id: str, node: Any) -> None:
         """Run a compensation until an attempt succeeds (#550): ``max_retries + 1`` at most.

@@ -20,6 +20,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [The protocol of a choreography](../reference/choreography-protocol.md).
 - **The forward recovery model: `SagaResumed` and `SagaResolved` (#715).** A saga stopped in `forward_recovery` leaves it with `SagaResumed` (to `executing`, the same run and saga id: `failed_step`, `resumed_by`, `skipped_steps`, `context_update`, `note`) or `SagaResolved` (terminal, to `completed` or `partially_committed`: `resolution`, `resolved_by`, `note`, `replayed_as`), both in `sagaz.core.events` with `RESOLUTIONS`; `SagaResolved` joins `TERMINAL_EVENTS`. Nothing writes them yet: `resume_forward` and the operator API come with #716 and #717. The readers understand them now: the unified log's adapter moves the transaction row, keeps the stored context merged with `context_update`, and refuses either event unless the row is in `forward_recovery` (`NotAwaitingRecoveryError`, a `ConcurrencyError`: of two concurrent operators one wins); `SagaSummaryProjection` gains `resumes`, `resumed_by`, `skipped_steps`, `resolved_by`, `resolution_note` and `replayed_as`, and a `skipped` step status; `migrate`, `Publication` selectors and `sagaz event-log` read both. `docs/reference/saga-lifecycle.md` defines the model: what a resume runs, skip and alternative as for a handler's `SKIP` and `RETRY_WITH_ALTERNATE`, the same decisions for a choreography (#665), concurrency, idempotency with the #569 step keys, and why a `partially_committed` saga is not resumed (a replay does its remaining work). The Flink SQL and Iceberg summaries do not map the two events yet: a follow-up.
 
+- **The engine resumes a saga stopped for forward recovery, in the same run (#716).** It
+  rebuilds the run from its stored state (the unified log's transaction, activities and
+  events, or the classic record's step records and `metadata`) and the step configuration:
+  completed steps stay done, the stopped step runs again with a full `max_retries` budget
+  for its handler, a step skipped by a person (pending, after a completed pivot) does not
+  run, has no compensation and claims no key, and a step skipped by its handler is not run
+  again. `SagaResumed` is recorded, and the classic record set back to `executing`, before
+  the first step runs; a second resume of the same stop and a `partially_committed` saga
+  are refused (`NotAwaitingRecoveryError`). A saga left `executing` after `SagaResumed` by
+  a restart is continued without a second decision. An idempotency key in doubt is now a
+  failure the step's forward recovery handler decides on. The entry points are internal
+  (`Saga._resume_forward`, `_pending_steps`, `_continue_resumed`); the public API comes with
+  #717. This writes `SagaResumed`: upgrade its readers first (projections, `sagaz
+  event-log`, listings, analytics); the Flink SQL and Iceberg summaries map it with #873.
+  See [Rebuilding the run](../reference/saga-lifecycle.md#rebuilding-the-run).
+
 ### Changed
 
 - **CI cancels superseded runs and drops duplicate checks (#886, #888, #889).** A new push

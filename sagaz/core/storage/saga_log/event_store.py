@@ -162,6 +162,14 @@ class SagaLogEventStore(SagaEventStore):
         # results), written to saga_transaction when the saga ends.
         self._contexts: dict[str, dict[str, Any]] = {}
 
+    def keep_context(self, saga_id: str, context: dict[str, Any]) -> None:
+        """Write *context* when *saga_id*'s run ends: a run picked up after a restart (#716).
+
+        A run accumulates its context here from ``SagaStarted`` or ``SagaResumed``; one
+        continued by another process recorded neither, so the engine gives it back.
+        """
+        self._contexts[saga_id] = dict(context)
+
     async def append(self, event: SagaEvent) -> SagaEvent:
         batch = LogWrite(events=[_to_log_event(event, self.participant)])
         await self._add_state(batch, event)

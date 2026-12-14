@@ -288,7 +288,8 @@ as it was. A resume continues the original run:
   Their `duration_ms` count from the run's start, the wait for a person included.
 - **The status leaves `forward_recovery` first:** `SagaResumed` is recorded before a step
   runs. A process that stops after it leaves an `executing` saga whose last lifecycle event
-  is `SagaResumed`; picking it up after a restart is #716's.
+  is `SagaResumed`; the engine picks it up after a restart ([Rebuilding the
+  run](#rebuilding-the-run)).
 
 What a person decides, with the handler's answer of the same meaning (#570):
 
@@ -316,6 +317,45 @@ What a person decides, with the handler's answer of the same meaning (#570):
 - **Undoing the pivot** is not a resume. sagaz does not compensate a saga that a person
   moved forward, as it does not undo one whose handler stopped; a person who undid the
   pivot outside sagaz resolves the saga with a note.
+
+### Rebuilding the run
+
+The engine (#716) rebuilds a resumed run from what the stopped run stored, and from the
+saga's step configuration: the code of the steps is the saga class's, their stored
+state is the run's.
+
+| | Unified saga log | Classic saga storage |
+|---|---|---|
+| Status | The `saga_transaction` row | The record's `status` |
+| Context | The row's context (the initial context and the step results) | The record's `context` |
+| Completed steps | Activities `completed` | Step records `completed` |
+| The stopped step | `SagaStoppedForRecovery.failed_step` | `metadata.forward_recovery.failed_step` |
+| Skipped by a person | `skipped_steps` of every `SagaResumed` since the run started | Step records `skipped` |
+| Skipped by a handler | Activities `failed` with a `StepSkippedError` | `metadata.handler_skipped` |
+| A resume under way | `executing`, and the last saga-level event is `SagaResumed` | `executing`, and `metadata.resumed` |
+
+With the unified layout the log is the authority, whatever the classic storage holds;
+otherwise the classic storage (`SagaConfig.storage`) is, and an ADR-033 event store
+records the events after it.
+
+- **The pending steps** are the steps that did not complete, were not skipped by a person
+  and were not skipped by their handler, in the order of the step configuration. A step
+  its handler skipped failed and was passed over: the handler decided, and a resume does
+  not run it again.
+- **The completed steps** are taken as done, as a replay adopts them: their results are
+  in the context, a completed pivot taints its ancestors again, and a resumed run that
+  compensates (no handler, or `COMPENSATE_PIVOT`) undoes them as the first run would
+  have. On the step chart they are adopted into a new chart.
+- **Durations** count from the stored start: on the unified log the row's `started_at`,
+  on the classic storage the first step record's time.
+- **A restart:** a saga left `executing` after `SagaResumed` is continued from the same
+  state, without a second `SagaResumed`. Its context is the stored one plus the results
+  of the steps that completed since the resume (the `StepExecuted` events after it, on
+  the log), and the log writes the whole context when the run ends. A step that was
+  running when the process stopped runs again; with an idempotency key it fails with
+  `StepInDoubtError` instead, as below.
+- **A key in doubt** is a failure inside forward recovery: the step's handler is asked,
+  as for any failure, so the saga normally stops again.
 
 ### Resolving
 
@@ -419,7 +459,7 @@ record version. Until #665, the summaries' choreographed `forward_recovery` stay
 
 | Issue | Writes |
 |---|---|
-| #716 | `resume_forward` in the engine: the pending steps from the stored state and step configuration, the context, `SagaResumed` before the first step, the classic record back to `executing`; an `executing` saga whose last event is `SagaResumed` picked up after a restart |
+| #716 | `resume_forward` in the engine: the pending steps from the stored state and step configuration, the context, `SagaResumed` before the first step, the classic record back to `executing`; an `executing` saga whose last event is `SagaResumed` picked up after a restart ([Rebuilding the run](#rebuilding-the-run)). Internal entry points, which #717 wraps: `Saga._resume_forward`, `Saga._pending_steps`, `Saga._continue_resumed` |
 | #717 | The public `resume_forward(saga_id, skip=, context=, resumed_by=, note=)` and `pending_steps(saga_id)`; the checks on `skip`; the claim on the classic storage; `NotAwaitingRecoveryError` for a saga that is not stopped |
 | #717, #835 | Resolving: the API and the CLI next to #674's listings, recording `SagaResolved` |
 | #718 | The tests across restarts, repeated failures and both layouts |

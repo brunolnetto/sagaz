@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from sagaz.core.decorators._stored_run import HANDLER_SKIPPED, RESUMED, STOPPED
 from sagaz.core.exceptions import SagaAlreadyExistsError, SagaPersistenceError
 from sagaz.core.logger import get_logger
 from sagaz.core.types import SagaStatus
@@ -32,6 +33,9 @@ class _DurabilityMixin:
 
     saga: Saga
     _ledger: StepLedger
+    _needs_forward_recovery: str | None
+    _handler_skipped: set[str]
+    _resumed: dict[str, Any] | None
     allow_rerun: bool = False
     """Run an existing ``saga_id`` again (``Saga.run(..., allow_rerun=True)``)."""
 
@@ -56,7 +60,29 @@ class _DurabilityMixin:
             self.saga._context,
         )
         configuration = self._configuration_to_store()
-        return args, ({"configuration": configuration} if configuration else {})
+        extra: dict[str, Any] = {"configuration": configuration} if configuration else {}
+        metadata = self._resume_metadata()
+        if metadata:
+            extra["metadata"] = metadata
+        return args, extra
+
+    def _resume_metadata(self) -> dict[str, Any]:
+        """What a forward resume reads back of this run (#716), in the record's metadata.
+
+        The step that stopped the run, the steps a handler skipped (failed, and passed
+        over), and the resume this run continues: so a process that restarts finds it.
+        """
+        metadata: dict[str, Any] = {}
+        stopped = getattr(self, "_needs_forward_recovery", None)
+        if stopped is not None:
+            metadata[STOPPED] = {"failed_step": stopped}
+        handler_skipped = getattr(self, "_handler_skipped", None)  # engines built by hand
+        if handler_skipped:
+            metadata[HANDLER_SKIPPED] = sorted(handler_skipped)
+        resumed = getattr(self, "_resumed", None)
+        if resumed is not None:
+            metadata[RESUMED] = dict(resumed)
+        return metadata
 
     def _storage_failed(self, phase: str, error: Exception) -> None:
         if self._tolerates_storage_errors():

@@ -91,7 +91,7 @@ class _ForwardRecoveryMixin:
         saga: Any
         _failed_step: str | None
 
-        async def _attempt_step(self, step: _Step) -> object: ...
+        async def _attempt_keyed(self, step: _Step) -> object: ...
         def _step_retries(self, step: _Step) -> int: ...
         async def _compensate(self) -> None: ...
 
@@ -114,7 +114,7 @@ class _ForwardRecoveryMixin:
         retries = runs = 0
         while True:
             try:
-                return await self._attempt_step(step)
+                return await self._attempt_keyed(step)
             except Exception as error:
                 runs += self._step_retries(step) + 1  # an attempt raises after its last retry
                 if handler is None or not self._after_completed_pivot(step):

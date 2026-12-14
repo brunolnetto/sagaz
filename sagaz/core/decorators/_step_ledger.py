@@ -61,6 +61,19 @@ class StepLedger:
             record["status"] = SagaStepStatus.COMPENSATED.value
             record["compensated_at"] = datetime.now(UTC)
 
+    def skipped(self, step_id: str) -> None:
+        """A person skipped the step when resuming the saga forward (#716): it never runs."""
+        self._records[step_id] = {
+            "name": step_id,
+            "status": SagaStepStatus.SKIPPED.value,
+            "started_at": None,
+            "error": None,
+            "executed_at": None,
+            "compensated_at": None,
+            "duration_ms": None,
+            "retry_count": 0,
+        }
+
     def restore(self, records: list[dict[str, Any]]) -> None:
         """Continue a stored run: its step records, as ``snapshot`` returned them."""
         for record in records:
