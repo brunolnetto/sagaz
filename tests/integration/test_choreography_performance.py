@@ -383,3 +383,170 @@ async def test_wildcard_handler_throughput() -> None:
 
     assert received == cfg.iterations
     assert result.throughput > 100, f"throughput too low: {result.throughput:.0f} ops/sec"
+
+
+# ---------------------------------------------------------------------------
+# The tracker (#741): events per second, memory, rows read per event
+# ---------------------------------------------------------------------------
+#
+# Regression guards, robust on a loaded CI runner (coverage, xdist): they assert on
+# counts and ratios, and on wall-clock or memory bounds ten times or more above what a
+# laptop measures. The numbers measured are printed (``-s``).
+
+DONE_EVENT = "order.done"
+
+
+def _transactions(count: int, steps: int = 3) -> list[list[Event]]:
+    """*count* transactions of *steps* events each, causally chained, the last completing."""
+    made: list[list[Event]] = []
+    for n in range(count):
+        cid = f"t-{n}"
+        chain = [Event("order.placed", saga_id=cid, source="svc-0")]
+        for step in range(1, steps):
+            kind = DONE_EVENT if step == steps - 1 else f"step.{step}"
+            chain.append(
+                Event(kind, saga_id=cid, source=f"svc-{step}", causation_id=chain[-1].event_id)
+            )
+        made.append(chain)
+    return made
+
+
+class _Ends:
+    """A listener counting the tracker's announcements per hook."""
+
+    def __init__(self) -> None:
+        self.started: list[str] = []
+        self.completed: list[str] = []
+
+    async def on_saga_start(self, saga_name: str, saga_id: str, ctx: dict) -> None:
+        self.started.append(saga_id)
+
+    async def on_saga_complete(self, saga_name: str, saga_id: str, ctx: dict) -> None:
+        self.completed.append(saga_id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("partitions", [1, 4])
+async def test_tracker_events_per_second(partitions: int) -> None:
+    """Events a tracker (or *partitions* partitioned ones) observes per second."""
+    from sagaz.choreography import PartitionedTrackers
+
+    count = 2_000
+    bus = EventBus()
+    ends = _Ends()
+    trackers = PartitionedTrackers(
+        bus, partitions, completion_events={DONE_EVENT}, listeners=[ends]
+    )
+    observed = 0
+    for tracker in trackers.trackers:
+        observe = tracker.observe
+
+        async def counted(event: Event, observe=observe) -> None:
+            nonlocal observed
+            observed += 1
+            await observe(event)
+
+        tracker.observe = counted  # type: ignore[method-assign]
+    await trackers.start()
+    chains = _transactions(count)
+    t0 = time.perf_counter()
+    for chain in chains:
+        for event in chain:
+            await bus.publish(event)
+    elapsed = time.perf_counter() - t0
+    await trackers.stop()
+
+    events = count * 3
+    rate = events / elapsed
+    print(f"\n--- tracker, {partitions} partition(s): {rate:,.0f} events/s ({elapsed:.2f}s)")
+    # Each event observed once, by its transaction's owner: never once per partition.
+    assert observed == events
+    assert sorted(ends.started) == sorted(ends.completed) == sorted(c[0].saga_id for c in chains)
+    found = [await trackers.status(c[0].saga_id or "") for c in chains[:50]]
+    assert {s.status if s else None for s in found} == {"completed"}
+    assert rate > 300, f"tracker too slow: {rate:,.0f} events/s"
+
+
+@pytest.mark.asyncio
+@pytest.mark.slow
+async def test_tracker_memory_per_10k_transactions() -> None:
+    """What a tracker keeps in memory for 10,000 transactions of two events each."""
+    import gc
+    import tracemalloc
+
+    from sagaz.choreography import ChoreographyTracker
+
+    count = 10_000
+    tracker = ChoreographyTracker(EventBus(), completion_events={DONE_EVENT})
+    chains = _transactions(count, steps=2)
+    gc.collect()
+    tracemalloc.start()
+    try:
+        before = tracemalloc.get_traced_memory()[0]
+        for chain in chains:
+            for event in chain:
+                await tracker.observe(event)
+        gc.collect()
+        used = tracemalloc.get_traced_memory()[0] - before
+    finally:
+        tracemalloc.stop()
+    per_10k = used * 10_000 / count
+    print(f"\n--- tracker memory: {per_10k / 2**20:,.1f} MiB per 10,000 transactions")
+    assert await tracker.status("t-0") is not None
+    # About 2 KiB per transaction on a laptop (the status, its events, the fold).
+    assert per_10k < 128 * 2**20, f"{per_10k / 2**20:,.1f} MiB per 10,000 transactions"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("partitions", [1, 4])
+async def test_tracker_rows_read_per_event(partitions: int) -> None:
+    """Log rows the tracker reads per event (#738): about 2, however long the transaction.
+
+    A 601-event chain cost 180,901 rows when every event folded the whole transaction
+    again, and costs 1,201 folded incrementally. Partitioned trackers keep that: each
+    transaction has one owner, whose fold is never invalidated by another's.
+    """
+    from sagaz.choreography import PartitionedTrackers
+    from sagaz.core.storage.saga_log import InMemorySagaLogStore
+    from sagaz.core.tenant import tenant_scope
+    from tests.unit.test_choreography_incremental_fold import make, write
+
+    log = InMemorySagaLogStore()
+    reads: list[int] = []
+    events_of = log.events
+
+    async def counted(transaction_id: str, after_sequence: int = 0) -> list:
+        found = await events_of(transaction_id, after_sequence)
+        reads.append(len(found))
+        return found
+
+    log.events = counted  # type: ignore[method-assign]
+    trackers = PartitionedTrackers(
+        EventBus(), partitions, completion_events={DONE_EVENT}, saga_log=log
+    )
+    length, chains = 601, 3
+    observed = 0
+    with tenant_scope("default"):
+        for c in range(chains):
+            cid = f"t-{c}"
+            chain = [make("order.placed", f"{cid}-e0", None, "svc-a", 0, cid)]
+            for i in range(1, length - 1):
+                chain.append(make(f"s.{i}", f"{cid}-e{i}", chain[-1].event_id, "svc-b", i, cid))
+            chain.append(make(DONE_EVENT, f"{cid}-done", chain[-1].event_id, "svc-c", length, cid))
+            tracker = trackers.owner(cid)
+            for index, event in enumerate(chain):
+                await write(log, cid, [event], first=index == 0)
+                await tracker.observe(event)
+                observed += 1
+            row = await log.get_transaction(cid)
+            assert row is not None
+            assert row.status == "completed"
+    full = chains * length * (length + 1) // 2  # 180,901 rows per chain before #738
+    print(
+        f"\n--- rows read, {partitions} partition(s): {sum(reads):,} for {observed:,} events "
+        f"({sum(reads) / observed:.2f} per event; a full fold per event: {full:,})"
+    )
+    assert len(reads) == observed  # one read per event
+    assert sum(reads) <= 2 * observed  # the last entry folded, and the new one
+    assert max(reads) <= 3
+    assert full / sum(reads) > 100

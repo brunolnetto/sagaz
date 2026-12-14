@@ -55,6 +55,7 @@ from typing import TYPE_CHECKING
 
 from sagaz.choreography._diagram import choreography_mermaid
 from sagaz.choreography._lateness import EVENT_TIME, LATE_EVENT, PROCESSING_TIME, DeadlinePolicy
+from sagaz.choreography._partition import PartitionedBus, PartitionedTrackers, partition_of
 from sagaz.choreography._shared_deadline import SharedDeadline
 from sagaz.choreography.buses import BusBackend, create_event_bus
 from sagaz.choreography.decorators import compensate, on_event
@@ -95,6 +96,8 @@ __all__ = [
     "EventBus",
     "KafkaEventBus",
     "KafkaEventBusConfig",
+    "PartitionedBus",
+    "PartitionedTrackers",
     "RabbitMQEventBus",
     "RabbitMQEventBusConfig",
     "RedisStreamsBusConfig",
@@ -106,6 +109,7 @@ __all__ = [
     "create_event_bus",
     "load_status",
     "on_event",
+    "partition_of",
 ]
 
 # Each bus imports its broker client (aiokafka, aio_pika, redis), which is slow to
