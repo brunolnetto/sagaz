@@ -15,6 +15,10 @@ the envelope's fields are defined once::
     )
     broker = create_broker("kafka", bootstrap_servers="...", serializer=serializer)
 
+With the choreography envelope, the engine's control events (``choreography.compensate``,
+``.compensated``, ``.pivoted``, ``.participant``) need no schema of yours: sagaz ships
+theirs (#768), so ``on_missing="error"`` stays strict for business events only.
+
 Subjects follow ``TopicRecordNameStrategy`` (``<topic>-<record name>``), so one
 topic can carry several event types. ``deserialize`` decodes registry-encoded and
 plain JSON messages alike. Install with ``pip install 'sagaz[schema-registry]'``.
@@ -27,6 +31,21 @@ import re
 from typing import Any, Literal
 
 from sagaz.core.exceptions import MissingDependencyError
+from sagaz.integrations._control_schemas import (
+    CONTROL_EVENT_TYPES,
+    control_payload_schema,
+    without_absent,
+)
+
+__all__ = [
+    "CONTROL_EVENT_TYPES",
+    "SchemaError",
+    "SchemaRegistrySerializer",
+    "control_payload_schema",
+    "envelope_schema",
+    "record_name",
+    "registry_client",
+]
 
 Format = Literal["avro", "json"]
 Envelope = Literal["outbox", "choreography"]
@@ -180,7 +199,9 @@ class SchemaRegistrySerializer:
         format: ``"avro"`` or ``"json"`` (JSON Schema).
         envelope: ``"outbox"`` for broker messages, ``"choreography"`` for bus events.
         on_missing: For an event type without a schema: ``"error"`` (raise
-            :class:`SchemaError`) or ``"json"`` (publish plain JSON).
+            :class:`SchemaError`) or ``"json"`` (publish plain JSON). With the
+            choreography envelope, the engine's control events always have one: sagaz's
+            own, unless *payload_schemas* gives another.
         auto_register: Register schemas on first use (else they must exist).
     """
 
@@ -203,14 +224,21 @@ class SchemaRegistrySerializer:
         self._serializers: dict[str, Any] = {}
         self._deserializer: Any = None
 
+    def payload_schema(self, event_type: str) -> str | dict[str, Any] | None:
+        """*event_type*'s payload schema: yours, else sagaz's for a control event, or None."""
+        if event_type in self.payload_schemas:
+            return self.payload_schemas[event_type]
+        if self.envelope == "choreography":
+            return control_payload_schema(event_type, self.format)
+        return None
+
     def schema(self, event_type: str) -> str:
         """The full (envelope) schema registered for *event_type*."""
-        if event_type not in self.payload_schemas:
+        payload = self.payload_schema(event_type)
+        if payload is None:
             msg = f"no schema for event type {event_type!r}"
             raise SchemaError(msg)
-        return envelope_schema(
-            event_type, self.payload_schemas[event_type], format=self.format, envelope=self.envelope
-        )
+        return envelope_schema(event_type, payload, format=self.format, envelope=self.envelope)
 
     async def _serializer(self, event_type: str) -> Any:
         if event_type not in self._serializers:
@@ -228,7 +256,7 @@ class SchemaRegistrySerializer:
         return self._serializers[event_type]
 
     async def serialize(self, topic: str, record: dict[str, Any], event_type: str) -> bytes:
-        if event_type not in self.payload_schemas and self.on_missing == "json":
+        if self.on_missing == "json" and self.payload_schema(event_type) is None:
             return json.dumps(record).encode("utf-8")
         serializer = await self._serializer(event_type)
         *_, message_field, context = _serde()
@@ -249,7 +277,7 @@ class SchemaRegistrySerializer:
             self._deserializer = await _ready(deserializer)
         *_, message_field, context = _serde()
         result: dict[str, Any] = await self._deserializer(data, context(topic, message_field.VALUE))
-        return result
+        return without_absent(result) if self.envelope == "choreography" else result
 
 
 async def _ready(serde: Any) -> Any:
