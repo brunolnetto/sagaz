@@ -11,6 +11,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **The forward recovery model: `SagaResumed` and `SagaResolved` (#715).** A saga stopped in `forward_recovery` leaves it with `SagaResumed` (to `executing`, the same run and saga id: `failed_step`, `resumed_by`, `skipped_steps`, `context_update`, `note`) or `SagaResolved` (terminal, to `completed` or `partially_committed`: `resolution`, `resolved_by`, `note`, `replayed_as`), both in `sagaz.core.events` with `RESOLUTIONS`; `SagaResolved` joins `TERMINAL_EVENTS`. Nothing writes them yet: `resume_forward` and the operator API come with #716 and #717. The readers understand them now: the unified log's adapter moves the transaction row, keeps the stored context merged with `context_update`, and refuses either event unless the row is in `forward_recovery` (`NotAwaitingRecoveryError`, a `ConcurrencyError`: of two concurrent operators one wins); `SagaSummaryProjection` gains `resumes`, `resumed_by`, `skipped_steps`, `resolved_by`, `resolution_note` and `replayed_as`, and a `skipped` step status; `migrate`, `Publication` selectors and `sagaz event-log` read both. `docs/reference/saga-lifecycle.md` defines the model: what a resume runs, skip and alternative as for a handler's `SKIP` and `RETRY_WITH_ALTERNATE`, the same decisions for a choreography (#665), concurrency, idempotency with the #569 step keys, and why a `partially_committed` saga is not resumed (a replay does its remaining work). The Flink SQL and Iceberg summaries do not map the two events yet: a follow-up.
 
+### Fixed
+
+- **Import cycles and conflicting mixin attributes** flagged by CodeQL. The saga storage
+  exceptions live in `sagaz.core.storage._saga_errors`, re-exported from
+  `sagaz.core.storage.base` as before, so the storage error metrics no longer import `base`.
+  `Saga` builds the engine `resume_compensation()` uses, and the step chart mixin no longer
+  imports it. The SQLite saga log's shared outbox types its store with a protocol. The
+  outbox worker's CDC mixin inherits its failure handling instead of declaring it again,
+  and the Redis outbox backlog annotates `_meta_key` instead of redefining it. No public
+  name or behaviour changes.
+- `StepMetadata.region` and `idempotency_key` each document their own field, and
+  `TaintPropagator.can_compensate()` drops a branch that contradicted its comment; it
+  still refuses only tainted steps (#778, #779).
+
 ## [2.6.1] - 2026-12-14
 
 Distributed correctness and reliability. Choreography gets two explicit time axes: event

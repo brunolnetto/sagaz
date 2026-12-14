@@ -35,7 +35,7 @@ _UNDOABLE = ("completed", "compensating")  # what a resumed compensation may sti
 
 
 class _ResumeEngine(Protocol):
-    """What the saga uses of its ``ExecutionEngine`` to resume (no import: no cycle)."""
+    """What the saga uses of its ``ExecutionEngine`` to resume (``Saga._resume_engine``)."""
 
     async def resume_compensation(self, saga_id: str) -> SagaStatus: ...
     async def pending_compensations(self, saga_id: str) -> list[str]: ...
@@ -100,10 +100,9 @@ class _DecoratorStepChartMixin:
         """
         return await self._resume_engine().pending_compensations(saga_id)
 
-    def _resume_engine(self) -> _ResumeEngine:
-        from sagaz.core.decorators._execution import ExecutionEngine
+    if TYPE_CHECKING:  # Saga builds it: this module does not import the engine (no cycle)
 
-        return ExecutionEngine(self)  # type: ignore[arg-type]
+        def _resume_engine(self) -> _ResumeEngine: ...
 
 
 class _EngineStepChartMixin:
