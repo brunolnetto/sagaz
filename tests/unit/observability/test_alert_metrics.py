@@ -61,6 +61,7 @@ METRIC_MODULES = [
     "sagaz.core.outbox.consumer_inbox",
     "sagaz.core.outbox.optimistic_publisher",
     "sagaz.choreography._dispatch",
+    "sagaz.choreography._listener_dispatch",
     "sagaz.core.regions.coordinator",
     "sagaz.core.storage.event_store.recorder",
     "sagaz.core.storage._error_metrics",

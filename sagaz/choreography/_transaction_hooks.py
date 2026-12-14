@@ -46,10 +46,16 @@ class Change:
     status: TransactionStatus
 
 
-async def announce(listeners: Listeners, announced: OrderedDict[str, None], change: Change) -> None:
-    """Tell *listeners* what *change* means for the whole transaction.
+#: One listener hook to call: its name and its arguments.
+Call = tuple[str, tuple[object, ...]]
 
-    *announced* holds the transactions whose start was already announced (bounded).
+
+def plan(announced: OrderedDict[str, None], change: Change) -> list[Call]:
+    """The hooks *change* calls for the whole transaction, in order (#740).
+
+    *announced* holds the transactions whose start was already announced (bounded); it
+    is updated here, so each transaction's start is planned once. The arguments are
+    taken now: a queued call does not see the transaction change after it.
     """
     status = change.status
     key = status.correlation_id
@@ -60,17 +66,30 @@ async def announce(listeners: Listeners, announced: OrderedDict[str, None], chan
         "participants": list(status.participants),
         "status": status.status,
     }
+    calls: list[Call] = []
     if change.started and key not in announced:
         announced[key] = None
         while len(announced) > ANNOUNCED_LIMIT:
             announced.popitem(last=False)
-        await notify(listeners, "on_saga_start", RECORD_NAME, key, ctx)
+        calls.append(("on_saga_start", (RECORD_NAME, key, ctx)))
     if change.before == status.status:
-        return
+        return calls
     if status.status == COMPLETED:
-        await notify(listeners, "on_saga_complete", RECORD_NAME, key, ctx)
+        calls.append(("on_saga_complete", (RECORD_NAME, key, ctx)))
     elif status.status in (ROLLED_BACK, PARTIALLY_COMMITTED, FAILED):
-        await notify(listeners, "on_saga_failed", RECORD_NAME, key, ctx, failure_error(status))
+        calls.append(("on_saga_failed", (RECORD_NAME, key, ctx, failure_error(status))))
+    return calls
+
+
+async def call(listeners: Listeners, calls: list[Call]) -> None:
+    """Make *calls* on *listeners*, in order; each listener's error or timeout is its own."""
+    for hook, args in calls:
+        await notify(listeners, hook, *args)
+
+
+async def announce(listeners: Listeners, announced: OrderedDict[str, None], change: Change) -> None:
+    """Tell *listeners* what *change* means for the whole transaction, now (inline)."""
+    await call(listeners, plan(announced, change))
 
 
 def failure_error(status: TransactionStatus) -> Exception:

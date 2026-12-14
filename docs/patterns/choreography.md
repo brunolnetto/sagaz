@@ -750,6 +750,45 @@ call that takes longer than `listener_timeout` seconds (an engine and tracker
 argument, default 5) is cancelled, logged and skipped. Keep listeners quick, and hand
 slow work (an HTTP call, a write to another system) to a queue of your own.
 
+The tracker can take its listeners off the observation path itself (#740):
+
+```python
+tracker = ChoreographyTracker(bus, completion_events={"order.completed"},
+                              listeners=[MetricsSagaListener()],
+                              listener_dispatch="queued",    # default "inline"
+                              listener_queue_size=1000,      # announcements pending
+                              listener_drain_timeout=10)     # seconds, for stop()
+await tracker.start()
+...
+await tracker.stop()  # makes the queued announcements, or logs those it drops
+```
+
+With `"queued"`, `observe()` records the event, plans the hooks its status change
+calls, appends them to a queue and returns; one worker task calls the listeners.
+
+- **Order and exactly once.** Announcements run in the order the changes were
+  observed, one listener call at a time, so a transaction's `on_saga_start` comes before
+  its `on_saga_complete` or `on_saga_failed`. Each change is planned once, with the
+  `ctx` it had then, so each transaction is still announced once per hook.
+- **Backpressure.** When more than `listener_queue_size` announcements are pending,
+  `observe()` waits until the worker makes room: the bus consumer slows down, and no
+  announcement is dropped. The wait is bounded by the listeners themselves, each async
+  call cut at `listener_timeout`. Events a listener publishes, observed while it runs,
+  do not wait (that would deadlock). `sagaz_choreography_listener_waits_total` counts
+  the waits.
+- **Errors** stay per listener, as inline: one that raises or times out is logged and
+  skipped, and the others are still called.
+- **Stop.** `stop()` unsubscribes, then waits up to `listener_drain_timeout` seconds
+  (`None`: as long as it takes, `0`: not at all) for the queue to drain. What is left
+  is logged as a warning naming the hooks, counted in
+  `sagaz_choreography_listener_discarded_total`, and dropped. Call `stop()` before
+  reading what the listeners collected.
+
+`"inline"` stays the default: `observe()` returns after the listeners ran, which code
+and tests that read a listener right after an event rely on, and it needs no `stop()`.
+Choose `"queued"` when a listener may be slow. Only the tracker's hooks are queued; a
+participant's step and compensation hooks still run inline in its handler.
+
 On the in-memory `EventBus`, wildcard subscribers such as the tracker run before an
 event's handlers, so they see each event before its effects. Across services, events
 of one transaction can still arrive out of causal order ([#628]).
@@ -772,9 +811,11 @@ value, instead of misbehaving later (#731):
 - **Options** raise `ValueError`: a single string as `completion_events` (engine and
   tracker); a `deadline_poll_interval`, `deadline_lease`, `relay_interval`,
   `default_timeout`, `delivery_lease` or `listener_timeout` that is not positive; a
-  negative `default_max_retries`, `retry_backoff_base` or tracker `stall_after`
-  (`stall_after=0` reports anything still executing as stalled; a backoff of 0 retries
-  at once); an `InMemoryParticipantState` limit below 1; and a
+  negative `default_max_retries`, `retry_backoff_base`, tracker `stall_after` or
+  `listener_drain_timeout` (`stall_after=0` reports anything still executing as
+  stalled; a backoff of 0 retries at once); a tracker `listener_queue_size` that is not
+  an integer above 0, or a `listener_dispatch` other than `"inline"` and `"queued"`; an
+  `InMemoryParticipantState` limit below 1; and a
   `RedisStreamsBusConfig` with a negative `block_timeout_ms` (0 blocks until a
   message arrives) or a `max_stream_length` or `read_count` below 1.
 
