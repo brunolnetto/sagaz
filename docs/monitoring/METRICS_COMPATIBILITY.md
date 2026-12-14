@@ -43,6 +43,7 @@ affected.
 | `sagaz_saga_started_total` | Counter | `saga_name` | - | SagaNoActivity |
 | `sagaz_saga_max_idle_seconds` | Gauge | `saga_name`, `status` | - | SagaStuckExecution, SagaStuckInRunning |
 | `sagaz_saga_stalled` | Gauge | `saga_name`, `status` | - | - |
+| `sagaz_saga_needs_attention` | Gauge | `saga_name`, `status` | - | - |
 
 **Source:** `sagaz/monitoring/prometheus.py` (PrometheusMetrics class)
 

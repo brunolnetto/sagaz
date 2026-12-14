@@ -1,4 +1,8 @@
-"""``sagaz saga show <id>``: look a saga run up in storage (#538)."""
+"""``sagaz saga show <id>``: look a saga run up in storage (#538).
+
+``sagaz saga list --status <status>``: the sagas in a status, such as the ones that
+stopped after a pivot and wait for a person (#674).
+"""
 
 from __future__ import annotations
 
@@ -8,7 +12,10 @@ from typing import Any
 
 import click
 
-from sagaz.core.tenant import DEFAULT_TENANT, tenant_scope
+from sagaz.cli import _listing
+from sagaz.cli._url_option import RenamedOption
+from sagaz.core.tenant import DEFAULT_TENANT, TenantError, tenant_scope
+from sagaz.core.types import SagaStatus
 
 
 @click.group(name="saga")
@@ -37,6 +44,75 @@ def show_cmd(saga_id: str, storage_url: str, tenant: str, as_json: bool) -> None
         click.echo(json.dumps(record, indent=2, default=str))
         return
     click.echo(_render(record))
+
+
+@saga_cli.command(name="list")
+@click.option(
+    "--status",
+    required=True,
+    type=click.Choice([status.value for status in SagaStatus]),
+    help="List the sagas in this status: partially_committed and forward_recovery wait "
+    "for a person.",
+)
+@click.option(
+    "--storage-url",
+    envvar="SAGAZ_STORAGE_URL",
+    metavar="URL",
+    help="Saga storage URL (env: SAGAZ_STORAGE_URL).",
+)
+@click.option(
+    "--saga-log-url",
+    "--saga-log",
+    "saga_log",
+    cls=RenamedOption,
+    envvar="SAGAZ_SAGA_LOG_URL",
+    metavar="URL",
+    help="Read the unified saga log instead, for sagas with storage_layout='unified' "
+    "(env: SAGAZ_SAGA_LOG_URL).",
+)
+@_listing.listing_options
+def list_cmd(
+    status: str,
+    storage_url: str | None,
+    saga_log: str | None,
+    tenant: str,
+    all_tenants: bool,
+    limit: int,
+    offset: int,
+    as_json: bool,
+) -> None:
+    """List the sagas in STATUS, with the step that failed and when they stopped."""
+    _listing.check_scope(tenant, all_tenants)
+    if not (saga_log or storage_url):
+        msg = "Give --storage-url (saga storage) or --saga-log-url (unified saga log)"
+        raise click.UsageError(msg)
+    try:
+        rows = asyncio.run(_list(storage_url, saga_log, status, tenant, all_tenants, limit, offset))
+    except TenantError as error:
+        raise click.ClickException(str(error)) from error
+    _listing.emit(rows, _listing.SAGA_FIELDS, as_json, limit, offset)
+
+
+async def _list(
+    storage_url: str | None,
+    saga_log: str | None,
+    status: str,
+    tenant: str,
+    all_tenants: bool,
+    limit: int,
+    offset: int,
+) -> list[dict[str, Any]]:
+    if saga_log:
+        from sagaz.core.storage.saga_log import create_saga_log_store
+
+        async with create_saga_log_store(saga_log) as log:
+            with _listing.listing_scope(tenant, all_tenants):
+                return await _listing.list_sagas_from_log(log, status, limit, offset)
+    from sagaz.core.storage import create_storage_manager
+
+    async with create_storage_manager(url=storage_url) as manager:
+        with _listing.listing_scope(tenant, all_tenants):
+            return await _listing.list_sagas(manager.saga, status, limit, offset)
 
 
 async def _load(url: str, saga_id: str, tenant: str) -> dict[str, Any] | None:

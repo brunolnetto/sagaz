@@ -215,7 +215,15 @@ From the shell:
 
 ```bash
 sagaz saga show order-42 --storage-url postgresql://app@db/orders
+sagaz saga list --status partially_committed --storage-url postgresql://app@db/orders
 ```
+
+`sagaz saga list --status <status>` lists the runs in a status, with the step that failed
+and when they stopped: `partially_committed` and `forward_recovery` are the sagas that
+failed after a [pivot](pivots-and-forward-recovery.md) and wait for a person. It reads one
+tenant (`--tenant`) or every tenant (`--all-tenants`), a page at a time (`--limit`,
+`--offset`); `--json` prints a list for scripts, and `--saga-log-url` reads the [unified
+saga log](unified-saga-log.md) instead of the storage.
 
 ## 7. Which feature do I need?
 

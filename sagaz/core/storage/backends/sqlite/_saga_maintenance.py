@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from sagaz.core.storage._reserved import RESERVED_SAGA_LIKE
+from sagaz.core.storage._saga_attention import WAITING_STATUSES_SQL, SagaAttentionRow
 from sagaz.core.storage._saga_idle import ACTIVE_STATUSES_SQL, SagaIdleRow
 from sagaz.core.storage.backends.sqlite._saga_schema import tenant_filter
 from sagaz.core.types import SagaStatus
@@ -20,6 +21,15 @@ _IDLE_SUMMARY = f"""
            SUM(CASE WHEN updated_at < ? THEN 1 ELSE 0 END) AS stalled
     FROM sagas
     WHERE status IN {ACTIVE_STATUSES_SQL} AND saga_name NOT LIKE ? ESCAPE '\\'{{clause}}
+    GROUP BY saga_name, status
+    ORDER BY saga_name, status
+"""  # nosec B608 - only constant SQL fragments are interpolated; values are bound parameters
+
+# The sagas waiting for a person per name and status, served by idx_sagas_waiting.
+_ATTENTION_SUMMARY = f"""
+    SELECT saga_name, status, COUNT(*) AS sagas
+    FROM sagas
+    WHERE status IN {WAITING_STATUSES_SQL} AND saga_name NOT LIKE ? ESCAPE '\\'{{clause}}
     GROUP BY saga_name, status
     ORDER BY saga_name, status
 """  # nosec B608 - only constant SQL fragments are interpolated; values are bound parameters
@@ -84,6 +94,18 @@ class _SQLiteSagaMaintenanceMixin:
                 max(0.0, (now - datetime.fromisoformat(row["oldest"])).total_seconds()),
                 int(row["stalled"]),
             )
+            for row in await cursor.fetchall()
+        ]
+
+    async def saga_attention_summary(self) -> list[SagaAttentionRow]:
+        """Sagas waiting for a person per name and status, in one query (#674)."""
+        conn = await self._get_connection()
+        clause, params = tenant_filter()
+        cursor = await conn.execute(
+            _ATTENTION_SUMMARY.format(clause=clause), (RESERVED_SAGA_LIKE, *params)
+        )
+        return [
+            SagaAttentionRow(row["saga_name"], row["status"], int(row["sagas"]))
             for row in await cursor.fetchall()
         ]
 

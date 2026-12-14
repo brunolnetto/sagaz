@@ -131,6 +131,9 @@ _INDEXES = """
     -- The stalled-saga poll (#734): only the active sagas, in the order it groups them.
     CREATE INDEX IF NOT EXISTS idx_sagas_active ON sagas(saga_name, status, updated_at)
         WHERE status IN ('executing', 'compensating');
+    -- The waiting-saga gauge (#674): only the sagas that wait for a person.
+    CREATE INDEX IF NOT EXISTS idx_sagas_waiting ON sagas(saga_name, status)
+        WHERE status IN ('partially_committed', 'forward_recovery');
 """
 
 # SQL schema for saga tables
