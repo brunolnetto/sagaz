@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **The Flink SQL and Iceberg flow summaries read a resumed or resolved saga (#873).**
+  `SagaResumed` counts as `executing` (in flight) and `SagaResolved` as its `resolution`
+  (`completed` or `partially_committed`), each only after `SagaStoppedForRecovery`, as in
+  `SagaSummaryProjection`; before, both kept the saga in `forward_recovery`. The embedded,
+  Iceberg and Flink SQL summaries and the projection are tested to agree, and the
+  lakehouse release gates run resumed and resolved sagas. The Iceberg query moved to
+  `sagaz/integrations/_iceberg_sql.py`; `iceberg_metrics.FLOW_SUMMARY` still names it. See
+  [Upgrading to the resume events](../reference/saga-lifecycle.md#upgrading-to-the-resume-events).
 - **A choreography's protocol can be declared once, as data (#755).** `Choreography` and
   `Role` (in `sagaz.choreography`) declare the event types, which participant handles,
   emits, compensates and pivots on each, the completion events, a semantic `version` and
