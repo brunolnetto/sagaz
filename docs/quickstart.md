@@ -303,27 +303,30 @@ await worker.start()  # Runs until stopped
 
 ## Deploy to Kubernetes
 
-```bash
-# Create namespace and secrets
-kubectl create namespace sagaz
-kubectl apply -f k8s/secrets-local.yaml
+`sagaz setup` (deployment mode `k8s`) copies the Kustomize manifests into `./k8s`.
+The message broker is external: set `BROKER_TYPE` in `k8s/base/outbox-worker.yaml`
+and the broker address in the `sagaz-broker-credentials` Secret of
+`k8s/base/secrets.yaml` before applying.
 
-# Deploy PostgreSQL
-kubectl apply -f k8s/postgresql-local.yaml
+```bash
+# Copy the manifests (choose the k8s deployment mode)
+sagaz setup
+
+# Namespace, config, secrets and outbox workers
+kubectl apply -k k8s/base
+
+# PostgreSQL (or k8s/database/ha for primary + replicas + PgBouncer)
+kubectl apply -k k8s/database/simple
 
 # Run migrations
-kubectl apply -f k8s/migration-job.yaml
-
-# Deploy RabbitMQ
-kubectl apply -f k8s/rabbitmq.yaml
-
-# Deploy workers
-kubectl apply -f k8s/configmap.yaml
-kubectl apply -f k8s/outbox-worker.yaml
+kubectl apply -f k8s/jobs/migration-job.yaml
 
 # Verify
 kubectl get pods -n sagaz
 ```
+
+See the [Kubernetes guide](guides/kubernetes.md) for the broker variables and a
+local `kind` walkthrough.
 
 ---
 

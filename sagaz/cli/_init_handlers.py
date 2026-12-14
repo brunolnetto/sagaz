@@ -24,7 +24,6 @@ from sagaz.cli._deploy_k8s import (
 from sagaz.cli._deploy_local import (
     _copy_docker_compose_files,
     _create_inmemory_docker_compose,
-    _get_broker_config,
     _init_docker_compose,
     _init_local,
     _init_monitoring,
@@ -55,7 +54,6 @@ __all__ = [
     "_create_k8s_benchmark_config",
     "_create_selfhost_monitoring",
     "_create_systemd_service",
-    "_get_broker_config",
     "_init_benchmarks",
     "_init_docker_compose",
     "_init_hybrid",

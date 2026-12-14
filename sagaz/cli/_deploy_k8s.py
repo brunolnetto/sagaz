@@ -19,22 +19,27 @@ def _init_k8s(
     with_observability: bool,
     with_benchmarks: bool,
     with_ha: bool = False,
-    separate_outbox: bool = False,
     oltp_storage: str = "postgresql",
     outbox_storage: str = "same",
 ) -> None:
-    """Copy Kubernetes manifests from the library to the current directory."""
+    """Copy Kubernetes manifests from the library to ``./k8s``.
+
+    The layout of ``sagaz/deployment/resources/k8s`` is kept, so ``kubectl apply -k``
+    works on ``k8s/base``, ``k8s/database/{simple,ha}`` and ``k8s/monitoring``. The
+    message broker is external: its address goes in the ``sagaz-broker-credentials``
+    Secret of ``k8s/base/secrets.yaml``.
+    """
     _log_k8s_init_start(with_ha, oltp_storage)
 
     if not _prepare_k8s_directory():
         return
 
     try:
-        _copy_k8s_manifests(with_ha, separate_outbox, oltp_storage)
+        _copy_k8s_manifests(with_ha, oltp_storage)
         _copy_k8s_observability(with_observability)
         _copy_k8s_benchmarks(with_benchmarks)
-        _log_k8s_init_complete(with_ha)
-    except Exception as e:
+        _log_k8s_init_complete(with_ha, outbox_storage)
+    except OSError as e:
         click.echo(f"Error copying manifests: {e}")
 
 
@@ -63,44 +68,23 @@ def _prepare_k8s_directory() -> bool:
     return True
 
 
-def _copy_k8s_manifests(
-    with_ha: bool, separate_outbox: bool = False, oltp_storage: str = "postgresql"
-) -> None:
-    """Copy base Kubernetes manifests."""
-    if oltp_storage == "postgresql":
-        if with_ha:
-            _copy_resource("k8s/postgresql-ha.yaml", "k8s/postgresql-ha.yaml")
-            _copy_resource("k8s/pgbouncer.yaml", "k8s/pgbouncer.yaml")
-            click.echo("  CREATE k8s/postgresql-ha.yaml (StatefulSet with replicas)")
-            click.echo("  CREATE k8s/pgbouncer.yaml (Connection pooling)")
-            Path("k8s/partitioning").mkdir(exist_ok=True)
-            _copy_dir_resource("local/postgres/partitioning", "k8s/partitioning")
-        else:
-            _copy_resource("k8s/postgresql.yaml", "k8s/postgresql.yaml")
-    elif oltp_storage == "in-memory":
-        click.echo("  SKIP postgresql (using in-memory storage)")
+def _copy_k8s_manifests(with_ha: bool, oltp_storage: str = "postgresql") -> None:
+    """Copy the base kustomization, the database variant and the migration job."""
+    _copy_dir_resource("k8s/base", "k8s/base", required=True)
 
-    # Separate outbox database if requested
-    if separate_outbox:
-        _copy_resource("k8s/outbox-postgresql.yaml", "k8s/outbox-postgresql.yaml")
-        click.echo("  CREATE k8s/outbox-postgresql.yaml (Separate outbox database)")
+    if oltp_storage != "postgresql":
+        click.echo(f"  SKIP k8s/database ({oltp_storage} storage needs no PostgreSQL)")
+        return
 
-    # Copy base manifests
-    for manifest in [
-        "outbox-worker.yaml",
-        "configmap.yaml",
-        "secrets-example.yaml",
-        "migration-job.yaml",
-    ]:
-        _copy_resource(f"k8s/{manifest}", f"k8s/{manifest}")
+    variant = "ha" if with_ha else "simple"
+    _copy_dir_resource(f"k8s/database/{variant}", f"k8s/database/{variant}", required=True)
+    _copy_resource("k8s/jobs/migration-job.yaml", "k8s/jobs/migration-job.yaml")
 
 
 def _copy_k8s_observability(with_observability: bool) -> None:
-    """Copy K8s observability manifests if enabled."""
+    """Copy the k8s/monitoring kustomization (Prometheus rules, Grafana, Loki) if enabled."""
     if with_observability:
-        _copy_resource("k8s/prometheus-monitoring.yaml", "k8s/prometheus-monitoring.yaml")
-        _copy_resource("k8s/jaeger-tracing.yaml", "k8s/jaeger-tracing.yaml")
-        _copy_dir_resource("k8s/monitoring", "k8s/monitoring")
+        _copy_dir_resource("k8s/monitoring", "k8s/monitoring", required=True)
     else:
         click.echo("  SKIP k8s/monitoring (observability disabled)")
 
@@ -113,12 +97,22 @@ def _copy_k8s_benchmarks(with_benchmarks: bool) -> None:
         click.echo("  SKIP k8s/benchmark (use --with-benchmarks to include)")
 
 
-def _log_k8s_init_complete(with_ha: bool) -> None:
+def _log_k8s_init_complete(with_ha: bool, outbox_storage: str = "same") -> None:
     """Log completion message for K8s initialization."""
     if not console:
         return
 
     console.print("[bold green]Kubernetes manifests copied successfully![/bold green]")
+    console.print(
+        "\n[bold yellow]Message broker:[/bold yellow] not deployed by these manifests."
+        " Set its address in the sagaz-broker-credentials Secret (k8s/base/secrets.yaml)"
+        " and BROKER_TYPE in k8s/base/outbox-worker.yaml."
+    )
+    if outbox_storage == "postgresql":
+        console.print(
+            "[bold yellow]Separate outbox database:[/bold yellow] not deployed either;"
+            " point the connection-string of sagaz-db-credentials at it."
+        )
     if with_ha:
         console.print("\n[bold yellow]HA PostgreSQL Services:[/bold yellow]")
         console.print("  - postgresql-primary:5432 (write traffic)")

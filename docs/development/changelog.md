@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`sagaz init --local` and `sagaz setup` copy deployment templates that exist (#861).**
+  Local HA copied from a `local/postgres-ha/` directory that was never shipped and
+  failed; it now uses `local/postgres/`, and the local mode offers high availability.
+  The Kubernetes mode copied manifests that did not exist; it now copies `k8s/base/`,
+  `k8s/database/{simple,ha}/`, `k8s/jobs/migration-job.yaml` and `k8s/monitoring/`,
+  keeping their layout, so `kubectl apply -k` works on the copy. A missing template now
+  stops the command instead of reporting success.
+- **The local Kafka compose runs in KRaft mode.** `cp-kafka:8.4.1` has no ZooKeeper
+  support; the ZooKeeper service is gone and the node is broker and controller.
+- **The local RabbitMQ compose had a broken Grafana service**: a missing line folded the
+  environment into the image name.
+- **Development mode uses the broker service of the matching local preset,** so its
+  images are the current ones instead of `redis:7`, `rabbitmq:3` and `cp-kafka:latest`.
+  Observability adds the preset's Prometheus and Grafana to it; without observability, the
+  full local presets leave them out.
+- **The Kubernetes docs no longer apply a `k8s/rabbitmq.yaml` that does not exist.** The
+  message broker is external: `docs/guides/kubernetes.md` and the resources README list
+  the variables the outbox worker reads (`BROKER_TYPE`, `KAFKA_BOOTSTRAP_SERVERS`,
+  `RABBITMQ_URL`, `REDIS_URL`, `BROKER_URL`), and the topology diagram matches.
+- The internal `separate_outbox` argument of the local and Kubernetes init helpers is
+  removed: it did nothing. Choosing a separate outbox database now prints how to point
+  sagaz at one.
+
 ## [2.6.1] - 2026-12-14
 
 Distributed correctness and reliability. Choreography gets two explicit time axes: event
