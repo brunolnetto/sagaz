@@ -11,8 +11,8 @@ import re
 from collections.abc import Mapping
 from types import MappingProxyType
 
+import sagaz.core._checks as _checks
 from sagaz.choreography.events import COMPENSATE, COMPENSATED, PARTICIPANT, PIVOTED
-from sagaz.core import _checks
 from sagaz.core.exceptions import SagaDefinitionError
 from sagaz.core.storage._reserved import RESERVED_SAGA_PREFIX
 from sagaz.core.storage.canonical import canonical_value

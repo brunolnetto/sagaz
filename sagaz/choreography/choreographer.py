@@ -36,8 +36,8 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import ClassVar, TypeVar
 
+import sagaz.core._checks as _checks
 from sagaz.choreography.protocol import Choreography, check_event_type
-from sagaz.core import _checks
 from sagaz.core.exceptions import SagaDefinitionError
 
 F = TypeVar("F", bound=Callable[..., object])

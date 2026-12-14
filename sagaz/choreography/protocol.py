@@ -25,7 +25,7 @@ from functools import cached_property
 from types import MappingProxyType
 from typing import cast
 
-from sagaz.choreography import _protocol_checks as checks
+import sagaz.choreography._protocol_checks as checks
 from sagaz.choreography._protocol_checks import (
     CONTROL_EVENTS,
     KIND,
