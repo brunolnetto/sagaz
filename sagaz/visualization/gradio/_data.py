@@ -12,7 +12,7 @@ import re
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from sagaz.core.storage.saga_log._model import TRANSACTION_MARKER
+from sagaz.core.storage.saga_log._model import PIVOT_NOTICE, TRANSACTION_MARKER
 from sagaz.core.tenant import system_scope, tenant_scope
 
 if TYPE_CHECKING:
@@ -116,7 +116,9 @@ async def transaction_detail(
             return None
         activities = await log.activities(transaction_id)
         events = await log.events(transaction_id)
-    steps = [a for a in activities if a.name != TRANSACTION_MARKER]
+    # A participant keeps the pivot notice as an activity (state, read back by
+    # compensation), but it is not a step: leave it out, as the marker (#721).
+    steps = [a for a in activities if a.name not in (TRANSACTION_MARKER, PIVOT_NOTICE)]
     choreographed = str(transaction.coordination) == "choreographed"
     return {
         "transaction": transaction_id,
@@ -137,7 +139,7 @@ async def transaction_detail(
             {
                 "seq": e.sequence,
                 "event": e.event_type,
-                "kind": str(e.kind),
+                "kind": str(e.classified_kind),  # a pivot notice is `pivot`, old rows too
                 "source": e.source or "",
                 "caused_by": e.causation_id or "",
                 "at": _time(e.occurred_at),
@@ -174,12 +176,12 @@ def causation_diagram(events: list[Any]) -> str:
         node = nodes[event.event_id]
         who = event.source or "?"
         lines.append(f'    {node}["{_label(who)}: {_label(event.event_type)}"]')
-        kind = str(event.kind)
+        kind = str(event.classified_kind)
         if kind == "compensate":
             statuses[node] = "failed"
         elif kind == "compensated":
             statuses[node] = "compensated"
-        elif kind == "business":
+        elif kind in ("business", "pivot"):
             statuses[node] = "completed"
         cause = nodes.get(event.causation_id or "")
         if cause is not None:

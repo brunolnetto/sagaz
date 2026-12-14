@@ -145,3 +145,28 @@ async def test_row_level_security_isolates_tenants(store, database_url):
     finally:
         await admin.close()
     assert [row["tenant_id"] for row in tenants] == ["acme"]
+
+
+@pytest.mark.parametrize("stops", [False, True])
+async def test_pivot_outcomes_project_through_snapshots(store, stops):
+    """#721: the two pivot outcomes survive a PostgreSQL snapshot and its tail."""
+    from sagaz import RecoveryAction
+    from tests.unit.core.test_pivot_lifecycle_projection import fail, order
+
+    saga_id = f"pivot-{uuid4().hex[:6]}"
+    answers = [RecoveryAction.MANUAL_INTERVENTION] if stops else None
+    await fail(order(store, answers, threshold=2), saga_id=saga_id)
+    assert await store.load_latest_snapshot(saga_id) is not None
+    loaded = await load_projection(store, saga_id)
+    assert loaded == build_projection(saga_id, await store.load_stream(saga_id))
+    assert loaded.pivot_steps == ["charge"]
+    if stops:
+        assert (loaded.status, loaded.ended, loaded.finished_at) == (
+            "forward_recovery",
+            False,
+            None,
+        )
+        assert (loaded.recovery_reason, loaded.recovery_attempts) == ("manual_intervention", 1)
+    else:
+        assert (loaded.status, loaded.ended) == ("partially_committed", True)
+        assert loaded.kept_steps == ["reserve", "charge"]

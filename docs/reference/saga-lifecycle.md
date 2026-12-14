@@ -12,8 +12,9 @@ The issues that implement it are #720 (events, recorder and unified log), #721
 tests of #723 (transitions, migration and parity). Until each one ships, its part of
 this page describes intended behaviour. #720 has shipped: the events, the recorder, the
 unified log's statuses, the `pivot` kind with its read rule and migration, and `migrate`
-are what sagaz does. [Who implements what](#who-implements-what) maps each section to its
-issue. The `sagaz saga list` and `sagaz choreography list` commands
+are what sagaz does. #721 has shipped: the summary projection, `sagaz event-log` and the
+asset monitor show both statuses. [Who implements what](#who-implements-what) maps each
+section to its issue. The `sagaz saga list` and `sagaz choreography list` commands
 of #674 read the statuses defined here.
 
 ## The statuses
@@ -395,14 +396,27 @@ equal the embedded one on the same log.
 
 ## Projections and listings
 
-`SagaSummaryProjection` (#721) applies the two events:
+#721 made `SagaSummaryProjection` apply the two events:
 
 - `SagaPartiallyCommitted` sets `status = "partially_committed"`, `finished_at`,
-  `duration_ms`, `failed_step` and `error`.
+  `duration_ms`, `failed_step`, `error`, `pivot_steps` and `kept_steps`.
 - `SagaStoppedForRecovery` sets `status = "forward_recovery"`, a new `stopped_at`,
-  `duration_ms`, `failed_step` and `error`; `finished_at` stays `None`, as the log's
-  `ended_at` does.
-- Old snapshots without `stopped_at` load, as for any field added to the projection.
+  `duration_ms`, `failed_step`, `error`, `pivot_steps`, `recovery_reason` and
+  `recovery_attempts`; `finished_at` stays `None`, as the log's `ended_at` does.
+- `error` is `"<error_type>: <error_message>"`, or only the message when `error_type` is
+  empty (a resumed compensation); when both are empty it keeps the error seen before.
+- `ended` is true for the ended statuses of [the table](#the-statuses);
+  `awaiting_recovery` is true for `forward_recovery`. `SagaStarted` (a new run under the
+  same id) clears the new fields.
+- Old snapshots without the new fields load with their defaults, as for any field added
+  to the projection. Old streams have neither event and read as before (`rolled_back`,
+  `failed`).
+- `sagaz event-log` prints the projection's status, and for `forward_recovery` the step
+  it stopped at; its event lines show `pivot_steps`, `reason` and `attempts`.
+- The asset monitor (`sagaz monitor --ui gradio`) offers both statuses in its filter. Its
+  transaction detail leaves the `choreography.pivoted` activity out of `steps`, as the
+  `__transaction__` marker, and shows a pivot notice's kind as `pivot` (by the read
+  rule, so old rows too).
 
 The listings of #674 read, per saga: id, name, tenant, `failed_step` and when it stopped.
 Orchestrated: the classic `list_sagas(status=)`, or on the unified log the
@@ -421,7 +435,7 @@ Choreographed: the tracker's records or the log's rows with status
 | `EventKind.PIVOT`, the PostgreSQL migration, the read rule (`LogEvent.is_pivot_notice`, `classified_kind`) on what the codecs and the CDC reader return | #720 (shipped) |
 | Writing `pivot` (`PIVOT_NOTICE_KIND`) | one minor release after #720 |
 | `migrate`: `FINISHED` and `_status_from` with the new statuses and events, `choreography_kind` for the notice | #720 (shipped) |
-| `SagaSummaryProjection`, status reporting, the visualization leaving out the notice activity | #721 |
+| `SagaSummaryProjection`, status reporting, the visualization leaving out the notice activity | #721 (shipped) |
 | `FLOW_SUMMARY`, `CHOREOGRAPHY_SUMMARY`, `SAGA_SUMMARY`, `fact_saga_lifecycle.partially_committed_at`, the analytics `FINISHED`, `_CHOREOGRAPHY_STATUSES` and `_kind` | #722 |
 | The Flink SQL and Iceberg summaries, `sagaz_flow_transactions{status}` | #722 |
 | Transition tests for both styles, the migration on an old schema, old-row fixtures (including the `migrate` exception), embedded and lakehouse parity, the execution-guarantee matrix | #723 |
