@@ -46,7 +46,9 @@ await engine.start()
 await orders.begin("order.created", {"order_id": "o-1", "amount": 40})
 ```
 
-and read its status with `sagaz.choreography.tracker.load_status(RedisSagaStorage(...),
+Keep the initiator's engine running: it is a participant too, and a transaction is
+rolled back only once every participant, the initiator included, has reported its
+compensation. Read a transaction's status with `sagaz.choreography.tracker.load_status(RedisSagaStorage(...),
 correlation_id)`. Stop it with `docker compose down -v`.
 
 ## End-to-end check

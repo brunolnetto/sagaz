@@ -35,15 +35,20 @@ async def main() -> None:
     engine.register(orders)
     await bus.start()
     await engine.start()
+    storage = RedisSagaStorage(REDIS_URL)
     try:
-        ok = await orders.begin("order.created", {"order_id": "o-1", "amount": 40})
-        declined = await orders.begin("order.created", {"order_id": "o-2", "amount": 500})
+        # The initiator stays up until both end: it reports its own compensation too.
+        await check_orders(orders, storage)
     finally:
         await engine.stop()
         await bus.stop()
-    print(f"began {ok.saga_id} (completes) and {declined.saga_id} (compensates)")
+        await storage.close()
 
-    storage = RedisSagaStorage(REDIS_URL)
+
+async def check_orders(orders: ChoreographedSaga, storage: RedisSagaStorage) -> None:
+    ok = await orders.begin("order.created", {"order_id": "o-1", "amount": 40})
+    declined = await orders.begin("order.created", {"order_id": "o-2", "amount": 500})
+    print(f"began {ok.saga_id} (completes) and {declined.saga_id} (compensates)")
 
     async def ended(correlation_id: str) -> TransactionStatus | None:
         status = await load_status(storage, correlation_id)
@@ -61,7 +66,6 @@ async def main() -> None:
     failure = rolled_back.failure or {}
     check(failure.get("participant") == "payments", f"o-2 failed in {failure.get('participant')}")
     check("inventory" in rolled_back.compensated_by, "inventory compensated o-2")
-    await storage.close()
 
 
 if __name__ == "__main__":
