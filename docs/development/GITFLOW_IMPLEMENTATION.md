@@ -110,9 +110,8 @@ npm run validate:commits # Check last 10 commits for compliance
    - Common issues and solutions
 
 2. **`docs/development/github-branch-protection.md`**
-   - How to configure GitHub branch protection
-   - Manual setup instructions
-   - API setup script
+   - The protection rules of `main` and `develop` and their required checks
+   - `scripts/setup-branch-protection.sh`, which applies them
    - Verification procedures
 
 3. **`scripts/setup-branch-protection.sh`**
@@ -295,21 +294,12 @@ The 323 existing empty commits and bot commits are **not affected** by this chan
 
 ## GitHub Branch Protection Setup
 
-### Option 1: Manual (GUI)
-See `docs/development/github-branch-protection.md`
+`main` and `develop` are protected with required checks (#894). The rules, the list of
+required checks and how to apply them are in `docs/development/github-branch-protection.md`:
 
-### Option 2: Script
 ```bash
-chmod +x scripts/setup-branch-protection.sh
-./scripts/setup-branch-protection.sh $GITHUB_TOKEN
-```
-
-### Option 3: GitHub CLI
-```bash
-gh auth login
-gh repo edit --add-branch-protection develop \
-  --require-status-checks \
-  --require-branches-up-to-date
+scripts/setup-branch-protection.sh --dry-run    # print the payloads
+scripts/setup-branch-protection.sh              # apply them (gh, as an admin)
 ```
 
 ## Monitoring & Troubleshooting

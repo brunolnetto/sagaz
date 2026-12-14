@@ -134,6 +134,29 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  # One check for branch protection (#894): a matrix job skipped as a whole by the
+  # promotion gate may report its name unexpanded, so the protection requires this one.
+  unit-tests-result:
+    name: Unit Tests
+    runs-on: ubuntu-latest
+    needs: [gate, unit-tests]
+    if: ${{ !cancelled() }}
+    timeout-minutes: 5
+    permissions: {}
+
+    steps:
+      - name: Every unit test job passed, or the promotion gate skipped them
+        env:
+          RESULT: ${{ needs.unit-tests.result }}
+          SKIP: ${{ needs.gate.outputs.skip }}
+        run: |
+          if [ "$RESULT" = success ] || { [ "$RESULT" = skipped ] && [ "$SKIP" = true ]; }; then
+            echo "unit tests: $RESULT (gate skip=$SKIP)"
+          else
+            echo "::error::unit tests: $RESULT (gate skip=$SKIP)"
+            exit 1
+          fi
+
   coverage-gate:
     name: Coverage Gate (codebase-stats)
     runs-on: ubuntu-latest
