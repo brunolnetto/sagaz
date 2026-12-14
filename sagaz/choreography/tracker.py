@@ -21,6 +21,8 @@ from typing import TYPE_CHECKING, Any
 from sagaz.choreography import _lateness
 from sagaz.choreography._causal import causal_order, end_at, start_at
 from sagaz.choreography._causal import entry as event_entry
+from sagaz.choreography._fold import LogFolds, extend, fold_log, started_at, stored_events
+from sagaz.choreography._fold import change as _change
 from sagaz.choreography._listener_dispatch import INLINE, ListenerDispatch
 from sagaz.choreography._observe import DEFAULT_LISTENER_TIMEOUT, Listeners
 from sagaz.choreography._transaction_hooks import Change
@@ -44,21 +46,9 @@ from sagaz.choreography._status import (  # re-exported: their public home stays
     PARTIALLY_COMMITTED,
     RECORD_NAME,
     ROLLED_BACK,
+    transaction_status,
 )
-
-#: A rolled-back transaction's status before 2.6.0, when choreography named it apart
-#: from orchestration (#572). Still read, never written.
-OLD_ROLLED_BACK = "compensated"
-
-
-def transaction_status(value: str) -> str:
-    """*value*, with the pre-2.6.0 ``"compensated"`` read as ``"rolled_back"`` (#572).
-
-    A transaction that was undone is ``rolled_back`` in both coordination styles;
-    ``compensated`` is a step's (or a participant's) status.
-    """
-    return ROLLED_BACK if value == OLD_ROLLED_BACK else value
-
+from sagaz.choreography._status import OLD_ROLLED_BACK as OLD_ROLLED_BACK
 
 #: Reported (never stored) for an executing transaction with no recent event (#449).
 STALLED = "stalled"
@@ -81,6 +71,8 @@ class TransactionStatus:
     ``"cause_pending": True`` until the cause arrives. ``started_at`` and
     ``ended_at`` are the event times (ISO 8601) of the events that started and
     ended the transaction in causal terms; ``ended_at`` is ``None`` until it ends.
+    ``event_count`` is how many events were folded: a saga storage keeps only some of
+    them (#738, ``_fold.stored_events``).
     """
 
     correlation_id: str
@@ -95,6 +87,7 @@ class TransactionStatus:
     pivots: list[dict[str, Any]] = field(default_factory=list)
     started_at: str | None = None
     ended_at: str | None = None
+    event_count: int = 0
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -103,8 +96,9 @@ class TransactionStatus:
     def from_dict(cls, data: dict[str, Any]) -> TransactionStatus:
         status = cls(**{k: v for k, v in data.items() if k in cls.__dataclass_fields__})
         status.status = transaction_status(status.status)  # stored before 2.6.0
-        # Stored before #748 in arrival order, without the marks: order them again.
-        status.events = causal_order(status.events)
+        if "event_count" not in data:  # stored before #738, or #748: in arrival order
+            status.events = causal_order(status.events)
+            status.event_count = len(status.events)
         status.started_at = status.started_at or start_at(status.events)
         status.ended_at = status.ended_at or end_at(status.events, status.status, ())
         return status
@@ -113,7 +107,9 @@ class TransactionStatus:
         self, event: Event, completion_events: frozenset[str], recorded_at: datetime | None = None
     ) -> None:
         """Fold one event, recorded at *recorded_at* unless a store recorded it (#750)."""
-        self.events = causal_order([*self.events, event_entry(event, recorded_at)])
+        dropped = self.event_count > len(self.events)  # a record keeps some (#738)
+        self.events = extend(self.events, event_entry(event, recorded_at), dropped)
+        self.event_count = max(self.event_count, len(self.events) - 1) + 1
         self._note_participant(event)
         if event.event_type == COMPENSATE:
             self.failure = self.failure or dict(event.data)
@@ -126,7 +122,7 @@ class TransactionStatus:
         elif event.event_type in completion_events:
             self.completion_seen = True
         self.status = self._derive()
-        self.started_at = start_at(self.events)
+        self.started_at = started_at(self.events, self.started_at, dropped)
         self.ended_at = end_at(self.events, self.status, completion_events)
 
     def initiators(self) -> list[str]:
@@ -213,6 +209,7 @@ class ChoreographyTracker:
             self._listeners, listener_dispatch, listener_queue_size, listener_drain_timeout
         )
         self._log = saga_log
+        self._folds = LogFolds(_blank)  # per transaction: its fold of the log so far (#738)
         self._storage = storage
         self._memory: dict[str, TransactionStatus] = {}
         self._locks: dict[str, asyncio.Lock] = {}
@@ -233,13 +230,16 @@ class ChoreographyTracker:
 
         log = self._log
         assert log is not None
-        status = await status_from_log(log, event.saga_id or "", self._completion_events)
         current = await log.get_transaction(event.saga_id or "")
-        if status is None or current is None:
+        if current is None:
             return None
+        folded = await self._folds.status(log, current, self._completion_events)
+        if folded is None:
+            return None
+        status = _completed_view(folded, current)
         started = bool(status.events) and status.events[0]["event_id"] == event.event_id
         if current.status == status.status:
-            return Change(started, status.status, status)
+            return _change(started, status.status, status)
         change = StatusChange(
             current.transaction_id,
             status.status,
@@ -249,8 +249,8 @@ class ChoreographyTracker:
         try:
             await log.write(LogWrite(status=change, events=[_transition(current, status, event)]))
         except ConcurrencyError:  # another tracker moved it (and tells its listeners)
-            return Change(started, status.status, status)
-        return Change(started, current.status, status)
+            return _change(started, status.status, status)
+        return _change(started, current.status, status)
 
     async def observe(self, event: Event) -> None:
         """Record *event* in its transaction (events without a correlation id are ignored)."""
@@ -274,13 +274,13 @@ class ChoreographyTracker:
         if change is not None and self.listeners:
             await self._dispatch.submit(change)
 
-    async def _observe_stored(self, event: Event) -> Change:
+    async def _observe_stored(self, event: Event) -> Change | None:
         stored = await self._stored(event.saga_id or "")
         status = stored or TransactionStatus(event.saga_id or "", tenant_id=event.tenant_id)
         before = status.status if stored is not None else None
         status.apply(event, self._completion_events, _lateness.utcnow())  # the tracker's clock
         await self._save(status)
-        return Change(stored is None, before, status)
+        return _change(stored is None, before, status)
 
     async def status(self, correlation_id: str) -> TransactionStatus | None:
         """The status of *correlation_id* in the current tenant scope, if known."""
@@ -307,7 +307,7 @@ class ChoreographyTracker:
             RECORD_NAME,
             _SAGA_STATUS[status.status],
             [],
-            status.to_dict(),
+            {**status.to_dict(), "events": stored_events(status.events, self._completion_events)},
         )
 
 
@@ -374,22 +374,22 @@ async def status_from_log(
     completion event is configured here, a transaction whose row a tracker
     already marked ``completed`` is reported as completed.
     """
-    from sagaz.choreography.state.unified import from_log_event
-
-    entries = await log.events(correlation_id)
-    if not entries:
+    fold = await fold_log(log, correlation_id, frozenset(completion_events), _blank)
+    if fold is None:
         return None
-    status = TransactionStatus(correlation_id, tenant_id=entries[0].tenant_id)
-    for entry in entries:
-        if entry.kind == "lifecycle":  # the tracker's own status changes
-            continue
-        status.apply(from_log_event(entry), frozenset(completion_events))
-    transaction = await log.get_transaction(correlation_id)
-    if transaction is not None and transaction.status == COMPLETED and status.status == EXECUTING:
-        status.status = COMPLETED
-        ended = transaction.ended_at
-        status.ended_at = ended.isoformat() if ended is not None else None
-    return status
+    return _completed_view(fold.status, await log.get_transaction(correlation_id))
+
+
+def _blank(correlation_id: str, tenant_id: str) -> TransactionStatus:
+    return TransactionStatus(correlation_id, tenant_id=tenant_id)
+
+
+def _completed_view(status: TransactionStatus, row: Transaction | None) -> TransactionStatus:
+    """*status*, completed if a tracker already marked the *row* so and it is executing."""
+    if row is None or row.status != COMPLETED or status.status != EXECUTING:
+        return status
+    ended = row.ended_at.isoformat() if row.ended_at is not None else None
+    return replace(status, status=COMPLETED, ended_at=ended)
 
 
 async def load_status(storage: SagaStorage, correlation_id: str) -> TransactionStatus | None:
