@@ -181,6 +181,45 @@ keeps that behaviour. Each participant remembers its last `max_tracked_transacti
 ended transactions in memory; durable states keep them until pruned. See
 [late events](../reference/time-axes.md#late-events).
 
+#### A handler still running when its transaction is compensated
+
+A handler can still be running when `choreography.compensate` arrives: it awaits a
+payment provider while a deadline expires, or another branch fails. Its participant
+has recorded nothing for it yet, so the compensation has nothing of it to undo, and
+the participant ends its part of the transaction. When the handler then completes
+(emits its result, or returns), its action is not recorded: the transaction ended.
+
+Since #676 the participant undoes that action at once: it runs the action's
+`@compensate` method, with its retries and timeout (the engine's defaults where the
+method sets none), in a span, and the listeners' `on_compensation_*` hooks see it. It
+then publishes a second `choreography.compensated` report for the transaction, with
+`"late": true` and the action in `undone` (or `failed`, if the compensation still
+raised). The tracker adds the second report to the first one: a transaction that ended
+`rolled_back` stays `rolled_back`, and becomes `failed` if the late compensation fails.
+It is counted in `sagaz_choreography_compensations_total` with `outcome="undone_late"`
+or `"failed_late"`.
+
+- **Once per action.** The participant state decides, in the step that would record
+  the action, whether it came too late, and settles it: an action the compensation
+  already undid (the handler emitted before it, and returns after) is not undone
+  again, nor one handler that emits twice, nor a redelivery. In SQLite and PostgreSQL
+  it is one database transaction with the record (a `choreography_settled` table keeps
+  the settled actions until `prune()`); on the unified saga log, the write's guard
+  drops the action in the write's transaction, and the late undo is claimed once in
+  `saga_delivery`.
+- **The handler's events are still published**, and the other participants ignore
+  them: they compensated too (see above).
+- **A pivot cannot be undone.** A pivot handler that completes after its participant
+  compensated keeps its effect: this is the race described under [Pivots](#pivots).
+  The participant logs it as an error, counts it with `outcome="kept_late"`, and its
+  late report lists the action in `kept`; its `choreography.pivoted` notice makes the
+  tracker report the transaction `partially_committed`.
+- **It is not a late event.** Lateness, the tombstones and the holds of late
+  completions judge the events a participant receives, before their handler runs. A
+  handler already running is not judged again when it completes.
+- **A custom `ParticipantState`** whose `record_action` returns `None` (written before
+  #676) keeps the old behaviour: the action is not undone.
+
 You can still model failures as domain events, for example a `payment.failed`
 handled with `@on_event` as in ADR-029. The engine adds the generic path for
 unexpected errors.
@@ -820,7 +859,7 @@ serves the same reports at `/api/v1/analytics/choreography*`.
 | `sagaz_choreography_arrival_delay_seconds` | `participant`, `event_type`, `outcome` (as above, without `duplicate`). Histogram of each delivery's `recorded_at − created_at`, observed once per delivery the participant acts on or refuses; a negative delay (clock skew) is observed as 0. See [Arrival delay](../reference/time-axes.md#arrival-delay) |
 | `sagaz_choreography_arrivals_skewed_total` | `participant`, `source` (the publisher). Deliveries recorded before their event time: the publisher's clock is ahead |
 | `sagaz_choreography_handler_seconds` | `participant`, `event_type` |
-| `sagaz_choreography_compensations_total` | `participant`, `outcome` (`undone`, `failed`, `kept` by a pivot) |
+| `sagaz_choreography_compensations_total` | `participant`, `outcome` (`undone`, `failed`, `kept` by a pivot; `undone_late`, `failed_late`, `kept_late`: [a handler that completed after its compensation](#a-handler-still-running-when-its-transaction-is-compensated)) |
 | `sagaz_choreography_events_without_lineage_total` | `participant`, `source` (the producer). Events delivered with a cause and no lineage leading to it: a producer older than 2.6.0, see [Pivots](#pivots) |
 | `sagaz_choreography_deadlines_expired_total` | `participant`. Includes compensations a late event asked for |
 

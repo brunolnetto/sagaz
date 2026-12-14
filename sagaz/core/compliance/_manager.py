@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from sagaz.core import _checks
+import sagaz.core._checks as _checks
 from sagaz.core.compliance._access import AccessLevel, check_access, delete_user_data
 from sagaz.core.compliance._audit import anonymize_context, create_audit_log
 from sagaz.core.compliance._encryption import (

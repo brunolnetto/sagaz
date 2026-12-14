@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from sagaz.core import _checks
+import sagaz.core._checks as _checks
 
 
 class Settings(Protocol):

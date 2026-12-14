@@ -7,6 +7,11 @@ one, so ``isinstance(InMemorySagaStorage(), sagaz.core.storage.SagaStorage)`` wa
 (#599). It now re-exports the single classes and keeps the storage exceptions.
 """
 
+from sagaz.core.storage._saga_errors import (
+    SagaNotFoundError,
+    SagaStorageConnectionError,
+    SagaStorageError,
+)
 from sagaz.core.storage.interfaces.saga import SagaStepState, SagaStorage
 
 __all__ = [
@@ -16,15 +21,3 @@ __all__ = [
     "SagaStorageConnectionError",
     "SagaStorageError",
 ]
-
-
-class SagaStorageError(Exception):
-    """Base exception for saga storage operations"""
-
-
-class SagaNotFoundError(SagaStorageError):
-    """Raised when saga is not found in storage"""
-
-
-class SagaStorageConnectionError(SagaStorageError):
-    """Raised when storage connection fails"""

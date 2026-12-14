@@ -81,7 +81,7 @@ For maximum throughput testing, run the benchmark **inside** the cluster to avoi
 kubectl scale deployment outbox-worker --replicas=0 -nsagaz
 
 # Apply benchmark job
-kubectl apply -f k8s/benchmark-job.yaml
+kubectl apply -f k8s/jobs/benchmark-job.yaml
 
 # Watch logs
 kubectl logs -f job/outbox-benchmark -nsagaz
@@ -89,7 +89,7 @@ kubectl logs -f job/outbox-benchmark -nsagaz
 
 ### Benchmark Configuration
 
-Edit `k8s/benchmark-job.yaml`:
+Edit `k8s/jobs/benchmark-job.yaml`:
 
 ```yaml
 env:
@@ -131,7 +131,7 @@ env:
 ### 1. Increase Batch Size
 
 ```yaml
-# k8s/configmap.yaml
+# k8s/base/configmap.yaml
 data:
   OUTBOX_BATCH_SIZE: "500"  # Default: 100
 ```
@@ -229,7 +229,7 @@ Throughput: ~1,265 events/sec
 |--------|---------|
 | `scripts/k8s_cluster_test.py` | Basic cluster tests |
 | `scripts/high_throughput_benchmark.py` | Local high-throughput test |
-| `k8s/benchmark-job.yaml` | In-cluster benchmark job |
+| `k8s/jobs/benchmark-job.yaml` | In-cluster benchmark job |
 
 ---
 

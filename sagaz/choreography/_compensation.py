@@ -6,7 +6,7 @@ import functools
 import logging
 from collections.abc import Callable
 from dataclasses import replace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sagaz.choreography._attempts import attempt
 from sagaz.choreography._identity import finish
@@ -15,7 +15,28 @@ from sagaz.choreography._pivot import Participant, split
 from sagaz.choreography.decorators import call_maybe_async
 from sagaz.choreography.events import Event
 
+if TYPE_CHECKING:
+    import prometheus_client
+
 logger = logging.getLogger("sagaz.choreography")
+
+CHOREOGRAPHY_COMPENSATIONS: prometheus_client.Counter | None
+try:
+    from prometheus_client import Counter
+
+    CHOREOGRAPHY_COMPENSATIONS = Counter(
+        "sagaz_choreography_compensations_total",
+        "Compensations run by choreography participants, by outcome",
+        ["participant", "outcome"],
+    )
+except ImportError:  # pragma: no cover - prometheus_client is optional
+    CHOREOGRAPHY_COMPENSATIONS = None
+
+
+def count(participant: str, outcome: str, actions: int = 1) -> None:
+    """Count *actions* compensations of *participant* with *outcome* (none if 0)."""
+    if actions and CHOREOGRAPHY_COMPENSATIONS is not None:
+        CHOREOGRAPHY_COMPENSATIONS.labels(participant, outcome).inc(actions)
 
 
 async def compensate_all(
@@ -36,18 +57,36 @@ async def compensate_all(
     done = await finish(saga, correlation_id, compensated=True)
     undo, kept = split(saga, done)
     for original in reversed(undo):
-        own_retries, own_timeout = saga._undo_policies.get(original.event_type, (None, None))
-        ok = await run_compensation(
-            saga.name,
-            saga._compensators[original.event_type],
+        ok = await undo_action(
+            saga,
             original,
-            saga._listeners,
-            max_retries=max_retries if own_retries is None else own_retries,
-            timeout_seconds=timeout_seconds if own_timeout is None else own_timeout,
+            max_retries=max_retries,
+            timeout_seconds=timeout_seconds,
             retry_backoff_base=retry_backoff_base,
         )
         (undone if ok else failed).append(original.event_type)
     return undone, failed, kept
+
+
+async def undo_action(
+    saga: Participant,
+    original: Event,
+    *,
+    max_retries: int,
+    timeout_seconds: float | None,
+    retry_backoff_base: float,
+) -> bool:
+    """Run *saga*'s compensation of *original*, with its own retry policy where it set one."""
+    own_retries, own_timeout = saga._undo_policies.get(original.event_type, (None, None))
+    return await run_compensation(
+        saga.name,
+        saga._compensators[original.event_type],
+        original,
+        saga._listeners,
+        max_retries=max_retries if own_retries is None else own_retries,
+        timeout_seconds=timeout_seconds if own_timeout is None else own_timeout,
+        retry_backoff_base=retry_backoff_base,
+    )
 
 
 async def run_compensation(

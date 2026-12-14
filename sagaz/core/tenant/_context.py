@@ -6,7 +6,7 @@ import re
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from sagaz.core import _checks
+import sagaz.core._checks as _checks
 from sagaz.core.tenant._errors import InvalidTenantIdError
 
 #: Tenant used when no tenant is set, so single-tenant code and data keep working.

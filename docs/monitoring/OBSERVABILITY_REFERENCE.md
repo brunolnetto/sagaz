@@ -227,7 +227,8 @@ Each step span includes:
 
 ```bash
 # Copy to Grafana provisioning directory
-cp sagaz/resources/k8s/monitoring/grafana-dashboard-*.json \
+cp sagaz/deployment/resources/k8s/monitoring/dashboards/*.json \
+   sagaz/deployment/resources/k8s/monitoring/grafana-dashboard-logs.json \
    /etc/grafana/provisioning/dashboards/
 ```
 
@@ -237,7 +238,7 @@ cp sagaz/resources/k8s/monitoring/grafana-dashboard-*.json \
 
 ### Prometheus Alert Rules
 
-Located in: `sagaz/resources/k8s/monitoring/prometheus-alerts.yaml`
+Located in: `sagaz/deployment/resources/k8s/monitoring/alerts/postgres-alerts.yaml`
 
 | Alert | Condition | Severity |
 |-------|-----------|----------|

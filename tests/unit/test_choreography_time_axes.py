@@ -2,7 +2,7 @@
 
 docs/reference/time-axes.md is the contract. Two clocks are injected, so no test sleeps:
 
-- the publishers' clock, ``Event.created_at`` (``sagaz.choreography.events.datetime``),
+- the publishers' clock, ``Event.created_at`` (``sagaz.core._bus.datetime``, where ``Event`` is defined),
   which a handler sets to its own participant's time before it emits;
 - the recording clock, ``sagaz.choreography._lateness.utcnow``: when the participant
   receiving an event (and the tracker) records it.
@@ -29,9 +29,9 @@ from sagaz.choreography import (
     Event,
     EventBus,
     _lateness,
-    events,
 )
 from sagaz.choreography._arrival import ARRIVAL_DELAY_BUCKETS
+from sagaz.core import _bus
 from sagaz.core.storage.saga_log._model import LogEvent
 from sagaz.core.tenant import TenantRegistry
 
@@ -83,7 +83,7 @@ def clocks(monkeypatch):
         def now(cls, tz=None):
             return fake.publishing or datetime.now(tz)
 
-    monkeypatch.setattr(events, "datetime", PublisherClock)
+    monkeypatch.setattr(_bus, "datetime", PublisherClock)
     monkeypatch.setattr(_lateness, "utcnow", lambda: fake.recording or datetime.now(UTC))
     return fake
 

@@ -30,10 +30,10 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
+import sagaz.core._checks as _checks
 from sagaz.choreography._shared_deadline import EVENT_TIME, PROCESSING_TIME, SharedDeadline
 from sagaz.choreography.events import COMPENSATE, Event
 from sagaz.choreography.state._base import ParticipantState
-from sagaz.core import _checks
 from sagaz.core.exceptions import SagaDefinitionError
 
 logger = logging.getLogger("sagaz.choreography")

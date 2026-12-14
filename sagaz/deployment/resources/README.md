@@ -1,266 +1,172 @@
-# Sagaz Resources Directory Structure
+# Sagaz Deployment Templates
 
-**Version:** 1.1.0  
-**Last Updated:** 2025-12-30
+The files under `sagaz/deployment/resources/` ship in the wheel. `sagaz init --local`
+and `sagaz setup` copy them into your project; `sagaz deploy` uses the Terraform
+modules and the Helm chart.
 
 ---
 
-## 📁 Directory Structure
+## Directory structure
 
 ```
-sagaz/resources/
-├── local/                          # Local development resources
-│   ├── postgres/                   # HA PostgreSQL (primary + replica + PgBouncer)
-│   │   ├── docker-compose.yaml     # Complete HA setup
-│   │   ├── init-primary.sh         # Primary initialization
-│   │   ├── README.md               # Usage guide
-│   │   ├── partitioning/           # SQL migrations
-│   │   │   ├── 001_create_partitioned_tables.sql
-│   │   │   ├── 002_partition_maintenance_functions.sql
-│   │   │   └── 003_initial_partitions.sql
-│   │   └── monitoring/
-│   │       └── prometheus.yml      # Metrics config
-│   │
-│   ├── redis/                      # Redis (default broker)
+sagaz/deployment/resources/
+├── local/                          # Docker Compose presets
+│   ├── redis/                      # PostgreSQL + Redis + Prometheus + Grafana
 │   │   ├── docker-compose.yaml
-│   │   └── monitoring/
-│   │       └── prometheus.yml
-│   │
-│   ├── kafka/                      # Kafka broker
+│   │   └── monitoring/             # prometheus.yml, Grafana provisioning and dashboards
+│   ├── kafka/                      # PostgreSQL + Kafka (KRaft, no ZooKeeper) + Prometheus + Grafana
 │   │   ├── docker-compose.yaml
-│   │   └── monitoring/
-│   │       └── prometheus.yml
-│   │
-│   └── rabbitmq/                   # RabbitMQ broker
-│       ├── docker-compose.yaml
-│       └── monitoring/
-│           └── prometheus.yml
+│   │   └── monitoring/prometheus.yml
+│   ├── rabbitmq/                   # PostgreSQL + RabbitMQ + Prometheus + Grafana
+│   │   ├── docker-compose.yaml
+│   │   └── monitoring/prometheus.yml
+│   ├── postgres/                   # HA PostgreSQL: primary + replica + PgBouncer RW/RO + Redis
+│   │   ├── docker-compose.yaml
+│   │   ├── init-primary.sh
+│   │   ├── partitioning/           # 001..003 partitioning SQL
+│   │   ├── monitoring/             # prometheus.yml, Grafana provisioning (dashboards: k8s/monitoring/)
+│   │   ├── debezium/               # Debezium outbox connector (CDC)
+│   │   └── README.md
+│   ├── lakehouse/                  # Fluss + Iceberg + Flink analytics stack
+│   ├── outbox/                     # PostgreSQL + Redis + outbox worker
+│   ├── cdc/                        # PostgreSQL (logical WAL) + Kafka + Debezium + CDC worker
+│   ├── choreography/               # Redis Streams bus + two participants + tracker
+│   ├── multi_region/               # shared Redis Streams bus + a worker per region
+│   └── observability/              # Prometheus + Alertmanager + Loki + promtail + Jaeger + Grafana
 │
-├── k8s/                            # Kubernetes production resources
-│   ├── postgresql-ha.yaml          # StatefulSet (primary + replicas)
-│   ├── pgbouncer.yaml              # Connection pooling (RW/RO pools + HPA)
-│   ├── postgresql.yaml             # Single-node PostgreSQL (non-HA)
-│   ├── outbox-worker.yaml          # Outbox worker deployment
-│   ├── configmap.yaml              # Application config
-│   ├── secrets-example.yaml        # Secrets template
-│   ├── migration-job.yaml          # Database migration job
-│   └── prometheus-monitoring.yaml  # Monitoring stack
+├── k8s/                            # Kustomize manifests
+│   ├── base/                       # namespace, configmap, secrets, outbox-worker
+│   ├── database/
+│   │   ├── simple/                 # single PostgreSQL
+│   │   └── ha/                     # PostgreSQL StatefulSet + PgBouncer + partitioning SQL
+│   ├── jobs/                       # migration-job.yaml, benchmark-job.yaml
+│   ├── monitoring/                 # Grafana, Loki, Promtail, alert rules, dashboards
+│   └── README.md
 │
-└── sagaz.yaml.template             # Application config template
+├── charts/sagaz/                   # Helm chart for the outbox worker (sagaz deploy --provider k8s)
+├── infra/{aws,gcp}/                # Terraform modules (sagaz deploy --provider aws|gcp)
+├── sagaz.yaml.template
+├── .env.template
+└── .gitignore.template
 ```
 
 ---
 
-## 🗂️ Usage by Deployment Type
+## What `sagaz setup` copies
 
-### Local Development (Docker Compose)
+`sagaz init --local` runs the same questions for the local mode.
 
-**Default (Redis):**
-```bash
-sagaz init --local
-# Copies: local/redis/docker-compose.yaml
-```
+### Local (Docker Compose)
 
-**HA PostgreSQL:**
-```bash
-sagaz init --with-ha
-# Copies: local/postgres/docker-compose.yaml
-#         local/postgres/init-primary.sh
-#         local/postgres/partitioning/*.sql
-#         local/postgres/monitoring/prometheus.yml
-```
+| Choice | Copied from |
+|--------|-------------|
+| Broker redis, kafka or rabbitmq | `local/<broker>/docker-compose.yaml`, plus `local/<broker>/monitoring/` with observability |
+| PostgreSQL with high availability | `local/postgres/docker-compose.yaml`, `local/postgres/init-primary.sh`, `local/postgres/partitioning/`, plus `local/postgres/monitoring/` with observability |
+| Development (in-memory) mode | the broker service of `local/<broker>/docker-compose.yaml`, plus its Prometheus and Grafana with observability |
 
-**Other Brokers:**
-```bash
-sagaz init --preset kafka
-# Copies: local/kafka/docker-compose.yaml
-#         local/kafka/monitoring/prometheus.yml
-
-sagaz init --preset rabbitmq
-# Copies: local/rabbitmq/docker-compose.yaml
-#         local/rabbitmq/monitoring/prometheus.yml
-```
-
-### Kubernetes (Production)
-
-**Standard PostgreSQL:**
-```bash
-sagaz init --k8s
-# Copies: k8s/postgresql.yaml
-#         k8s/outbox-worker.yaml
-#         k8s/configmap.yaml
-#         k8s/secrets-example.yaml
-#         k8s/migration-job.yaml
-#         k8s/prometheus-monitoring.yaml (if --with-monitoring)
-```
-
-**HA PostgreSQL:**
-```bash
-sagaz init --k8s --with-ha
-# Copies: k8s/postgresql-ha.yaml (StatefulSet with replicas)
-#         k8s/pgbouncer.yaml (RW/RO pools)
-#         local/postgres/partitioning/*.sql (as ConfigMap)
-#         k8s/outbox-worker.yaml
-#         k8s/configmap.yaml
-#         k8s/secrets-example.yaml
-#         k8s/migration-job.yaml
-#         k8s/prometheus-monitoring.yaml (if --with-monitoring)
-```
-
----
-
-## 🔄 Migration from Old Structure
-
-**Old structure (pre-v1.1.0):**
-```
-sagaz/resources/
-├── local-postgres/
-├── local-redis/
-├── local-kafka/
-├── local-rabbitmq/
-└── k8s/
-```
-
-**New structure (v1.1.0+):**
-```
-sagaz/resources/
-├── local/
-│   ├── postgres/
-│   ├── redis/
-│   ├── kafka/
-│   └── rabbitmq/
-└── k8s/
-```
-
-**Migration steps:**
-```bash
-cd sagaz/resources
-mkdir -p local
-mv local-postgres local/postgres
-mv local-redis local/redis
-mv local-kafka local/kafka
-mv local-rabbitmq local/rabbitmq
-```
-
-**Updated in v1.1.0:**
-- ✅ CLI code (`cli_app.py`) - uses `local/{preset}` paths
-- ✅ Documentation links - updated to new paths
-- ✅ No user-facing changes - `sagaz init` commands remain the same
-
----
-
-## 📋 Resource File Descriptions
-
-### Local Development
-
-| File | Purpose |
-|------|---------|
-| **docker-compose.yaml** | Complete service stack (DB, broker, monitoring) |
-| **init-primary.sh** | PostgreSQL primary initialization (HA only) |
-| **partitioning/*.sql** | Table partitioning setup (HA PostgreSQL only) |
-| **monitoring/prometheus.yml** | Metrics scraping configuration |
-| **README.md** | Setup and usage guide (postgres only) |
+Without observability, the Prometheus and Grafana services are removed from the copied
+compose file. The compose files run one PostgreSQL: a separate outbox database is
+yours to create, then set `outbox_url` in `sagaz.yaml`.
 
 ### Kubernetes
 
-| File | Purpose |
-|------|---------|
-| **postgresql-ha.yaml** | StatefulSet with primary + replicas |
-| **pgbouncer.yaml** | Connection pooling deployments with HPA |
-| **postgresql.yaml** | Single-node PostgreSQL (simple deployments) |
-| **outbox-worker.yaml** | Outbox worker deployment |
-| **configmap.yaml** | Application configuration |
-| **secrets-example.yaml** | Credentials template |
-| **migration-job.yaml** | One-time migration job |
-| **prometheus-monitoring.yaml** | Monitoring stack (optional) |
+The layout of `k8s/` is kept in the project's `./k8s`:
+
+| Choice | Copied from |
+|--------|-------------|
+| Always | `k8s/base/` |
+| PostgreSQL | `k8s/database/simple/` and `k8s/jobs/migration-job.yaml` |
+| PostgreSQL with high availability | `k8s/database/ha/` and `k8s/jobs/migration-job.yaml` |
+| Observability | `k8s/monitoring/` |
+
+Then:
+
+```bash
+kubectl apply -k k8s/base
+kubectl apply -k k8s/database/simple      # or k8s/database/ha
+kubectl apply -f k8s/jobs/migration-job.yaml
+kubectl apply -k k8s/monitoring           # optional
+```
+
+**The message broker is external.** No manifest deploys Kafka, RabbitMQ or Redis: run
+a managed service or an operator (Strimzi, the RabbitMQ Cluster Operator), then
+point the outbox worker at it:
+
+| Variable (`k8s/base/outbox-worker.yaml`) | Source | Meaning |
+|------------------------------------------|--------|---------|
+| `BROKER_TYPE` | plain value | `kafka`, `rabbitmq` or `redis` |
+| `KAFKA_BOOTSTRAP_SERVERS` | Secret `sagaz-broker-credentials`, key `bootstrap-servers` | Kafka brokers |
+| `RABBITMQ_URL` | Secret `sagaz-broker-credentials`, key `rabbitmq-url` | AMQP URL |
+| `REDIS_URL` | add it to the worker's `env` | Redis URL |
+| `BROKER_URL` | add it to the worker's `env` | fallback for any broker type |
+| `DATABASE_URL` | Secret `sagaz-db-credentials`, key `connection-string` | database holding the outbox table |
+
+The Secrets are in `k8s/base/secrets.yaml`. Edit them before applying, or create them
+with `kubectl create secret generic`.
 
 ---
 
-## 🎯 Design Principles
+## Topology templates
 
-1. **Separation of Concerns**
-   - `local/` for development environments
-   - `k8s/` for production Kubernetes
+Each runs the services one topology needs, with a README listing them, the optional
+ones, how to run it and what its end-to-end check asserts. They are not copied by
+`sagaz setup`: run them where they are, or copy the directory.
 
-2. **Preset-Based Organization**
-   - Each broker has its own subdirectory
-   - Easy to add new presets (e.g., `local/nats/`)
+| Template | Topology |
+|----------|----------|
+| [`local/outbox/`](local/outbox/README.md) | transactional outbox: the worker polls `saga_outbox` and publishes to Redis Streams |
+| [`local/cdc/`](local/cdc/README.md) | change data capture: Debezium streams `saga_outbox` to Kafka, the worker publishes in CDC mode |
+| [`local/choreography/`](local/choreography/README.md) | choreographed participants and a tracker on Redis Streams |
+| [`local/multi_region/`](local/multi_region/README.md) | regional workers on a shared Redis Streams bus |
+| [`local/observability/`](local/observability/README.md) | metrics, alerts, logs and traces, with the rules and dashboards of `k8s/monitoring/` |
 
-3. **Consistent Structure**
-   - All presets use same file naming
-   - Monitoring configs in `monitoring/` subdirectory
+[Deployment topologies](../../../docs/reference/deployment-topologies.md) lists, for every
+topology, the necessary and sufficient services, the template and the tests that cover it.
 
-4. **No Duplication**
-   - Partitioning SQL used by both local and K8s
-   - Single source of truth for each resource type
+`.github/workflows/deployment-templates.yml` brings each one up with
+`docker compose up -d --wait` and runs `scripts/template_e2e/<template>.py`: a saga that
+completes and one that compensates. The images that run sagaz install it from PyPI; set
+`SAGAZ_SOURCE` to a pip requirement URL to build another version.
 
-5. **Backward Compatibility**
-   - CLI commands unchanged
-   - Migration path documented
+The same workflow brings up the presets `local/postgres/`, `local/kafka/`,
+`local/rabbitmq/` and `local/redis/`. They run no sagaz service, so
+`scripts/template_e2e/presets.py` runs the sagas from the runner: against the broker
+presets, an outbox worker in that process publishes their outcome to the broker and reads
+it back; against the HA preset, the sagas write to the primary and are read back from the
+replica through `pgbouncer-ro`. The lakehouse has its own workflow, `lakehouse.yml`.
 
----
+The PostgreSQL services run `postgres:19-alpine` and keep their data in a volume mounted at
+`/var/lib/postgresql`: since PostgreSQL 18 the image stores it in
+`/var/lib/postgresql/<major>/docker`, and a volume at `/var/lib/postgresql/data` is not used.
 
-## 🚀 Adding New Presets
-
-To add a new broker preset (e.g., NATS):
-
-1. Create directory structure:
-   ```bash
-   mkdir -p sagaz/resources/local/nats/monitoring
-   ```
-
-2. Add `docker-compose.yaml`:
-   ```yaml
-   version: '3.8'
-   services:
-     nats:
-       image: nats:latest
-       ports:
-         - "4222:4222"
-       # ...
-   ```
-
-3. Add monitoring config:
-   ```yaml
-   # monitoring/prometheus.yml
-   scrape_configs:
-     - job_name: 'nats'
-       # ...
-   ```
-
-4. Update CLI:
-   ```python
-   # cli_app.py
-   @click.option(
-       "--preset",
-type=click.Choice(["redis", "kafka", "rabbitmq", "nats", "postgres"]),
-       # ...
-   )
-   ```
-
-5. Test:
-   ```bash
-   sagaz init --preset nats
-   ```
+**Image versions.** The templates use the current images: `postgres:19-alpine`,
+`redis:8-alpine`, `confluentinc/cp-kafka:8.4.1` (KRaft) and
+`quay.io/debezium/connect:3.7.1.Final`. The integration tests
+(`tests/conftest_containers.py`) keep `postgres:16-alpine`, `redis:7-alpine` and
+`confluentinc/cp-kafka:7.6.0`. They start single containers through testcontainers, and
+moving them changes what the whole integration suite runs against, so they are not moved
+with the templates. The templates' workflow is what runs the shipped images.
 
 ---
 
-## 📚 Documentation Links
+## Adding a local broker preset
 
-- **Architecture:** [docs/architecture/README.md](../docs/architecture/README.md)
-- **HA PostgreSQL Guide:** [local/postgres/README.md](local/postgres/README.md)
-- **Quick Reference:** [docs/guides/ha-postgres-quickref.md](../docs/guides/ha-postgres-quickref.md)
-- **Implementation Summary:** [docs/architecture/ha-postgres-implementation.md](../docs/architecture/ha-postgres-implementation.md)
+1. Add `local/<name>/docker-compose.yaml`, with a service named `<name>` for the
+   broker and, if wanted, `prometheus` and `grafana` services.
+2. Add `local/<name>/monitoring/prometheus.yml` if the compose file mounts it.
+3. Add `<name>` to `BROKERS` in `sagaz/cli/_deploy_local.py` and to the broker
+   question in `sagaz/cli/_setup_handlers.py`.
+
+`tests/unit/cli/test_deployment_templates.py` runs every mode against the real files,
+and `tests/unit/cli/test_deployment_template_paths.py` checks that every path named by
+the CLI and the docs exists here.
 
 ---
 
-**Questions?** Open an issue: https://github.com/brunolnetto/sagaz/issues
+## Documentation
 
-## Cloud deployment (`sagaz deploy`)
-
-- `infra/aws/`: Terraform module, ECS Fargate + RDS PostgreSQL + ElastiCache Redis
-- `infra/gcp/`: Terraform module, Cloud Run worker pool + Cloud SQL + Memorystore
-- `charts/sagaz/`: Helm chart for the outbox worker
-
-Used by `sagaz deploy --provider aws|gcp|k8s` and `sagaz teardown`. See
-`docs/guides/cloud-deployment.md`.
+- **Architecture:** [docs/architecture/README.md](../../../docs/architecture/README.md)
+- **HA PostgreSQL guide:** [local/postgres/README.md](local/postgres/README.md)
+- **Kubernetes guide:** [docs/guides/kubernetes.md](../../../docs/guides/kubernetes.md)
+- **Deployment topologies:** [docs/reference/deployment-topologies.md](../../../docs/reference/deployment-topologies.md)
+- **Cloud deployment (`sagaz deploy`):** [docs/guides/cloud-deployment.md](../../../docs/guides/cloud-deployment.md)

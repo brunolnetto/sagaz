@@ -20,7 +20,7 @@ import os
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from sagaz.core import _checks
+import sagaz.core._checks as _checks
 from sagaz.core.exceptions import MissingDependencyError
 from sagaz.core.outbox.brokers._metrics import record_connection_error
 from sagaz.core.outbox.brokers.base import (

@@ -18,7 +18,7 @@ from collections.abc import Mapping
 from typing import Any
 from uuid import uuid4
 
-from sagaz.choreography.events import AbstractEventBus, Event
+from sagaz.core._bus import AbstractEventBus, Event
 from sagaz.core.events import json_safe
 from sagaz.core.regions._protocol import (
     FAILOVER,

@@ -72,10 +72,18 @@ CREATE TABLE IF NOT EXISTS choreography_deliveries (
     PRIMARY KEY (tenant_id, participant, event_id)
 );
 ALTER TABLE choreography_deliveries ADD COLUMN IF NOT EXISTS claimed_until TIMESTAMPTZ;
+CREATE TABLE IF NOT EXISTS choreography_settled (
+    tenant_id   TEXT        NOT NULL DEFAULT 'default',
+    participant TEXT        NOT NULL,
+    event_id    TEXT        NOT NULL,
+    settled_at  TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (tenant_id, participant, event_id)
+);
 {tenant_isolation_sql("choreography_actions")}
 {tenant_isolation_sql("choreography_transactions")}
 {tenant_isolation_sql("choreography_deliveries")}
 {tenant_isolation_sql("choreography_deadlines")}
+{tenant_isolation_sql("choreography_settled")}
 """
 
 # Serializes record_action and finish of one transaction, so an action is
@@ -99,6 +107,26 @@ _FINISH = (
     " handled_at = EXCLUDED.handled_at, claimed_until = NULL"
 )
 
+
+# An action whose handler ended after its transaction was compensated (#676): settled,
+# so undone now, if the transaction is compensated and the action was not settled yet.
+_SETTLE_LATE = (
+    "INSERT INTO choreography_settled (tenant_id, participant, event_id, settled_at)"
+    " SELECT $1, $2, $4, $5 WHERE EXISTS (SELECT 1 FROM choreography_transactions"
+    "  WHERE tenant_id = $1 AND participant = $2 AND correlation_id = $3"
+    "  AND state = 'compensated')"
+    " ON CONFLICT (tenant_id, participant, event_id) DO NOTHING"
+)
+# The end of a transaction: its actions are returned, and settled (#676).
+_TAKE_ACTIONS = (
+    "WITH taken AS (DELETE FROM choreography_actions"
+    "  WHERE tenant_id = $1 AND participant = $2 AND correlation_id = $3"
+    "  RETURNING id, event_id, body),"
+    " settled AS (INSERT INTO choreography_settled"
+    "  (tenant_id, participant, event_id, settled_at) SELECT $1, $2, event_id, $4 FROM taken"
+    "  ON CONFLICT (tenant_id, participant, event_id) DO NOTHING)"
+    " SELECT id, body FROM taken"
+)
 
 _KEY = "tenant_id = $1 AND participant = $2 AND correlation_id = $3"
 _DEADLINE = "tenant_id, participant, correlation_id, due_at, event_due_at, claimed_until"
@@ -147,14 +175,15 @@ class PostgreSQLParticipantState(ParticipantState):
                 track_pool(pool, "saga")
         return self._pool
 
-    async def record_action(self, participant: str, event: Event) -> None:
+    async def record_action(self, participant: str, event: Event) -> bool:
         if not event.saga_id:
-            return
+            return False
         tenant = write_tenant()
         pool = await self._get_pool()
+        # One database transaction, serialized with finish(): recorded, or settled late.
         async with acquire_scoped(pool) as conn, conn.transaction():
             await conn.execute(_TX_LOCK, tenant, participant, event.saga_id)
-            await conn.execute(
+            recorded = await conn.execute(
                 "INSERT INTO choreography_actions"
                 " (tenant_id, participant, correlation_id, event_id, body)"
                 " SELECT $1, $2, $3, $4, $5::jsonb WHERE NOT EXISTS ("
@@ -167,6 +196,12 @@ class PostgreSQLParticipantState(ParticipantState):
                 event.event_id,
                 json.dumps(event.to_dict()),
             )
+            if recorded == "INSERT 0 1":
+                return False
+            settled = await conn.execute(
+                _SETTLE_LATE, tenant, participant, event.saga_id, event.event_id, datetime.now(UTC)
+            )
+        return bool(settled == "INSERT 0 1")
 
     async def finish(
         self, participant: str, correlation_id: str, *, compensated: bool
@@ -175,14 +210,8 @@ class PostgreSQLParticipantState(ParticipantState):
         pool = await self._get_pool()
         async with acquire_scoped(pool) as conn, conn.transaction():
             await conn.execute(_TX_LOCK, tenant, participant, correlation_id)
-            rows = await conn.fetch(
-                "DELETE FROM choreography_actions"
-                " WHERE tenant_id = $1 AND participant = $2 AND correlation_id = $3"
-                " RETURNING id, body",
-                tenant,
-                participant,
-                correlation_id,
-            )
+            now = datetime.now(UTC)
+            rows = await conn.fetch(_TAKE_ACTIONS, tenant, participant, correlation_id, now)
             await conn.execute(
                 "DELETE FROM choreography_deadlines"
                 " WHERE tenant_id = $1 AND participant = $2 AND correlation_id = $3",
@@ -201,7 +230,7 @@ class PostgreSQLParticipantState(ParticipantState):
                 participant,
                 correlation_id,
                 COMPENSATED if compensated else COMPLETED,
-                datetime.now(UTC),
+                now,
             )
         return [Event.from_dict(_json(r["body"])) for r in sorted(rows, key=lambda r: r["id"])]
 
@@ -344,7 +373,10 @@ class PostgreSQLParticipantState(ParticipantState):
             seen = await conn.execute(
                 "DELETE FROM choreography_deliveries WHERE handled_at < $1", cutoff
             )
-        return int(ended.split()[-1]) + int(seen.split()[-1])
+            settled = await conn.execute(
+                "DELETE FROM choreography_settled WHERE settled_at < $1", cutoff
+            )
+        return sum(int(status.split()[-1]) for status in (ended, seen, settled))
 
     async def close(self) -> None:
         if self._pool is not None:

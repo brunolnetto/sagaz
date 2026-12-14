@@ -33,8 +33,8 @@ from collections.abc import Callable, Hashable
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Generic, TypeVar
 
+import sagaz.core._checks as _checks
 from sagaz.choreography._status import ENDED
-from sagaz.core import _checks
 
 if TYPE_CHECKING:
     import prometheus_client

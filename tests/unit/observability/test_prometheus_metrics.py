@@ -202,3 +202,23 @@ class TestPrometheusImportErrorFallback:
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
+
+
+@pytest.mark.skipif(not PROMETHEUS_AVAILABLE, reason="prometheus_client not installed")
+def test_default_instance_registers_in_the_global_registry():
+    """With no registry, the metrics land in the one start_metrics_server serves (#876)."""
+    import uuid
+
+    from prometheus_client import REGISTRY, generate_latest
+
+    prefix = f"test_default_{uuid.uuid4().hex[:8]}"
+    before = set(REGISTRY._names_to_collectors.values())
+    metrics = PrometheusMetrics(prefix=prefix)
+    try:
+        metrics.record_execution("Order", SagaStatus.COMPLETED, 0.1)
+        assert f'{prefix}_execution_total{{saga_name="Order",status="completed"}} 1.0' in (
+            generate_latest(REGISTRY).decode()
+        )
+    finally:
+        for collector in set(REGISTRY._names_to_collectors.values()) - before:
+            REGISTRY.unregister(collector)

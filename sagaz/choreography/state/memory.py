@@ -7,9 +7,9 @@ from collections.abc import Collection
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
+import sagaz.core._checks as _checks
 from sagaz.choreography.events import Event
 from sagaz.choreography.state._base import COMPENSATED, COMPLETED, Deadline, ParticipantState
-from sagaz.core import _checks
 from sagaz.core.storage._tenancy import write_tenant
 
 
@@ -35,19 +35,32 @@ class InMemoryParticipantState(ParticipantState):
         # key -> reserved until (a delivery being handled, #561)
         self._leases: OrderedDict[tuple[str, str, str], datetime] = OrderedDict()
         self._deadlines: dict[tuple[str, str, str], Deadline] = {}
+        # Actions returned by finish() or claimed for a late undo: never undone again (#676).
+        self._settled: OrderedDict[tuple[str, str, str], None] = OrderedDict()
 
     @staticmethod
     def _key(participant: str, value: str) -> tuple[str, str, str]:
         return write_tenant(), participant, value
 
-    async def record_action(self, participant: str, event: Event) -> None:
+    async def record_action(self, participant: str, event: Event) -> bool:
         key = self._key(participant, event.saga_id or "")
-        if not event.saga_id or key in self._ended:
-            return
+        if not event.saga_id:
+            return False
+        if key in self._ended:  # no await since the check: one atomic step (#676)
+            return self._ended[key] == COMPENSATED and self._settle(participant, event)
         done = self._actions.get(key, [])
         if any(e.event_id == event.event_id for e in done):
-            return
+            return False
         _bounded_set(self._actions, key, [*done, event], self.max_transactions)
+        return False
+
+    def _settle(self, participant: str, event: Event) -> bool:
+        """Settle *event*'s action: True if it was not settled yet."""
+        key = self._key(participant, event.event_id)
+        if key in self._settled:
+            return False
+        _bounded_set(self._settled, key, None, self.max_deliveries)
+        return True
 
     async def finish(
         self, participant: str, correlation_id: str, *, compensated: bool
@@ -55,6 +68,8 @@ class InMemoryParticipantState(ParticipantState):
         key = self._key(participant, correlation_id)
         done = self._actions.pop(key, [])
         self._deadlines.pop(key, None)
+        for event in done:
+            self._settle(participant, event)
         state = COMPENSATED if compensated or self._ended.get(key) == COMPENSATED else COMPLETED
         _bounded_set(self._ended, key, state, self.max_transactions)
         return done
