@@ -108,11 +108,36 @@ class UnifiedParticipantState(ParticipantState):
     def __init__(self, log: SagaLogStore) -> None:
         self.log = log
 
-    async def record_action(self, participant: str, event: Event) -> None:
-        if event.saga_id:
-            await self.log.write(
-                LogWrite(activities=[_action(participant, event)], guard=participant)
-            )
+    async def record_action(self, participant: str, event: Event) -> bool:
+        if not event.saga_id:
+            return False
+        action = _action(participant, event)
+        batch = LogWrite(activities=[action], guard=participant)
+        await self.log.write(batch)
+        return await self._late(participant, event, action, batch.activities)
+
+    async def _late(
+        self, participant: str, cause: Event, action: Activity, written: list[Activity]
+    ) -> bool:
+        """True once if the write dropped *cause*'s action after a compensation (#676).
+
+        The write's guard decides, in the write's database transaction, whether the
+        participant's part had ended: a dropped action is no longer in *written* (the
+        batch's activities, which the store filters). It was not recorded before
+        either (an action recorded before the end stays in the log, and :meth:`finish`
+        reads the actions after writing its marker, so the compensation undid it).
+        The claim makes it once per action.
+        """
+        if any(a is action for a in written) or not cause.saga_id:
+            return False
+        if await self.ended(participant, cause.saga_id) != COMPENSATED_STATUS:
+            return False
+        recorded = any(
+            a.activity_id == action.activity_id for a in await self.log.activities(cause.saga_id)
+        )
+        if recorded:
+            return False
+        return await self.log.claim_delivery(participant, f"undo:{cause.event_id}")
 
     async def finish(
         self, participant: str, correlation_id: str, *, compensated: bool
@@ -121,14 +146,15 @@ class UnifiedParticipantState(ParticipantState):
         # Only the first finish of a participant's part returns its actions, so
         # two concurrent compensation requests never undo twice.
         first = await self.log.claim_delivery(participant, f"finish:{correlation_id}")
-        actions = await self._actions(participant, correlation_id) if first else []
+        # The marker first: once it is written, no action is recorded (the write's
+        # guard drops it), so the actions read after it are all there will be (#676).
         await self.log.write(
             LogWrite(
                 activities=[_marker(participant, correlation_id, status)],
                 clear_deadlines=[(correlation_id, participant)],
             )
         )
-        return actions
+        return await self._actions(participant, correlation_id) if first else []
 
     async def _actions(self, participant: str, correlation_id: str) -> list[Event]:
         rows = [
@@ -195,10 +221,10 @@ class UnifiedParticipantState(ParticipantState):
         cause: Event | None = None,
         remember: bool = False,
         begin: bool = False,
-    ) -> None:
+    ) -> bool:
         if not event.saga_id:  # no transaction to record it in
             await send(event)
-            return
+            return False
         batch = LogWrite(
             events=[to_log_event(event)],
             publish=[
@@ -213,8 +239,10 @@ class UnifiedParticipantState(ParticipantState):
             ],
             guard=participant,
         )
+        action = None
         if remember and cause is not None and cause.saga_id:
-            batch.activities.append(_action(participant, cause))
+            action = _action(participant, cause)
+            batch.activities.append(action)
         if begin:
             batch.transaction = Transaction(
                 event.saga_id,
@@ -225,3 +253,6 @@ class UnifiedParticipantState(ParticipantState):
             )
         with tenant_scope(event.tenant_id):
             await self.log.write(batch)
+            if action is None or cause is None:
+                return False
+            return await self._late(participant, cause, action, batch.activities)

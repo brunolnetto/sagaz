@@ -19,7 +19,7 @@ from sagaz.choreography._attempts import (
     DEFAULT_RETRY_BACKOFF_BASE,
     DEFAULT_TIMEOUT,
 )
-from sagaz.choreography._compensation import compensate_all
+from sagaz.choreography._compensation import compensate_all, count
 from sagaz.choreography._holds import Holds
 from sagaz.choreography._lateness import Arrival, arrival, judge
 from sagaz.choreography._observe import listener_context, notify, span, with_trace_context
@@ -38,7 +38,6 @@ logger = logging.getLogger(__name__)
 
 CHOREOGRAPHY_EVENTS: prometheus_client.Counter | None
 CHOREOGRAPHY_HANDLER_SECONDS: prometheus_client.Histogram | None
-CHOREOGRAPHY_COMPENSATIONS: prometheus_client.Counter | None
 CHOREOGRAPHY_DEADLINES: prometheus_client.Counter | None
 CHOREOGRAPHY_LOST_LINEAGE: prometheus_client.Counter | None
 
@@ -55,11 +54,6 @@ try:
         "Time spent in choreography event handlers",
         ["participant", "event_type"],
     )
-    CHOREOGRAPHY_COMPENSATIONS = Counter(
-        "sagaz_choreography_compensations_total",
-        "Compensations run by choreography participants, by outcome",
-        ["participant", "outcome"],
-    )
     CHOREOGRAPHY_DEADLINES = Counter(
         "sagaz_choreography_deadlines_expired_total",
         "Choreographed transactions compensated because their deadline expired",
@@ -71,7 +65,7 @@ try:
         ["participant", "source"],
     )
 except ImportError:  # pragma: no cover - prometheus_client is optional
-    CHOREOGRAPHY_EVENTS = CHOREOGRAPHY_HANDLER_SECONDS = CHOREOGRAPHY_COMPENSATIONS = None
+    CHOREOGRAPHY_EVENTS = CHOREOGRAPHY_HANDLER_SECONDS = None
     CHOREOGRAPHY_DEADLINES = CHOREOGRAPHY_LOST_LINEAGE = None
 
 
@@ -117,6 +111,11 @@ class RetryDefaults:
         _checks.number("retry_backoff_base", self.retry_backoff_base, inclusive=True)
         _checks.number("delivery_lease", self.delivery_lease, optional=True)
 
+    @property
+    def undo(self) -> tuple[int, float | None, float]:
+        """``(max_retries, timeout_seconds, retry_backoff_base)`` of a compensation."""
+        return self.max_retries, self.timeout_seconds, self.retry_backoff_base
+
     def lease(self, max_retries: int, timeout_seconds: float | None) -> timedelta:
         """How long a delivery stays reserved: long enough for all its attempts."""
         if self.delivery_lease is not None:
@@ -161,6 +160,11 @@ class Dispatcher:
         self.shared_deadlines = _checks.flag("shared_deadlines", shared_deadlines)
         #: The late completions participants hold (the engine's, #817).
         self.holds = Holds()
+
+    @property
+    def undo_defaults(self) -> tuple[int, float | None, float]:
+        """The retry settings of the participants' compensations, run late too (#676)."""
+        return self._defaults.undo
 
     async def dispatch(self, saga: ChoreographedSaga, event: Event) -> None:
         """Deliver *event* to *saga* as its tenant (#564).
@@ -366,13 +370,8 @@ class Dispatcher:
             timeout_seconds=self._defaults.timeout_seconds,
             retry_backoff_base=self._defaults.retry_backoff_base,
         )
-        if CHOREOGRAPHY_COMPENSATIONS is not None:
-            if undone:
-                CHOREOGRAPHY_COMPENSATIONS.labels(saga.name, "undone").inc(len(undone))
-            if failed:
-                CHOREOGRAPHY_COMPENSATIONS.labels(saga.name, "failed").inc(len(failed))
-            if kept:
-                CHOREOGRAPHY_COMPENSATIONS.labels(saga.name, "kept").inc(len(kept))
+        for outcome, actions in (("undone", undone), ("failed", failed), ("kept", kept)):
+            count(saga.name, outcome, len(actions))
         data = {"participant": saga.name, "undone": undone, "failed": failed, "kept": kept}
         report = with_trace_context(Event(COMPENSATED, data, source=saga.name).caused_by(event))
         await saga._state.publish(saga.name, report, self._publish)
