@@ -31,6 +31,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The internal `separate_outbox` argument of the local and Kubernetes init helpers is
   removed: it did nothing. Choosing a separate outbox database now prints how to point
   sagaz at one.
+- **A choreography handler still running when its transaction is compensated is undone when
+  it completes (#676).** Its action could not be recorded once the participant had
+  compensated, so nothing undid it. The participant now runs the action's compensation at
+  once, with its retries and listener hooks, and publishes a second
+  `choreography.compensated` report marked `late`, which the tracker adds to the first.
+  `sagaz_choreography_compensations_total` counts it as `undone_late` or `failed_late`. A
+  pivot's action cannot be undone: it is logged and counted as `kept_late`. The participant
+  state decides it in one atomic step with recording, once per action (a new
+  `choreography_settled` table in the SQLite and PostgreSQL states), and
+  `ParticipantState.record_action` and `publish` now return whether the caller must undo.
 - **Import cycles and conflicting mixin attributes** flagged by CodeQL. The saga storage
   exceptions live in `sagaz.core.storage._saga_errors`, re-exported from
   `sagaz.core.storage.base` as before, so the storage error metrics no longer import `base`.

@@ -297,6 +297,7 @@ class ChoreographyEngine:
         saga._listeners = self._listeners
         saga._tenancy = self._tenancy
         saga._deadline_scope.engine = self._deadline_policy
+        saga._undo_defaults = self._dispatcher.undo_defaults
         if self._state is not None:
             saga._state = self._state
 

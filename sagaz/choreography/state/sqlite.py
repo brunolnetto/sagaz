@@ -60,6 +60,13 @@ CREATE TABLE IF NOT EXISTS choreography_deliveries (
     claimed_until TEXT,
     PRIMARY KEY (tenant_id, participant, event_id)
 );
+CREATE TABLE IF NOT EXISTS choreography_settled (
+    tenant_id   TEXT NOT NULL,
+    participant TEXT NOT NULL,
+    event_id    TEXT NOT NULL,
+    settled_at  TEXT NOT NULL,
+    PRIMARY KEY (tenant_id, participant, event_id)
+);
 """
 
 # A delivery being handled is reserved until claimed_until; NULL means handled
@@ -88,6 +95,19 @@ def _at(moment: datetime) -> str:
     # A fixed width, so reservation times compare as text.
     return moment.astimezone(UTC).isoformat(timespec="microseconds")
 
+
+# An action the end of its transaction returned, or claimed for a late undo (#676).
+_SETTLE = (
+    "INSERT OR IGNORE INTO choreography_settled (tenant_id, participant, event_id, settled_at)"
+    " SELECT tenant_id, participant, event_id, ? FROM choreography_actions"
+    " WHERE tenant_id = ? AND participant = ? AND correlation_id = ?"
+)
+# A late action: settled if its transaction is compensated and it was not settled yet.
+_SETTLE_LATE = (
+    "INSERT OR IGNORE INTO choreography_settled (tenant_id, participant, event_id, settled_at)"
+    " SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM choreography_transactions"
+    " WHERE tenant_id = ? AND participant = ? AND correlation_id = ? AND state = 'compensated')"
+)
 
 _DEADLINE = "SELECT tenant_id, participant, correlation_id, due_at, event_due_at, claimed_until"
 _KEY = "tenant_id = ? AND participant = ? AND correlation_id = ?"
@@ -147,13 +167,14 @@ class SQLiteParticipantState(ParticipantState):
                     self._conn = conn
         return conn
 
-    async def record_action(self, participant: str, event: Event) -> None:
+    async def record_action(self, participant: str, event: Event) -> bool:
         if not event.saga_id:
-            return
+            return False
         conn = await self._connection()
         tenant = write_tenant()
-        async with self._lock:
-            await conn.execute(
+        key = (tenant, participant, event.saga_id)
+        async with self._lock:  # one connection, one lock: the steps below are one (#676)
+            recorded = await conn.execute(
                 "INSERT OR IGNORE INTO choreography_actions"
                 " (tenant_id, participant, correlation_id, event_id, body)"
                 " SELECT ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM choreography_transactions"
@@ -164,12 +185,20 @@ class SQLiteParticipantState(ParticipantState):
                     event.saga_id,
                     event.event_id,
                     json.dumps(event.to_dict()),
-                    tenant,
-                    participant,
-                    event.saga_id,
+                    *key,
                 ),
             )
+            late = recorded.rowcount == 0 and await self._settle_late(conn, key, event)
             await conn.commit()
+        return late
+
+    @staticmethod
+    async def _settle_late(conn: Connection, key: tuple[str, str, str], event: Event) -> bool:
+        """Settle *event*'s action if its transaction is compensated: True if it was not."""
+        tenant, participant, _ = key
+        values = (tenant, participant, event.event_id, _now(), *key)
+        cursor = await conn.execute(_SETTLE_LATE, values)
+        return bool(cursor.rowcount == 1)
 
     async def finish(
         self, participant: str, correlation_id: str, *, compensated: bool
@@ -183,6 +212,7 @@ class SQLiteParticipantState(ParticipantState):
                 key,
             )
             done = [Event.from_dict(json.loads(body)) for (body,) in await cursor.fetchall()]
+            await conn.execute(_SETTLE, (_now(), *key))
             for table in ("choreography_actions", "choreography_deadlines"):
                 await conn.execute(
                     f"DELETE FROM {table}"  # nosec B608 - only constant SQL fragments are interpolated; values are bound parameters
@@ -331,8 +361,11 @@ class SQLiteParticipantState(ParticipantState):
             seen = await conn.execute(
                 "DELETE FROM choreography_deliveries WHERE handled_at < ?", (cutoff,)
             )
+            settled = await conn.execute(
+                "DELETE FROM choreography_settled WHERE settled_at < ?", (cutoff,)
+            )
             await conn.commit()
-        return int(ended.rowcount) + int(seen.rowcount)
+        return int(ended.rowcount) + int(seen.rowcount) + int(settled.rowcount)
 
     async def close(self) -> None:
         if self._conn is not None:

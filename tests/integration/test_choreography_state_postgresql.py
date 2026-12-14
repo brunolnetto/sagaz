@@ -55,7 +55,7 @@ async def state(database_url):
         async with pool.acquire() as conn:
             await conn.execute(
                 "TRUNCATE choreography_actions, choreography_transactions,"
-                " choreography_deliveries, choreography_deadlines"
+                " choreography_deliveries, choreography_deadlines, choreography_settled"
             )
     await pg_state.close()
 
