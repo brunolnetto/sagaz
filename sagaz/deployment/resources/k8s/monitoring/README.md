@@ -5,19 +5,21 @@ This directory contains monitoring configurations for the sagaz saga orchestrati
 ## Contents
 
 - **Grafana Dashboards**
-  - `grafana-dashboard-main.json` - Saga orchestration metrics
-  - `grafana-dashboard-outbox.json` - Outbox pattern metrics
+  - `dashboards/main-dashboard.json` - Saga orchestration metrics
+  - `dashboards/outbox-dashboard.json` - Outbox pattern metrics
   - `grafana-dashboard-logs.json` - Log aggregation and analysis
 
-- **Prometheus Alerts**
-  - `prometheus-alerts.yaml` - Alert rules for saga and outbox
+- **Prometheus Alerts** (runbooks: `docs/monitoring/alerting.md`)
+  - `alertmanager-rules.yml` - General saga, step, compensation, DLQ, outbox and CDC rules
+    (a plain Prometheus rules file; Kustomize wraps it in the `sagaz-alert-rules` ConfigMap)
+  - `alerts/postgres-alerts.yaml` - The `prometheus-alerts` ConfigMap: saga and outbox-worker rules
 
 - **Log Aggregation Stack**
   - `loki.yaml` - Loki log aggregation system
   - `promtail.yaml` - Promtail log shipping agent
 
 - **Operational Runbooks**
-  - `RUNBOOKS.md` - Detailed troubleshooting procedures
+  - [`docs/monitoring/alerting.md`](https://sagaz.readthedocs.io/en/latest/monitoring/alerting/) - A runbook for every alert
 
 ## Three Pillars of Observability
 
@@ -49,7 +51,9 @@ kubectl apply -k .
 
 # Or deploy individually
 kubectl apply -f monitoring-stack.yaml
-kubectl apply -f prometheus-alerts.yaml
+kubectl apply -f alerts/postgres-alerts.yaml
+kubectl create configmap sagaz-alert-rules -n monitoring \
+  --from-file=sagaz-alerts.yml=alertmanager-rules.yml
 kubectl apply -f loki.yaml
 kubectl apply -f promtail.yaml
 ```
@@ -89,8 +93,8 @@ kubectl port-forward -n monitoring svc/grafana 3000:3000
 #### Option A: Via Grafana UI
 1. Login to Grafana
 2. Go to Dashboards → Import
-3. Upload `grafana-dashboard-main.json`
-4. Upload `grafana-dashboard-outbox.json`
+3. Upload `dashboards/main-dashboard.json`
+4. Upload `dashboards/outbox-dashboard.json`
 5. Upload `grafana-dashboard-logs.json`
 
 #### Option B: Via ConfigMap (Automated)
@@ -812,7 +816,7 @@ curl http://alertmanager:9093/api/v2/alerts | jq '.'
 - [LogQL Documentation](https://grafana.com/docs/loki/latest/logql/)
 - [Promtail Documentation](https://grafana.com/docs/loki/latest/clients/promtail/)
 - [Alertmanager Documentation](https://prometheus.io/docs/alerting/latest/alertmanager/)
-- [Runbooks](./RUNBOOKS.md)
+- [Runbooks](https://sagaz.readthedocs.io/en/latest/monitoring/alerting/#runbooks)
 
 ## Support
 
