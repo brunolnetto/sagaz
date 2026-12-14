@@ -1,0 +1,53 @@
+name: Set up Python, uv and the project environment
+description: >
+  Installs Python, a pinned uv with its cache keyed on uv.lock, and runs `uv sync` with the
+  given dependency groups and extras. The repository must be checked out first.
+
+inputs:
+  python-version:
+    description: The Python version setup-python installs, such as '3.13'.
+    required: true
+  groups:
+    description: Dependency groups to sync, separated by spaces (each becomes --group NAME).
+    required: false
+    default: ""
+  extras:
+    description: Optional extras to sync, separated by spaces (each becomes --extra NAME).
+    required: false
+    default: ""
+  sync-args:
+    description: Further arguments for uv sync, such as --locked or --python 3.12.
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python ${{ inputs.python-version }}
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install uv
+      uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      with:
+        version: "0.13.15"
+        enable-cache: true
+        cache-dependency-glob: "uv.lock"
+
+    - name: Install dependencies
+      shell: bash
+      # A job's defaults.run.working-directory does not reach a composite action's steps:
+      # sync at the repository root, where pyproject.toml and uv.lock are.
+      working-directory: ${{ github.workspace }}
+      env:
+        SYNC_GROUPS: ${{ inputs.groups }}
+        SYNC_EXTRAS: ${{ inputs.extras }}
+        SYNC_ARGS: ${{ inputs.sync-args }}
+      run: |
+        read -ra sync_args <<< "$SYNC_ARGS"
+        args=("${sync_args[@]}")
+        for group in $SYNC_GROUPS; do args+=(--group "$group"); done
+        for extra in $SYNC_EXTRAS; do args+=(--extra "$extra"); done
+        echo "uv sync ${args[*]}"
+        uv sync "${args[@]}"

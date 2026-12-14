@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A choreography's protocol can be declared once, as data (#755).** `Choreography` and
+  `Role` (in `sagaz.choreography`) declare the event types, which participant handles,
+  emits, compensates and pivots on each, the completion events, a semantic `version` and
+  former names. They are frozen, hashable, checked when built (`SagaDefinitionError`
+  naming the field), serialized with `to_dict()` / `from_dict()` and identified by a
+  stable `digest`. `Choreographer` ships a definition with `RoleScript` skeletons
+  (`@handles`, `@compensates`) and refuses a script that differs from its role. Engines
+  do not read the definition yet (#757). See
+  [The protocol of a choreography](../reference/choreography-protocol.md).
 - **The forward recovery model: `SagaResumed` and `SagaResolved` (#715).** A saga stopped in `forward_recovery` leaves it with `SagaResumed` (to `executing`, the same run and saga id: `failed_step`, `resumed_by`, `skipped_steps`, `context_update`, `note`) or `SagaResolved` (terminal, to `completed` or `partially_committed`: `resolution`, `resolved_by`, `note`, `replayed_as`), both in `sagaz.core.events` with `RESOLUTIONS`; `SagaResolved` joins `TERMINAL_EVENTS`. Nothing writes them yet: `resume_forward` and the operator API come with #716 and #717. The readers understand them now: the unified log's adapter moves the transaction row, keeps the stored context merged with `context_update`, and refuses either event unless the row is in `forward_recovery` (`NotAwaitingRecoveryError`, a `ConcurrencyError`: of two concurrent operators one wins); `SagaSummaryProjection` gains `resumes`, `resumed_by`, `skipped_steps`, `resolved_by`, `resolution_note` and `replayed_as`, and a `skipped` step status; `migrate`, `Publication` selectors and `sagaz event-log` read both. `docs/reference/saga-lifecycle.md` defines the model: what a resume runs, skip and alternative as for a handler's `SKIP` and `RETRY_WITH_ALTERNATE`, the same decisions for a choreography (#665), concurrency, idempotency with the #569 step keys, and why a `partially_committed` saga is not resumed (a replay does its remaining work). The Flink SQL and Iceberg summaries do not map the two events yet: a follow-up.
 
 ### Changed
@@ -22,6 +31,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   once: its SARIF upload only ever sent an empty placeholder. The benchmark's `config`
   dispatch input moved to the Tests workflow, which reads it, and the integration tests
   drop an unused `docker:dind` service.
+- **CI sets up Python and uv in one shared action, and pins every action to a commit
+  (#891, #892).** `.github/actions/setup-uv-env` installs Python, uv 0.13.15 with its
+  cache keyed on `uv.lock`, and runs `uv sync` with the job's groups and extras. The ten
+  jobs that repeated those steps use it, with the same Python versions and extras; the
+  benchmark now gets the pinned uv and the cache too. Every third-party action, including
+  `pypa/gh-action-pypi-publish` (was the `release/v1` branch), is pinned to a full commit
+  SHA with its release as a comment, and Dependabot keeps the SHAs current.
 
 ## [2.6.2] - 2026-12-14
 
