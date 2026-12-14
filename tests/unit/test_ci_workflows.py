@@ -1,7 +1,8 @@
-"""Hygiene of the GitHub Actions workflows (#886, #888, #889, #890, #891, #892)."""
+"""Hygiene of the GitHub Actions workflows (#886, #888, #889, #890, #891, #892, #893, #896)."""
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import subprocess
@@ -88,6 +89,13 @@ def test_lakehouse_runs_on_push_only_when_its_paths_change() -> None:
     assert triggers["schedule"][0]["cron"]
 
 
+@pytest.mark.parametrize("name", ["lakehouse.yml", "deployment-templates.yml"])
+def test_path_filtered_workflows_run_when_the_setup_action_changes(name: str) -> None:
+    triggers = _workflow(name)["on"]
+    for event in ("push", "pull_request"):
+        assert ".github/actions/setup-uv-env/**" in triggers[event]["paths"], event
+
+
 def test_the_benchmark_reads_a_dispatch_input_of_its_own_workflow() -> None:
     workflow = _workflow("test-gates.yml")
     assert "config" in workflow["on"]["workflow_dispatch"]["inputs"]
@@ -141,8 +149,159 @@ def test_lint_runs_once_and_bandit_runs_once() -> None:
     lint = _runs(jobs["lint"])
     for check in ("ruff check", "ruff format --check", "mypy", "check_doc_links.py"):
         assert check in lint, check
-    assert _runs(jobs["security"]).count("bandit ") == 1
+    assert _runs(jobs["security"]).count("bandit -r") == 1
     assert "commitlint" not in jobs
+
+
+def test_bandit_results_go_to_code_scanning() -> None:
+    job = _workflow("quality-gates.yml")["jobs"]["security"]
+    assert job["permissions"] == {"contents": "read", "security-events": "write"}
+    steps = job["steps"]
+    (run,) = [s for s in steps if "bandit -r" in s.get("run", "")]
+    assert "-f sarif -o bandit.sarif" in run["run"]
+    assert "-ll" in run["run"]
+    (upload,) = [
+        s for s in steps if s.get("uses", "").startswith("github/codeql-action/upload-sarif@")
+    ]
+    assert upload["with"] == {"sarif_file": "bandit.sarif", "category": "bandit"}
+    assert "!cancelled()" in upload["if"]
+    # The upload uses the same release as CodeQL's init and analyze.
+    codeql = _workflow("quality-gates.yml")["jobs"]["codeql"]["steps"]
+    init = next(s["uses"] for s in codeql if s.get("uses", "").startswith("github/codeql-action/"))
+    assert upload["uses"].split("@")[1] == init.split("@")[1]
+    # The gate follows the upload and fails on the bandit run's exit code.
+    gate = steps[steps.index(upload) + 1]
+    assert gate["env"]["BANDIT_STATUS"] == f"${{{{ steps.{run['id']}.outputs.status }}}}"
+    assert 'if [ "$BANDIT_STATUS" != "0" ]' in gate["run"]
+
+
+def test_bandit_has_its_sarif_formatter() -> None:
+    pyproject = (GITHUB.parent / "pyproject.toml").read_text(encoding="utf-8")
+    assert re.search(r'"bandit\[[^]]*\bsarif\b[^]]*\]', pyproject)
+    lock = (GITHUB.parent / "uv.lock").read_text(encoding="utf-8")
+    assert 'name = "sarif-om"' in lock
+
+
+# ─── Scheduled run failures (#893) ────────────────────────────────────────────
+
+WATCHED = {"Tests", "Quality Gates", "Lakehouse", "Deployment templates"}
+
+
+def test_the_watched_workflows_are_the_scheduled_ones() -> None:
+    scheduled = {_load(path)["name"] for path in ALL if "schedule" in _load(path)["on"]}
+    watcher = _workflow("scheduled-runs.yml")
+    assert set(watcher["on"]["workflow_run"]["workflows"]) == WATCHED == scheduled
+    assert watcher["on"]["workflow_run"]["types"] == ["completed"]
+
+
+def test_the_scheduled_run_tracker_acts_only_on_schedules_with_least_privilege() -> None:
+    watcher = _workflow("scheduled-runs.yml")
+    assert watcher["permissions"] == {"contents": "read", "issues": "write"}
+    (job,) = watcher["jobs"].values()
+    assert job["if"] == "github.event.workflow_run.event == 'schedule'"
+    assert "permissions" not in job
+    script = job["steps"][-1]
+    assert script["uses"].startswith("actions/github-script@")
+    assert "/.github/scripts/scheduled-run-issue.js" in script["with"]["script"]
+
+
+def test_tests_run_weekly_on_an_unchanged_main() -> None:
+    # Every push to develop and main runs the tests: the schedule only catches drift.
+    (schedule,) = _workflow("test-gates.yml")["on"]["schedule"]
+    assert schedule["cron"].split()[2:] == ["*", "*", "1"]
+    assert "paths" not in _workflow("test-gates.yml")["on"]["push"]
+
+
+_HARNESS = r"""
+const track = require(process.argv[1]);
+const [run, open] = JSON.parse(process.argv[2]);
+const calls = [];
+const github = {
+  paginate: async (fn, params) => { calls.push(['list', params]); return open; },
+  rest: { issues: {
+    listForRepo: 'listForRepo',
+    create: async (p) => { calls.push(['create', p]); return { data: { number: 99 } }; },
+    createComment: async (p) => { calls.push(['comment', p]); },
+    update: async (p) => { calls.push(['update', p]); },
+  } },
+};
+const core = { info: () => {} };
+const context = { payload: { workflow_run: run }, repo: { owner: 'o', repo: 'r' } };
+track({ github, context, core }).then((outcome) => console.log(JSON.stringify({ outcome, calls })));
+"""
+
+
+def _track(conclusion: str, open_titles: list[str], event: str = "schedule") -> dict:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    run = {
+        "name": "Tests",
+        "event": event,
+        "conclusion": conclusion,
+        "head_branch": "main",
+        "head_sha": "0123456789abcdef",
+        "run_number": 7,
+        "html_url": "https://github.com/o/r/actions/runs/1",
+        "run_started_at": "2026-12-14T02:00:00Z",
+    }
+    issues = [{"number": n, "title": title} for n, title in enumerate(open_titles, 1)]
+    issues.append({"number": 50, "title": "ci: scheduled Tests failed on main", "pull_request": {}})
+    out = subprocess.run(
+        [node, "-e", _HARNESS, str(SCRIPTS / "scheduled-run-issue.js"), json.dumps([run, issues])],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    )
+    return json.loads(out.stdout)
+
+
+TITLE = "ci: scheduled Tests failed on main"
+
+
+@pytest.mark.parametrize("conclusion", ["failure", "timed_out"])
+def test_a_failed_scheduled_run_opens_an_issue(conclusion: str) -> None:
+    result = _track(conclusion, ["ci: scheduled Lakehouse failed on main"])
+    assert result["outcome"] == "opened"
+    (_, listed), (kind, created) = result["calls"]
+    assert listed["labels"] == "ci"
+    assert listed["state"] == "open"
+    assert kind == "create"
+    assert created["title"] == TITLE
+    assert created["labels"] == ["ci"]
+    assert "https://github.com/o/r/actions/runs/1" in created["body"]
+
+
+def test_a_failed_scheduled_run_comments_on_the_open_issue() -> None:
+    result = _track("failure", [TITLE])
+    assert result["outcome"] == "commented"
+    kind, comment = result["calls"][-1]
+    assert kind == "comment"
+    assert comment["issue_number"] == 1
+    assert "https://github.com/o/r/actions/runs/1" in comment["body"]
+
+
+def test_a_successful_scheduled_run_closes_the_open_issue() -> None:
+    result = _track("success", ["other", TITLE])
+    assert result["outcome"] == "closed"
+    (_, comment), (_, update) = result["calls"][1:]
+    assert comment["issue_number"] == update["issue_number"] == 2
+    assert update["state"] == "closed"
+
+
+@pytest.mark.parametrize(
+    ("conclusion", "titles", "event"),
+    [
+        ("success", [], "schedule"),
+        ("cancelled", [TITLE], "schedule"),
+        ("failure", [TITLE], "push"),
+    ],
+)
+def test_other_runs_change_nothing(conclusion: str, titles: list[str], event: str) -> None:
+    result = _track(conclusion, titles, event)
+    assert result["outcome"] == "ignored"
+    assert all(kind == "list" for kind, _ in result["calls"])
 
 
 # ─── Shared setup action (#891) ───────────────────────────────────────────────

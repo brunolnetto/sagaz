@@ -18,6 +18,7 @@ on:
       - "sagaz/deployment/resources/local/lakehouse/**"
       - "tests/integration/test_lakehouse_e2e.py"
       - ".github/workflows/lakehouse.yml"
+      - ".github/actions/setup-uv-env/**"
   # The same paths as pull_request: the daily schedule is the backstop for the rest.
   push:
     branches: [main, develop]
@@ -31,6 +32,7 @@ on:
       - "sagaz/deployment/resources/local/lakehouse/**"
       - "tests/integration/test_lakehouse_e2e.py"
       - ".github/workflows/lakehouse.yml"
+      - ".github/actions/setup-uv-env/**"
   schedule:
     - cron: "0 3 * * *"
   workflow_dispatch:

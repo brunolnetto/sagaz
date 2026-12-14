@@ -71,6 +71,14 @@ class ConcurrencyError(RuntimeError):
     """A transaction changed since it was read (``expected_version`` mismatch)."""
 
 
+class NotAwaitingRecoveryError(ConcurrencyError):
+    """A resume or a resolution of a transaction that is not in ``forward_recovery`` (#715).
+
+    Another operator resumed or resolved it first, or it never stopped for forward
+    recovery. Nothing was written.
+    """
+
+
 #: The lifecycle event recording a choreographed transaction's status change
 #: (payload ``{"status": ..., "previous": ...}``): written by the choreography
 #: tracker, so the log alone tells every transaction's status.

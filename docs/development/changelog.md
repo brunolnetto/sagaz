@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`@handles`, `@compensates`) and refuses a script that differs from its role. Engines
   do not read the definition yet (#757). See
   [The protocol of a choreography](../reference/choreography-protocol.md).
+- **The forward recovery model: `SagaResumed` and `SagaResolved` (#715).** A saga stopped in `forward_recovery` leaves it with `SagaResumed` (to `executing`, the same run and saga id: `failed_step`, `resumed_by`, `skipped_steps`, `context_update`, `note`) or `SagaResolved` (terminal, to `completed` or `partially_committed`: `resolution`, `resolved_by`, `note`, `replayed_as`), both in `sagaz.core.events` with `RESOLUTIONS`; `SagaResolved` joins `TERMINAL_EVENTS`. Nothing writes them yet: `resume_forward` and the operator API come with #716 and #717. The readers understand them now: the unified log's adapter moves the transaction row, keeps the stored context merged with `context_update`, and refuses either event unless the row is in `forward_recovery` (`NotAwaitingRecoveryError`, a `ConcurrencyError`: of two concurrent operators one wins); `SagaSummaryProjection` gains `resumes`, `resumed_by`, `skipped_steps`, `resolved_by`, `resolution_note` and `replayed_as`, and a `skipped` step status; `migrate`, `Publication` selectors and `sagaz event-log` read both. `docs/reference/saga-lifecycle.md` defines the model: what a resume runs, skip and alternative as for a handler's `SKIP` and `RETRY_WITH_ALTERNATE`, the same decisions for a choreography (#665), concurrency, idempotency with the #569 step keys, and why a `partially_committed` saga is not resumed (a replay does its remaining work). The Flink SQL and Iceberg summaries do not map the two events yet: a follow-up.
 
 ### Changed
 
@@ -37,6 +38,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   benchmark now gets the pinned uv and the cache too. Every third-party action, including
   `pypa/gh-action-pypi-publish` (was the `release/v1` branch), is pinned to a full commit
   SHA with its release as a comment, and Dependabot keeps the SHAs current.
+- **Bandit's findings reach code scanning again (#896).** The dev group installs
+  `bandit[sarif,toml]`, and the Security Checks job runs bandit once with `-f sarif`,
+  uploads the report (category `bandit`) and gates on that run's exit code, as before
+  (medium severity and up).
+- **A failed scheduled run opens an issue (#893).** The new `Scheduled runs` workflow watches
+  the scheduled runs of Tests, Quality Gates, Lakehouse and Deployment templates: a failure
+  opens `ci: scheduled <workflow> failed on main` (label `ci`) or comments on it, and the
+  next successful scheduled run closes it. The Tests schedule is weekly instead of daily,
+  since every push to `develop` and `main` runs them. The lakehouse and deployment template
+  workflows also run when `.github/actions/setup-uv-env` changes.
 - **A promotion no longer re-tests the tree develop already passed (#890).** Tests, Quality
   Gates, Lakehouse and Deployment templates start with a `Promotion gate` job. On a
   `develop` to `main` pull request, it compares the merge ref's tree with the head commit's.
