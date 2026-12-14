@@ -43,8 +43,8 @@ work after the pivot was not done, `forward_recovery` because the saga itself wa
 ## Events
 
 Two saga events join the ADR-033 events in `sagaz/core/events.py`. They are named like the
-others: `Saga` and a past participle. Each run records exactly one of them, at the point
-where it records `SagaRolledBack` or `SagaFailed` today.
+others: `Saga` and a past participle. A run that ends in one of the two statuses records
+the matching event, once, where it records `SagaRolledBack` or `SagaFailed` today.
 
 ### `SagaPartiallyCommitted`
 
