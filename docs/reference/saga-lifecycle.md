@@ -9,15 +9,25 @@ contract that closed the gap.
 
 The issues that implement it are #720 (events, recorder and unified log), #721
 (projections and status reporting), #722 (analytics: DuckDB, Flink SQL, Iceberg) and the
-tests of #723 (transitions, migration and parity). Until each one ships, its part of
-this page describes intended behaviour. #720 has shipped: the events, the recorder, the
-unified log's statuses, the `pivot` kind with its read rule and migration, and `migrate`
-are what sagaz does. #721 has shipped: the summary projection, `sagaz event-log` and the
-asset monitor show both statuses. #722 has shipped: the embedded (DuckDB), Flink SQL and
-Iceberg reports count both statuses, and leave the pivot notice out of the business
-events and of the steps. [Who implements what](#who-implements-what) maps each
-section to its issue. The `sagaz saga list` and `sagaz choreography list` commands
-of #674 read the statuses defined here; they and the waiting gauge have shipped.
+tests of #723 (transitions, migration and parity). All four have shipped, so this page
+describes what sagaz does, except two deferred parts: writing the `pivot` kind (one minor
+release after #720, see [Upgrading](#upgrading)) and `SagaResumed` / `SagaResolved`
+([Reserved names](#reserved-names)).
+
+- #720: the events, the recorder, the unified log's statuses, the `pivot` kind with its
+  read rule and migration, and `migrate`.
+- #721: the summary projection, `sagaz event-log` and the asset monitor show both
+  statuses.
+- #722: the embedded (DuckDB), Flink SQL and Iceberg reports count both statuses, and
+  leave the pivot notice out of the business events and of the steps.
+- #723: tests generated from the transition tables below, on the memory, SQLite and
+  PostgreSQL logs; the migration on an old schema; the old rows as fixtures; embedded and
+  lakehouse parity, in the lakehouse release gates too; and the
+  [execution guarantees](execution-guarantees.md#outcomes-after-a-pivot).
+
+[Who implements what](#who-implements-what) maps each section to its issue. The `sagaz
+saga list` and `sagaz choreography list` commands of #674 read the statuses defined here;
+they and the waiting gauge have shipped.
 
 ## The statuses
 
@@ -292,6 +302,28 @@ Upgrade every service that reads the log (trackers, analytics, CDC readers,
 visualization) to the first before any participant runs the second. The changelog of the
 second says so.
 
+**What the upgrade to #720's release does, and what an operator sees after it** (tested
+by #723):
+
+- **PostgreSQL.** The first process that opens the saga log runs the migration of
+  [The PostgreSQL migration](#the-postgresql-migration): once, under the advisory lock,
+  without a table scan. Nothing is to be done by hand; `VALIDATE CONSTRAINT` is optional
+  and can run off-peak. **SQLite** and the **memory** store need no migration: a SQLite
+  log file written by 2.6.0 opens as it is and takes the new rows. **Fluss and Iceberg**
+  store `kind` as a string: no migration.
+- **Old rows read as they were written** ([Rows written before](#rows-written-before)):
+  a saga that failed after a pivot before the upgrade stays `rolled_back` or `failed`
+  in every report, the event-sourcing view and the listings; a choreographed pivot notice
+  keeps the kind `business` and reads as a pivot notice. Only sagas that run after the
+  upgrade are `partially_committed` or `forward_recovery` on the log. The classic saga
+  storage and the tracker's records had the right status all along.
+- **The `migrate` exception.** A saga that `sagaz migrate` copies from the classic
+  layout, and that was also event-sourced, gets its row from the classic record and its
+  events from the old stream. When it failed after a pivot, the embedded reports count
+  it `partially_committed` (or `forward_recovery`), and the lakehouse reports, which read
+  the events, `rolled_back` (or `failed`). It is the only case where the two disagree;
+  the classic record is the right one.
+
 ### Participants keep recording the notice
 
 The notice stays a participant activity, under the name `choreography.pivoted` with
@@ -322,7 +354,10 @@ Nothing already written is rewritten, reclassified or backfilled.
   transaction row from the classic record (`partially_committed`), and, when it was also
   event-sourced, its log from the old stream, ending `SagaRolledBack`. The embedded
   report reads the row and the lakehouse reads the events, so for such a saga they
-  disagree. It is the one parity exception; #723 documents it with a fixture.
+  disagree. It is the one parity exception. The same holds for a saga stopped for
+  forward recovery: its row says `forward_recovery`, its old stream ends `SagaFailed`.
+  #723 documents both with a fixture (`migrate_exception` in
+  `tests/unit/core/_pre_720_rows.py`).
 - **The changelog** of #720 says, under Fixed: a saga that fails after a pivot is now
   recorded as `SagaPartiallyCommitted` or `SagaStoppedForRecovery`, and its unified-log
   row has the matching status; events and rows written before keep `SagaRolledBack` /
@@ -461,7 +496,7 @@ set by `SagaStallMonitor` from one indexed count per poll
 | `SagaSummaryProjection`, status reporting, the visualization leaving out the notice activity | #721 (shipped) |
 | `FLOW_SUMMARY`, `CHOREOGRAPHY_SUMMARY`, `SAGA_SUMMARY`, `fact_saga_lifecycle.partially_committed_at`, the analytics `FINISHED`, `_CHOREOGRAPHY_STATUSES` and `_kind`, the notice activity left out of the steps | #722 (shipped) |
 | The Flink SQL and Iceberg summaries, `sagaz_flow_transactions{status}` | #722 (shipped) |
-| Transition tests for both styles, the migration on an old schema, old-row fixtures (including the `migrate` exception), embedded and lakehouse parity, the execution-guarantee matrix | #723 |
+| Transition tests for both styles, the migration on an old schema, old-row fixtures (including the `migrate` exception), embedded and lakehouse parity, the execution-guarantee matrix | #723 (shipped) |
 | `sagaz saga list` and `sagaz choreography list --status`, and the waiting gauge | #674 (shipped) |
 | `SagaResumed`, `SagaResolved` and the API that records them | not in #673: a follow-up issue |
 | Forward recovery for a choreography | #665 |

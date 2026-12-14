@@ -145,10 +145,13 @@ def _tracked_events(tid: str, status: dict[str, Any]) -> list[LogEvent]:
 
 
 def _choreographed(record: dict[str, Any]) -> LogWrite:
+    from sagaz.choreography.tracker import transaction_status
+
     status = dict(record.get("context") or {})
     tid = status.get("correlation_id") or record["saga_id"]
     events = _tracked_events(tid, status)
-    state = status.get("status") or "executing"
+    # A record stored before 2.6.0 says ``compensated``: the log holds ``rolled_back`` (#572).
+    state = transaction_status(status.get("status") or "executing")
     transaction = _flow_transaction(tid, state, events)
     if events and state != "executing":  # what the tracker records on the log
         at = events[-1].occurred_at
