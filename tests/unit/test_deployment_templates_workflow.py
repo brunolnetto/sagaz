@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import re
 from pathlib import Path
 
 import yaml
@@ -13,6 +14,7 @@ LOCAL = REPO_ROOT / "sagaz" / "deployment" / "resources" / "local"
 CHECKS = REPO_ROOT / "scripts" / "template_e2e"
 # The lakehouse runs in its own workflow (lakehouse.yml).
 OWN_WORKFLOW = {"lakehouse"}
+SETUP_ACTION = "./.github/actions/setup-uv-env"
 
 
 def _preset_checks() -> set[str]:
@@ -67,9 +69,10 @@ def test_every_local_compose_runs_in_the_matrix() -> None:
 
 
 def test_the_preset_checks_need_the_broker_extras() -> None:
-    install = next(s["run"] for s in _job()["steps"] if "uv sync" in s.get("run", ""))
+    setup = next(s for s in _job()["steps"] if s.get("uses") == SETUP_ACTION)
+    extras = setup["with"]["extras"].split()
     for extra in ("postgres", "redis", "kafka", "rabbitmq"):
-        assert f"--extra {extra}" in install, extra
+        assert extra in extras, extra
 
 
 def test_brings_the_stack_up_runs_the_check_and_tears_it_down() -> None:
@@ -86,8 +89,10 @@ def test_brings_the_stack_up_runs_the_check_and_tears_it_down() -> None:
     assert "archive/" in _job()["env"]["SAGAZ_SOURCE"]
 
 
-def test_actions_are_pinned_to_a_version() -> None:
+def test_actions_are_pinned_to_a_commit() -> None:
+    # A commit SHA, with the release it is in as a trailing comment (#892); the shared
+    # setup action is local to the repository and has no ref.
     for step in _job()["steps"]:
-        if "uses" in step:
-            _, _, version = step["uses"].partition("@")
-            assert version.startswith("v"), step["uses"]
+        if "uses" in step and step["uses"] != SETUP_ACTION:
+            _, _, ref = step["uses"].partition("@")
+            assert re.fullmatch(r"[0-9a-f]{40}", ref), step["uses"]

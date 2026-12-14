@@ -18,6 +18,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   once: its SARIF upload only ever sent an empty placeholder. The benchmark's `config`
   dispatch input moved to the Tests workflow, which reads it, and the integration tests
   drop an unused `docker:dind` service.
+- **CI sets up Python and uv in one shared action, and pins every action to a commit
+  (#891, #892).** `.github/actions/setup-uv-env` installs Python, uv 0.13.15 with its
+  cache keyed on `uv.lock`, and runs `uv sync` with the job's groups and extras. The ten
+  jobs that repeated those steps use it, with the same Python versions and extras; the
+  benchmark now gets the pinned uv and the cache too. Every third-party action, including
+  `pypa/gh-action-pypi-publish` (was the `release/v1` branch), is pinned to a full commit
+  SHA with its release as a comment, and Dependabot keeps the SHAs current.
 
 ## [2.6.2] - 2026-12-14
 
