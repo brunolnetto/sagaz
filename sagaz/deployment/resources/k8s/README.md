@@ -83,16 +83,17 @@ k8s/
 │
 └── monitoring/                      # Optional monitoring stack
     ├── README.md                    # Monitoring setup guide
-    ├── kustomization.yaml
-    ├── namespace.yaml               # sagaz-monitoring namespace
-    ├── prometheus.yaml              # Metrics collection
-    ├── grafana.yaml                 # Dashboards
+    ├── kustomization.yaml           # kubectl apply -k: everything below
+    ├── monitoring-stack.yaml        # Grafana, ServiceMonitors, HPA, PDBs
+    ├── loki.yaml                    # Log aggregation
+    ├── promtail.yaml                # Log shipping
+    ├── alertmanager-rules.yml       # Prometheus rules (ConfigMap sagaz-alert-rules)
+    ├── grafana-dashboard-logs.json  # Logs dashboard
     ├── dashboards/
     │   ├── main-dashboard.json      # Main Sagaz dashboard
     │   └── outbox-dashboard.json    # Outbox worker metrics
     └── alerts/
-        ├── postgres-alerts.yaml     # PostgreSQL alerts
-        └── outbox-alerts.yaml       # Outbox worker alerts
+        └── postgres-alerts.yaml     # Saga and outbox-worker rules (ConfigMap prometheus-alerts)
 ```
 
 ---

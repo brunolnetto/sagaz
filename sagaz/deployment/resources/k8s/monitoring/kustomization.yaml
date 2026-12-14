@@ -5,15 +5,27 @@ namespace: monitoring
 
 resources:
   - monitoring-stack.yaml
-  - prometheus-alerts.yaml
   - loki.yaml
   - promtail.yaml
+  # A ConfigMap named prometheus-alerts, holding the saga and outbox rules
+  - alerts/postgres-alerts.yaml
 
 configMapGenerator:
+  # alertmanager-rules.yml is a plain Prometheus rules file, not a Kubernetes object,
+  # so it ships wrapped in a ConfigMap. Mount it in Prometheus and list
+  # sagaz-alerts.yml under rule_files. The name has no hash suffix, so a
+  # Prometheus deployed outside this kustomization can refer to it.
+  - name: sagaz-alert-rules
+    files:
+      - sagaz-alerts.yml=alertmanager-rules.yml
+    options:
+      disableNameSuffixHash: true
+      labels:
+        app: prometheus
   - name: sagaz-grafana-dashboards
     files:
-      - grafana-dashboard-main.json
-      - grafana-dashboard-outbox.json
+      - grafana-dashboard-main.json=dashboards/main-dashboard.json
+      - grafana-dashboard-outbox.json=dashboards/outbox-dashboard.json
       - grafana-dashboard-logs.json
     options:
       labels:

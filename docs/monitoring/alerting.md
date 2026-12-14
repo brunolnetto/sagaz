@@ -12,6 +12,12 @@ sagaz ships two rule sets:
   for the Kubernetes deployment, with saga and outbox-worker rules (`saga-alerts.yaml`,
   `outbox-alerts.yaml`).
 
+Each alert is defined in one of these files only, so deploying both never fires it twice.
+`kubectl apply -k sagaz/deployment/resources/k8s/monitoring` deploys both:
+`postgres-alerts.yaml` as the `prometheus-alerts` ConfigMap, and `alertmanager-rules.yml`
+wrapped in the `sagaz-alert-rules` ConfigMap, under the key `sagaz-alerts.yml`. Mount
+them in Prometheus and list them under `rule_files`.
+
 Every rule queries a metric sagaz emits, or one of Prometheus, kube-state-metrics or
 cAdvisor (`tests/unit/observability/test_alert_metrics.py`), and links a runbook below
 (`tests/unit/observability/test_alert_rules.py`).
@@ -57,7 +63,7 @@ stay silent:
 
 | Alert | File | Severity | Fires when | Runbook |
 |---|---|---|---|---|
-| `SagaHighFailureRate` | `alertmanager-rules.yml`, `postgres-alerts.yaml` | warning (`alertmanager-rules.yml`), critical (`postgres-alerts.yaml`) | over 5 % of sagas did not complete, for 5 min | [saga-failures](#saga-failures) |
+| `SagaHighFailureRate` | `alertmanager-rules.yml` | warning | over 5 % of sagas did not complete, for 5 min | [saga-failures](#saga-failures) |
 | `SagaCriticalFailureRate` | `alertmanager-rules.yml` | critical | over 20 % of sagas did not complete, for 2 min | [saga-failures](#saga-failures) |
 | `SagaHighRollbackRate` | `postgres-alerts.yaml` | warning | over 10 % of sagas rolled back, for 10 min | [saga-failures](#saga-failures) |
 | `HighCompensationRate` | `alertmanager-rules.yml` | warning | compensations over 10 % of executions, for 10 min | [saga-failures](#saga-failures) |
