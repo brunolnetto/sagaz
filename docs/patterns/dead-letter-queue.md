@@ -151,7 +151,9 @@ sagaz_dlq_oldest_message_age_seconds
 
 ## AlertManager Integration
 
-See [AlertManager Rules](../monitoring/alertmanager-rules.yml) for DLQ-specific alerts.
+See [AlertManager Rules](../monitoring/alertmanager-rules.yml) for the DLQ alerts
+(`DLQMessagesPresent`, `DLQGrowingRapidly`, `DLQStaleMessages`) and the
+[DLQ runbook](../monitoring/alerting.md#dead-letter-queue) for what to do when they fire.
 
 ## Best Practices
 

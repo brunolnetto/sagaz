@@ -25,7 +25,7 @@ data:
             annotations:
               summary: "Saga failure rate exceeds 5%"
               description: "Current failure rate: {{ $value | humanizePercentage }}. Investigate saga execution logs."
-              runbook_url: "https://github.com/yourorg/sage/wiki/Runbooks#saga-high-failure-rate"
+              runbook_url: "https://sagaz.readthedocs.io/en/latest/monitoring/alerting/#saga-failures"
               dashboard: "https://grafana/d/saga-orchestration"
 
           # Critical: Saga with no recorded progress for an hour (needs a SagaStallMonitor, #734)
@@ -40,7 +40,7 @@ data:
             annotations:
               summary: "A {{ $labels.status }} saga of {{ $labels.saga_name }} has made no progress for over 1 hour"
               description: "The oldest {{ $labels.status }} saga of {{ $labels.saga_name }} last progressed {{ $value | humanizeDuration }} ago. Its process may have crashed, or a step may hang. Find it in saga storage (status and updated_at), then resume or compensate it."
-              runbook_url: "https://github.com/yourorg/sage/wiki/Runbooks#saga-stuck"
+              runbook_url: "https://sagaz.readthedocs.io/en/latest/monitoring/alerting/#stalled-sagas"
 
           # Critical: Compensation execution failures
           - alert: CompensationFailures
@@ -54,7 +54,7 @@ data:
             annotations:
               summary: "Compensation of {{ $labels.step_name }} failing for {{ $labels.saga_name }}"
               description: "Compensations are failing, manual intervention required. Check logs for saga {{ $labels.saga_name }}."
-              runbook_url: "https://github.com/yourorg/sage/wiki/Runbooks#compensation-failure"
+              runbook_url: "https://sagaz.readthedocs.io/en/latest/monitoring/alerting/#compensation-failures"
 
       - name: saga_warning_alerts
         interval: 1m
@@ -73,7 +73,7 @@ data:
             annotations:
               summary: "High saga execution latency for {{ $labels.saga_name }}"
               description: "P95 latency is {{ $value }}s, exceeds 30s threshold. Check step performance."
-              runbook_url: "https://github.com/yourorg/sage/wiki/Runbooks#saga-high-latency"
+              runbook_url: "https://sagaz.readthedocs.io/en/latest/monitoring/alerting/#step-failures-and-latency"
 
           # Warning: Increasing rollback rate
           - alert: SagaHighRollbackRate
@@ -88,7 +88,7 @@ data:
             annotations:
               summary: "Saga rollback rate exceeds 10%"
               description: "Current rollback rate: {{ $value | humanizePercentage }}. Investigate downstream service health."
-              runbook_url: "https://github.com/yourorg/sage/wiki/Runbooks#high-rollback-rate"
+              runbook_url: "https://sagaz.readthedocs.io/en/latest/monitoring/alerting/#saga-failures"
 
           # Warning: Step execution failures
           - alert: SagaStepHighFailureRate
@@ -103,7 +103,7 @@ data:
             annotations:
               summary: "Step {{ $labels.step_name }} failure rate exceeds 5%"
               description: "Step {{ $labels.step_name }} failing at {{ $value | humanizePercentage }}. Check service health."
-              runbook_url: "https://github.com/yourorg/sage/wiki/Runbooks#step-failure"
+              runbook_url: "https://sagaz.readthedocs.io/en/latest/monitoring/alerting/#step-failures-and-latency"
 
       - name: saga_capacity_alerts
         interval: 1m
@@ -120,7 +120,7 @@ data:
             annotations:
               summary: "High number of active sagas: {{ $value }}"
               description: "May indicate capacity issues or slow downstream services."
-              runbook_url: "https://github.com/yourorg/sage/wiki/Runbooks#high-concurrency"
+              runbook_url: "https://sagaz.readthedocs.io/en/latest/monitoring/alerting/#saga-concurrency"
 
           # Warning: storage calls failing (docs/monitoring/observability-signals.md, #735)
           - alert: SagaStorageErrors
@@ -134,7 +134,7 @@ data:
             annotations:
               summary: "{{ $labels.backend }} {{ $labels.store }} storage: {{ $labels.operation }} failing at {{ $value }}/s"
               description: "Storage calls are raising errors after retries. Check database health and connectivity; the kind label of sagaz_storage_errors_total says what failed."
-              runbook_url: "https://github.com/yourorg/sage/wiki/Runbooks#storage-errors"
+              runbook_url: "https://sagaz.readthedocs.io/en/latest/monitoring/alerting/#storage-errors"
 
   outbox-alerts.yaml: |
     groups:
@@ -154,11 +154,11 @@ data:
             annotations:
               summary: "All outbox workers are down"
               description: "No outbox workers are running. Events will not be published to message broker."
-              runbook_url: "https://github.com/yourorg/sage/wiki/Runbooks#worker-down"
+              runbook_url: "https://sagaz.readthedocs.io/en/latest/monitoring/alerting/#outbox-workers"
               action: "Check pod status and logs: kubectl -nsagaz get pods -l app=outbox-worker"
 
-          # Critical: High outbox lag
-          - alert: OutboxHighLag
+          # Critical: outbox backlog, as a pending count (OutboxHighLag is the age, in seconds)
+          - alert: OutboxBacklogCritical
             expr: |
               sagaz_outbox_pending_events_total > 10000
             for: 10m
@@ -169,7 +169,7 @@ data:
             annotations:
               summary: "Outbox has {{ $value }} pending events"
               description: "Pending event count exceeds 10k. Check worker capacity and broker health."
-              runbook_url: "https://github.com/yourorg/sage/wiki/Runbooks#high-lag"
+              runbook_url: "https://sagaz.readthedocs.io/en/latest/monitoring/alerting/#outbox-backlog-and-lag"
               action: "Scale workers or investigate broker issues"
 
           # Critical: Dead letter queue activity
@@ -184,7 +184,7 @@ data:
             annotations:
               summary: "{{ $value }} events moved to DLQ in last 10 minutes"
               description: "Events exhausted retry attempts. Manual intervention required."
-              runbook_url: "https://github.com/yourorg/sage/wiki/Runbooks#dead-letter-queue"
+              runbook_url: "https://sagaz.readthedocs.io/en/latest/monitoring/alerting/#dead-letter-queue"
               action: "Inspect DLQ table and determine root cause"
 
           # Critical: Publish failure spike
@@ -200,13 +200,13 @@ data:
             annotations:
               summary: "Outbox publish failure rate: {{ $value | humanizePercentage }}"
               description: "More than 10% of publish attempts are failing. Check broker connectivity."
-              runbook_url: "https://github.com/yourorg/sage/wiki/Runbooks#publish-failures"
+              runbook_url: "https://sagaz.readthedocs.io/en/latest/monitoring/alerting/#outbox-publishing"
 
       - name: outbox_warning_alerts
         interval: 1m
         rules:
-          # Warning: Elevated outbox lag
-          - alert: OutboxElevatedLag
+          # Warning: elevated outbox backlog, as a pending count
+          - alert: OutboxBacklogElevated
             expr: |
               sagaz_outbox_pending_events_total > 5000
             for: 10m
@@ -217,7 +217,7 @@ data:
             annotations:
               summary: "Outbox has {{ $value }} pending events"
               description: "Pending count elevated but not critical. Monitor trend."
-              runbook_url: "https://github.com/yourorg/sage/wiki/Runbooks#elevated-lag"
+              runbook_url: "https://sagaz.readthedocs.io/en/latest/monitoring/alerting/#outbox-backlog-and-lag"
 
           # Warning: High publish latency
           - alert: OutboxHighLatency
@@ -233,7 +233,7 @@ data:
             annotations:
               summary: "Outbox P95 publish latency is {{ $value }}s"
               description: "Publish latency exceeds 1 second. Check broker performance."
-              runbook_url: "https://github.com/yourorg/sage/wiki/Runbooks#high-latency"
+              runbook_url: "https://sagaz.readthedocs.io/en/latest/monitoring/alerting/#outbox-publishing"
 
           # Warning: Worker pod count below desired
           - alert: OutboxWorkerUnderReplicated
@@ -248,7 +248,7 @@ data:
             annotations:
               summary: "Only {{ $value | humanizePercentage }} of desired workers are running"
               description: "Some worker pods are down. Check pod status and recent restarts."
-              runbook_url: "https://github.com/yourorg/sage/wiki/Runbooks#under-replicated"
+              runbook_url: "https://sagaz.readthedocs.io/en/latest/monitoring/alerting/#outbox-workers"
 
           # Warning: High retry rate
           - alert: OutboxHighRetryRate
@@ -263,7 +263,7 @@ data:
             annotations:
               summary: "{{ $value | humanizePercentage }} of events require retries"
               description: "High retry rate may indicate transient broker issues."
-              runbook_url: "https://github.com/yourorg/sage/wiki/Runbooks#high-retry-rate"
+              runbook_url: "https://sagaz.readthedocs.io/en/latest/monitoring/alerting/#outbox-publishing"
 
           # Warning: Worker idle with pending events
           - alert: OutboxWorkerIdle
@@ -278,7 +278,7 @@ data:
             annotations:
               summary: "Worker idle but {{ $value }} events pending"
               description: "Worker may be stuck. Check logs and consider restart."
-              runbook_url: "https://github.com/yourorg/sage/wiki/Runbooks#worker-idle"
+              runbook_url: "https://sagaz.readthedocs.io/en/latest/monitoring/alerting/#outbox-backlog-and-lag"
 
           # Warning: Optimistic send failures
           - alert: OptimisticSendHighFailureRate
@@ -293,7 +293,7 @@ data:
             annotations:
               summary: "Optimistic send failure rate: {{ $value | humanizePercentage }}"
               description: "High optimistic send failure rate. Broker may be slow or unavailable."
-              runbook_url: "https://github.com/yourorg/sage/wiki/Runbooks#optimistic-send-failures"
+              runbook_url: "https://sagaz.readthedocs.io/en/latest/monitoring/alerting/#outbox-publishing"
 
       - name: outbox_capacity_alerts
         interval: 1m
@@ -310,7 +310,7 @@ data:
             annotations:
               summary: "Worker {{ $labels.pod }} CPU usage: {{ $value | humanizePercentage }}"
               description: "Consider scaling workers or investigating performance issues."
-              runbook_url: "https://github.com/yourorg/sage/wiki/Runbooks#high-cpu"
+              runbook_url: "https://sagaz.readthedocs.io/en/latest/monitoring/alerting/#outbox-workers"
 
           # Warning: High worker memory
           - alert: OutboxWorkerHighMemory
@@ -325,4 +325,4 @@ data:
             annotations:
               summary: "Worker {{ $labels.pod }} memory usage: {{ $value | humanizePercentage }}"
               description: "Memory usage high. Check for memory leaks or increase limits."
-              runbook_url: "https://github.com/yourorg/sage/wiki/Runbooks#high-memory"
+              runbook_url: "https://sagaz.readthedocs.io/en/latest/monitoring/alerting/#outbox-workers"

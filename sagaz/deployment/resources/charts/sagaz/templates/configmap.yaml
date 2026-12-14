@@ -17,6 +17,7 @@ data:
   OUTBOX_BATCH_SIZE: {{ .Values.outbox.batchSize | int | quote }}
   OUTBOX_POLL_INTERVAL: {{ .Values.outbox.pollInterval | quote }}
   OUTBOX_MAX_RETRIES: {{ .Values.outbox.maxRetries | int | quote }}
+  OUTBOX_METRICS_INTERVAL: {{ .Values.outbox.metricsInterval | quote }}
   SAGAZ_OUTBOX_MODE: {{ .Values.outbox.mode | quote }}
   {{- if eq .Values.outbox.mode "cdc" }}
   {{- with .Values.outbox.cdc }}
@@ -29,6 +30,10 @@ data:
   {{- else }}
   SAGAZ_CDC_TOPIC_PREFIX: {{ .debezium.topicPrefix | quote }}
   SAGAZ_CDC_GROUP_ID: {{ .debezium.groupId | quote }}
+  SAGAZ_CDC_CONNECTOR: {{ .debezium.connector | quote }}
+  {{- with .debezium.connectUrl }}
+  SAGAZ_CDC_CONNECT_URL: {{ . | quote }}
+  {{- end }}
   {{- with .debezium.bootstrapServers }}
   KAFKA_BOOTSTRAP_SERVERS: {{ . | quote }}
   {{- end }}

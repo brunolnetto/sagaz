@@ -3,9 +3,9 @@ Unit tests for AlertManager rules template — issue #45.
 
 Acceptance Criteria (from issue #45):
 - docs/monitoring/alertmanager-rules.yml exists and is valid YAML
-- Required alert rules present: SagazCompensationRateHigh,
-  SagazDLQDepthHigh, SagazOutboxLagHigh, SagazExecutionLatencyHigh,
-  SagazSagaFailureRateHigh
+- Required alert rules present: compensation rate, DLQ depth, outbox backlog,
+  latency and failure rate. Since #737 the file is a copy of the shipped
+  Kubernetes rules, so these are their names (``Sagaz*`` before #737).
 - Each rule has summary, description, and runbook_url annotations
 - docs/monitoring/alerting.md guide exists
 - Grafana dashboard JSON in sagaz/resources has alert panels
@@ -22,11 +22,11 @@ REPO_ROOT = Path(__file__).parents[3]
 ALERTMANAGER_RULES_PATH = REPO_ROOT / "docs" / "monitoring" / "alertmanager-rules.yml"
 ALERTING_GUIDE_PATH = REPO_ROOT / "docs" / "monitoring" / "alerting.md"
 REQUIRED_ALERT_NAMES = {
-    "SagazCompensationRateHigh",
-    "SagazDLQDepthHigh",
-    "SagazOutboxLagHigh",
-    "SagazExecutionLatencyHigh",
-    "SagazSagaFailureRateHigh",
+    "HighCompensationRate",  # was SagazCompensationRateHigh
+    "DLQMessagesPresent",  # was SagazDLQDepthHigh
+    "OutboxBacklogGrowing",  # was SagazOutboxLagHigh
+    "StepLatencySLABreach",  # was SagazExecutionLatencyHigh
+    "SagaHighFailureRate",  # was SagazSagaFailureRateHigh
 }
 
 

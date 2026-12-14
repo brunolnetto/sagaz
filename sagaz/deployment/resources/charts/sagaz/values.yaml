@@ -62,6 +62,11 @@ outbox:
   pollInterval: 1.0
   # OUTBOX_MAX_RETRIES: publish attempts before an event is dead-lettered.
   maxRetries: 10
+  # OUTBOX_METRICS_INTERVAL: seconds between the worker's health polls, which set
+  # sagaz_outbox_lag_seconds, sagaz_dlq_depth, sagaz_dlq_oldest_message_age_seconds
+  # and (Debezium) sagaz_cdc_connector_status; 0 disables. Prometheus sees them
+  # only when the worker serves metrics (see `metrics` below).
+  metricsInterval: 30
   cdc:
     # pg_logical | debezium (see docs/integrations/cdc.md). The image must
     # include the `cdc` extra (pip install 'sagaz[cdc]').
@@ -88,6 +93,13 @@ outbox:
       # SAGAZ_CDC_TOPIC_PREFIX / SAGAZ_CDC_GROUP_ID
       topicPrefix: sagaz
       groupId: sagaz-cdc
+      # SAGAZ_CDC_CONNECT_URL: Kafka Connect's REST URL (e.g.
+      # http://kafka-connect:8083). When set, the worker polls the connector's
+      # status and sets sagaz_cdc_connector_status, which CDCConnectorDown
+      # alerts on; when empty, there is no Debezium status series.
+      connectUrl: ""
+      # SAGAZ_CDC_CONNECTOR: the Debezium connector's name in Kafka Connect.
+      connector: sagaz-outbox
 
 # Extra environment variables for the worker container (list of EnvVar).
 extraEnv: []

@@ -2,6 +2,9 @@
 #
 # Alerting rules for saga orchestration monitoring.
 # Import this file into your Prometheus AlertManager configuration.
+# docs/monitoring/alertmanager-rules.yml is a copy of these groups; a test keeps
+# the two equal (tests/unit/observability/test_alert_rules.py). Runbooks:
+# docs/monitoring/alerting.md.
 #
 # Usage:
 #   Copy to your AlertManager rules directory or include via:
@@ -31,7 +34,7 @@ groups:
           description: |
             Saga failure rate is {{ $value | humanizePercentage }} over the last 5 minutes.
             Threshold: 5%
-          runbook_url: "https://docs.example.com/runbooks/saga-failures"
+          runbook_url: "https://sagaz.readthedocs.io/en/latest/monitoring/alerting/#saga-failures"
           dashboard_url: "https://grafana.example.com/d/sagaz-overview"
 
       # A saga stopped after a pivot: nothing recovers it on its own
@@ -49,7 +52,7 @@ groups:
           description: |
             Sagas of {{ $labels.saga_name }} ended {{ $labels.status }} in the last 15 minutes.
             A pivot step completed and a later step failed. Someone must act on them.
-          runbook_url: "https://docs.example.com/runbooks/saga-needs-attention"
+          runbook_url: "https://sagaz.readthedocs.io/en/latest/monitoring/alerting/#sagas-that-need-a-person"
           dashboard_url: "https://grafana.example.com/d/sagaz-overview"
 
       # Critical saga failure rate
@@ -70,7 +73,7 @@ groups:
           description: |
             Saga failure rate is {{ $value | humanizePercentage }}.
             Immediate investigation required.
-          runbook_url: "https://docs.example.com/runbooks/saga-critical"
+          runbook_url: "https://sagaz.readthedocs.io/en/latest/monitoring/alerting/#saga-failures"
 
       # Saga stuck: no recorded progress for too long (contract: #733, metric: #734)
       - alert: SagaStuckExecution
@@ -85,7 +88,7 @@ groups:
           description: |
             A {{ $labels.status }} saga of {{ $labels.saga_name }}
             has recorded no progress for {{ $value | humanizeDuration }}.
-          runbook_url: "https://docs.example.com/runbooks/saga-stuck"
+          runbook_url: "https://sagaz.readthedocs.io/en/latest/monitoring/alerting/#stalled-sagas"
 
       # No saga started (contract: #733, metric: #734)
       - alert: SagaNoActivity
@@ -100,6 +103,7 @@ groups:
           description: |
             No sagas have started in the last 15 minutes.
             This may indicate an application issue.
+          runbook_url: "https://sagaz.readthedocs.io/en/latest/monitoring/alerting/#stalled-sagas"
 
   # =========================================================================
   # Step Execution Alerts
@@ -123,6 +127,7 @@ groups:
           description: |
             Step {{ $labels.step_name }} in saga {{ $labels.saga_name }}
             has a {{ $value | humanizePercentage }} failure rate.
+          runbook_url: "https://sagaz.readthedocs.io/en/latest/monitoring/alerting/#step-failures-and-latency"
 
       # Step latency SLA breach
       - alert: StepLatencySLABreach
@@ -141,6 +146,7 @@ groups:
           description: |
             Step {{ $labels.step_name }} P95 latency is {{ $value | humanizeDuration }}.
             SLA: 5 seconds.
+          runbook_url: "https://sagaz.readthedocs.io/en/latest/monitoring/alerting/#step-failures-and-latency"
 
   # =========================================================================
   # Compensation Alerts
@@ -164,6 +170,7 @@ groups:
           description: |
             {{ $value | humanizePercentage }} of sagas are triggering compensation.
             This may indicate systemic issues.
+          runbook_url: "https://sagaz.readthedocs.io/en/latest/monitoring/alerting/#saga-failures"
 
       # Compensation failure
       - alert: CompensationFailure
@@ -179,7 +186,7 @@ groups:
             Compensation for {{ $labels.saga_name }}.{{ $labels.step_name }} failed.
             This may leave the system in an inconsistent state.
             IMMEDIATE ACTION REQUIRED.
-          runbook_url: "https://docs.example.com/runbooks/compensation-failure"
+          runbook_url: "https://sagaz.readthedocs.io/en/latest/monitoring/alerting/#compensation-failures"
 
   # =========================================================================
   # Dead Letter Queue Alerts
@@ -199,6 +206,7 @@ groups:
           description: |
             {{ $value }} messages in the dead letter queue.
             Review and process DLQ messages.
+          runbook_url: "https://sagaz.readthedocs.io/en/latest/monitoring/alerting/#dead-letter-queue"
 
       # DLQ growing rapidly
       - alert: DLQGrowingRapidly
@@ -213,6 +221,7 @@ groups:
           description: |
             DLQ is receiving {{ $value | humanize }} messages/sec.
             Immediate investigation required.
+          runbook_url: "https://sagaz.readthedocs.io/en/latest/monitoring/alerting/#dead-letter-queue"
 
       # DLQ messages too old (contract: #733, metric: #736)
       - alert: DLQStaleMessages
@@ -226,6 +235,7 @@ groups:
           description: |
             DLQ has messages older than 24 hours.
             Review and resolve or purge.
+          runbook_url: "https://sagaz.readthedocs.io/en/latest/monitoring/alerting/#dead-letter-queue"
 
   # =========================================================================
   # Outbox Alerts
@@ -245,6 +255,7 @@ groups:
           description: |
             {{ $value }} pending messages in outbox.
             Outbox worker may be down or slow.
+          runbook_url: "https://sagaz.readthedocs.io/en/latest/monitoring/alerting/#outbox-backlog-and-lag"
 
       # Outbox worker not processing
       - alert: OutboxWorkerStalled
@@ -261,6 +272,7 @@ groups:
           description: |
             Outbox worker is not processing messages.
             Check worker health and logs.
+          runbook_url: "https://sagaz.readthedocs.io/en/latest/monitoring/alerting/#outbox-backlog-and-lag"
 
       # Outbox lag too high: age of the oldest pending event (contract: #733, metric: #736)
       - alert: OutboxHighLag
@@ -275,6 +287,7 @@ groups:
           description: |
             Outbox lag is {{ $value | humanizeDuration }}.
             Events are delayed reaching consumers.
+          runbook_url: "https://sagaz.readthedocs.io/en/latest/monitoring/alerting/#outbox-backlog-and-lag"
 
   # =========================================================================
   # CDC Alerts (v2.0.0+)
@@ -294,6 +307,7 @@ groups:
           description: |
             CDC source {{ $labels.source }} ({{ $labels.connector }}) is not running.
             Check Kafka Connect or the replication slot.
+          runbook_url: "https://sagaz.readthedocs.io/en/latest/monitoring/alerting/#cdc-connector-down"
 
       # CDC replication lag
       - alert: CDCReplicationLag
@@ -308,6 +322,7 @@ groups:
           description: |
             CDC lag is {{ $value | humanizeDuration }}.
             Events may be delayed.
+          runbook_url: "https://sagaz.readthedocs.io/en/latest/monitoring/alerting/#cdc-connector-down"
 
   # =========================================================================
   # Infrastructure Alerts
@@ -327,6 +342,7 @@ groups:
           description: |
             No available database connections.
             Sagas may be failing to start.
+          runbook_url: "https://sagaz.readthedocs.io/en/latest/monitoring/alerting/#database-pool-exhausted"
 
       # Broker connection issues in the last 5 minutes (contract: #733, metric: #736)
       - alert: BrokerConnectionIssues
@@ -341,27 +357,10 @@ groups:
           description: |
             Connection errors to message broker.
             Check broker health and network.
+          runbook_url: "https://sagaz.readthedocs.io/en/latest/monitoring/alerting/#broker-connection-issues"
 
 # =========================================================================
-# Inhibition Rules
+# Inhibition rules belong in AlertManager's own configuration (alertmanager.yml),
+# not in a Prometheus rules file, which accepts only `groups`. The ones this file
+# used to carry are in docs/monitoring/alerting.md#alertmanager-routing-example.
 # =========================================================================
-# Prevent alert spam during major incidents
-inhibit_rules:
-  # Inhibit step alerts when saga is critically failing
-  - source_match:
-      alertname: SagaCriticalFailureRate
-    target_match_re:
-      alertname: Step.*
-    equal: ['saga_name']
-
-  # Inhibit DLQ alerts when outbox is stalled (root cause)
-  - source_match:
-      alertname: OutboxWorkerStalled
-    target_match_re:
-      alertname: DLQ.*
-
-  # Inhibit compensation warnings when compensation failure (more severe)
-  - source_match:
-      alertname: CompensationFailure
-    target_match:
-      alertname: HighCompensationRate

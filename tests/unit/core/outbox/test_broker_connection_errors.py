@@ -103,6 +103,10 @@ class TestRabbitMQ:
         with Counted("rabbitmq", "publish"), pytest.raises(BrokerConnectionError):
             await broker.publish("t", b"m")
 
+    async def test_declare_queue_while_disconnected(self, broker):
+        with Counted("rabbitmq", "declare"), pytest.raises(BrokerConnectionError):
+            await broker.declare_queue("q", "rk")
+
     async def test_a_closed_connection_fails_the_health_check(self, broker):
         broker._connected = True
         broker._connection = MagicMock(is_closed=True)
