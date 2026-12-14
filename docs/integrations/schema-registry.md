@@ -48,6 +48,36 @@ serializer = SchemaRegistrySerializer(
 broker = create_broker("kafka", bootstrap_servers="kafka:9092", serializer=serializer)
 ```
 
+### A selected lifecycle event
+
+An orchestrated saga's lifecycle events reach the outbox only when a `Publication`
+selects them, under the public type it gives (`payload_schemas` is keyed by that type).
+Without a `payload=` function the payload is the identity payload: `saga_id`,
+`saga_name`, `tenant_id`, `lifecycle_event`, `lifecycle_event_id` and `occurred_at`,
+plus `error_type` for an event that has one (all strings). For example, a saga stopped
+for forward recovery ([saga lifecycle](../reference/saga-lifecycle.md)):
+
+```python
+from sagaz.core.outbox import Publication
+
+publish = Publication({"SagaStoppedForRecovery": "order.needs_attention"})
+
+NEEDS_ATTENTION = {
+    "type": "record",
+    "name": "OrderNeedsAttention",
+    "fields": [
+        {"name": name, "type": "string"}
+        for name in (
+            "saga_id", "saga_name", "tenant_id", "lifecycle_event",
+            "lifecycle_event_id", "occurred_at", "error_type",
+        )
+    ],
+}
+serializer = SchemaRegistrySerializer(
+    "http://registry:8081", payload_schemas={"order.needs_attention": NEEDS_ATTENTION}
+)
+```
+
 ## Choreography events on a bus
 
 Every choreography bus takes a `serializer` in its config. It encodes the whole event

@@ -79,7 +79,7 @@ CREATE TABLE IF NOT EXISTS saga_log_event (
     event_id        TEXT        NOT NULL UNIQUE,
     event_type      TEXT        NOT NULL,
     kind            TEXT        NOT NULL
-        CHECK (kind IN ('lifecycle', 'business', 'compensate', 'compensated')),
+        CHECK (kind IN ('lifecycle', 'business', 'compensate', 'compensated', 'pivot')),
     source          TEXT,
     causation_id    TEXT,
     payload         JSONB       NOT NULL DEFAULT '{}'::jsonb,
@@ -88,6 +88,30 @@ CREATE TABLE IF NOT EXISTS saga_log_event (
     PRIMARY KEY (tenant_id, transaction_id, sequence)
 );
 CREATE INDEX IF NOT EXISTS idx_saga_log_event_type ON saga_log_event (event_type, occurred_at);
+-- The pivot kind (#720, docs/reference/saga-lifecycle.md): a table created before it
+-- has a CHECK without 'pivot'. Found by what it checks, not by its name, it is replaced
+-- by one added NOT VALID: no scan, since the rows already there passed a narrower check.
+-- Idempotent: a check that allows 'pivot' is left alone. Rows are not touched.
+DO $$
+DECLARE c record;
+BEGIN
+    FOR c IN
+        SELECT conname FROM pg_constraint
+        WHERE conrelid = 'saga_log_event'::regclass AND contype = 'c'
+          AND pg_get_constraintdef(oid) LIKE '%kind%'
+          AND pg_get_constraintdef(oid) NOT LIKE '%pivot%'
+    LOOP
+        EXECUTE format('ALTER TABLE saga_log_event DROP CONSTRAINT %I', c.conname);
+    END LOOP;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'saga_log_event'::regclass AND conname = 'saga_log_event_kind_check'
+    ) THEN
+        ALTER TABLE saga_log_event ADD CONSTRAINT saga_log_event_kind_check
+            CHECK (kind IN ('lifecycle', 'business', 'compensate', 'compensated', 'pivot'))
+            NOT VALID;
+    END IF;
+END $$;
 -- Export order (ADR-013): the writing transaction's id. Exporters read only
 -- rows below the oldest running transaction, so no later commit can land
 -- before their position.
