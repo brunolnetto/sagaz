@@ -15,8 +15,9 @@ must still be there with the same event id. Otherwise the transaction is folded 
 from its first entry: the cache can be slow, never wrong. A
 second tracker, or a restart, never makes the cache wrong: the log only grows, and the
 entries another tracker adds (its lifecycle entries) are read and skipped. The cache
-holds at most :data:`FOLD_LIMIT` transactions, the least recently observed leaving
-first; one that left is folded again from the start at its next event.
+holds at most :data:`FOLD_LIMIT` transactions (the tracker's ``max_transactions``), the
+least recently observed leaving first, and an ended one leaves after the tracker's
+retention grace (#739); one that left is folded again from the start at its next event.
 
 **On a saga storage.** The status record kept every event, so each event rewrote a
 record that grew with the transaction. It now keeps at most :data:`STORED_EVENTS` of
@@ -126,6 +127,10 @@ class LogFolds(Generic[S]):
 
     def __len__(self) -> int:
         return len(self._folds)
+
+    def forget(self, key: tuple[str, str]) -> None:
+        """Drop the fold of *key* (tenant, transaction id), if held: it ended (#739)."""
+        self._folds.pop(key, None)
 
     async def status(
         self, log: SagaLogStore, transaction: Transaction, completion_events: frozenset[str]

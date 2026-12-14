@@ -14,6 +14,7 @@ on:
       - "sagaz/integrations/iceberg_metrics.py"
       - "sagaz/integrations/flink_sql.py"
       - "sagaz/choreography/tracker.py"
+      - "sagaz/choreography/_transaction.py"
       - "sagaz/deployment/resources/local/lakehouse/**"
       - "tests/integration/test_lakehouse_e2e.py"
       - ".github/workflows/lakehouse.yml"

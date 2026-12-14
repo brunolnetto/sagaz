@@ -278,6 +278,19 @@ tell whether that queue holds the tracker up or loses announcements. Neither has
   is also logged, with its hooks. It stays 0 while the tracker runs: a queued
   announcement is never dropped then.
 
+## The choreography tracker's memory (#739)
+
+A `ChoreographyTracker` drops an ended transaction from memory `retention_grace` seconds
+after it ended, and earlier past `max_transactions`. One gauge, in process, without
+labels, tells what it holds. It has no alert.
+
+- `sagaz_choreography_tracker_transactions` (gauge): the transactions the tracker holds
+  in memory after its last observation: their statuses without a store, their folds of
+  the log on the unified saga log, 0 with a saga storage. It stays near the
+  transactions in progress plus those that ended within the grace, at most
+  `max_transactions` once they have ended; growth past that means transactions that
+  never end. With several trackers in a process, it is the last one to observe.
+
 ## Related documentation
 
 - [Alerting guide](alerting.md)
