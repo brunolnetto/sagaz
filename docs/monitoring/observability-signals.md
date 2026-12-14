@@ -142,7 +142,8 @@ Thresholds are starting points; tune them to your sagas. Notes on the expression
 - **#735** registers `sagaz_storage_errors_total` in every storage backend, with a parity
   test across backends, and `sagaz_db_pool_available` / `sagaz_db_pool_max` for each
   asyncpg pool; removes `sagaz_db_pool_available` from `NOT_EMITTED_YET`; re-adds
-  `SagaStorageErrors`.
+  `SagaStorageErrors`. **Done.** See [Storage errors and pools](#storage-errors-and-pools-735)
+  for how the three metrics are emitted.
 - **#736** (done) registers `sagaz_dlq_oldest_message_age_seconds` and
   `sagaz_outbox_lag_seconds` in the outbox worker's poll, `sagaz_cdc_connector_status` and
   `sagaz_broker_connection_errors_total`, removes their entries from `NOT_EMITTED_YET`,
@@ -169,6 +170,44 @@ Thresholds are starting points; tune them to your sagas. Notes on the expression
 - **#737** checks that `NOT_EMITTED_YET` is empty and every rule queries an emitted
   metric, reconciles the two `OutboxHighLag` rules and the copy of the rules in
   `docs/monitoring/alertmanager-rules.yml`, and updates the runbooks.
+
+## Storage errors and pools (#735)
+
+`sagaz_storage_errors_total`, `sagaz_db_pool_available` and `sagaz_db_pool_max` are
+emitted, and `SagaStorageErrors` is back in `postgres-alerts.yaml`.
+
+- **Every backend counts the same way.** The storage interfaces (`SagaStorage`,
+  `OutboxStorage`, `SnapshotStorage`, `SagaEventStore`, `SagaLogStore`, and the
+  choreography `ParticipantState`) derive from `InstrumentedStorage`
+  (`sagaz/core/storage/_error_metrics.py`). When a backend class is defined, it wraps
+  each of its public `async` methods, inherited ones included, so a method added later
+  is counted too. `operation` is the method name. `backend` comes from the backend's
+  module name (`...backends.postgresql.saga` is `postgresql`); a store that only
+  delegates to another one (`SagaLogEventStore`, `UnifiedParticipantState`,
+  `EncryptedSagaStorage`) is not wrapped, and the store it delegates to counts the
+  failure. A choreography participant's state counts as `store="saga"`: it is the
+  choreographed saga's state.
+- **Once per failed call.** Only the outermost storage call counts: when one storage
+  method calls another and lets its error through, that is one failure, under the
+  outer method. Retries inside a backend run below that call.
+- **What is not an error.** A miss: `NotFoundError`, `SagaNotFoundError`, `KeyError`
+  (an outbox event that does not exist), `FileNotFoundError` (a snapshot file that does
+  not exist), or a `None` return. `NotImplementedError` neither: it says a backend does
+  not offer an operation, and the outbox worker catches it to fall back.
+- **`kind`** comes from the exception: sagaz's storage errors by class
+  (`ConnectionError`, `SerializationError`, `TransactionError`, `ConcurrencyError`,
+  `CapacityError`, `SagaStorageConnectionError`), then the driver's by name (asyncpg's
+  `TooManyConnectionsError` is `capacity`, `TransactionRollbackError` and its subclasses
+  `transaction`, `QueryCanceledError` and `TimeoutError` `timeout`, redis's `WatchError`
+  `concurrency`, a `ConnectionError` `connection`, `JSONDecodeError` `serialization`).
+  Anything else is `other`.
+- **Pools.** Each store that creates an asyncpg pool registers it under its component
+  name (`track_pool` in `sagaz/core/storage/_pool_metrics.py`) and unregisters it before
+  closing it; a pool closed another way is dropped at the next scrape. A custom
+  collector reads `get_max_size()`, `get_size()` and `get_idle_size()` when Prometheus
+  scrapes: `available = max - (size - idle)`. A pool a caller passes in is not
+  registered again. Two pools with the same name in one process (two saga stores) are
+  added up.
 
 ## Related documentation
 

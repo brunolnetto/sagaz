@@ -45,9 +45,7 @@ EXTERNAL = {
 #: removes the rule. Each value names the rule and the issue that adds the metric, as
 #: docs/monitoring/observability-signals.md defines it (#733). This list only shrinks
 #: (see the last tests).
-NOT_EMITTED_YET = {
-    "sagaz_db_pool_available": "DatabasePoolExhausted (#735)",
-}
+NOT_EMITTED_YET = {}
 SIGNALS_DOC = ROOT / "docs" / "monitoring" / "observability-signals.md"
 
 #: Modules that create sagaz's metrics when imported.
@@ -61,6 +59,8 @@ METRIC_MODULES = [
     "sagaz.choreography._dispatch",
     "sagaz.core.regions.coordinator",
     "sagaz.core.storage.event_store.recorder",
+    "sagaz.core.storage._error_metrics",
+    "sagaz.core.storage._pool_metrics",
     "sagaz.observability.monitoring.saga_stall",
 ]
 

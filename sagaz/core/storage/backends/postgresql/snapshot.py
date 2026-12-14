@@ -19,6 +19,7 @@ from uuid import UUID
 
 from sagaz.core.exceptions import MissingDependencyError
 from sagaz.core.replay import SagaSnapshot
+from sagaz.core.storage._pool_metrics import track_pool, untrack_pool
 from sagaz.core.storage.backends.postgresql._schema_version import apply_schema, close_quietly
 from sagaz.core.storage.backends.postgresql._snapshot_replay import _PostgreSQLReplayLogMixin
 from sagaz.core.storage.backends.postgresql._snapshot_schema import SNAPSHOT_TABLES_SQL
@@ -114,6 +115,7 @@ class PostgreSQLSnapshotStorage(_PostgreSQLReplayLogMixin, SnapshotStorage):
                         await close_quietly(pool)
                         raise
                     self._pool = pool
+                    track_pool(pool, "snapshot")
                 except Exception as e:
                     msg = f"Failed to connect to PostgreSQL: {e}"
                     raise ConnectionError(msg) from e
@@ -314,6 +316,7 @@ class PostgreSQLSnapshotStorage(_PostgreSQLReplayLogMixin, SnapshotStorage):
     async def close(self) -> None:
         """Close connection pool"""
         if self._pool:
+            untrack_pool(self._pool)
             await self._pool.close()
             self._pool = None
 

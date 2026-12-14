@@ -7,6 +7,7 @@ from collections.abc import Collection
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 
+from sagaz.core.storage._error_metrics import InstrumentedStorage
 from sagaz.core.storage.saga_log._model import (
     Activity,
     Deadline,
@@ -23,7 +24,7 @@ if TYPE_CHECKING:
     from sagaz.core.storage.interfaces import OutboxStorage
 
 
-class SagaLogStore(ABC):
+class SagaLogStore(InstrumentedStorage, ABC, store="saga_log"):
     """Storage of the unified saga log, for orchestrated and choreographed sagas.
 
     Every operation acts in the current tenant scope (ADR-020); reads in the

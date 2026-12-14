@@ -122,6 +122,20 @@ data:
               description: "May indicate capacity issues or slow downstream services."
               runbook_url: "https://github.com/yourorg/sage/wiki/Runbooks#high-concurrency"
 
+          # Warning: storage calls failing (docs/monitoring/observability-signals.md, #735)
+          - alert: SagaStorageErrors
+            expr: |
+              sum by (store, backend, operation) (rate(sagaz_storage_errors_total[5m])) > 1
+            for: 5m
+            labels:
+              severity: warning
+              component: saga
+              team: platform
+            annotations:
+              summary: "{{ $labels.backend }} {{ $labels.store }} storage: {{ $labels.operation }} failing at {{ $value }}/s"
+              description: "Storage calls are raising errors after retries. Check database health and connectivity; the kind label of sagaz_storage_errors_total says what failed."
+              runbook_url: "https://github.com/yourorg/sage/wiki/Runbooks#storage-errors"
+
   outbox-alerts.yaml: |
     groups:
       - name: outbox_critical_alerts

@@ -15,9 +15,10 @@ from typing import Any
 from uuid import UUID
 
 from sagaz.core.replay import ReplayResult, SagaSnapshot
+from sagaz.core.storage._error_metrics import InstrumentedStorage
 
 
-class SnapshotStorage(ABC):
+class SnapshotStorage(InstrumentedStorage, ABC, store="snapshot"):
     """Abstract interface for snapshot storage"""
 
     @abstractmethod

@@ -82,6 +82,16 @@ aggregate them with `max`, never `sum`. See
 
 **Source:** `sagaz/outbox/consumer_inbox.py`
 
+### Storage Metrics
+
+| Metric Name | Type | Labels | Description |
+|-------------|------|--------|-------------|
+| `sagaz_storage_errors_total` | Counter | `store`, `backend`, `operation`, `kind` | Storage calls that raised to their caller after the backend's retries; a miss is not counted |
+| `sagaz_db_pool_available` | Gauge | `backend`, `pool` | Connections that can still be acquired from an asyncpg pool sagaz created (max size - in use); 0 means exhausted |
+| `sagaz_db_pool_max` | Gauge | `backend`, `pool` | Maximum size of that pool |
+
+**Source:** `sagaz/core/storage/_error_metrics.py`, `sagaz/core/storage/_pool_metrics.py`. Label values and semantics: [Observability signals](observability-signals.md).
+
 ---
 
 ## Logging
