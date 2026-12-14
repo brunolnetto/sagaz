@@ -10,16 +10,12 @@ import json
 import re
 from collections.abc import Mapping
 from types import MappingProxyType
-from typing import TYPE_CHECKING
 
 from sagaz.choreography.events import COMPENSATE, COMPENSATED, PARTICIPANT, PIVOTED
 from sagaz.core import _checks
 from sagaz.core.exceptions import SagaDefinitionError
 from sagaz.core.storage._reserved import RESERVED_SAGA_PREFIX
 from sagaz.core.storage.canonical import canonical_value
-
-if TYPE_CHECKING:
-    from sagaz.choreography.protocol import Role
 
 #: The version of the layout ``Choreography.to_dict()`` writes.
 SCHEMA_VERSION = 1
@@ -132,20 +128,6 @@ def text_field(value: object) -> str:
 
 def texts(data: Mapping[str, object], field: str) -> list[str]:
     return _checks.texts(field, data.get(field), error=SagaDefinitionError)
-
-
-def former_names(roles: Mapping[str, Role]) -> None:
-    """A former name is no other role's name, current or former (ADR-044, section 7)."""
-    owner: dict[str, str] = {}
-    for name, role in roles.items():
-        for former in sorted(role.formerly):
-            if former in roles:
-                msg = f"roles[{name!r}].formerly names {former!r}, the name of another role"
-                raise fail(msg)
-            if former in owner:
-                msg = f"{former!r} is a former name of both {owner[former]!r} and {name!r}"
-                raise fail(msg)
-            owner[former] = name
 
 
 def semver(value: object) -> str:

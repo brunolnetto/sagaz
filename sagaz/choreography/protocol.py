@@ -38,7 +38,7 @@ from sagaz.core.storage.canonical import canonical_value
 __all__ = ["CONTROL_EVENTS", "KIND", "SCHEMA_VERSION", "Choreography", "Role", "check_event_type"]
 
 
-@dataclass(frozen=True, init=False)
+@dataclass(frozen=True, init=False, eq=False)
 class Role:
     """What one participant of a choreography does. Its name is the participant's name.
 
@@ -93,6 +93,11 @@ class Role:
         object.__setattr__(self, "formerly", checks.participant_names("formerly", formerly))
         object.__setattr__(self, "description", checks.text_field(description))
 
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, Role):
+            return NotImplemented
+        return self.to_dict() == other.to_dict()
+
     def __hash__(self) -> int:
         return hash(checks.encode(self.to_dict()))
 
@@ -132,7 +137,7 @@ class Role:
         )
 
 
-@dataclass(frozen=True, init=False)
+@dataclass(frozen=True, init=False, eq=False)
 class Choreography:
     """The protocol every participant of a choreography shares (#626, ADR-044).
 
@@ -183,6 +188,11 @@ class Choreography:
         object.__setattr__(self, "completion_events", ending)
         object.__setattr__(self, "roles", checked)
         object.__setattr__(self, "description", checks.text_field(description))
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, Choreography):
+            return NotImplemented
+        return self.to_dict() == other.to_dict()
 
     def __hash__(self) -> int:
         return hash(self.digest)
@@ -269,7 +279,7 @@ def _roles(value: object) -> Mapping[str, Role]:
     if not roles:
         msg = "roles must declare at least one participant"
         raise checks.fail(msg)
-    checks.former_names(roles)
+    _former_names(roles)
     return MappingProxyType(dict(sorted(roles.items())))
 
 
@@ -281,3 +291,17 @@ def _role_from(name: object, data: object) -> Role:
     except SagaDefinitionError as exc:
         msg = f"roles[{name!r}]: {exc}"
         raise SagaDefinitionError(msg) from exc
+
+
+def _former_names(roles: Mapping[str, Role]) -> None:
+    """A former name is no other role's name, current or former (ADR-044, section 7)."""
+    owner: dict[str, str] = {}
+    for name, role in roles.items():
+        for former in sorted(role.formerly):
+            if former in roles:
+                msg = f"roles[{name!r}].formerly names {former!r}, the name of another role"
+                raise checks.fail(msg)
+            if former in owner:
+                msg = f"{former!r} is a former name of both {owner[former]!r} and {name!r}"
+                raise checks.fail(msg)
+            owner[former] = name
