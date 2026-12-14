@@ -22,6 +22,7 @@ from sagaz.choreography._holds import DEFAULT_HOLD, Holds
 from sagaz.choreography._identity import Identity, claim
 from sagaz.choreography._lateness import DeadlinePolicy
 from sagaz.choreography._observe import DEFAULT_LISTENER_TIMEOUT, Listeners
+from sagaz.choreography._owned import Owned
 from sagaz.choreography._pivot import fragile
 from sagaz.choreography._tenancy import Tenancy
 from sagaz.choreography.events import COMPENSATE, PIVOTED, AbstractEventBus, Event, HandlerT
@@ -73,13 +74,16 @@ class ChoreographyEngine:
         and handled deliveries: a ``ParticipantState`` or a URL
         (``sqlite://...``, ``postgresql://...``). Default: each participant's
         own memory, lost on restart. A shared durable state lets replicas of a
-        participant compensate each other's actions (#448).
+        participant compensate each other's actions (#448). A state given as a
+        URL is created by the engine, and ``stop()`` closes it; one given as an
+        object belongs to the caller, who closes it (#767).
     saga_log:
         A ``SagaLogStore`` or URL (ADR-041): participant state lives on the
         unified saga log, and every published event is written to the log and
         its outbox in one database transaction. ``engine.relay`` then publishes
         the outbox on *bus*, every *relay_interval* seconds while the engine
-        runs (or call ``await engine.relay.relay()``).
+        runs (or call ``await engine.relay.relay()``). As for *state*, ``stop()``
+        closes a log given as a URL, not one given as an object.
     deadline_poll_interval / deadline_lease:
         How often expired deadlines (``begin(..., deadline=...)``) are checked,
         and for how long a replica's claim on one holds (seconds, #449).
@@ -193,13 +197,16 @@ class ChoreographyEngine:
         self._listeners = Listeners(listeners, listener_timeout)
         #: The engine's listeners; add to it before registering participants.
         self.listeners: list[SagaListener] = self._listeners.items
-        self._state = create_participant_state(state) if isinstance(state, str) else state
+        self._owned = Owned()  # built here from URLs: stop() closes them (#767)
+        self._state = (
+            self._owned.add(create_participant_state(state)) if isinstance(state, str) else state
+        )
         self.relay: ChoreographyRelay | None = None
         if saga_log is not None:  # ADR-041: state and atomic publishing on the log
             if isinstance(saga_log, str):
                 from sagaz.core.storage.saga_log import create_saga_log_store
 
-                saga_log = create_saga_log_store(saga_log)
+                saga_log = self._owned.add(create_saga_log_store(saga_log))
             from sagaz.choreography.state.unified import UnifiedParticipantState
 
             self._state = UnifiedParticipantState(saga_log)
@@ -247,7 +254,11 @@ class ChoreographyEngine:
         logger.info("ChoreographyEngine started with %d saga(s)", len(self._sagas))
 
     async def stop(self) -> None:
-        """Deregister all sagas and shut down the engine."""
+        """Deregister all sagas and shut down the engine.
+
+        The pollers stop first, then the relay, then what the engine built from a
+        URL (participant state, saga log) is closed (#767). Safe to call twice.
+        """
         await self.deadlines.stop()
         await self.holds.stop()
         await self.identity.stop()
@@ -257,6 +268,7 @@ class ChoreographyEngine:
             self._deregister(saga)
         self._sagas.clear()
         self._running = False
+        await self._owned.close()
         logger.info("ChoreographyEngine stopped")
 
     # ------------------------------------------------------------------

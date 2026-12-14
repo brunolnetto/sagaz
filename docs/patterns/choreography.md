@@ -461,6 +461,13 @@ engine = ChoreographyEngine(bus, completion_events={"order.shipped"},
                             state="postgresql://...")   # or sqlite://<path>, or a ParticipantState
 ```
 
+A state given as a URL is created by the engine, so `await engine.stop()` closes it
+(its connection or pool), after the deadline watcher, the late-completion holds and
+the relay have stopped. A `ParticipantState` object belongs to you: the engine never
+closes it, so close it yourself (`await state.close()`) once every engine using it has
+stopped. The same rule holds for `saga_log=`. Calling `stop()` twice is safe, and an
+engine started again reopens its state.
+
 Every replica of a participant (same `name`) shares its state, separated by tenant
 (row-level security in PostgreSQL). In PostgreSQL, recording an action and ending its
 transaction are serialized per transaction, so an action is never recorded after
