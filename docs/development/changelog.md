@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.6.2] - 2026-12-14
+
+Deployment templates and fixes. `sagaz init` copies templates that exist in every mode,
+and five more topologies get a local template: the outbox worker, CDC through Debezium,
+choreography participants with a tracker, multi-region workers and the full observability
+stack. CI brings every local template up and runs a completed and a compensated saga
+through it, and a new reference lists the services each topology needs. A choreography
+handler that completes after its transaction was compensated is undone, `PrometheusMetrics()`
+exports through the default registry, and `sagaz.core` no longer imports the packages above
+it or runs through import cycles.
+
+**Behaviour changes to check before upgrading**
+
+- **A late choreography action is undone (#676).** An action recorded after its
+  transaction was compensated runs the participant's compensation at once, and a second
+  `choreography.compensated` report with `late: true` follows. The SQLite and PostgreSQL
+  participant states create a `choreography_settled` table. A custom participant state
+  whose `record_action` or `publish` returns `None` keeps the old behaviour.
+- **`PrometheusMetrics()` registers in the global registry (#876).** A second default
+  instance with the same prefix in one process now raises `Duplicated timeseries`, as
+  documented; give each its own `CollectorRegistry` or prefix.
+- **`sagaz init` writes a different layout (#861).** The Kubernetes mode copies
+  `k8s/base/`, `k8s/database/`, `k8s/jobs/` and `k8s/monitoring/` with their layout, for
+  `kubectl apply -k`, and a missing template stops the command. The local mode asks about
+  high availability. The local presets keep PostgreSQL data at `/var/lib/postgresql`, as
+  PostgreSQL 18+ expects (#877): an existing volume mounted at the old path is not reused.
+- **Moved modules report their new home (#776).** `Event`, `AbstractEventBus` and the
+  modules moved into `sagaz.core` keep every import path, but `__module__` changes, and a
+  monkeypatch on the old module no longer reaches them.
+
 ### Added
 
 - **Local templates for the outbox, CDC, choreography, multi-region and observability
