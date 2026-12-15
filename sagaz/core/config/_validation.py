@@ -35,6 +35,8 @@ class Settings(Protocol):
     @property
     def listener_timeout(self) -> object: ...
     @property
+    def recovery_claim_lease(self) -> object: ...
+    @property
     def replay_config(self) -> object: ...
     @property
     def snapshot_storage(self) -> object: ...
@@ -93,6 +95,7 @@ def _check_execution(config: Settings) -> None:
     failure_strategy(config.failure_strategy)  # a name that is no strategy fails here
     _checks.number("SagaConfig.failure_grace_period", config.failure_grace_period, inclusive=True)
     _checks.number("SagaConfig.listener_timeout", config.listener_timeout, optional=True)
+    _checks.number("SagaConfig.recovery_claim_lease", config.recovery_claim_lease)
 
 
 def _check_snapshots(config: Settings) -> None:

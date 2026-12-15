@@ -83,14 +83,17 @@ class _EngineForwardResumeMixin:
         context_update: dict[str, Any] | None = None,
         resumed_by: str = "",
         note: str = "",
+        fence: Callable[[], Awaitable[None]] | None = None,
     ) -> dict[str, Any]:
         """Resume *saga_id*, stopped in ``forward_recovery``: its pending steps run.
 
         Raises ``NotAwaitingRecoveryError`` unless the stored saga is in
         ``forward_recovery`` (a ``partially_committed`` saga is ended, and a resumed one
         is ``executing``), and ``ValueError`` for a step *skip* cannot name, before
-        anything is recorded. Returns the final context, or raises ``SagaFailedError``
-        as ``run`` does (``forward_recovery`` again, if it stops again).
+        anything is recorded. *fence*, awaited right before the decision is recorded,
+        may refuse too (the classic storage's claim, #915). Returns the final context,
+        or raises ``SagaFailedError`` as ``run`` does (``forward_recovery`` again, if it
+        stops again).
         """
         run = await self._load_stored(saga_id)
         if run.status != SagaStatus.FORWARD_RECOVERY.value:
@@ -104,6 +107,8 @@ class _EngineForwardResumeMixin:
             self._ledger.skipped(step_id)
         self._passed |= frozenset(skipped)
         name = self._get_saga_name()
+        if fence is not None:
+            await fence()
         await self._record_resumed(
             failed_step=run.failed_step,
             resumed_by=resumed_by,
@@ -271,10 +276,16 @@ class _DecoratorForwardResumeMixin:
         context_update: dict[str, Any] | None = None,
         resumed_by: str = "",
         note: str = "",
+        fence: Callable[[], Awaitable[None]] | None = None,
     ) -> dict[str, Any]:
         """Resume *saga_id* from ``forward_recovery``: ``ExecutionEngine.resume_forward``."""
         return await self._resume_engine().resume_forward(
-            saga_id, skip=skip, context_update=context_update, resumed_by=resumed_by, note=note
+            saga_id,
+            skip=skip,
+            context_update=context_update,
+            resumed_by=resumed_by,
+            note=note,
+            fence=fence,
         )
 
     async def _continue_resumed(self, saga_id: str) -> dict[str, Any]:
