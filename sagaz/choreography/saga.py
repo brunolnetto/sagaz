@@ -18,6 +18,7 @@ from uuid import uuid4
 
 import sagaz.choreography._recovery as _recovery
 import sagaz.choreography._roles as _roles
+import sagaz.choreography._stamp as _stamp
 from sagaz.choreography._attempts import DEFAULT_RETRY_BACKOFF_BASE, attempt
 from sagaz.choreography._begin import claim_correlation_id, first_event, policy_of, set_deadline
 from sagaz.choreography._compensation import compensate_all
@@ -90,6 +91,7 @@ class ChoreographedSaga:
         self._pivoting: set[str] = set()  # pivot deliveries in hand, already announced
         self._recovers: dict[str, Any] = {}  # event_type → forward recovery handler (#665)
         self._role: Role | None = None  # set by an engine with choreography= (#757)
+        self._stamp: str | None = None  # and its blueprint's "<name>@<version>" (#758)
         self._expected: dict[str, frozenset[str]] = {}  # event_type → it must emit one of
         # Completed actions, finished and compensated transactions, handled
         # deliveries (#448). In memory unless the engine provides a durable state.
@@ -277,15 +279,14 @@ class ChoreographedSaga:
             raise RuntimeError(msg)
         cause = current_cause.get()
         _roles.check_emit(self, event_type, cause)
-        # A pivot is done before anything follows it (#571), and its notice older (#665).
-        await announce_pivot(self, cause)
+        await announce_pivot(self, cause)  # done, its notice older, before what follows (#571)
         event = Event(event_type, dict(data or {}), source=self.name)
         if cause is not None:
             event = event.caused_by(cause)
         # Announcing the result: the local action is done, so it is recorded
         # (atomically with the event on the unified saga log).
         remember = _recovery.remembers(self, cause)  # never in a recovery handler (#665)
-        event = with_trace_context(event)  # its handlers' spans continue this trace (#563)
+        event = with_trace_context(_stamp.stamped(self._stamp, event))  # spans continue (#563)
         late = await self._state.publish(
             self.name, event, self._publish, cause=cause, remember=remember
         )
@@ -349,7 +350,7 @@ class ChoreographedSaga:
             if deadline is not None:
                 event = await set_deadline(self, event, deadline, policy)
             with tenant_scope(tenant), span(self.name, event, "begin", producer=True):
-                event = with_trace_context(event)
+                event = with_trace_context(_stamp.stamped(self._stamp, event))
                 await self._state.publish(self.name, event, self._publish, begin=True)
         return event
 

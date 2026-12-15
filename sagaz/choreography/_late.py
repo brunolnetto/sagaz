@@ -25,6 +25,7 @@ from __future__ import annotations
 import logging
 from typing import Protocol
 
+import sagaz.choreography._stamp as _stamp
 from sagaz.choreography._attempts import (
     DEFAULT_MAX_RETRIES,
     DEFAULT_RETRY_BACKOFF_BASE,
@@ -119,5 +120,6 @@ async def undo_late(saga: Late, event: Event) -> None:
     if saga._publish is None:
         return
     data = {"participant": saga.name, **report, "late": True}
-    notice = with_trace_context(Event(COMPENSATED, data, source=saga.name).caused_by(event))
+    notice = Event(COMPENSATED, data, source=saga.name).caused_by(event)
+    notice = with_trace_context(_stamp.stamped(saga._stamp, notice))
     await saga._state.publish(saga.name, notice, saga._publish)

@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 import sagaz.choreography._arrival as _arrival
 import sagaz.choreography._recovering as _recovering
+import sagaz.choreography._stamp as _stamp
 import sagaz.core._checks as _checks
 from sagaz.choreography._attempts import (
     DEFAULT_MAX_RETRIES,
@@ -175,6 +176,7 @@ class Dispatcher:
         asks for compensation instead), and a transaction waits for a quota slot.
         """
         _check_lineage(saga.name, event)
+        _stamp.mismatch(saga.name, saga._stamp, event)  # another major: reported (#758)
         if event.event_type in _CONTROL or not saga.handles(event.event_type):
             with tenant_scope(self._tenancy.context(event.tenant_id)):
                 await self._dispatch(saga, event)
@@ -369,7 +371,8 @@ class Dispatcher:
             "failed_event_id": event.event_id,
             "reason": f"{type(error).__name__}: {error}",
         }
-        report = with_trace_context(Event(COMPENSATE, data, source=saga.name).caused_by(event))
+        report = _stamp.stamped(saga._stamp, Event(COMPENSATE, data, source=saga.name))
+        report = with_trace_context(report.caused_by(event))
         await saga._state.publish(saga.name, report, self._publish)
 
     async def _compensate(self, saga: ChoreographedSaga, event: Event) -> None:
@@ -385,5 +388,6 @@ class Dispatcher:
         for outcome, actions in (("undone", undone), ("failed", failed), ("kept", kept)):
             count(saga.name, outcome, len(actions))
         data = {"participant": saga.name, "undone": undone, "failed": failed, "kept": kept}
-        report = with_trace_context(Event(COMPENSATED, data, source=saga.name).caused_by(event))
+        report = _stamp.stamped(saga._stamp, Event(COMPENSATED, data, source=saga.name))
+        report = with_trace_context(report.caused_by(event))
         await saga._state.publish(saga.name, report, self._publish)
