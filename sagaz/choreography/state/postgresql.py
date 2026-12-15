@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from sagaz.choreography.events import Event
 from sagaz.choreography.state._base import COMPENSATED, COMPLETED, Deadline, ParticipantState
+from sagaz.choreography.state._pg_stops import STOPS_SCHEMA, PostgreSQLRecoveryMixin, prune_stops
 from sagaz.core.exceptions import MissingDependencyError
 from sagaz.core.storage._pool_metrics import track_pool, untrack_pool
 from sagaz.core.storage._tenancy import write_tenant
@@ -59,6 +60,7 @@ CREATE TABLE IF NOT EXISTS choreography_deadlines (
     due_at         TIMESTAMPTZ NOT NULL,
     claimed_until  TIMESTAMPTZ,
     event_due_at   TIMESTAMPTZ,  -- an event-time deadline (#749); NULL: processing time
+    suspended_at   TIMESTAMPTZ,  -- held by a stop for forward recovery (#665)
     PRIMARY KEY (tenant_id, participant, correlation_id)
 );
 ALTER TABLE choreography_deadlines ADD COLUMN IF NOT EXISTS event_due_at TIMESTAMPTZ;
@@ -84,7 +86,7 @@ CREATE TABLE IF NOT EXISTS choreography_settled (
 {tenant_isolation_sql("choreography_deliveries")}
 {tenant_isolation_sql("choreography_deadlines")}
 {tenant_isolation_sql("choreography_settled")}
-"""
+{STOPS_SCHEMA}"""
 
 # Serializes record_action and finish of one transaction, so an action is
 # never recorded after the transaction ended.
@@ -129,7 +131,11 @@ _TAKE_ACTIONS = (
 )
 
 _KEY = "tenant_id = $1 AND participant = $2 AND correlation_id = $3"
-_DEADLINE = "tenant_id, participant, correlation_id, due_at, event_due_at, claimed_until"
+_DEADLINE = (
+    "tenant_id, participant, correlation_id, due_at, event_due_at, claimed_until, suspended_at"
+)
+# Claimable: not suspended for forward recovery (#665), and not claimed at {now}.
+_FREE = "suspended_at IS NULL AND (claimed_until IS NULL OR claimed_until <= {now})"
 
 
 def _deadline(row: Mapping[str, Any]) -> Deadline:
@@ -140,7 +146,7 @@ def _json(value: Any) -> Any:
     return json.loads(value) if isinstance(value, str) else value
 
 
-class PostgreSQLParticipantState(ParticipantState):
+class PostgreSQLParticipantState(PostgreSQLRecoveryMixin, ParticipantState):
     """Participant state in PostgreSQL."""
 
     def __init__(
@@ -305,7 +311,7 @@ class PostgreSQLParticipantState(ParticipantState):
                 f"  SELECT 1 FROM choreography_transactions WHERE {_KEY})"  # nosec B608 - constant SQL
                 " ON CONFLICT (tenant_id, participant, correlation_id) DO UPDATE SET"
                 " due_at = EXCLUDED.due_at, event_due_at = EXCLUDED.event_due_at,"
-                " claimed_until = NULL",
+                " claimed_until = NULL, suspended_at = NULL",
                 tenant,
                 participant,
                 correlation_id,
@@ -331,7 +337,7 @@ class PostgreSQLParticipantState(ParticipantState):
         async with acquire_scoped(pool) as conn:
             claimed = await conn.fetchval(
                 f"UPDATE choreography_deadlines SET claimed_until = $5 WHERE {_KEY}"  # nosec B608 - constant SQL
-                " AND (claimed_until IS NULL OR claimed_until <= $4) RETURNING 1",
+                f" AND {_FREE.format(now='$4')} RETURNING 1",
                 write_tenant(),
                 participant,
                 correlation_id,
@@ -350,12 +356,12 @@ class PostgreSQLParticipantState(ParticipantState):
                 "UPDATE choreography_deadlines d SET claimed_until = $3"
                 " FROM (SELECT tenant_id, participant, correlation_id FROM choreography_deadlines"
                 "  WHERE participant = ANY($1::text[]) AND due_at <= $2"
-                "  AND (claimed_until IS NULL OR claimed_until <= $2)"
+                f"  AND {_FREE.format(now='$2')}"  # nosec B608 - constant SQL
                 "  ORDER BY due_at LIMIT $4 FOR UPDATE SKIP LOCKED) due"
                 " WHERE d.tenant_id = due.tenant_id AND d.participant = due.participant"
                 " AND d.correlation_id = due.correlation_id"
                 " RETURNING d.tenant_id, d.participant, d.correlation_id, d.due_at,"
-                " d.event_due_at, NULL::timestamptz AS claimed_until",
+                " d.event_due_at, NULL::timestamptz AS claimed_until, d.suspended_at",
                 list(participants),
                 now,
                 now + lease,
@@ -376,7 +382,8 @@ class PostgreSQLParticipantState(ParticipantState):
             settled = await conn.execute(
                 "DELETE FROM choreography_settled WHERE settled_at < $1", cutoff
             )
-        return sum(int(status.split()[-1]) for status in (ended, seen, settled))
+            stops = await prune_stops(conn, cutoff)
+        return sum(int(status.split()[-1]) for status in (ended, seen, settled)) + stops
 
     async def close(self) -> None:
         if self._pool is not None:

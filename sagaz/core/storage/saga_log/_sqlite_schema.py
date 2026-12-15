@@ -45,7 +45,7 @@ CREATE TABLE IF NOT EXISTS saga_delivery (
 );
 CREATE TABLE IF NOT EXISTS saga_deadline (
     tenant_id TEXT NOT NULL, transaction_id TEXT NOT NULL, owner TEXT NOT NULL,
-    due_at TEXT NOT NULL, claimed_until TEXT, event_due_at TEXT,
+    due_at TEXT NOT NULL, claimed_until TEXT, event_due_at TEXT, suspended_at TEXT,
     PRIMARY KEY (tenant_id, transaction_id, owner)
 );
 CREATE TABLE IF NOT EXISTS saga_export_cursor (

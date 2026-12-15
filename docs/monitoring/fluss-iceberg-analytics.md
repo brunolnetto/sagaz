@@ -22,7 +22,7 @@ harmless: an event written twice is the same row.
 | Column | |
 |--------|-|
 | `tenant_id`, `transaction_id`, `sequence` | The event's key in the log. |
-| `event_id`, `event_type`, `kind` | The kind is `lifecycle`, `business`, `compensate`, `compensated` or `pivot` (a choreography's pivot notice; rows written before say `business`, see [the saga lifecycle](../reference/saga-lifecycle.md#the-pivot-notice)). |
+| `event_id`, `event_type`, `kind` | The kind is `lifecycle`, `business`, `compensate`, `compensated`, `pivot` (a choreography's pivot notice; rows written before say `business`, see [the saga lifecycle](../reference/saga-lifecycle.md#the-pivot-notice)) or `recovery` (a choreography's forward recovery events, written from v2.8.0; v2.7.0 writes them as `business`). |
 | `coordination`, `flow` | Copied from the transaction: `orchestrated` or `choreographed`, and the saga name or first event type. |
 | `source`, `causation_id`, `payload` | `payload` is JSON. |
 | `occurred_at`, `occurred_at_ms` | `occurred_at_ms` is epoch milliseconds, for Flink SQL. |

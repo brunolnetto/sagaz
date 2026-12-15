@@ -30,6 +30,7 @@ class Participant(Protocol):
     formerly: tuple[str, ...]
     _pivots: set[str]
     _pivoting: set[str]
+    _recovers: dict[str, Any]
     _state: ParticipantState
     _publish: Callable[[Event], Awaitable[None]] | None
     _listeners: Listeners
@@ -68,14 +69,23 @@ def lost_lineage(participant: str, event: Event) -> bool:
 
 
 def fragile(saga: Participant, durable: bool) -> str | None:
-    """Why *saga*'s pivots cannot be relied on as it is set up, or None."""
-    if not saga._pivots or durable:
+    """Why *saga*'s pivots or recovery handlers cannot be relied on as set up, or None."""
+    if durable:
         return None
-    return (
-        f"{saga.name} has a pivot and keeps its state in memory: after a restart, or in "
-        "another replica, it does not know what led to the pivot, and a compensation "
-        "undoes it. Give the engine a durable state= or a saga_log="
-    )
+    if saga._pivots:
+        return (
+            f"{saga.name} has a pivot and keeps its state in memory: after a restart, or in "
+            "another replica, it does not know what led to the pivot, and a compensation "
+            "undoes it. Give the engine a durable state= or a saga_log="
+        )
+    if saga._recovers:  # #665: a stop waits for a person, maybe longer than the process
+        return (
+            f"{saga.name} has a forward recovery handler and keeps its state in memory: "
+            "its stops, waiting for a person, are lost on a restart and unknown to another "
+            "replica, so they can no longer be resumed or resolved. Give the engine a "
+            "durable state= or a saga_log="
+        )
+    return None
 
 
 async def announce(saga: Participant, cause: Event | None) -> bool:
