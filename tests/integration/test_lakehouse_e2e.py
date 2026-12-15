@@ -13,7 +13,8 @@ runs once per module and the gates check it:
 4. **Parity:** the flow summary over Iceberg equals the embedded pipeline's
    over the log, the two pivot outcomes included (#723): sagas that end
    ``partially_committed`` or stop in ``forward_recovery``, and a partially
-   committed choreography.
+   committed choreography; and sagas that leave ``forward_recovery`` (#873):
+   resumed (``SagaResumed``) or resolved (``SagaResolved``).
 
 Needs pyfluss (Python 3.12 or earlier), pyiceberg and the analytics extra.
 """
@@ -31,6 +32,7 @@ from pathlib import Path
 import pytest
 
 from sagaz import RecoveryAction
+from sagaz.core.events import SagaResolved
 from sagaz.core.exceptions import SagaFailedError
 
 pytestmark = [
@@ -47,6 +49,7 @@ pytest.importorskip("duckdb")
 pytest.importorskip("sqldim")
 
 from sagaz.core.storage.saga_log import SagaLogExporter, SagaLogReader  # noqa: E402
+from sagaz.core.storage.saga_log.event_store import SagaLogEventStore  # noqa: E402
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore  # noqa: E402
 from sagaz.core.tenant import system_scope, tenant_scope  # noqa: E402
 from sagaz.integrations.fluss import FlussSink  # noqa: E402
@@ -71,7 +74,7 @@ CATALOG = {
     "s3.force-virtual-addressing": "false",
 }
 SAGAS = int(os.environ.get("SAGAZ_LAKEHOUSE_SAGAS", "1000"))
-PIVOT_SAGAS = max(2, SAGAS // 50)  # failed after their pivot (#723)
+PIVOT_SAGAS = max(8, SAGAS // 50)  # failed after their pivot (#723)
 # cursor: a SQLite log read with SagaLogReader; cdc: a PostgreSQL log (the compose's
 # catalog server, wal_level=logical) read with SagaLogCDCReader (#495).
 READER = os.environ.get("SAGAZ_LAKEHOUSE_READER", "cursor")
@@ -128,17 +131,33 @@ async def run_choreography(log, count: int) -> None:
         await service.settle()
 
 
+def pivot_outcome(i: int) -> str:
+    """What pivot saga *i* ends as: even ones ``partially_committed``; odd ones stop for
+    forward recovery, then one in two is resumed without its failed step and completes,
+    and one in four is resolved ``partially_committed`` (#873)."""
+    if i % 2 == 0:
+        return "partial"
+    return {1: "stopped", 3: "resumed", 5: "resolved", 7: "resumed"}[i % 8]
+
+
 async def run_pivot_sagas(log, count: int) -> None:
-    """Sagas that fail after their pivot (#723), in two tenants: half end
-    ``partially_committed``, half stop for forward recovery. Then one choreography
-    that ends ``partially_committed``."""
+    """Sagas that fail after their pivot (#723), in two tenants (:func:`pivot_outcome`).
+    Then one choreography that ends ``partially_committed``."""
     for i in range(count):
-        answers = [RecoveryAction.MANUAL_INTERVENTION] if i % 2 else None
+        outcome = pivot_outcome(i)
+        answers = None if outcome == "partial" else [RecoveryAction.MANUAL_INTERVENTION]
         with tenant_scope("acme" if i % 2 else "globex"):
             try:
                 await order(log, answers).run({"order": i}, saga_id=f"pivot-{i}")
             except SagaFailedError:
                 pass
+            if outcome == "resumed":
+                await order(log, answers)._resume_forward(f"pivot-{i}", skip=["ship"])
+            elif outcome == "resolved":
+                resolved = SagaResolved(
+                    f"pivot-{i}", saga_name="order", resolution="partially_committed"
+                )
+                await SagaLogEventStore(log).append(resolved)
     # After run_choreography settled: its relay must find the log's outbox empty.
     await Run(Shop(fails="ship"), saga_log=log).go()
 
@@ -334,9 +353,19 @@ def test_the_flow_summary_matches_the_embedded_pipeline(scenario):
 
 
 def test_the_pivot_outcomes_reach_the_parity_gate(scenario):
-    """The summaries the parity gate compares hold both outcomes (#723)."""
+    """The summaries the parity gate compares hold both outcomes (#723), and sagas that
+    left forward recovery (#873)."""
     flows = {(r["coordination"], r["flow"]): r for r in scenario["embedded"]}
     orchestrated = flows[("orchestrated", "order")]
-    assert orchestrated["partially_committed"] == PIVOT_SAGAS - PIVOT_SAGAS // 2
-    assert orchestrated["forward_recovery"] == PIVOT_SAGAS // 2
+    outcomes = Counter(pivot_outcome(i) for i in range(PIVOT_SAGAS))
+    assert orchestrated["partially_committed"] == outcomes["partial"] + outcomes["resolved"]
+    assert orchestrated["forward_recovery"] == outcomes["stopped"]
     assert flows[("choreographed", "order.created")]["partially_committed"] == 1
+
+
+def test_resumed_and_resolved_sagas_reach_the_parity_gate(scenario):
+    """The log the gates read holds sagas that left forward recovery (#873)."""
+    outcomes = Counter(pivot_outcome(i) for i in range(PIVOT_SAGAS))
+    logged = Counter(e.event.event_type for e in scenario["logged"])
+    assert logged["SagaResumed"] == outcomes["resumed"] > 0
+    assert logged["SagaResolved"] == outcomes["resolved"] > 0
