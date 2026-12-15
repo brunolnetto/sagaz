@@ -65,6 +65,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   #717. This writes `SagaResumed`: upgrade its readers first (projections, `sagaz
   event-log`, listings, analytics); the Flink SQL and Iceberg summaries map it with #873.
   See [Rebuilding the run](../reference/saga-lifecycle.md#rebuilding-the-run).
+- **A choreography participant's state keeps stops for forward recovery, and suspends a
+  deadline (#904, part of #665).** The storage of
+  [ADR-045](../architecture/adr/adr-045-choreography-forward-recovery.md); nothing stops a
+  handler yet (#905). Every participant state (memory, SQLite, PostgreSQL and the unified
+  saga log) gains `record_stop`, `stops` and `answer_stop`: a `Stop` keeps the failed
+  event, the reason, the attempts and the error, and `answer_stop` is an atomic
+  compare-and-set, so of concurrent answers to one stop exactly one wins, on every replica,
+  and the redelivery of the winning request wins again. Recording a failed event that has
+  an open stop returns that stop. `finish` (a completion or a compensation) and `prune`
+  leave an open stop alone. A deadline can be suspended (`suspend_deadline`): it is not
+  claimed while suspended, and `resume_deadline` restarts it with the budget it had left.
+  The SQL participant states gain a `choreography_stops` table and a `suspended_at` column
+  on their deadlines; the saga log's `saga_deadline` gains `suspended_at`, and
+  `SagaLogStore` gains `claim_activity` (an insert-if-absent), `suspend_deadline` and
+  `resume_deadline`. `ParticipantState.keeps_stops()` and `require_recovery()` refuse a
+  recovery handler on a state without them, and the engine's in-memory warning covers
+  recovery handlers. The unified log reads a new kind, `recovery`
+  (`EventKind.RECOVERY`), for the six forward recovery events, and classifies them by
+  event type whatever kind was written (`LogEvent.is_recovery_event`,
+  `classified_kind`); the analytics count them as `recovery`, not as business events. The
+  PostgreSQL saga log's `CHECK` on `saga_log_event.kind` is replaced to allow it, once and
+  without a table scan, as for `pivot`. Writers keep writing `business` (`RECOVERY_KIND`).
 - **Resume or resolve a saga stopped for forward recovery (#717, #835).** `sagaz.Saga`
   gains `resume_forward(saga_id, *, skip=, context=, resumed_by=, note=, tenant=)`, which
   runs the pending steps in the same run, `pending_steps(saga_id)`, which lists them
@@ -136,6 +158,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on any other event, everything runs. On the push to `main`, CodeQL and Security Checks
   still run to refresh `main`'s code scanning. Job names are unchanged, and the release
   workflow keeps its unit test run.
+
+### Upgrade notes
+
+- **The `recovery` log kind (#904).** This release reads `recovery` and still writes the
+  forward recovery events as `business`; v2.8.0 writes `recovery` (#910). A reader older
+  than this release fails on a `recovery` row (`EventKind(row["kind"])`), so upgrade every
+  service that reads the saga log (trackers, analytics, CDC readers, visualization) to this
+  release before any participant runs v2.8.0. The first process to open a PostgreSQL saga
+  log or participant state migrates it; nothing is to be done by hand.
 
 ## [2.6.2] - 2026-12-14
 

@@ -9,7 +9,14 @@ from datetime import UTC, datetime, timedelta
 
 import sagaz.core._checks as _checks
 from sagaz.choreography.events import Event
-from sagaz.choreography.state._base import COMPENSATED, COMPLETED, Deadline, ParticipantState
+from sagaz.choreography.state._base import (
+    COMPENSATED,
+    COMPLETED,
+    Deadline,
+    ParticipantState,
+    resumed,
+)
+from sagaz.choreography.state._stop import Stop, check_answer
 from sagaz.core.storage._tenancy import write_tenant
 
 
@@ -20,8 +27,18 @@ def _bounded_set(ids: OrderedDict, key: object, value: object, limit: int) -> No
         ids.popitem(last=False)
 
 
+def _held(found: Deadline, now: datetime) -> bool:
+    """Not claimable at *now*: claimed, or suspended for forward recovery (#665)."""
+    claimed = found.claimed_until is not None and found.claimed_until > now
+    return claimed or found.suspended_at is not None
+
+
 class InMemoryParticipantState(ParticipantState):
-    """Keeps the last ``max_transactions`` transactions and ``max_deliveries`` deliveries."""
+    """Keeps the last ``max_transactions`` transactions and ``max_deliveries`` deliveries.
+
+    And the last ``max_transactions`` stops (#665): in memory, a stop does not survive a
+    restart, which the engine warns about.
+    """
 
     def __init__(self, max_transactions: int = 10_000, max_deliveries: int = 100_000) -> None:
         # Below 1 nothing is remembered: no compensation, no deduplication (#731).
@@ -37,6 +54,7 @@ class InMemoryParticipantState(ParticipantState):
         self._deadlines: dict[tuple[str, str, str], Deadline] = {}
         # Actions returned by finish() or claimed for a late undo: never undone again (#676).
         self._settled: OrderedDict[tuple[str, str, str], None] = OrderedDict()
+        self._stops: OrderedDict[tuple[str, str, str], Stop] = OrderedDict()  # by stop_id
 
     @staticmethod
     def _key(participant: str, value: str) -> tuple[str, str, str]:
@@ -119,7 +137,7 @@ class InMemoryParticipantState(ParticipantState):
     ) -> bool:
         key = self._key(participant, correlation_id)
         found = self._deadlines.get(key)
-        if found is None or (found.claimed_until is not None and found.claimed_until > now):
+        if found is None or _held(found, now):
             return False
         self._deadlines[key] = replace(found, claimed_until=now + lease)
         return True
@@ -133,8 +151,65 @@ class InMemoryParticipantState(ParticipantState):
                 break
             if found.participant not in participants or found.due_at > now:
                 continue
-            if found.claimed_until is not None and found.claimed_until > now:
+            if _held(found, now):
                 continue
             self._deadlines[key] = replace(found, claimed_until=now + lease)
             claimed.append(found)
         return claimed
+
+    async def suspend_deadline(self, participant: str, correlation_id: str, at: datetime) -> bool:
+        key = self._key(participant, correlation_id)
+        found = self._deadlines.get(key)
+        if found is None or found.suspended_at is not None:
+            return False
+        self._deadlines[key] = replace(found, suspended_at=at)
+        return True
+
+    async def resume_deadline(
+        self, participant: str, correlation_id: str, at: datetime
+    ) -> Deadline | None:
+        key = self._key(participant, correlation_id)
+        found = self._deadlines.get(key)
+        if found is None or found.suspended_at is None:
+            return None
+        self._deadlines[key] = later = resumed(found, at)
+        return later
+
+    async def record_stop(self, stop: Stop) -> Stop:
+        tenant = write_tenant()
+        key = self._key(stop.participant, stop.stop_id)
+        if key in self._stops:  # no await until it is stored: one atomic step
+            return self._stops[key]
+        for kept in self._stops.values():
+            same = (kept.tenant_id, kept.participant) == (tenant, stop.participant)
+            if same and kept.open and kept.failed_event_id == stop.failed_event_id:
+                return kept
+        stored = replace(stop, tenant_id=tenant, answered_by=None, answer=None, answered_at=None)
+        _bounded_set(self._stops, key, stored, self.max_transactions)
+        return stored
+
+    async def stops(self, participant: str, correlation_id: str) -> list[Stop]:
+        tenant = write_tenant()
+        found = [
+            s
+            for s in self._stops.values()
+            if (s.tenant_id, s.participant, s.correlation_id)
+            == (tenant, participant, correlation_id)
+        ]
+        return sorted(found, key=lambda s: s.stopped_at)
+
+    async def answer_stop(
+        self, participant: str, correlation_id: str, stop_id: str, request_id: str, kind: str
+    ) -> bool:
+        check_answer(kind)
+        key = self._key(participant, stop_id)
+        found = self._stops.get(key)
+        if found is None or found.correlation_id != correlation_id:
+            return False
+        if found.open:  # no await since the read: the compare-and-set is atomic
+            answered = datetime.now(UTC)
+            self._stops[key] = replace(
+                found, answered_by=request_id, answer=kind, answered_at=answered
+            )
+            return True
+        return found.answered_by == request_id

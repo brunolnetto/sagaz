@@ -26,6 +26,7 @@ from sagaz.core.storage.saga_log._model import (
     SnapshotKind,
     Transaction,
 )
+from sagaz.core.storage.saga_log._suspension import resumed_deadline
 
 if TYPE_CHECKING:
     from sagaz.core.outbox.types import OutboxEvent
@@ -43,6 +44,12 @@ def _keeps_compensated(previous: Activity | None, new: Activity) -> bool:
         and new.name == TRANSACTION_MARKER
         and previous.status == COMPENSATED_MARKER
     )
+
+
+def _held(deadline: Deadline, now: datetime) -> bool:
+    """Not claimable at *now*: claimed, or suspended for forward recovery (#665)."""
+    claimed = deadline.claimed_until is not None and deadline.claimed_until > now
+    return claimed or deadline.suspended_at is not None
 
 
 def _outbox_event(message: OutboxMessage) -> OutboxEvent:
@@ -207,7 +214,7 @@ class InMemorySagaLogStore(SagaLogStore):
                 break
             if deadline.owner not in owners or deadline.due_at > now:
                 continue
-            if deadline.claimed_until is not None and deadline.claimed_until > now:
+            if _held(deadline, now):
                 continue
             self._deadlines[key] = replace(deadline, claimed_until=now + lease)
             claimed.append(deadline)
@@ -221,10 +228,38 @@ class InMemorySagaLogStore(SagaLogStore):
     ) -> bool:
         key = (write_tenant(), transaction_id, owner)
         found = self._deadlines.get(key)
-        if found is None or (found.claimed_until is not None and found.claimed_until > now):
+        if found is None or _held(found, now):
             return False
         self._deadlines[key] = replace(found, claimed_until=now + lease)
         return True
+
+    async def suspend_deadline(self, owner: str, transaction_id: str, at: datetime) -> bool:
+        key = (write_tenant(), transaction_id, owner)
+        found = self._deadlines.get(key)
+        if found is None or found.suspended_at is not None:
+            return False
+        self._deadlines[key] = replace(found, suspended_at=at)
+        return True
+
+    async def resume_deadline(
+        self, owner: str, transaction_id: str, at: datetime
+    ) -> Deadline | None:
+        key = (write_tenant(), transaction_id, owner)
+        found = self._deadlines.get(key)
+        if found is None or found.suspended_at is None:
+            return None
+        self._deadlines[key] = resumed = resumed_deadline(found, at)
+        return resumed
+
+    async def claim_activity(self, activity: Activity) -> Activity:
+        tenant = write_tenant()
+        async with self._lock:
+            activities = self._activities.setdefault((tenant, activity.transaction_id), {})
+            if activity.activity_id not in activities:
+                activities[activity.activity_id] = replace(
+                    copy.deepcopy(activity), tenant_id=tenant
+                )
+            return copy.deepcopy(activities[activity.activity_id])
 
     # -- reads -------------------------------------------------------------------
 

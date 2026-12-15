@@ -6,6 +6,7 @@ from sagaz.core.storage.saga_log._base import SagaLogStore
 from sagaz.core.storage.saga_log._model import (
     ORCHESTRATOR,
     PIVOT_NOTICE,
+    RECOVERY_EVENTS,
     STATUS_CHANGED,
     TRANSACTION_MARKER,
     Activity,
@@ -50,6 +51,7 @@ def create_saga_log_store(url: str) -> SagaLogStore:
 __all__ = [
     "ORCHESTRATOR",
     "PIVOT_NOTICE",
+    "RECOVERY_EVENTS",
     "STATUS_CHANGED",
     "TRANSACTION_MARKER",
     "Activity",

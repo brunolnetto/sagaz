@@ -623,7 +623,11 @@ true.
   choreographed transaction in `forward_recovery` counts in `sagaz_saga_needs_attention`,
   under the saga name `choreography`, as an orchestrated saga does.
 - **The new events are of the log kind `recovery`:** v2.7.0 reads it and keeps writing
-  `business`; v2.8.0 writes it, as for the `pivot` kind ([Upgrading](#upgrading)).
+  `business`; v2.8.0 writes it, as for the `pivot` kind ([Upgrading](#upgrading)). The
+  read rule, the constant (`saga_log._model.RECOVERY_KIND`, `EventKind.RECOVERY`,
+  `LogEvent.is_recovery_event`) and the [migration](#the-postgresql-migration) are in
+  (#904), with the participant state's stops, the claim on their answer and the deadline
+  suspension. Nothing publishes the six events yet (#905, #906).
 
 The payloads of the six events are in the ADR. `choreography.stopped` carries the fields
 of `SagaStoppedForRecovery` (`failed_step` as `failed_event_type` and `failed_event_id`,
@@ -669,7 +673,8 @@ The `CHECK` on `saga_log_event.kind` is declared inline, so PostgreSQL named it
 
 1. The `CREATE TABLE` lists `'pivot'`, so a new database gets the new constraint.
 2. After it, a `DO` block replaces the constraint of an existing table when it does not
-   allow `pivot`:
+   allow `recovery`, the kind of a choreography's forward recovery events (#665, added by
+   #904 the same way; a check that allows `recovery` allows `pivot` too):
 
 ```sql
 DO $$
@@ -679,7 +684,7 @@ BEGIN
         SELECT conname FROM pg_constraint
         WHERE conrelid = 'saga_log_event'::regclass AND contype = 'c'
           AND pg_get_constraintdef(oid) LIKE '%kind%'
-          AND pg_get_constraintdef(oid) NOT LIKE '%pivot%'
+          AND pg_get_constraintdef(oid) NOT LIKE '%recovery%'
     LOOP
         EXECUTE format('ALTER TABLE saga_log_event DROP CONSTRAINT %I', c.conname);
     END LOOP;
@@ -688,13 +693,14 @@ BEGIN
         WHERE conrelid = 'saga_log_event'::regclass AND conname = 'saga_log_event_kind_check'
     ) THEN
         ALTER TABLE saga_log_event ADD CONSTRAINT saga_log_event_kind_check
-            CHECK (kind IN ('lifecycle', 'business', 'compensate', 'compensated', 'pivot'))
+            CHECK (kind IN ('lifecycle', 'business', 'compensate', 'compensated', 'pivot',
+                       'recovery'))
             NOT VALID;
     END IF;
 END $$;
 ```
 
-- **Idempotent:** on a table whose constraint allows `pivot` (new, or already migrated)
+- **Idempotent:** on a table whose constraint allows `recovery` (new, or already migrated)
   it finds nothing to drop and the constraint exists, so it does nothing.
 - **Version-tolerant:** it finds the old constraint by what it checks, not by its name,
   so a constraint that PostgreSQL or an operator named otherwise is replaced too.
