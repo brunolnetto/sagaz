@@ -75,7 +75,7 @@ class _DurabilityMixin:
         metadata: dict[str, Any] = {}
         stopped = getattr(self, "_needs_forward_recovery", None)
         if stopped is not None:
-            metadata[STOPPED] = {"failed_step": stopped}
+            metadata[STOPPED] = {"failed_step": stopped, "stop_id": getattr(self, "_stop_id", "")}
         handler_skipped = getattr(self, "_handler_skipped", None)  # engines built by hand
         if handler_skipped:
             metadata[HANDLER_SKIPPED] = sorted(handler_skipped)

@@ -87,6 +87,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `classified_kind`); the analytics count them as `recovery`, not as business events. The
   PostgreSQL saga log's `CHECK` on `saga_log_event.kind` is replaced to allow it, once and
   without a table scan, as for `pivot`. Writers keep writing `business` (`RECOVERY_KIND`).
+- **Resume or resolve a saga stopped for forward recovery (#717, #835).** `sagaz.Saga`
+  gains `resume_forward(saga_id, *, skip=, context=, resumed_by=, note=, tenant=)`, which
+  runs the pending steps in the same run, `pending_steps(saga_id)`, which lists them
+  without running anything, and `resolve(saga_id, *, resolution, resolved_by, note=,
+  replayed_as=)`, which records `SagaResolved` and ends the saga `completed` or
+  `partially_committed` without running a step, on the unified log and the classic
+  storage (the decision in the record's `metadata.resolved`). Each runs in the ambient
+  tenant scope or as `tenant=`. A saga not in `forward_recovery` is refused with
+  `NotAwaitingRecoveryError`, and of two operators acting at once one wins: on the classic
+  storage the decision is first claimed with an atomic insert of a reserved record, keyed
+  by the saga and the stop it answers (a new `stop_id` in `metadata.forward_recovery`).
+  The CLI is `sagaz saga pending | resume | resolve`, next to `sagaz saga list`. This
+  writes `SagaResumed` and `SagaResolved`: upgrade their readers first (the Flink SQL and
+  Iceberg summaries map them since #873). See [The operator
+  API](../reference/saga-lifecycle.md#the-operator-api).
 
 ### Changed
 
