@@ -5,7 +5,9 @@ nothing else: every transaction's status is in its lifecycle events.
 
 - **Orchestrated sagas:** ``SagaStarted``, ``CompensationStarted``,
   ``SagaCompleted``, ``SagaRolledBack``, ``SagaPartiallyCommitted``,
-  ``SagaStoppedForRecovery`` and ``SagaFailed`` (docs/reference/saga-lifecycle.md).
+  ``SagaStoppedForRecovery``, ``SagaResumed`` (``executing``), ``SagaResolved`` (its
+  ``resolution``) and ``SagaFailed`` (docs/reference/saga-lifecycle.md). A resume or a
+  resolution counts only after ``SagaStoppedForRecovery``, as in ``SagaSummaryProjection``.
 - **Choreographed transactions:** the tracker's ``TransactionStatusChanged``.
 
 Run them in batch (``SET 'execution.runtime-mode' = 'batch'``) over the
@@ -38,6 +40,10 @@ _STATUS = """
         WHEN `event_type` = 'SagaRolledBack' THEN 'rolled_back'
         WHEN `event_type` = 'SagaPartiallyCommitted' THEN 'partially_committed'
         WHEN `event_type` = 'SagaStoppedForRecovery' THEN 'forward_recovery'
+        WHEN `event_type` = 'SagaResumed' THEN 'executing'  -- the stopped run goes on (#715)
+        WHEN `event_type` = 'SagaResolved'
+                AND JSON_VALUE(`payload`, '$.resolution') IN ('completed', 'partially_committed')
+            THEN JSON_VALUE(`payload`, '$.resolution')
         WHEN `event_type` = 'SagaFailed' THEN 'failed'
         WHEN `event_type` = 'TransactionStatusChanged'
             -- a choreographed rollback was 'compensated' before 2.6.0 (#572)
@@ -57,15 +63,23 @@ def _percentile(p: float) -> str:
 FLOW_SUMMARY = f"""
 WITH events AS (
     SELECT `tenant_id`, `transaction_id`, `coordination`, `flow`, `kind`, `sequence`,
-           `occurred_at_ms`, {_STATUS.strip()} AS status
+           `event_type`, `occurred_at_ms`, {_STATUS.strip()} AS status
     FROM {{table}}
+),
+changes AS (  -- each status change, with the status before it
+    SELECT *, LAG(status) OVER (
+        PARTITION BY `tenant_id`, `transaction_id` ORDER BY `sequence`) AS previous
+    FROM events WHERE status IS NOT NULL
 ),
 latest AS (  -- each transaction's last status
     SELECT `tenant_id`, `transaction_id`, status, `occurred_at_ms` AS status_ms
     FROM (
         SELECT *, ROW_NUMBER() OVER (
             PARTITION BY `tenant_id`, `transaction_id` ORDER BY `sequence` DESC) AS rn
-        FROM events WHERE status IS NOT NULL
+        FROM changes
+        -- a resume or a resolution leaves only forward_recovery (#715)
+        WHERE `event_type` NOT IN ('SagaResumed', 'SagaResolved')
+              OR previous = 'forward_recovery'
     ) WHERE rn = 1
 ),
 transactions AS (

@@ -32,9 +32,14 @@ The log alone tells every transaction's status:
 
 - **Orchestrated sagas** record `SagaStarted`, `CompensationStarted`,
   `SagaCompleted`, `SagaRolledBack`, `SagaPartiallyCommitted`,
-  `SagaStoppedForRecovery` and `SagaFailed`. The last status is the
-  transaction's: `SagaPartiallyCommitted` is `partially_committed` (ended) and
-  `SagaStoppedForRecovery` is `forward_recovery` (open, waiting for a person). A
+  `SagaStoppedForRecovery`, `SagaResumed`, `SagaResolved` and `SagaFailed`. The
+  last status is the transaction's: `SagaPartiallyCommitted` is
+  `partially_committed` (ended) and `SagaStoppedForRecovery` is `forward_recovery`
+  (open, waiting for a person). A person moves a stopped saga on with
+  `SagaResumed` (`executing`, the same run goes on) or `SagaResolved` (the status its
+  payload's `resolution` names: `completed` or `partially_committed`); either counts
+  only after `SagaStoppedForRecovery`, as in `SagaSummaryProjection`. Who decided,
+  the skipped steps, the note and the replay stay in the `payload`. A
   saga that failed after a pivot before #720 ended with `SagaRolledBack` or
   `SagaFailed`, and is counted so.
 - **Choreographed transactions:** the `ChoreographyTracker` records each status
