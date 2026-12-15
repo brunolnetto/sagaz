@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from sagaz.choreography.events import Event
 from sagaz.choreography.state._base import COMPENSATED, COMPLETED, Deadline, ParticipantState
+from sagaz.choreography.state._sqlite_stops import STOPS_SCHEMA, SQLiteRecoveryMixin, prune_stops
 from sagaz.core.exceptions import MissingDependencyError
 from sagaz.core.storage._tenancy import write_tenant
 
@@ -23,7 +24,8 @@ else:
     except ImportError:  # pragma: no cover - aiosqlite is a dev dependency
         aiosqlite = None
 
-SCHEMA = """
+SCHEMA = (
+    """
 CREATE TABLE IF NOT EXISTS choreography_actions (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
     tenant_id      TEXT NOT NULL,
@@ -50,6 +52,7 @@ CREATE TABLE IF NOT EXISTS choreography_deadlines (
     due_at         TEXT NOT NULL,
     claimed_until  TEXT,
     event_due_at   TEXT,
+    suspended_at   TEXT,
     PRIMARY KEY (tenant_id, participant, correlation_id)
 );
 CREATE TABLE IF NOT EXISTS choreography_deliveries (
@@ -68,6 +71,8 @@ CREATE TABLE IF NOT EXISTS choreography_settled (
     PRIMARY KEY (tenant_id, participant, event_id)
 );
 """
+    + STOPS_SCHEMA
+)
 
 # A delivery being handled is reserved until claimed_until; NULL means handled
 # for good (every row written before #561). The claim takes the row only if it
@@ -109,8 +114,13 @@ _SETTLE_LATE = (
     " WHERE tenant_id = ? AND participant = ? AND correlation_id = ? AND state = 'compensated')"
 )
 
-_DEADLINE = "SELECT tenant_id, participant, correlation_id, due_at, event_due_at, claimed_until"
+_DEADLINE = (
+    "SELECT tenant_id, participant, correlation_id, due_at, event_due_at, claimed_until,"
+    " suspended_at"
+)
 _KEY = "tenant_id = ? AND participant = ? AND correlation_id = ?"
+# Claimable: not suspended for forward recovery (#665), and not claimed at the time bound.
+_FREE = "suspended_at IS NULL AND (claimed_until IS NULL OR claimed_until <= ?)"
 
 
 def _time(value: object) -> datetime | None:
@@ -118,7 +128,7 @@ def _time(value: object) -> datetime | None:
 
 
 def _deadline(row: Sequence[object]) -> Deadline:
-    tenant, participant, correlation, due, event_due, claimed = row
+    tenant, participant, correlation, due, event_due, claimed, suspended = row
     return Deadline(
         str(tenant),
         str(participant),
@@ -126,21 +136,23 @@ def _deadline(row: Sequence[object]) -> Deadline:
         datetime.fromisoformat(str(due)),
         _time(event_due),  # NULL before #749: a processing-time deadline
         _time(claimed),
+        _time(suspended),  # NULL: running (#665)
     )
 
 
 async def _migrate(conn: Connection) -> None:
-    """Add the columns of #561 and #749 to tables created before them."""
+    """Add the columns of #561, #749 and #665 to tables created before them."""
     for table, column in (
         ("choreography_deliveries", "claimed_until"),
         ("choreography_deadlines", "event_due_at"),
+        ("choreography_deadlines", "suspended_at"),
     ):
         cursor = await conn.execute(f"PRAGMA table_info({table})")
         if column not in {row[1] for row in await cursor.fetchall()}:
             await conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT")
 
 
-class SQLiteParticipantState(ParticipantState):
+class SQLiteParticipantState(SQLiteRecoveryMixin, ParticipantState):
     """Participant state in a SQLite file (or ``":memory:"``)."""
 
     def __init__(self, db_path: str = ":memory:") -> None:
@@ -312,8 +324,7 @@ class SQLiteParticipantState(ParticipantState):
         conn = await self._connection()
         async with self._lock:
             cursor = await conn.execute(
-                f"UPDATE choreography_deadlines SET claimed_until = ? WHERE {_KEY}"  # nosec B608 - constant SQL
-                " AND (claimed_until IS NULL OR claimed_until <= ?)",
+                f"UPDATE choreography_deadlines SET claimed_until = ? WHERE {_KEY} AND {_FREE}",  # nosec B608 - constant SQL
                 (
                     (now + lease).isoformat(),
                     write_tenant(),
@@ -336,8 +347,8 @@ class SQLiteParticipantState(ParticipantState):
         async with self._lock:
             cursor = await conn.execute(
                 f"{_DEADLINE} FROM choreography_deadlines"  # nosec B608 - only constant SQL fragments are interpolated; values are bound parameters
-                f" WHERE participant IN ({marks}) AND due_at <= ?"
-                " AND (claimed_until IS NULL OR claimed_until <= ?) ORDER BY due_at LIMIT ?",
+                f" WHERE participant IN ({marks}) AND due_at <= ? AND {_FREE}"
+                " ORDER BY due_at LIMIT ?",
                 (*names, now.isoformat(), now.isoformat(), limit),
             )
             due = [_deadline(row) for row in await cursor.fetchall()]
@@ -364,8 +375,9 @@ class SQLiteParticipantState(ParticipantState):
             settled = await conn.execute(
                 "DELETE FROM choreography_settled WHERE settled_at < ?", (cutoff,)
             )
+            stops = await prune_stops(conn, cutoff)
             await conn.commit()
-        return int(ended.rowcount) + int(seen.rowcount) + int(settled.rowcount)
+        return int(ended.rowcount) + int(seen.rowcount) + int(settled.rowcount) + stops
 
     async def close(self) -> None:
         if self._conn is not None:

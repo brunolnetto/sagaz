@@ -86,6 +86,43 @@ class SagaLogStore(InstrumentedStorage, ABC, store="saga_log"):
         """
         return False
 
+    async def suspend_deadline(self, owner: str, transaction_id: str, at: datetime) -> bool:
+        """Suspend *owner*'s deadline for *transaction_id* at *at* (#665, ADR-045).
+
+        A suspended deadline is not claimed. True if this call suspended it; False if it
+        has none, or it was suspended already (the first suspension's time is kept).
+        """
+        raise NotImplementedError(type(self).__name__)
+
+    async def resume_deadline(
+        self, owner: str, transaction_id: str, at: datetime
+    ) -> Deadline | None:
+        """Resume a suspended deadline at *at*, with the budget that remained (#665).
+
+        Its due times move later by how long it was suspended. Returns the deadline as
+        resumed, or None if it has none or it was not suspended.
+        """
+        raise NotImplementedError(type(self).__name__)
+
+    async def claim_activity(self, activity: Activity) -> Activity:
+        """Insert *activity* unless its transaction has one with its id; return the stored one.
+
+        An atomic insert-if-absent (#665): of concurrent claims of one id, exactly one is
+        stored, and every caller reads that one back. It is not dropped by a ``guard``.
+        """
+        raise NotImplementedError(type(self).__name__)
+
+    def keeps_stops(self) -> bool:
+        """True if this store implements what a choreography's stops need (#665).
+
+        :meth:`claim_activity`, :meth:`suspend_deadline` and :meth:`resume_deadline`.
+        """
+        kind = type(self)
+        return all(
+            getattr(kind, name) is not getattr(SagaLogStore, name)
+            for name in ("claim_activity", "suspend_deadline", "resume_deadline")
+        )
+
     @abstractmethod
     def outbox_storage(self) -> OutboxStorage:
         """An ``OutboxStorage`` over the outbox this store writes ``LogWrite.publish`` to.

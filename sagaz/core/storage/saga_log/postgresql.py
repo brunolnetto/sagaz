@@ -69,6 +69,12 @@ _UPSERT_ACTIVITY = (
     + ", status = CASE WHEN saga_activity.name = '__transaction__'"
     " AND saga_activity.status = 'compensated' THEN 'compensated' ELSE EXCLUDED.status END"
 )
+# Insert-if-absent (#665): the unique key makes one of concurrent claims win.
+_CLAIM_ACTIVITY = (
+    f"INSERT INTO saga_activity ({', '.join(codec.ACTIVITY_COLUMNS)})"  # nosec B608 - only constant SQL fragments are interpolated; values are bound parameters
+    f" VALUES ({_cast(codec.ACTIVITY_COLUMNS)})"
+    " ON CONFLICT (tenant_id, transaction_id, activity_id) DO NOTHING"
+)
 _ENDED = (
     "SELECT EXISTS (SELECT 1 FROM saga_activity WHERE tenant_id = $1 AND transaction_id = $2"
     " AND participant = $3 AND name = '__transaction__' AND status IN ('completed', 'compensated'))"
@@ -284,6 +290,20 @@ class PostgreSQLSagaLogStore(
                 codec.dumps(snapshot.state),
                 snapshot.created_at,
             )
+
+    async def claim_activity(self, activity: Activity) -> Activity:
+        tenant = write_tenant()
+        pool = await self._get_pool()
+        async with acquire_scoped(pool) as conn:
+            await conn.execute(_CLAIM_ACTIVITY, *codec.activity_values(activity, tenant))
+            row = await conn.fetchrow(
+                "SELECT * FROM saga_activity"
+                " WHERE tenant_id = $1 AND transaction_id = $2 AND activity_id = $3",
+                tenant,
+                activity.transaction_id,
+                activity.activity_id,
+            )
+        return codec.to_activity(row)
 
     # -- reads -------------------------------------------------------------------
 
