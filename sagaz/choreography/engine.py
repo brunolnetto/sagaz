@@ -31,6 +31,7 @@ from sagaz.choreography.events import COMPENSATE, PIVOTED, AbstractEventBus, Eve
 from sagaz.choreography.relay import ChoreographyRelay
 from sagaz.choreography.saga import ChoreographedSaga
 from sagaz.choreography.state import ParticipantState, create_participant_state
+from sagaz.choreography.state._base import require_recovery
 
 if TYPE_CHECKING:
     from sagaz.choreography.protocol import Choreography
@@ -297,10 +298,12 @@ class ChoreographyEngine:
             methods.
 
         Raises:
-            SagaDefinitionError: with ``choreography=``, *saga* plays no role, or its
-                handlers, compensations, pivots or ``emits=`` differ from its role's.
+            SagaDefinitionError: *saga* plays no role of ``choreography=``, or differs
+                from it; or it has a recovery handler and the state keeps no stops (#665).
         """
         _roles.bind(self.choreography, saga)  # with a blueprint: plays its role (#757)
+        if saga._recovers:  # its stops are kept in the state it will use (#665)
+            require_recovery(self._state or saga._state, saga.name)
         if saga.saga_id in self._sagas:
             logger.warning("Saga %r is already registered; replacing.", saga.saga_id)
             self._deregister(self._sagas[saga.saga_id])

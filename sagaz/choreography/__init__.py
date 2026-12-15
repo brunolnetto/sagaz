@@ -69,7 +69,7 @@ from sagaz.choreography._roles import ContractViolationError
 from sagaz.choreography._shared_deadline import SharedDeadline
 from sagaz.choreography.buses import BusBackend, create_event_bus
 from sagaz.choreography.choreographer import Choreographer, RoleScript, compensates, handles
-from sagaz.choreography.decorators import compensate, on_event
+from sagaz.choreography.decorators import compensate, forward_recovery, on_event
 from sagaz.choreography.engine import ChoreographyEngine
 from sagaz.choreography.events import (
     COMPENSATE,
@@ -140,6 +140,7 @@ __all__ = [
     "compensate",
     "compensates",
     "create_event_bus",
+    "forward_recovery",
     "handles",
     "load_status",
     "on_event",
