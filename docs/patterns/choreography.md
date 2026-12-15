@@ -66,6 +66,12 @@ await bus.start()
 await engine.start()
 ```
 
+`completion_events=` is deprecated (#758): declare the completion events once, in a
+[`Choreography`](../reference/choreography-protocol.md) every service shares, and pass
+`ChoreographyEngine(bus, choreography=checkout)` (and the same to the tracker). The
+setting still works until 3.0, with a `DeprecationWarning`; see
+[Versioning](../reference/choreography-protocol.md#versioning).
+
 A transaction starts with `begin()`, which gives it a new correlation id:
 
 ```python
