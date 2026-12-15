@@ -288,7 +288,7 @@ as it was. A resume continues the original run:
   Their `duration_ms` count from the run's start, the wait for a person included.
 - **The status leaves `forward_recovery` first:** `SagaResumed` is recorded before a step
   runs. A process that stops after it leaves an `executing` saga whose last lifecycle event
-  is `SagaResumed`; the engine picks it up after a restart ([Rebuilding the
+  is `SagaResumed`; `continue_resumed(saga_id)` picks it up after a restart ([Rebuilding the
   run](#rebuilding-the-run)).
 
 What a person decides, with the handler's answer of the same meaning (#570):
@@ -349,11 +349,16 @@ records the events after it.
 - **Durations** count from the stored start: on the unified log the row's `started_at`,
   on the classic storage the first step record's time.
 - **A restart:** a saga left `executing` after `SagaResumed` is continued from the same
-  state, without a second `SagaResumed`. Its context is the stored one plus the results
+  state by `Saga.continue_resumed(saga_id)` (#718), without a second `SagaResumed`.
+  Nothing calls it by itself: the restarted process, or a person, calls it for each saga
+  that `sagaz saga list --status executing` shows with a resume under way. Its context is the stored one plus the results
   of the steps that completed since the resume (the `StepExecuted` events after it, on
   the log), and the log writes the whole context when the run ends. A step that was
   running when the process stopped runs again; with an idempotency key it fails with
-  `StepInDoubtError` instead, as below.
+  `StepInDoubtError` instead, as below. The decision's `context_update` and `skip` hold
+  after the restart: they are in the stored context and step records, or the event.
+- **Not exclusive:** two `continue_resumed` of the same saga at once both run its pending
+  steps. Call it from one place, as one restarted process does.
 - **A key in doubt** is a failure inside forward recovery: the step's handler is asked,
   as for any failure, so the saga normally stops again.
 
@@ -411,6 +416,10 @@ await saga.resolve(
   returns the final context, as `run` does, or raises `SagaFailedError` if the resumed
   run fails or stops again. A single step name is accepted as `skip="ship"`.
 - **`pending_steps(saga_id, *, tenant=None)`** returns the step names, in execution order.
+- **`continue_resumed(saga_id, *, tenant=None)`** (#718) goes on with a resumed run whose
+  process stopped before it ended, and returns the final context, as `resume_forward`
+  does. It refuses, with `NotAwaitingRecoveryError`, a saga that is not `executing` after
+  `SagaResumed` ([Rebuilding the run](#rebuilding-the-run)).
 - **`resolve(saga_id, *, resolution, resolved_by, note="", replayed_as=None, tenant=None)`**
   returns the `SagaResolved` it recorded.
 - **Refusals:** `NotAwaitingRecoveryError` when the saga is not in `forward_recovery`, or
@@ -518,6 +527,9 @@ A resume runs a step again, so it relies on what protects a step that ran before
   and as #569 does by releasing its key when it raised. It runs again.
 - **A step with an idempotency key (#569)** whose key completed (its effect happened, its
   result was lost) does not run: its stored result goes into the context.
+- **Where keys live:** in `SagaConfig.storage`, on either layout. A unified-layout saga
+  with no `SagaConfig.storage` keeps them in its process's memory, so after a restart a
+  step that was running runs again instead of failing in doubt.
 - **A key claimed and not completed** (a run stopped inside the step) fails the step with
   `StepInDoubtError`, without running it. Forward recovery handles that failure like any
   other, so the saga normally stops again; a person checks, calls `release_step_key()`,
@@ -556,7 +568,7 @@ the summaries' choreographed `forward_recovery` stays 0.
 | #716 | `resume_forward` in the engine: the pending steps from the stored state and step configuration, the context, `SagaResumed` before the first step, the classic record back to `executing`; an `executing` saga whose last event is `SagaResumed` picked up after a restart ([Rebuilding the run](#rebuilding-the-run)). Internal entry points, which #717 wraps: `Saga._resume_forward`, `Saga._pending_steps`, `Saga._continue_resumed` |
 | #717 | The public `Saga.resume_forward(saga_id, *, skip=, context=, resumed_by=, note=, tenant=)` and `Saga.pending_steps(saga_id, *, tenant=)`, wrapping the engine's; the claim on the classic storage, keyed by the `stop_id` the engine now writes at a stop; `NotAwaitingRecoveryError` for a saga that is not stopped ([The operator API](#the-operator-api)) |
 | #717, #835 | Resolving: `Saga.resolve(saga_id, *, resolution, resolved_by, note=, replayed_as=, tenant=)`, recording `SagaResolved` and moving the saga on both layouts; the CLI `sagaz saga pending`, `resume` and `resolve`, next to #674's `sagaz saga list` |
-| #718 | The tests across restarts, repeated failures and both layouts |
+| #718 | `Saga.continue_resumed(saga_id, *, tenant=)`, the public pickup of a resumed run after a restart; tests that kill real processes at each point of a resume, on both layouts, on SQLite and PostgreSQL (`tests/unit/core/test_forward_resume_processes.py`) |
 | #915 | The claim's lease (`SagaConfig.recovery_claim_lease`), its takeover by numbered generations, and the fencing before the decision is recorded ([One operator wins](#one-operator-wins)) |
 
 ### Upgrading to the resume events
