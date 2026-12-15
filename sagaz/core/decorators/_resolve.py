@@ -55,12 +55,14 @@ async def resolve_stored(
     storage: SagaStorage | None = None,
     event_store: SagaEventStore | None = None,
     required: bool = False,
+    claim_lease: float | None = None,
 ) -> SagaResolved:
     """Resolve *saga_id*, stopped in ``forward_recovery``, as *resolution*.
 
     *event_store* is the unified saga log's adapter (the authority) or an ADR-033 event
     store (a history, recorded after the classic *storage*); *required* makes a failure
-    to record in the latter an error. Raises ``NotAwaitingRecoveryError`` unless the
+    to record in the latter an error. *claim_lease* is how long the claim on the classic
+    storage holds (seconds; default ``DEFAULT_LEASE``). Raises ``NotAwaitingRecoveryError`` unless the
     saga is in ``forward_recovery`` (or its parent ``ConcurrencyError``, when another
     operator won between the read and the write) and ``ValueError`` for an unknown saga
     or resolution.
@@ -82,7 +84,7 @@ async def resolve_stored(
     if storage is None:
         msg = "resolve needs SagaConfig.storage or storage_layout='unified'"
         raise ValueError(msg)
-    saga_name = await _resolve_on_storage(storage, saga_id, fields)
+    saga_name = await _resolve_on_storage(storage, saga_id, fields, claim_lease)
     event = SagaResolved(saga_id, saga_name=saga_name, **fields)
     if event_store is not None:  # a history of what the claim decided, after it
         await _record_history(event_store, event, required=required)
@@ -126,17 +128,19 @@ async def _write_resolution(
     )
 
 
-async def _resolve_on_storage(storage: SagaStorage, saga_id: str, fields: dict[str, Any]) -> str:
+async def _resolve_on_storage(
+    storage: SagaStorage, saga_id: str, fields: dict[str, Any], lease: float | None
+) -> str:
     """Claim the stop, then move the record; the claim is given back if nothing moved."""
     claim = await _claim.RecoveryClaim.acquire(
-        storage, saga_id, decision="resolve", by=fields["resolved_by"]
+        storage, saga_id, decision="resolve", by=fields["resolved_by"], lease=lease
     )
     try:
         state = await _claim.awaiting(storage, saga_id)
+        await claim.fence()  # still the newest claim, within its lease
         await _write_resolution(storage, saga_id, state, fields)
-    except BaseException:
-        await claim.release_if_undecided()
-        raise
+    finally:
+        await claim.finish()
     return str(state.get("saga_name") or "")
 
 

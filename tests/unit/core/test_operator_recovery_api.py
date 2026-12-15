@@ -9,9 +9,11 @@ covered by ``test_forward_resume_engine.py``, whose saga and layouts these tests
 from __future__ import annotations
 
 import asyncio
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
+import sagaz.core.decorators._recovery_claim as _claim
 from sagaz import SagaFailedError, SagaStatus
 from sagaz.core.decorators._recovery_claim import (
     CLAIM_RECORD_NAME,
@@ -196,8 +198,10 @@ class TestOneOperatorWins:
         assert record["saga_name"] == CLAIM_RECORD_NAME
         assert record["context"]["by"] == "a"
 
-        await claim.release_if_undecided()  # the stop is still open: nothing was decided
-        assert await storage.load_saga_state(claim.record_id) is None
+        await claim.finish()  # the stop is still open: nothing was decided
+        released = await storage.load_saga_state(claim.record_id)
+        assert released["context"]["released_at"]  # kept, so the generations stay contiguous
+        await order(World(), layout).resolve("o-1", resolution="completed", resolved_by="c")
 
     async def test_a_record_without_a_stop_id_has_one_claim(self):
         state = {
@@ -206,6 +210,206 @@ class TestOneOperatorWins:
         }
         assert stop_of(state) == "unnumbered:s"
         assert stop_of({"status": "forward_recovery"}) == "unnumbered:"
+
+
+class _Clock:
+    """The claims' clock, moved by the tests instead of sleeping through a lease."""
+
+    def __init__(self) -> None:
+        self.at = datetime(2026, 1, 1, tzinfo=UTC)
+
+    def __call__(self) -> datetime:
+        return self.at
+
+    def advance(self, seconds: float) -> None:
+        self.at += timedelta(seconds=seconds)
+
+
+@pytest.fixture
+def clock(monkeypatch) -> _Clock:
+    moved = _Clock()
+    monkeypatch.setattr(_claim, "now", moved)
+    return moved
+
+
+async def _crashed_holder(layout: Layout, by: str = "dead") -> RecoveryClaim:
+    """A saga stopped at ``ship`` whose claim was won by a process that then died."""
+    if layout.unified:
+        pytest.skip("the unified log needs no claim: its guard is version-checked")
+    await stop(World(), layout)
+    return await RecoveryClaim.acquire(layout.storage, "o-1", decision="resume", by=by)
+
+
+async def _generations(layout: Layout, claim: RecoveryClaim, upto: int) -> list[bool]:
+    ids = [claim_id("o-1", claim.stop, g) for g in range(upto)]
+    return [await layout.storage.load_saga_state(i) is not None for i in ids]
+
+
+class TestStaleClaim:
+    """#915: a claim whose holder died before recording does not block the stop forever."""
+
+    async def test_a_live_claim_refuses_a_second_operator(self, layout, clock):
+        await _crashed_holder(layout)
+        clock.advance(59)
+
+        with pytest.raises(NotAwaitingRecoveryError, match="dead.*until 2026-01-01T00:01:00"):
+            await order(World(), layout).resume_forward("o-1", resumed_by="b")
+        with pytest.raises(NotAwaitingRecoveryError, match="holds the claim"):
+            await order(World(), layout).resolve("o-1", resolution="completed", resolved_by="b")
+        assert await layout.status() == "forward_recovery"
+
+    async def test_a_dead_holders_claim_is_taken_over_after_its_lease(self, layout, clock):
+        dead = await _crashed_holder(layout)
+        clock.advance(60)
+        world = World()
+        world.ship_fails = 0
+
+        await order(world, layout).resume_forward("o-1", resumed_by="b")
+
+        assert world.calls == ["ship", "notify"]
+        assert await layout.status() == "completed"
+        assert await _generations(layout, dead, 3) == [False, True, False]  # stale one gone
+        kept = await layout.storage.load_saga_state(claim_id("o-1", dead.stop, 1))
+        assert kept["context"]["by"] == "b"
+        assert kept["context"]["generation"] == 1
+
+    async def test_a_resolution_takes_it_over_too(self, layout, clock):
+        await _crashed_holder(layout)
+        clock.advance(61)
+
+        await order(World(), layout).resolve("o-1", resolution="completed", resolved_by="b")
+
+        assert await layout.status() == "completed"
+
+    async def test_two_takeovers_at_once_exactly_one_wins(self, layout, clock):
+        await _crashed_holder(layout)
+        clock.advance(120)
+        world = World()
+        world.ship_fails = 0
+
+        outcomes = await asyncio.gather(
+            order(world, layout).resume_forward("o-1", resumed_by="b"),
+            order(world, layout).resume_forward("o-1", resumed_by="c"),
+            order(world, layout).resolve("o-1", resolution="completed", resolved_by="d"),
+            return_exceptions=True,
+        )
+
+        errors = [o for o in outcomes if isinstance(o, BaseException)]
+        assert len(errors) == 2, outcomes
+        assert all(isinstance(e, NotAwaitingRecoveryError) for e in errors)
+        assert world.calls in ([], ["ship", "notify"])  # a resume ran the steps once, or none
+        assert await layout.status() == "completed"
+
+    async def test_two_claims_on_a_stale_one_exactly_one_wins(self, layout, clock):
+        dead = await _crashed_holder(layout)
+        clock.advance(60)
+
+        outcomes = await asyncio.gather(
+            *(
+                RecoveryClaim.acquire(layout.storage, "o-1", decision="resume", by=by)
+                for by in ("b", "c", "d")
+            ),
+            return_exceptions=True,
+        )
+
+        won = [o for o in outcomes if isinstance(o, RecoveryClaim)]
+        assert len(won) == 1
+        assert won[0].generation == 1
+        assert await _generations(layout, dead, 3) == [True, True, False]
+
+    async def test_a_stalled_holder_is_fenced_off(self, layout, clock):
+        stalled = await _crashed_holder(layout)
+        clock.advance(60)
+        with pytest.raises(NotAwaitingRecoveryError, match="expired"):
+            await stalled.fence()  # its own lease ran out: it stops before recording
+
+        taker = await RecoveryClaim.acquire(layout.storage, "o-1", decision="resolve", by="b")
+        stalled.expires_at = clock() + timedelta(seconds=60)  # a holder whose clock lags
+        with pytest.raises(NotAwaitingRecoveryError, match=r"\(b\) took this stop over"):
+            await stalled.fence()
+        await taker.fence()
+
+    async def test_a_resume_whose_fence_refuses_records_nothing(self, layout):
+        if layout.unified:
+            pytest.skip("the fence is the classic claim's")
+        world = World()
+        await stop(world, layout)
+        world.calls.clear()
+
+        async def taken_over() -> None:
+            msg = "taken over"
+            raise NotAwaitingRecoveryError(msg)
+
+        with pytest.raises(NotAwaitingRecoveryError, match="taken over"):
+            await order(world, layout)._resume_forward("o-1", fence=taken_over)
+        assert world.calls == []
+        assert await layout.status() == "forward_recovery"
+
+    async def test_a_decided_stop_is_never_taken_over(self, layout, clock):
+        await _crashed_holder(layout, by="a")
+        clock.advance(60)
+        world = World()
+        world.ship_fails = 0
+        await order(world, layout).resume_forward("o-1", resumed_by="b")
+        clock.advance(3600)
+
+        with pytest.raises(NotAwaitingRecoveryError, match="not forward_recovery"):
+            await order(world, layout).resume_forward("o-1", resumed_by="c")
+        with pytest.raises(NotAwaitingRecoveryError, match="not forward_recovery"):
+            await order(world, layout).resolve("o-1", resolution="completed", resolved_by="c")
+
+    async def test_a_claim_on_a_stop_decided_meanwhile_is_given_back(self, layout, clock):
+        dead = await _crashed_holder(layout)
+        state = await layout.storage.load_saga_state("o-1")
+        await layout.storage.save_saga_state(  # decided, as the holder's write would
+            "o-1", state["saga_name"], SagaStatus.COMPLETED, [], state["context"]
+        )
+        clock.advance(60)
+
+        with pytest.raises(NotAwaitingRecoveryError, match="not forward_recovery"):
+            await RecoveryClaim.acquire(layout.storage, "o-1", decision="resume", by="b")
+        assert not await dead.still_open()
+
+    async def test_the_lease_is_configurable(self, layout, clock):
+        await _crashed_holder(layout)
+        clock.advance(10)
+        with pytest.raises(NotAwaitingRecoveryError, match="holds the claim"):
+            await order(World(), layout, recovery_claim_lease=10).resolve(
+                "o-1", resolution="completed", resolved_by="b"
+            )  # the dead holder's own lease (60 s) is the one that counts
+
+        claim = await _crashed_holder_lease(layout, clock, lease=5)
+        assert claim.expires_at == clock() + timedelta(seconds=5)
+        clock.advance(5)
+        await order(World(), layout, recovery_claim_lease=5).resolve(
+            "o-1", resolution="completed", resolved_by="c"
+        )
+        assert await layout.status() == "completed"
+
+    async def test_a_claim_from_before_leases_is_read_as_generation_zero(self, layout, clock):
+        if layout.unified:
+            pytest.skip("no claim on the unified log")
+        await stop(World(), layout)
+        state = await layout.storage.load_saga_state("o-1")
+        fields = {"saga_id": "o-1", "stop": stop_of(state), "decision": "resume", "by": "old"}
+        fields["claimed_at"] = clock().isoformat()  # as #913 wrote it: no lease, no generation
+        await layout.storage.create_saga_state(
+            claim_id("o-1", stop_of(state)), CLAIM_RECORD_NAME, SagaStatus.COMPLETED, [], fields
+        )
+
+        with pytest.raises(NotAwaitingRecoveryError, match="old"):
+            await order(World(), layout).resolve("o-1", resolution="completed", resolved_by="b")
+        clock.advance(60)
+        await order(World(), layout).resolve("o-1", resolution="completed", resolved_by="b")
+        assert await layout.status() == "completed"
+
+
+async def _crashed_holder_lease(layout: Layout, clock: _Clock, *, lease: float) -> RecoveryClaim:
+    """Take the stale claim over with *lease*, then die too."""
+    clock.advance(60)
+    return await RecoveryClaim.acquire(
+        layout.storage, "o-1", decision="resume", by="dead too", lease=lease
+    )
 
 
 class TestResolve:

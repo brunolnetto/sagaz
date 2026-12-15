@@ -47,6 +47,7 @@ class OrderSaga(Saga):
 | `failure_grace_period` | `float` | `2.0` | Seconds `FAIL_FAST_WITH_GRACE` gives the steps still running to finish |
 | `extra_listeners` | `list` | `[]` | Listeners added to the logging, metrics, tracing and outbox ones (a saga class's `listeners` attribute replaces them all instead; `saga.add_listener()` adds to one saga) |
 | `listener_timeout` | `float \| None` | `5.0` | Seconds an async listener call may take before it is cancelled, logged and skipped; `None` waits as long as it takes |
+| `recovery_claim_lease` | `float` | `60.0` | Seconds a claim on a resume or resolve decision holds on the classic storage before another request may take it over: see [One operator wins](../reference/saga-lifecycle.md#one-operator-wins) |
 | `tolerate_persistence_errors` | `bool` | `False` | `False`: a failure to save the saga state, or to record a transition on the unified saga log, raises `SagaPersistenceError` (the saga stops and compensates what ran). `True`: log it and go on |
 
 ---
@@ -206,6 +207,7 @@ configure(config)
 | `SAGAZ_FAILURE_STRATEGY` | `FAIL_FAST_WITH_GRACE` | `WAIT_ALL`, `FAIL_FAST` or `FAIL_FAST_WITH_GRACE` |
 | `SAGAZ_FAILURE_GRACE_PERIOD` | `2` | Grace period of `FAIL_FAST_WITH_GRACE` (seconds, >= 0) |
 | `SAGAZ_LISTENER_TIMEOUT` | `5` | Seconds an async listener call may take (> 0) |
+| `SAGAZ_RECOVERY_CLAIM_LEASE` | `60` | Seconds a recovery claim holds on the classic storage (> 0) |
 
 Booleans are `true`/`false`, `1`/`0`, `yes`/`no` or `on`/`off`. A value that cannot be
 read, such as `SAGAZ_METRICS=maybe` or `SAGAZ_DEFAULT_TIMEOUT=abc`, raises `ValueError`
