@@ -30,6 +30,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
+import sagaz.choreography._stamp as _stamp
 import sagaz.core._checks as _checks
 from sagaz.choreography._shared_deadline import EVENT_TIME, PROCESSING_TIME, SharedDeadline
 from sagaz.choreography.events import COMPENSATE, Event
@@ -50,6 +51,7 @@ class Judge(Protocol):
     deadline_policy: DeadlinePolicy
     _state: ParticipantState
     _deadline_scope: PolicyScope
+    _stamp: str | None
 
 
 def utcnow() -> datetime:
@@ -251,7 +253,8 @@ async def judge(
             "event_time": seen.event_time.isoformat(),
             "recorded_at": seen.recorded_at.isoformat(),
         }
-        request = Event(COMPENSATE, data, source=saga.name).caused_by(event)
+        request = _stamp.stamped(saga._stamp, Event(COMPENSATE, data, source=saga.name))
+        request = request.caused_by(event)
         await saga._state.publish(saga.name, request, publish)  # in dispatch's tenant scope
     return Late(seen, deadline, claimed, owner)
 

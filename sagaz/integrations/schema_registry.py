@@ -103,6 +103,9 @@ _FIELDS: dict[str, list[tuple[str, Any, Any, bool]]] = {
             {"type": ["object", "null"], "additionalProperties": {"type": "string"}},
             False,
         ),
+        # The stamp "<name>@<version>" of the publisher's choreography blueprint (#758),
+        # nullable with a null default, like the above.
+        ("choreography", *_NULLABLE, False),
         # No recorded_at (#747): it is set only on an event read back from a store,
         # never on one being published, so it never reaches a bus. Adding it would
         # change every registered envelope, and fail serializers that do not
@@ -259,6 +262,7 @@ class SchemaRegistrySerializer:
         if self.on_missing == "json" and self.payload_schema(event_type) is None:
             return json.dumps(record).encode("utf-8")
         serializer = await self._serializer(event_type)
+        _keep_every_field(self.format, self.envelope, record, event_type)
         *_, message_field, context = _serde()
         data: bytes = await serializer(record, context(topic, message_field.VALUE))
         return data
@@ -278,6 +282,22 @@ class SchemaRegistrySerializer:
         *_, message_field, context = _serde()
         result: dict[str, Any] = await self._deserializer(data, context(topic, message_field.VALUE))
         return without_absent(result) if self.envelope == "choreography" else result
+
+
+def _keep_every_field(
+    format: Format, envelope: Envelope, record: dict[str, Any], what: str
+) -> None:
+    """Refuse an event field the choreography envelope lacks, which Avro would drop.
+
+    Avro writes only the schema's fields, without an error for the others: a producer
+    whose events carry a field newer than its envelope (the choreography stamp, #758)
+    would lose it silently.
+    """
+    if format != "avro" or envelope != "choreography":
+        return
+    if unknown := sorted(set(record) - {field for field, *_ in _FIELDS[envelope]}):
+        msg = f"the {envelope} envelope has no field for {unknown} of {what!r}: it would be lost"
+        raise SchemaError(msg)
 
 
 async def _ready(serde: Any) -> Any:

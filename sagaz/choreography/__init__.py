@@ -29,7 +29,10 @@ The protocol every participant shares (#626): ``Choreography``, ``Role``, and th
 ``Choreographer`` with its ``RoleScript`` skeletons (``@handles``, ``@compensates``).
 ``Choreography.check_graph()`` / ``validate()`` check its event graph (``GraphFinding``,
 ``ChoreographyGraphError``). ``ChoreographyEngine(bus, choreography=...)`` enforces each
-participant's role (#757; ``ContractViolationError``).
+participant's role (#757; ``ContractViolationError``) and stamps its events with the
+blueprint's ``"<name>@<version>"``; ``Choreography.release_diff()`` / ``check_release()``
+class the changes between two releases (#758; ``ReleaseDiff``, ``ProtocolChange``,
+``ChoreographyReleaseError``).
 
 Quick start (in-process bus)::
 
@@ -80,7 +83,10 @@ from sagaz.choreography.protocol import (
     GRAPH_RULES,
     Choreography,
     ChoreographyGraphError,
+    ChoreographyReleaseError,
     GraphFinding,
+    ProtocolChange,
+    ReleaseDiff,
     Role,
 )
 from sagaz.choreography.saga import ChoreographedSaga
@@ -109,6 +115,7 @@ __all__ = [
     "Choreography",
     "ChoreographyEngine",
     "ChoreographyGraphError",
+    "ChoreographyReleaseError",
     "ChoreographyTracker",
     "ContractViolationError",
     "DeadlinePolicy",
@@ -119,10 +126,12 @@ __all__ = [
     "KafkaEventBusConfig",
     "PartitionedBus",
     "PartitionedTrackers",
+    "ProtocolChange",
     "RabbitMQEventBus",
     "RabbitMQEventBusConfig",
     "RedisStreamsBusConfig",
     "RedisStreamsEventBus",
+    "ReleaseDiff",
     "Role",
     "RoleScript",
     "SharedDeadline",

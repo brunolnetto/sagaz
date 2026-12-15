@@ -14,6 +14,7 @@ from collections.abc import Awaitable, Callable, Iterable
 from datetime import UTC, datetime, timedelta
 
 import sagaz.choreography._dispatch as _dispatch
+import sagaz.choreography._stamp as _stamp
 from sagaz.choreography._lateness import EVENT_TIME
 from sagaz.choreography.events import COMPENSATE, Event
 from sagaz.choreography.saga import ChoreographedSaga
@@ -89,11 +90,14 @@ class DeadlineWatcher:
         """Compensate the transactions whose deadline passed; return how many."""
         now = now or datetime.now(UTC)
         expired = 0
+        stamps = {p.name: p._stamp for p in self._participants()}  # their blueprint (#758)
         for state, names in self._by_state().items():
             with system_scope():  # deadlines of every tenant
                 due = await state.claim_due_deadlines(names, now, self.lease)
             for deadline in due:
-                event = compensation_request(deadline)
+                event = _stamp.stamped(
+                    stamps.get(deadline.participant), compensation_request(deadline)
+                )
                 logger.warning(
                     "Transaction %s exceeded its deadline (%s); compensating",
                     deadline.correlation_id,

@@ -51,16 +51,16 @@ class ChoreographyEngine:
     bus:
         The ``EventBus`` to subscribe to.
     choreography:
-        The ``Choreography`` its participants play (#757). ``register()`` then refuses a
-        participant that plays no role, or differs from its role; a participant emits only
-        what its role declares (``ContractViolationError`` otherwise), and a handler that
-        must emit and does not fails. ``completion_events`` defaults to the blueprint's.
+        The ``Choreography`` its participants play (#757): ``register()`` refuses one that
+        plays no role or differs from it, a participant emits only what its role declares,
+        and a handler that must emit and does not fails. Its completion events are the
+        engine's; every event published is stamped ``"<name>@<version>"`` (#758).
     completion_events:
-        Event types that end a transaction successfully (e.g. ``"order.shipped"``);
-        participants then forget what they would have compensated, and the
-        transaction's deadline is cleared. A participant does not act on a
-        business event of a transaction it saw complete (#816): its handler does
-        not run, and it is counted with ``outcome="after_completion"``.
+        Event types that end a transaction successfully; participants then forget what
+        they would have compensated, and the deadline is cleared. A participant does not
+        act on a business event of a transaction it saw complete (#816): it is counted with
+        ``outcome="after_completion"``. Deprecated (#758, until 3.0, with a
+        ``DeprecationWarning``): declare them in *choreography*; a different set is refused.
     act_after_completion:
         ``True`` keeps running handlers of business events that arrive after their
         transaction completed, as releases before #816 did (nothing undoes what they do).

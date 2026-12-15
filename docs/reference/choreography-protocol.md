@@ -7,9 +7,10 @@ once, as data, in a package every participating service imports. This page is th
 of those types ([#755], design in [ADR-044](../architecture/adr/adr-044-choreography-blueprint-and-role-scripts.md)).
 
 What exists today is the **declaration**: the types, their checks, their serialized form
-and their identity; the [check of its graph](#checking-the-graph) ([#756]); and its
-[enforcement](#enforcing-the-roles) by an engine built with `choreography=` ([#757]).
-Versioning is a later issue, listed [below](#what-builds-on-it).
+and their identity; the [check of its graph](#checking-the-graph) ([#756]); its
+[enforcement](#enforcing-the-roles) by an engine built with `choreography=` ([#757]); and
+its [versioning](#versioning): the classes of change between two releases, the release
+diff, the stamp on events and the deprecation of `completion_events=` ([#758]).
 
 ## Protocol and local policy
 
@@ -88,6 +89,8 @@ it is the participant's `name=`: state and lineage are kept under it.
 Reading it:
 
 - `major`: the major of `version`, as an `int`;
+- `stamp`: `"<name>@<version>"`, what an engine bound to it stamps on events
+  ([below](#the-stamp-on-events));
 - `event_types`: every event type declared;
 - `handlers_of(event_type)` and `emitters_of(event_type)`: the roles that handle it, and
   those that may emit it;
@@ -265,7 +268,8 @@ A name that is no role's (current or former) is refused too. A hand-written part
 and a script are checked by the same code; the engine has none specific to scripts.
 
 `completion_events=` defaults to the blueprint's; giving a different set is refused
-(which events end a transaction is protocol).
+(which events end a transaction is protocol). Giving it at all is
+[deprecated](#completion_events-is-deprecated).
 
 ### When it emits
 
@@ -321,7 +325,7 @@ The [table above](#protocol-and-local-policy) decides what is enforced:
 | Layer | Set by | Enforced |
 |---|---|---|
 | Protocol: event types, who handles, emits, compensates and pivots | The blueprint | At `register()` and on every emission, with `choreography=` |
-| Protocol: completion events | The blueprint | The engine's default; a different `completion_events=` is refused |
+| Protocol: completion events | The blueprint | The engine's and the tracker's; a different `completion_events=` is refused |
 | Local policy: retries, timeouts | The engine (`default_max_retries`, `default_timeout`), or a hand-written handler | Never; a script cannot set them |
 | Local policy: state, listeners | The engine (`state=`, `saga_log=`, `listeners=`) | Never |
 
@@ -339,6 +343,140 @@ in SQLite and in PostgreSQL: a retry emits the next event once, a failure after 
 ends `partially_committed` and keeps what led to it, and new objects over the same
 database compensate from the ledger. The unified saga log (`saga_log=`), several
 replicas of one role, and a pivot followed by a restart are not.
+
+## Versioning
+
+Participants deploy independently, so for a while two versions of the blueprint run side
+by side ([ADR-044](../architecture/adr/adr-044-choreography-blueprint-and-role-scripts.md),
+section 4). `version` is a semantic version, and a change is classified by whether it
+alters what an existing participant must do.
+
+### The classes of change
+
+| Class | Changes | Rollout |
+|---|---|---|
+| **Patch** | A `description`, of the choreography or of a role | Any order |
+| **Minor** | Additive changes an older participant can ignore: a new role, a new handler (for an existing event or a new one), a new type a handler may emit, a new entry point, a new event type that is not a completion event, a rename declared with `formerly`, a new `formerly` entry | Consumers before producers: nothing emits an event before its handlers exist |
+| **Major** | Anything that changes an existing obligation: removing an event type, a handler, a type a handler emits or an entry point; changing `completion_events`; adding or removing a compensation or a pivot; removing a role (a rename **without** `formerly` is one); removing a `formerly` entry | Every replica of the affected participants moves together, or the new protocol runs [under a new name](#a-major-migration) |
+
+Adding a compensation is major although it looks additive: the replicas of a participant
+share its name and its state, so a mixed fleet would undo an action in one replica and not
+in another. Removing a `formerly` entry is major because transactions started under the
+old name may still be in flight.
+
+### The release diff
+
+The shared package's CI compares the blueprint it is about to publish with the previous
+release (its `to_dict()`, kept with the release):
+
+```python
+previous = Choreography.from_dict(json.loads(Path("checkout-1.2.0.json").read_text()))
+checkout.check_release(previous)  # raises ChoreographyReleaseError if unsound
+diff = checkout.release_diff(previous)  # the same, as data
+```
+
+- `release_diff(previous, *, external_events=())` returns a `ReleaseDiff`: `name`,
+  `previous` and `current` (the versions), `changes` (a tuple of `ProtocolChange`, the
+  major ones first), `findings` (the [graph findings](#checking-the-graph) the release
+  adds), `required` (the class of the largest change, `None` for none), `declared` (the
+  class of the version bump, `None` for the same version), `problems` and `ok`.
+  `str(diff)` is a report, one line per change and per problem.
+- A `ProtocolChange` has `level` (`"patch"`, `"minor"` or `"major"`), `kind` (a key of
+  `CHANGE_KINDS`, in `sagaz.choreography.protocol`, which maps each kind to its class),
+  `roles` and `events` (sorted tuples) and `message`; `str(change)` is
+  `"[level] message"`.
+- `check_release()` raises `ChoreographyReleaseError` (a `SagaDefinitionError`; its
+  `diff` attribute holds the `ReleaseDiff`) unless the release is sound:
+  - the version does not go back;
+  - the bump declares **at least** the class of the largest change. Declaring more is
+    sound (a major bump for a minor change forces a lockstep rollout, nothing worse); the
+    same version is sound only for no change, since two builds with one `version` and
+    different digests are a defect;
+  - it adds no graph finding. A finding the previous release already had is not
+    reported again; `external_events` is passed to both checks.
+- Two blueprints with different names are not compared (`SagaDefinitionError`): a new
+  name is a new choreography.
+
+```text
+choreography 'checkout' 1.2.0 -> 1.2.1:
+- [major] 'inventory': compensation of 'order.created' is removed
+! 1.2.0 -> 1.2.1 is a patch release, but the protocol has a major change
+```
+
+The kinds, in the order they are reported:
+
+| Kind | Class |
+|---|---|
+| `role_removed`, `formerly_removed`, `completion_changed`, `event_removed`, `handler_removed`, `emission_removed`, `entry_point_removed`, `compensation_added`, `compensation_removed`, `pivot_added`, `pivot_removed` | major |
+| `role_added`, `role_renamed`, `formerly_added`, `event_added`, `handler_added`, `emission_added`, `entry_point_added` | minor |
+| `description_changed` | patch |
+
+A renamed role (its new name lists the old one in `formerly`) is compared with the role it
+was: a rename that also changes what the role does reports those changes too. The bump is
+read from `MAJOR.MINOR.PATCH`; pre-release and build suffixes do not change the class.
+
+### The stamp on events
+
+An engine built with `choreography=` stamps every event its participants publish with the
+blueprint's `stamp`, `"<name>@<version>"` (for example `checkout@1.2.0`), in the event's
+`choreography` field:
+
+- `begin()`, `emit()` and the control events the engine publishes itself
+  (`choreography.compensate`, including an expired deadline's and a late event's,
+  `choreography.pivoted` and `choreography.compensated`). The announcement of an engine's
+  participants (`choreography.participant`) is not stamped.
+- The stamp is the **publisher's**: `caused_by()` does not copy it from the cause.
+- Without a blueprint there is no stamp, and an event from an older producer has none: it
+  is handled as before.
+- `Event.to_dict()` gains the `choreography` key only when it is set, so the envelope of
+  an engine without a blueprint does not change; `Event.from_dict()` reads an envelope
+  without it as unstamped. The Redis Streams bus carries it as a field, the other buses in
+  the envelope. The unified saga log keeps it in the outbox message, not in the log entry
+  (as for the lineage).
+
+A participant compares the **major** of a stamp with its own blueprint's, only when the
+choreography names match. A different major is reported, not refused: a warning once per
+participant, producer (`source`) and major, and
+`sagaz_choreography_version_mismatch_total`, labelled `participant`, `source` and
+`major` (the received one). The event is still handled, since dropping events during a
+rollout would turn a warning into an outage. A different minor or patch is a normal
+rollout and is not reported.
+
+**With a schema registry.** The choreography envelope has the field `choreography`,
+nullable with a null default, as `trace_context`, `lineage` and `deadline`: data written
+without it reads as unstamped (BACKWARD), and a reader of the older envelope skips it
+(FORWARD). Avro writes only the fields of its schema, so an envelope without the field
+would drop the stamp silently: with Avro, `SchemaRegistrySerializer` refuses
+(`SchemaError`) an event field the choreography envelope does not have, rather than lose
+it. Producers that stamp events need a sagaz whose envelope has the field, which this one
+does.
+
+### Mixed versions
+
+Live participants may differ in minor and patch: that is a rollout. All of them, and every
+replica of one participant, must share the **major**: a major difference means two sides
+disagree about an obligation. An engine serves one blueprint version.
+
+### A major migration
+
+A major change runs the new choreography **in parallel, under a new name** (for example
+`checkout-v2`, with event types of its own), and the old one is drained through its
+completion events and deadlines. The two names are never compared, by `release_diff()` or by the stamp check,
+so the new one starts at its own version.
+
+### `completion_events=` is deprecated
+
+Which events end a transaction is protocol, so it is read from the blueprint:
+
+```python
+engine = ChoreographyEngine(bus, choreography=checkout)
+tracker = ChoreographyTracker(bus, choreography=checkout)
+```
+
+`completion_events=` on `ChoreographyEngine` and `ChoreographyTracker` still works, with a
+`DeprecationWarning`, until 3.0. With `choreography=` as well, a different set is refused
+(`SagaDefinitionError`). `tracker.choreography` is the tracker's blueprint, as
+`engine.choreography` is the engine's.
 
 ## Identity and serialization
 
@@ -388,18 +526,19 @@ raises it, and an older sagaz then refuses the data rather than misreading it.
 |---|---|
 | [#756] validation | Done: `check_graph()` and `validate()`, [above](#checking-the-graph) |
 | [#757] enforcement | Done: [`choreography=`](#enforcing-the-roles) on the engine, checked at `register()` and on every emission; `RoleScript` runs as a participant |
-| [#758] versioning | `version` and `major`; the event stamp `"<name>@<version>"` (an engine's blueprint is `engine.choreography`); the change classes (adding a `formerly` entry is minor, removing one is major); deprecating `completion_events=` on the engine (which already defaults to the blueprint's) and the tracker in favour of the definition |
-| [#627] map | Manifests carry the participant, `version` and `digest`; `to_dict()` is the declared view |
+| [#758] versioning | Done: [the classes, the release diff, the stamp and the deprecation](#versioning) |
+| [#627] map | Manifests carry the participant, `version` and `digest`; `to_dict()` is the declared view; the stamp says which version published an event |
 | [#629] join | Joins and convergent entry points are declared in the blueprint; `Role.emits` already marks entry points |
-| [#672] signed events | `canonical_bytes()` follows the same canonical encoding; `Role.formerly` gives the key registry its aliases; `Role.emitted` says which business event types a source may publish |
+| [#672] signed events | The stamp is in `Event.to_dict()`, so the canonical bytes of [#724] can include it; `canonical_bytes()` follows the same canonical encoding; `Role.formerly` gives the key registry its aliases; `Role.emitted` says which business event types a source may publish |
 
-An engine without `choreography=` is configured as before, and `completion_events=` stays
-per engine and per tracker until [#758].
+An engine without `choreography=` is configured as before; `completion_events=` still
+works there, [deprecated](#completion_events-is-deprecated) until 3.0.
 
 [#626]: https://github.com/brunolnetto/sagaz/issues/626
 [#627]: https://github.com/brunolnetto/sagaz/issues/627
 [#629]: https://github.com/brunolnetto/sagaz/issues/629
 [#672]: https://github.com/brunolnetto/sagaz/issues/672
+[#724]: https://github.com/brunolnetto/sagaz/issues/724
 [#731]: https://github.com/brunolnetto/sagaz/issues/731
 [#755]: https://github.com/brunolnetto/sagaz/issues/755
 [#756]: https://github.com/brunolnetto/sagaz/issues/756
