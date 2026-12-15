@@ -1,4 +1,4 @@
-"""Forward resume (#716), the operator API (#717, #835) and restarts (#718) on PostgreSQL.
+"""Forward resume (#716), the operator API (#717, #835, #915) and restarts (#718) on PostgreSQL.
 
 Re-runs the unit scenarios of ``test_forward_resume_engine``, ``test_forward_resume_restart``
 and ``test_operator_recovery_api`` against PostgreSQL, the classic saga storage and the
@@ -31,6 +31,8 @@ from tests.unit.core.test_operator_recovery_api import (
     TestOneOperatorWins,
     TestResolve,
     TestResumeForward,
+    TestStaleClaim,
+    clock,
 )
 
 pytest.importorskip("asyncpg")
@@ -49,6 +51,8 @@ __all__ = [
     "TestResume",
     "TestResumeForward",
     "TestSkip",
+    "TestStaleClaim",
+    "clock",
 ]
 
 

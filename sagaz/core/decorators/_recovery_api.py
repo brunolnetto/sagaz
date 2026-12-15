@@ -17,7 +17,7 @@ nothing of theirs is recorded or run.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Iterable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
@@ -45,6 +45,7 @@ class _DecoratorRecoveryApiMixin:
             context_update: dict[str, Any] | None = None,
             resumed_by: str = "",
             note: str = "",
+            fence: Callable[[], Awaitable[None]] | None = None,
         ) -> dict[str, Any]: ...
 
         async def _pending_steps(self, saga_id: str) -> list[str]: ...
@@ -99,15 +100,19 @@ class _DecoratorRecoveryApiMixin:
                     saga_id, skip=steps, context_update=context, resumed_by=resumed_by, note=note
                 )
             claim = await _claim.RecoveryClaim.acquire(
-                storage, saga_id, decision="resume", by=resumed_by
+                storage, saga_id, decision="resume", by=resumed_by, lease=self._claim_lease()
             )
             try:
                 return await self._resume_forward(
-                    saga_id, skip=steps, context_update=context, resumed_by=resumed_by, note=note
+                    saga_id,
+                    skip=steps,
+                    context_update=context,
+                    resumed_by=resumed_by,
+                    note=note,
+                    fence=claim.fence,
                 )
-            except BaseException:
-                await claim.release_if_undecided()  # a refused request leaves the stop open
-                raise
+            finally:  # given back if the stop is still open, else the stale claims go
+                await claim.finish()
 
     async def continue_resumed(
         self, saga_id: str, *, tenant: TenantContext | str | None = None
@@ -180,6 +185,7 @@ class _DecoratorRecoveryApiMixin:
                 storage=self._config.storage if self._config else None,
                 event_store=store,
                 required=required,
+                claim_lease=self._claim_lease(),
             )
 
     # -- the stores and the scope ---------------------------------------------------------
@@ -203,6 +209,11 @@ class _DecoratorRecoveryApiMixin:
             return None
         storage: SagaStorage | None = self._config.storage if self._config else None
         return storage
+
+    def _claim_lease(self) -> float | None:
+        """``SagaConfig.recovery_claim_lease``: how long a classic claim holds (#915)."""
+        lease = getattr(self._config, "recovery_claim_lease", None)
+        return None if lease is None else float(lease)
 
     @asynccontextmanager
     async def _recovery_scope(

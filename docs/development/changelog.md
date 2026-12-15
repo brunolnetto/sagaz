@@ -130,6 +130,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Iceberg summaries map them since #873). See [The operator
   API](../reference/saga-lifecycle.md#the-operator-api).
 
+### Fixed
+
+- **A recovery claim left by a crashed operator no longer blocks the stop (#915).** On the
+  classic saga storage, a process that died after claiming a resume or resolve and before
+  recording it left the saga refused to every later request. A claim now holds for
+  `SagaConfig.recovery_claim_lease` seconds (60 by default; `SAGAZ_RECOVERY_CLAIM_LEASE`),
+  then a request on the same open stop takes it over: claims are numbered per stop, so one
+  of two concurrent takeovers wins. Before recording, the holder checks that its lease
+  holds and no newer claim exists. A refusal names the holder and the lease's expiry, and
+  the CLI prints it. A decided stop is never taken over. A claim written before leases
+  reads as the first generation. See
+  [One operator wins](../reference/saga-lifecycle.md#one-operator-wins).
+
 ### Changed
 
 - **`main` and `develop` require their checks to pass (#894).** Branch protection requires

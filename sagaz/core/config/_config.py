@@ -121,6 +121,9 @@ class SagaConfig:
     # skipped (#633): listeners run on the hot path. None waits as long as it takes.
     listener_timeout: float | None = 5.0
 
+    # Seconds a classic-storage claim on a resume/resolve holds until a takeover (#915).
+    recovery_claim_lease: float = 60.0
+
     # StateChart phase 2 (ADR-040, #190): imperative sagas run on a chart with one
     # region per step, whose configuration says where every step is. Off by default.
     use_step_statechart: bool = False
@@ -267,7 +270,8 @@ class SagaConfig:
             SAGAZ_TRACING (or SAGAZ_TRACING_ENABLED): Enable tracing (true/false)
             SAGAZ_LOGGING (or SAGAZ_LOGGING_ENABLED): Enable logging (true/false)
             SAGAZ_DEFAULT_TIMEOUT, SAGAZ_DEFAULT_MAX_RETRIES, SAGAZ_FAILURE_STRATEGY,
-            SAGAZ_FAILURE_GRACE_PERIOD, SAGAZ_LISTENER_TIMEOUT: Execution defaults
+            SAGAZ_FAILURE_GRACE_PERIOD, SAGAZ_LISTENER_TIMEOUT,
+            SAGAZ_RECOVERY_CLAIM_LEASE: Execution defaults
 
         A value that cannot be read (``SAGAZ_METRICS=maybe``) raises ``ValueError``
         naming the variable (#730).

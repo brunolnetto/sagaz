@@ -26,6 +26,7 @@ class Settings(TypedDict, total=False):
     failure_strategy: str
     failure_grace_period: float
     listener_timeout: float | None
+    recovery_claim_lease: float
 
 
 #: SagaConfig field -> its variables (the first one set wins) and its default.
@@ -42,6 +43,7 @@ _EXECUTION: dict[str, type] = {
     "failure_strategy": str,
     "failure_grace_period": float,
     "listener_timeout": float,
+    "recovery_claim_lease": float,
 }
 
 #: The top-level keys of ``sagaz.yaml``: those SagaConfig reads, and the project's own.
