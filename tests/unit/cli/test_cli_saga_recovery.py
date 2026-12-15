@@ -131,6 +131,33 @@ def test_resolve(stopped, how):
     assert "not forward_recovery" in again.output
 
 
+def test_a_held_claim_is_reported_with_its_holder_and_expiry(stopped):
+    if stopped != "classic":
+        pytest.skip("the unified log needs no claim")
+    from sagaz.core.decorators._recovery_claim import RecoveryClaim
+
+    async def crashed_holder() -> RecoveryClaim:  # won the claim, died before recording
+        layout = _layout()
+        try:
+            return await RecoveryClaim.acquire(layout.storage, "o-1", decision="resume", by="a")
+        finally:
+            await layout.storage.close()
+
+    claim = asyncio.run(crashed_holder())
+    store = ["--storage-url", f"sqlite:///{_WORLD['path']}"]
+
+    requests = (
+        ["resume", "o-1", "--saga", SAGA],
+        ["resolve", "o-1", "--resolution", "completed", *store],
+    )
+    for args in requests:
+        result = invoke(*args, "--by", "b")
+        assert result.exit_code == 1, result.output
+        assert "another operator (a, resume decision) holds the claim" in result.output
+        assert f"until {claim.expires_at.isoformat()}" in result.output
+    assert asyncio.run(_status()) == "forward_recovery"
+
+
 def test_resolve_needs_a_store():
     result = invoke("resolve", "o-1", "--resolution", "completed", "--by", "ops")
 

@@ -477,6 +477,33 @@ the other gets an error, and nothing of theirs is recorded or run.
   refused. A claim whose request then recorded nothing (a refused `skip`, a store that
   failed) is given back too, so a corrected request can win it. A won claim stays, as a
   record named `__sagaz_recovery_claims__`, which listings and maintenance leave out.
+- **A claim has a lease** (#915): it holds for `SagaConfig.recovery_claim_lease` seconds
+  after it was taken (60 by default; `SAGAZ_RECOVERY_CLAIM_LEASE` or
+  `execution.recovery_claim_lease` in `sagaz.yaml`), and the expiry is stored in the
+  claim. The lease only has to cover the time from the claim to the recorded decision
+  (`SagaResumed` and the record back to `executing`, or the record moved to the
+  resolution), not the steps a resume then runs. While it holds, a second request is
+  refused with the holder and the expiry, as in `another operator (alice, resume
+  decision) holds the claim on this stop until 2026-12-14T10:01:00+00:00`; the CLI prints
+  that message. A claim written before leases holds for the requester's lease after its
+  `claimed_at`.
+- **A claim whose holder died is taken over.** A process that dies after winning the
+  claim and before recording leaves the saga in `forward_recovery`, on the same stop.
+  Once the lease expired, the next request takes the claim over. The claims of a stop are
+  numbered: a request tries generation 0, and one it finds expired makes it try the next,
+  so a takeover of generation *n* is the atomic insert of generation *n + 1* and exactly
+  one of two concurrent takeovers wins it, with no compare-and-delete. A stop that was
+  decided is never taken over: the request reads that the saga no longer waits on it and
+  is refused, as above. While the stop is open no claim is deleted (one given back is
+  marked released), so the numbering has no gap a request could win again; once the
+  decision is recorded, its winner deletes the older generations.
+- **Fencing.** Right before recording, the holder checks that its lease still holds and
+  that no newer generation exists; otherwise it records nothing and is refused. The
+  window that remains: a holder that passes this check and then stalls past the rest of
+  its lease before its write lands, while another request takes over and records too.
+  Keep the lease well above the time from claim to decision, including a store's slowest
+  write, and the operators' clocks within a small fraction of it: a clock ahead by more
+  than the lease sees a live claim as expired.
 - **An ADR-033 event store** is a history, not the authority: it records what the claim
   decided, after it.
 - The claim comes first; nothing runs before it is won. A decision is not queued or
@@ -530,6 +557,7 @@ the summaries' choreographed `forward_recovery` stays 0.
 | #717 | The public `Saga.resume_forward(saga_id, *, skip=, context=, resumed_by=, note=, tenant=)` and `Saga.pending_steps(saga_id, *, tenant=)`, wrapping the engine's; the claim on the classic storage, keyed by the `stop_id` the engine now writes at a stop; `NotAwaitingRecoveryError` for a saga that is not stopped ([The operator API](#the-operator-api)) |
 | #717, #835 | Resolving: `Saga.resolve(saga_id, *, resolution, resolved_by, note=, replayed_as=, tenant=)`, recording `SagaResolved` and moving the saga on both layouts; the CLI `sagaz saga pending`, `resume` and `resolve`, next to #674's `sagaz saga list` |
 | #718 | The tests across restarts, repeated failures and both layouts |
+| #915 | The claim's lease (`SagaConfig.recovery_claim_lease`), its takeover by numbered generations, and the fencing before the decision is recorded ([One operator wins](#one-operator-wins)) |
 
 ### Upgrading to the resume events
 
@@ -924,5 +952,6 @@ set by `SagaStallMonitor` from one indexed count per poll
 | `resume_forward` in the engine, and its pickup after a restart | #716 |
 | `resume_forward`, `pending_steps`, resolving, the claim on the classic storage, the CLI | #717, #835 |
 | Tests across restarts and layouts | #718 |
+| The lease and takeover of a classic claim whose holder died | #915 |
 | `SagaResumed` and `SagaResolved` in the Flink SQL and Iceberg summaries, and in the lakehouse release gates | #873 |
 | Forward recovery for a choreography, with the same decisions ([ADR-045](../architecture/adr/adr-045-choreography-forward-recovery.md)) | #665 |
