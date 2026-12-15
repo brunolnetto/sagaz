@@ -84,6 +84,7 @@ class TestTheContract:
 
         assert Inventory.role == "inventory"
         assert dict(Inventory.handled) == {"order.created": "reserve"}
+        Choreographer(checkout, scripts=[InventoryScript])  # what its role emits (#757)
         Inventory()
 
     def test_a_service_that_forgets_a_method_cannot_be_instantiated(self):

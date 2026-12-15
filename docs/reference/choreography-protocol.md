@@ -7,9 +7,9 @@ once, as data, in a package every participating service imports. This page is th
 of those types ([#755], design in [ADR-044](../architecture/adr/adr-044-choreography-blueprint-and-role-scripts.md)).
 
 What exists today is the **declaration**: the types, their checks, their serialized form
-and their identity, and the [check of its graph](#checking-the-graph) ([#756]). Engines
-do not read it yet. Enforcing roles on a running participant and versioning are later
-issues, listed [below](#what-builds-on-it).
+and their identity; the [check of its graph](#checking-the-graph) ([#756]); and its
+[enforcement](#enforcing-the-roles) by an engine built with `choreography=` ([#757]).
+Versioning is a later issue, listed [below](#what-builds-on-it).
 
 ## Protocol and local policy
 
@@ -140,8 +140,9 @@ The contract of a script:
 - The marked methods are abstract: the script itself cannot be instantiated, and a
   service that forgets one gets a `TypeError` when it instantiates its class.
 
-Running a script as a participant is not there yet ([#757]): today a script is a contract
-that `Choreographer` checks.
+A script **is** a participant ([#757]): `RoleScript` is a `ChoreographedSaga`, so the
+service registers an instance of its class with an engine, as any participant. See
+[running a script](#running-a-script).
 
 ## What is checked on construction
 
@@ -227,6 +228,118 @@ A sound blueprint and a run that completes are different things: the graph says 
 path exists, not that a run takes it. The [tracker](../patterns/choreography.md) still
 reports a transaction that stops as `stalled`.
 
+## Enforcing the roles
+
+An engine enforces the blueprint when it is given one ([#757]):
+
+```python
+from sagaz.choreography import ChoreographyEngine, EventBus
+
+engine = ChoreographyEngine(EventBus(), choreography=checkout)
+engine.register(Inventory())  # a RoleScript subclass, or a hand-written ChoreographedSaga
+```
+
+Without `choreography=`, nothing below applies and an engine behaves as before.
+
+### At `register()`
+
+The participant's role is found by its `name`, or by a former name (`Role.formerly`):
+a participant still named `billing` plays `payments`. Its declaration is then compared
+with the role, and `register()` raises `SagaDefinitionError` listing **every**
+difference, before anything is subscribed (a participant it would replace stays):
+
+| Compared | The participant's side | Refused when |
+|---|---|---|
+| Handlers | `@on_event` / `on()` event types | One the role does not handle (a wildcard `"*"` included), or one it handles and the participant does not |
+| Compensations | `@compensate` / `on(compensation=)` | Missing or extra, against `Role.compensates` |
+| Pivots | `pivot=True` | Missing or extra, against `Role.pivots` |
+| Emitted types | `emits=` of a handler | Different from the role's set for that event. Leaving `emits=` out is fine: the role's applies |
+
+```text
+participant 'payments' does not match role 'payments': handler missing for
+['stock.reserved']; compensation for ['order.created'], which the role does not
+declare; pivot missing for ['stock.reserved']
+```
+
+A name that is no role's (current or former) is refused too. A hand-written participant
+and a script are checked by the same code; the engine has none specific to scripts.
+
+`completion_events=` defaults to the blueprint's; giving a different set is refused
+(which events end a transaction is protocol).
+
+### When it emits
+
+A participant bound to a role emits only what the role declares:
+
+- in a handler, the types `Role.handles` maps the handled event to;
+- outside a handler (`begin()`, or `emit()` with no event in hand), its entry points,
+  `Role.emits`.
+
+Anything else raises `ContractViolationError` (a `SagaError`; `participant`,
+`event_type` and `violation` attributes) and nothing is published. In a handler it is a
+handler failure: retried, then compensated. Without `choreography=`, an `emit()` of a type
+a handler did not declare in `emits=` only logs a warning, as before.
+
+A handler whose event declares emitted types must emit **one of them**. One that returns
+without emitting fails with `ContractViolationError`, as any handler failure: retried,
+then the transaction is compensated and ends `rolled_back`, not `stalled`. A terminal
+handler (an empty set) may emit nothing. Without `choreography=`, a hand-written handler
+that emits nothing is not checked.
+
+Every violation is logged and counted in `sagaz_choreography_contract_violations_total`,
+labelled `participant`, `event_type` (emitted, or handled) and `violation`:
+
+| `violation` | When |
+|---|---|
+| `undeclared_emit` | An `emit()` or `begin()` of a type the role does not declare there |
+| `missing_emit` | A handler that must emit one of its types emitted none |
+| `bad_payload` | A script handler returned a payload it cannot emit (below) |
+
+### Running a script
+
+An instance of a script's subclass is a participant named after its role (`name=` to
+choose another, a former one for example). Its constructor binds each `@handles` method
+with the public `on()`, resolving it **by name** on the instance, so the service's
+override is the handler; each `@compensates` method becomes its compensation. What the
+handler emits and whether it is a pivot come from the role:
+
+- **One** emitted type: the method returns that event's payload (a mapping), which is
+  emitted. Returning `None` emits nothing, so it fails (`missing_emit`).
+- **Several**: the method calls `self.emit()` with the one that applies. Returning a
+  payload is refused (`bad_payload`), since it would not say which type it is.
+- **None** (terminal): the method returns `None`.
+
+A script knows its role's emissions from its blueprint, so it must be held by a
+`Choreographer` before it is instantiated (`SagaDefinitionError` otherwise), and one
+script class is held by one blueprint. These checks of what it emits apply with or
+without `choreography=` on the engine; the [registration checks](#at-register) need it.
+
+### Protocol and local policy, enforced
+
+The [table above](#protocol-and-local-policy) decides what is enforced:
+
+| Layer | Set by | Enforced |
+|---|---|---|
+| Protocol: event types, who handles, emits, compensates and pivots | The blueprint | At `register()` and on every emission, with `choreography=` |
+| Protocol: completion events | The blueprint | The engine's default; a different `completion_events=` is refused |
+| Local policy: retries, timeouts | The engine (`default_max_retries`, `default_timeout`), or a hand-written handler | Never; a script cannot set them |
+| Local policy: state, listeners | The engine (`state=`, `saga_log=`, `listeners=`) | Never |
+
+A script holds no local policy, and it is **refused** rather than ignored, where it is
+written: a script method marked `@on_event` or `@compensate` (they carry retries and
+timeouts), in the shared script or a service's subclass, and a script that binds a role
+(`role=`) and sets `deadline_policy`, `max_tracked_transactions` or `retry_policy`. A
+service's subclass may set those three: they are its own policy. A script's handlers use
+the engine's retry defaults.
+
+### Not covered yet
+
+The script binding is tested on the in-memory bus with a participant state in memory,
+in SQLite and in PostgreSQL: a retry emits the next event once, a failure after a pivot
+ends `partially_committed` and keeps what led to it, and new objects over the same
+database compensate from the ledger. The unified saga log (`saga_log=`), several
+replicas of one role, and a pivot followed by a restart are not.
+
 ## Identity and serialization
 
 - **Immutable.** Assigning a field raises `FrozenInstanceError`; the sets are `frozenset`
@@ -274,14 +387,14 @@ raises it, and an older sagaz then refuses the data rather than misreading it.
 | Issue | Builds on |
 |---|---|
 | [#756] validation | Done: `check_graph()` and `validate()`, [above](#checking-the-graph) |
-| [#757] enforcement | `ChoreographyEngine(bus, choreography=...)`: `register()` resolves the participant with `role_name()` and compares its handlers, compensations and pivots with the `Role`; `emit()` checks `Role.emitted`; a `RoleScript` binds its methods through `on()` using `handled` and `compensated` |
-| [#758] versioning | `version` and `major`; the event stamp `"<name>@<version>"`; the change classes (adding a `formerly` entry is minor, removing one is major); deprecating `completion_events=` on the engine and the tracker in favour of the definition |
+| [#757] enforcement | Done: [`choreography=`](#enforcing-the-roles) on the engine, checked at `register()` and on every emission; `RoleScript` runs as a participant |
+| [#758] versioning | `version` and `major`; the event stamp `"<name>@<version>"` (an engine's blueprint is `engine.choreography`); the change classes (adding a `formerly` entry is minor, removing one is major); deprecating `completion_events=` on the engine (which already defaults to the blueprint's) and the tracker in favour of the definition |
 | [#627] map | Manifests carry the participant, `version` and `digest`; `to_dict()` is the declared view |
 | [#629] join | Joins and convergent entry points are declared in the blueprint; `Role.emits` already marks entry points |
 | [#672] signed events | `canonical_bytes()` follows the same canonical encoding; `Role.formerly` gives the key registry its aliases; `Role.emitted` says which business event types a source may publish |
 
-Until [#757], an engine is configured as before, and `completion_events=` stays per engine
-and per tracker.
+An engine without `choreography=` is configured as before, and `completion_events=` stays
+per engine and per tracker until [#758].
 
 [#626]: https://github.com/brunolnetto/sagaz/issues/626
 [#627]: https://github.com/brunolnetto/sagaz/issues/627
