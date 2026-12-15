@@ -89,13 +89,51 @@ class OrderSaga(Saga):
   `RecoveryAction` all stop the saga in `FORWARD_RECOVERY`. sagaz does not undo a saga whose
   handler was written to move it forward.
 - **A stopped saga:** its state is stored with the status `forward_recovery`, and
-  `failure.failed_step` names the step. Nothing continues it on its own. If the saga
-  takes snapshots, replay it from that step once the cause is fixed
-  ([saga replay](saga-replay.md)). Resuming it in the same run (`resume_forward`, with a
-  retry, an alternative in the context or skipped steps) and resolving it by hand are
-  defined in the [saga lifecycle](../reference/saga-lifecycle.md#forward-recovery-resume-and-resolve)
-  reference (#715). The engine resumes a stopped saga from its stored state (#716); the
-  public API comes with #717.
+  `failure.failed_step` names the step. Nothing continues it on its own: a person resumes
+  it or resolves it, below. `sagaz saga list --status forward_recovery` lists the sagas
+  that wait.
+
+## Resuming or resolving a stopped saga
+
+Once the cause is fixed, a person decides, through the saga (#717, #835):
+
+```python
+saga = OrderSaga(config=config)  # the same class and storage as the run
+
+await saga.pending_steps("order-42")   # ["ship", "notify"]: what a resume runs
+await saga.resume_forward(             # the same run and saga id: SagaResumed
+    "order-42",
+    context={"carrier": "backup"},     # read by the steps, as after RETRY_WITH_ALTERNATE
+    resumed_by="alice",
+    note="the truck broke down",
+)
+await saga.resolve(                    # nothing runs: SagaResolved
+    "order-43", resolution="completed", resolved_by="bob", note="shipped by hand"
+)
+```
+
+- **`resume_forward`** runs the step it stopped at again, through its handler with a full
+  `max_retries` if it fails again, then the steps after it. The completed steps stay done.
+  `skip=["ship"]` passes over pending steps after a completed pivot, as a handler's `SKIP`
+  does. It returns the context, or raises `SagaFailedError` if the run fails or stops again.
+- **`resolve`** ends the saga `completed` (the work was done outside sagaz, or by a
+  [replay](saga-replay.md): `replayed_as=` its saga id) or `partially_committed` (it is
+  left undone; nothing is compensated).
+- **One decision wins.** A saga that is not in `forward_recovery`, or that another person
+  already resumed or resolved, is refused with `NotAwaitingRecoveryError`, and nothing of
+  that request runs. A `partially_committed` saga is ended: replay it instead.
+- **The tenant:** the ambient one, or `tenant=`.
+
+The same from the command line:
+
+```bash
+sagaz saga pending order-42 --saga shop.sagas:OrderSaga
+sagaz saga resume order-42 --saga shop.sagas:OrderSaga --context '{"carrier": "backup"}' --by alice
+sagaz saga resolve order-43 --resolution completed --by bob --storage-url postgresql://app@db/orders
+```
+
+The [saga lifecycle](../reference/saga-lifecycle.md#forward-recovery-resume-and-resolve)
+reference defines what each records, on each storage layout.
 
 ## Without a class
 
