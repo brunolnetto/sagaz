@@ -12,8 +12,10 @@ orchestrated model that #715 fixed in
 `forward_recovery` reports its transaction as `forward_recovery` through the stop notice
 defined here.
 
-Nothing here is implemented. The planned transitions are kept apart from the tested ones
-in the lifecycle contract
+Implemented so far: the participant state's stops and deadline suspension (section 4,
+#904), and the recovery handlers with the actions of section 2 (#905), short of the stop
+notice. The planned transitions are kept apart from the tested ones in the lifecycle
+contract
 ([Choreographed forward recovery](../../reference/saga-lifecycle.md#choreographed-forward-recovery-planned))
 until the implementation moves them.
 

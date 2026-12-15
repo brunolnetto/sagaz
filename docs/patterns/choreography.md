@@ -261,8 +261,8 @@ Once a pivot handler completes, a later failure no longer undoes what led to it:
 
 In the order example, if shipping fails after `charge`: the stock stays reserved, the
 payment stays captured, a label printed after the payment is cancelled, and the
-transaction ends `partially_committed`. Someone must act on it: nothing recovers it
-forward on its own ([#665](https://github.com/brunolnetto/sagaz/issues/665)).
+transaction ends `partially_committed`, unless shipping recovers forward
+([Forward recovery after a pivot](#forward-recovery-after-a-pivot)).
 
 What to know:
 
@@ -285,6 +285,61 @@ What to know:
 - **A pivot needs a durable state.** An engine that starts with a pivot participant and
   its state in memory logs a warning: after a restart, or in another replica, the
   participant does not know what led to the pivot.
+
+#### Forward recovery after a pivot
+
+A handler that fails after a pivot can recover forward instead of asking for compensation
+([ADR-045](../architecture/adr/adr-045-choreography-forward-recovery.md)). Declare a
+recovery handler for the event type, next to the handler:
+
+```python
+from sagaz import RecoveryAction
+from sagaz.choreography import ChoreographedSaga, Event, forward_recovery, on_event
+
+
+class Shipping(ChoreographedSaga):
+    @on_event("payment.captured", emits=["order.shipped"])
+    async def ship(self, event: Event) -> None:
+        await book(event.data.get("carrier", "primary"))
+        await self.emit("order.shipped")
+
+    @forward_recovery("payment.captured", max_retries=3, timeout_seconds=30.0)
+    async def ship_failed(self, event: Event, error: Exception):
+        if isinstance(error, ConnectionError):
+            return RecoveryAction.RETRY_WITH_ALTERNATE, {"carrier": "backup"}
+        return RecoveryAction.MANUAL_INTERVENTION
+```
+
+Without a subclass: `shipping.on("payment.captured", ship, recover=ship_failed)`, where
+`ship_failed(event, error, participant)`.
+
+It is asked once the handler's own retries ran out, and only when the failed event
+descends from a pivot whose notice the participant recorded. Before a pivot, the failure
+compensates as usual. The participant carries out the answer in the same delivery:
+
+| Answer | What happens |
+|---|---|
+| `RETRY` | The handler runs again with a full retry budget, at most `max_retries` times |
+| `(RETRY_WITH_ALTERNATE, data)` | The same, on a copy of the event whose `data` has *data* merged over it: same event id, nothing republished. The action recorded, and later compensated, is the copy's |
+| `SKIP` | The delivery ends: no action is recorded, no pivot announced, and only what the recovery handler emitted with `participant.emit(...)` follows. Nothing emitted: the transaction stays `executing` |
+| `MANUAL_INTERVENTION` | The participant records a stop in its state and compensates nothing |
+
+`COMPENSATE_PIVOT`, a bare `RETRY_WITH_ALTERNATE`, a malformed tuple, another value, a
+recovery handler that raises or times out, and `RETRY` past `max_retries` stop too, as
+in orchestration. The stop notice (`choreography.stopped`), the `forward_recovery`
+status and the operator's resume and resolve come with
+[#906](https://github.com/brunolnetto/sagaz/issues/906) and
+[#907](https://github.com/brunolnetto/sagaz/issues/907).
+
+- **Recovery is local policy.** A `Role` does not declare it. What the recovery handler
+  emits follows the failed handler's rules: its `emits=`, and with `choreography=` its
+  role (an undeclared type raises `ContractViolationError` in the recovery handler, which
+  stops). A `SKIP` does not have to emit what the role expects of the handler.
+- **The state must keep stops.** Every shipped state does; `register()` refuses a recovery
+  handler on one that does not, and the engine warns about one in memory.
+- **The delivery's lease covers the recovery retries.** A crash during them leaves the
+  reservation to expire, and the redelivery starts again with a full budget. A redelivery
+  of an event whose stop is open does not run the handler again.
 
 ## Delivery guarantees
 
@@ -861,7 +916,7 @@ serves the same reports at `/api/v1/analytics/choreography*`.
 
 | Metric | Labels |
 |---|---|
-| `sagaz_choreography_events_total` | `participant`, `event_type`, `outcome` (`handled`, `failed`, `duplicate`, `after_compensation`, `after_completion`, `late`: [late for an event-time deadline](#event-time-deadlines-and-allowed-lateness), `tenant_refused`) |
+| `sagaz_choreography_events_total` | `participant`, `event_type`, `outcome` (`handled`, `failed`, `recovered`, `skipped`, `stopped`: [forward recovery](#forward-recovery-after-a-pivot), `duplicate`, `after_compensation`, `after_completion`, `late`: [late for an event-time deadline](#event-time-deadlines-and-allowed-lateness), `tenant_refused`) |
 | `sagaz_choreography_arrival_delay_seconds` | `participant`, `event_type`, `outcome` (as above, without `duplicate`). Histogram of each delivery's `recorded_at − created_at`, observed once per delivery the participant acts on or refuses; a negative delay (clock skew) is observed as 0. See [Arrival delay](../reference/time-axes.md#arrival-delay) |
 | `sagaz_choreography_arrivals_skewed_total` | `participant`, `source` (the publisher). Deliveries recorded before their event time: the publisher's clock is ahead |
 | `sagaz_choreography_handler_seconds` | `participant`, `event_type` |

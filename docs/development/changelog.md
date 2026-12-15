@@ -83,6 +83,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   #717. This writes `SagaResumed`: upgrade its readers first (projections, `sagaz
   event-log`, listings, analytics); the Flink SQL and Iceberg summaries map it with #873.
   See [Rebuilding the run](../reference/saga-lifecycle.md#rebuilding-the-run).
+- **A choreography participant recovers forward after a pivot (#905, part of #665).** A
+  participant declares a recovery handler per handled event type, with
+  `@forward_recovery(event_type, max_retries=3, timeout_seconds=30.0)` (in
+  `sagaz.choreography`) asked as `method(event, error)`, or with `on(..., recover=fn)`
+  asked as `fn(event, error, participant)`. One for an event type the participant does not
+  handle, or two for one, is a `SagaDefinitionError`; `register()` refuses one on a state
+  that does not keep stops. `Role` does not declare it: recovery is local policy. It is
+  asked once the handler's retries ran out, and only when the failed event descends from a
+  pivot whose `choreography.pivoted` notice the participant recorded; before a pivot the
+  failure compensates, as before. The participant carries out the answer in the same
+  delivery: `RETRY` runs the handler again with a full retry budget, up to `max_retries`
+  times; `(RecoveryAction.RETRY_WITH_ALTERNATE, data)` does so on a copy of the event with
+  `data` merged over its `data` (same event id, nothing republished); `SKIP` ends the
+  delivery, records no action and emits only what the recovery handler emitted;
+  `MANUAL_INTERVENTION`, `COMPENSATE_PIVOT` and every unusable answer (a raise or a
+  timeout, a malformed answer, retries exhausted) record a stop in the participant state
+  and compensate nothing. The stop notice and the `forward_recovery` status come with
+  #906. A delivery with a recovery handler is reserved for its recovery retries too, and
+  `sagaz_choreography_events_total` gains the outcomes `recovered`, `skipped` and
+  `stopped`. What a recovery handler emits follows the failed handler's emission rules
+  (`emits=`, its role), is not recorded as its action, and announces no pivot. Every
+  participant state gains `actions(participant, correlation_id)`, a read of the recorded
+  actions. A pivot's notice is now created before the event it emits, so an outbox that
+  relays by creation time publishes the notice first.
 - **A choreography participant's state keeps stops for forward recovery, and suspends a
   deadline (#904, part of #665).** The storage of
   [ADR-045](../architecture/adr/adr-045-choreography-forward-recovery.md); nothing stops a

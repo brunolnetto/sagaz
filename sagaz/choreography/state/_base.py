@@ -69,6 +69,7 @@ def resumed(deadline: Deadline, at: datetime) -> Deadline:
 
 #: What a state implements to keep stops for forward recovery (#665).
 RECOVERY_OPERATIONS = (
+    "actions",
     "record_stop",
     "stops",
     "answer_stop",
@@ -104,6 +105,15 @@ class ParticipantState(InstrumentedStorage, ABC, store="saga"):
         Returns the recorded actions, oldest first, and forgets them, together
         with its deadline. Once compensated, a transaction stays compensated.
         """
+
+    async def actions(self, participant: str, correlation_id: str) -> list[Event]:
+        """*participant*'s recorded actions of *correlation_id*, oldest first, kept (#665).
+
+        What :meth:`finish` would return, without ending anything: a forward recovery
+        handler is asked only after a pivot notice recorded here. This default has none,
+        so a state without it refuses recovery handlers (:func:`require_recovery`).
+        """
+        return []
 
     @abstractmethod
     async def was_compensated(self, participant: str, correlation_id: str) -> bool:
@@ -296,7 +306,7 @@ def require_recovery(state: ParticipantState, participant: str) -> None:
     if not state.keeps_stops():
         msg = (
             f"{participant} has a forward recovery handler, but {type(state).__name__} "
-            "does not keep stops (record_stop, stops, answer_stop, suspend_deadline, "
-            "resume_deadline): give the engine a state that does"
+            "does not keep stops (actions, record_stop, stops, answer_stop, "
+            "suspend_deadline, resume_deadline): give the engine a state that does"
         )
         raise SagaDefinitionError(msg)

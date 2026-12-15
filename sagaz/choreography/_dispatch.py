@@ -14,6 +14,7 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 import sagaz.choreography._arrival as _arrival
+import sagaz.choreography._recovering as _recovering
 import sagaz.choreography._stamp as _stamp
 import sagaz.core._checks as _checks
 from sagaz.choreography._attempts import (
@@ -213,7 +214,10 @@ class Dispatcher:
     def _lease(self, saga: ChoreographedSaga, event: Event) -> timedelta:
         if event.event_type in (COMPENSATE, PIVOTED):
             return self._defaults.lease(self._defaults.max_retries, self._defaults.timeout_seconds)
-        return self._defaults.lease(*self._policy(saga, event))
+        lease = self._defaults.lease(*self._policy(saga, event))
+        if self._defaults.delivery_lease is not None:  # set by hand: every delivery's
+            return lease
+        return _recovering.lease(saga, event, lease)  # its recovery retries too (#665)
 
     async def _dispatch(self, saga: ChoreographedSaga, event: Event) -> None:
         if not await saga._state.claim_delivery(
@@ -301,7 +305,11 @@ class Dispatcher:
         return True
 
     async def _handle(self, saga: ChoreographedSaga, event: Event) -> str:
-        """Run *saga*'s handler for *event*; return ``"handled"`` or ``"failed"``."""
+        """Run *saga*'s handler for *event*; return how it ended (its ``outcome``).
+
+        ``handled`` or ``failed`` (compensation asked), or, after a pivot with a recovery
+        handler (#665), ``recovered``, ``skipped`` or ``stopped`` (nothing compensated).
+        """
         result = "failed"
         token = current_cause.set(event)
         started = time.perf_counter()
@@ -312,15 +320,15 @@ class Dispatcher:
             # span, continuing the trace of the span that published *event* (#563).
             with span(saga.name, event, "handle") as outcome:
                 try:
-                    await self._run(saga, event)
+                    result, recovered_from = await self._run(saga, event)
                 except Exception as error:
                     outcome.failed(error)
                     await self._failed(saga, event, ctx, error)
                 else:
-                    result = "handled"
-                    _count(saga.name, event.event_type, "handled")
-                    await notify(
-                        saga._listeners, "on_step_success", saga.name, event.event_type, ctx, None
+                    _count(saga.name, event.event_type, result)
+                    hook = "on_step_success" if recovered_from is None else "on_step_failure"
+                    await notify(  # skipped or stopped (#665): failed, nothing compensated
+                        saga._listeners, hook, saga.name, event.event_type, ctx, recovered_from
                     )
         finally:
             current_cause.reset(token)
@@ -330,15 +338,19 @@ class Dispatcher:
                 )
         return result
 
-    async def _run(self, saga: ChoreographedSaga, event: Event) -> None:
+    async def _run(self, saga: ChoreographedSaga, event: Event) -> _recovering.Delivered:
         max_retries, timeout_seconds = self._policy(saga, event)
-        # In the tenant scope dispatch() set, with its TenantContext: its quotas cap these.
-        await saga._run(
-            event,
-            max_retries=max_retries,
-            timeout_seconds=timeout_seconds,
-            retry_backoff_base=self._defaults.retry_backoff_base,
-        )
+
+        async def run(this: Event) -> None:  # *event*, or an alternate copy of it (#665)
+            # In the tenant scope dispatch() set, with its TenantContext: its quotas cap these.
+            await saga._run(
+                this,
+                max_retries=max_retries,
+                timeout_seconds=timeout_seconds,
+                retry_backoff_base=self._defaults.retry_backoff_base,
+            )
+
+        return await _recovering.deliver(saga, event, run, max_retries + 1)
 
     async def _failed(
         self, saga: ChoreographedSaga, event: Event, ctx: dict[str, Any], error: Exception

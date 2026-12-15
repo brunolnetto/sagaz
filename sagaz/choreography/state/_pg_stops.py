@@ -15,6 +15,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from sagaz.choreography.events import Event
 from sagaz.choreography.state._base import Deadline
 from sagaz.choreography.state._stop import Stop, check_answer
 from sagaz.core.storage._tenancy import write_tenant
@@ -80,12 +81,17 @@ _RESUME = (
 )
 
 
+def _body(body: str | dict[str, Any]) -> dict[str, Any]:
+    """A JSONB column as asyncpg returns it: text without a codec, a dict with one."""
+    return dict(json.loads(body)) if isinstance(body, str) else body
+
+
 def to_stop(row: Mapping[str, Any]) -> Stop:
     body = row["body"]
     return Stop.from_record(
         row["participant"],
         row["stop_id"],
-        json.loads(body) if isinstance(body, str) else body,
+        _body(body),
         row["tenant_id"],
         (row["answered_by"], row["answer"], row["answered_at"]),
     )
@@ -93,6 +99,18 @@ def to_stop(row: Mapping[str, Any]) -> Stop:
 
 class PostgreSQLRecoveryMixin:
     _get_pool: Callable[[], Awaitable[Pool]]  # provided by the state
+
+    async def actions(self, participant: str, correlation_id: str) -> list[Event]:
+        pool = await self._get_pool()
+        async with acquire_scoped(pool) as conn:
+            rows = await conn.fetch(
+                "SELECT body FROM choreography_actions"  # nosec B608 - constant SQL
+                f" WHERE {_DEADLINE_KEY} ORDER BY id",
+                write_tenant(),
+                participant,
+                correlation_id,
+            )
+        return [Event.from_dict(_body(row["body"])) for row in rows]
 
     async def suspend_deadline(self, participant: str, correlation_id: str, at: datetime) -> bool:
         pool = await self._get_pool()

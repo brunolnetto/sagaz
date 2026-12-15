@@ -15,6 +15,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from sagaz.choreography.events import Event
 from sagaz.choreography.state._base import Deadline, resumed
 from sagaz.choreography.state._stop import Stop, check_answer
 from sagaz.core.storage._tenancy import write_tenant
@@ -83,6 +84,15 @@ class SQLiteRecoveryMixin:
     _lock: asyncio.Lock
     _connection: Callable[[], Awaitable[Any]]
     deadline: Callable[[str, str], Awaitable[Deadline | None]]
+
+    async def actions(self, participant: str, correlation_id: str) -> list[Event]:
+        conn = await self._connection()
+        cursor = await conn.execute(
+            "SELECT body FROM choreography_actions"
+            " WHERE tenant_id = ? AND participant = ? AND correlation_id = ? ORDER BY id",
+            (write_tenant(), participant, correlation_id),
+        )
+        return [Event.from_dict(json.loads(body)) for (body,) in await cursor.fetchall()]
 
     async def suspend_deadline(self, participant: str, correlation_id: str, at: datetime) -> bool:
         conn = await self._connection()
