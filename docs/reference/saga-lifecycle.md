@@ -537,8 +537,7 @@ Readers first, as for the `pivot` kind: #715 reads `SagaResumed` and `SagaResolv
 the operator API of #717 and #835 writes them. A reader older than #715, given a stream
 with them, reads them as `UnrecognizedEvent` and keeps the saga in `forward_recovery`, so
 the release that writes them (#716, #717) says, in its changelog, to upgrade the readers
-first:
-projections, `sagaz event-log`, the listings and the analytics. The embedded reports read
+first: projections, `sagaz event-log`, the listings and the analytics. The embedded reports read
 the unified log's row, which the adapter keeps right. The Flink SQL and Iceberg summaries
 read the events: they map `SagaResumed` to `executing` and `SagaResolved` to its
 `resolution`, and count either only after `SagaStoppedForRecovery`, as the projection does

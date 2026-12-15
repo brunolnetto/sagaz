@@ -64,8 +64,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   storage the decision is first claimed with an atomic insert of a reserved record, keyed
   by the saga and the stop it answers (a new `stop_id` in `metadata.forward_recovery`).
   The CLI is `sagaz saga pending | resume | resolve`, next to `sagaz saga list`. This
-  writes `SagaResumed` and `SagaResolved`: upgrade their readers first; the Flink SQL and
-  Iceberg summaries map them with #873. See [The operator
+  writes `SagaResumed` and `SagaResolved`: upgrade their readers first (the Flink SQL and
+  Iceberg summaries map them since #873). See [The operator
   API](../reference/saga-lifecycle.md#the-operator-api).
 
 ### Changed
