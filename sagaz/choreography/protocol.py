@@ -14,7 +14,9 @@ Construction checks that the definition is well formed: names, event types, and 
 role compensates or pivots only on events it handles. Whether the graph is sound (every
 handled event is produced, every transaction can reach a completion event) is checked on
 demand, with :meth:`Choreography.check_graph` and :meth:`Choreography.validate` (#756).
-An engine built with ``choreography=`` enforces each role on its participants (#757).
+An engine built with ``choreography=`` enforces each role on its participants (#757) and
+stamps the events it publishes with :attr:`Choreography.stamp`; two releases are compared
+with :meth:`Choreography.release_diff` and :meth:`Choreography.check_release` (#758).
 """
 
 from __future__ import annotations
@@ -27,7 +29,9 @@ from types import MappingProxyType
 from typing import cast
 
 import sagaz.choreography._protocol_checks as checks
+import sagaz.choreography._protocol_diff as diff
 import sagaz.choreography._protocol_graph as graph
+import sagaz.choreography._stamp as _stamp
 from sagaz.choreography._protocol_checks import (
     CONTROL_EVENTS,
     KIND,
@@ -38,13 +42,17 @@ from sagaz.core.exceptions import SagaDefinitionError
 from sagaz.core.storage.canonical import canonical_value
 
 __all__ = [
+    "CHANGE_KINDS",
     "CONTROL_EVENTS",
     "GRAPH_RULES",
     "KIND",
     "SCHEMA_VERSION",
     "Choreography",
     "ChoreographyGraphError",
+    "ChoreographyReleaseError",
     "GraphFinding",
+    "ProtocolChange",
+    "ReleaseDiff",
     "Role",
     "check_event_type",
 ]
@@ -53,6 +61,12 @@ GraphFinding = graph.GraphFinding
 #: The rules of :meth:`Choreography.check_graph`, in the order findings are reported.
 GRAPH_RULES = graph.RULES
 ChoreographyGraphError = graph.ChoreographyGraphError
+ProtocolChange = diff.ProtocolChange
+ReleaseDiff = diff.ReleaseDiff
+ChoreographyReleaseError = diff.ChoreographyReleaseError
+#: Each kind of :class:`ProtocolChange`, mapped to its class (``"patch"``, ``"minor"``,
+#: ``"major"``), in the order :meth:`Choreography.release_diff` reports them.
+CHANGE_KINDS = MappingProxyType(diff.CHANGES)
 
 
 @dataclass(frozen=True, init=False, eq=False)
@@ -169,7 +183,8 @@ class Choreography:
         the transaction when one of them is published.
     version:
         A semantic version (``MAJOR.MINOR.PATCH``). Participants may differ in minor and
-        patch during a rollout, never in major (the rules are #758).
+        patch during a rollout, never in major; :meth:`check_release` checks that the
+        version says how much the protocol changed (#758).
     description:
         Free text for people. It changes the digest, not an obligation.
 
@@ -224,6 +239,11 @@ class Choreography:
         return int(self.version.split(".", 1)[0])
 
     @property
+    def stamp(self) -> str:
+        """``"<name>@<version>"``: what an engine bound to it stamps on events (#758)."""
+        return _stamp.stamp(self.name, self.version)
+
+    @property
     def event_types(self) -> frozenset[str]:
         """Every event type the choreography declares."""
         return frozenset().union(*(role.event_types for role in self.roles.values()))
@@ -259,6 +279,31 @@ class Choreography:
         """Raise :class:`ChoreographyGraphError`, listing every finding, unless sound."""
         if findings := self.check_graph(external_events=external_events):
             raise ChoreographyGraphError(self.name, findings)
+
+    # ------------------------------------------------------------------
+    # Comparing releases (#758)
+    # ------------------------------------------------------------------
+
+    def release_diff(
+        self, previous: Choreography, *, external_events: Iterable[str] = ()
+    ) -> ReleaseDiff:
+        """What changed since *previous*, each change classed patch, minor or major.
+
+        The diff also says which class the version bump declares, and which graph
+        findings this release adds (*external_events* as for :meth:`check_graph`).
+        A different ``name`` is refused: a new name is a new choreography.
+        """
+        return diff.release_diff(previous, self, external_events)
+
+    def check_release(self, previous: Choreography, *, external_events: Iterable[str] = ()) -> None:
+        """Raise :class:`ChoreographyReleaseError` unless this is a sound release of *previous*.
+
+        Sound: the version does not go back, its bump declares at least the class of the
+        largest change (the same version only for no change), and no graph finding is new.
+        """
+        found = self.release_diff(previous, external_events=external_events)
+        if not found.ok:
+            raise ChoreographyReleaseError(found)
 
     # ------------------------------------------------------------------
     # Serialization and identity

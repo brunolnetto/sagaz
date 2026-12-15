@@ -18,7 +18,7 @@ from datetime import timedelta
 from typing import TYPE_CHECKING
 
 import sagaz.choreography._lateness as _lateness
-import sagaz.core._checks as _checks
+import sagaz.choreography._roles as _roles
 from sagaz.choreography._fold import LogFolds, stored_events
 from sagaz.choreography._fold import change as _change
 from sagaz.choreography._listener_dispatch import INLINE, ListenerDispatch
@@ -48,6 +48,7 @@ from sagaz.core.tenant import tenant_scope
 from sagaz.core.types import SagaStatus
 
 if TYPE_CHECKING:
+    from sagaz.choreography.protocol import Choreography
     from sagaz.core.listeners import SagaListener
     from sagaz.core.storage.interfaces import SagaStorage
     from sagaz.core.storage.saga_log import SagaLogStore
@@ -86,7 +87,8 @@ class ChoreographyTracker:
     storage:
         Optional saga storage; without it the status is kept in memory.
     completion_events:
-        Event types that complete a transaction successfully.
+        Event types that complete a transaction successfully. Deprecated (#758, until
+        3.0, with a ``DeprecationWarning``): pass *choreography* instead.
     stall_after:
         Report an executing transaction as ``"stalled"`` when its last event is
         older than this (a ``timedelta`` or seconds). The tracker only reports
@@ -111,6 +113,10 @@ class ChoreographyTracker:
         Transactions held in memory (statuses without a store, log folds on the saga
         log) before ended ones leave early (default 10 000). One that has not ended
         never leaves memory without a store. See ``_retention`` (#739) for late events.
+    choreography:
+        The ``Choreography`` the transactions follow (#758): its completion events are the
+        tracker's, as they are its participants' engines'. A different
+        ``completion_events=`` is refused.
     """
 
     def __init__(
@@ -127,8 +133,13 @@ class ChoreographyTracker:
         listener_drain_timeout: float | None = 10.0,
         retention_grace: timedelta | float | None = DEFAULT_RETENTION_GRACE,
         max_transactions: int = DEFAULT_MAX_TRANSACTIONS,
+        *,
+        choreography: Choreography | None = None,
     ) -> None:
-        self._completion_events = frozenset(_checks.texts("completion_events", completion_events))
+        #: The blueprint whose completion events it uses (#758), or ``None``.
+        self.choreography, self._completion_events = _roles.completion_events(
+            choreography, completion_events, "ChoreographyTracker"
+        )
         self._stall_after = _as_timedelta(stall_after)
         self._bus = bus
         self._listeners = Listeners(listeners, listener_timeout)  # checks it (#731)

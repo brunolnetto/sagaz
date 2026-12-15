@@ -443,6 +443,9 @@ filterwarnings = [
     # Ignore unknown mark warning during collection (marker is registered but order matters)
     "ignore::pytest.PytestUnknownMarkWarning",
     "ignore::pytest.PytestUnraisableExceptionWarning",
+    # completion_events= on the engine and the tracker is deprecated (#758): the suite still
+    # covers it; tests of the deprecation use pytest.warns
+    "ignore:Choreography(Engine|Tracker)\\(completion_events=\\.\\.\\.\\) is deprecated:DeprecationWarning",
 ]
 
 # ============================================================================

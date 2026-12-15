@@ -57,6 +57,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   returns, and refuses local policy (`@on_event`, `@compensate`, a shared script's
   `deadline_policy`). Engines without `choreography=` are unchanged. See
   [Enforcing the roles](../reference/choreography-protocol.md#enforcing-the-roles).
+- **A choreography's protocol is versioned (#758).** A change between two releases is
+  classed patch (descriptions), minor (additive: a new role, handler, emitted type, entry
+  point or non-completion event, a rename declared with `formerly`) or major (a changed
+  obligation: a removal, other completion events, a compensation or pivot added or
+  removed, a rename without `formerly`, a `formerly` entry removed).
+  `Choreography.release_diff(previous)` lists each `ProtocolChange` and the graph findings
+  the release adds; `check_release(previous)` raises `ChoreographyReleaseError` when the
+  version bump declares less than the largest change, the version goes back or a graph
+  defect is new. An engine with `choreography=` stamps every event it publishes with
+  `"<name>@<version>"` (`Event.choreography`, in the envelope only when set; an optional,
+  null-default field of the schema registry's choreography envelope), and a participant
+  that receives another major of its choreography logs a warning once per producer and
+  counts it in `sagaz_choreography_version_mismatch_total`, then handles the event.
+  `ChoreographyTracker` takes `choreography=` too. **Deprecated:** `completion_events=` on
+  `ChoreographyEngine` and `ChoreographyTracker`, in favour of the blueprint's; it works
+  until 3.0 with a `DeprecationWarning`. With Avro, `SchemaRegistrySerializer` now refuses
+  a choreography event field its envelope lacks instead of dropping it. See
+  [Versioning](../reference/choreography-protocol.md#versioning).
 - **The forward recovery model: `SagaResumed` and `SagaResolved` (#715).** A saga stopped in `forward_recovery` leaves it with `SagaResumed` (to `executing`, the same run and saga id: `failed_step`, `resumed_by`, `skipped_steps`, `context_update`, `note`) or `SagaResolved` (terminal, to `completed` or `partially_committed`: `resolution`, `resolved_by`, `note`, `replayed_as`), both in `sagaz.core.events` with `RESOLUTIONS`; `SagaResolved` joins `TERMINAL_EVENTS`. Nothing writes them yet: `resume_forward` and the operator API come with #716 and #717. The readers understand them now: the unified log's adapter moves the transaction row, keeps the stored context merged with `context_update`, and refuses either event unless the row is in `forward_recovery` (`NotAwaitingRecoveryError`, a `ConcurrencyError`: of two concurrent operators one wins); `SagaSummaryProjection` gains `resumes`, `resumed_by`, `skipped_steps`, `resolved_by`, `resolution_note` and `replayed_as`, and a `skipped` step status; `migrate`, `Publication` selectors and `sagaz event-log` read both. `docs/reference/saga-lifecycle.md` defines the model: what a resume runs, skip and alternative as for a handler's `SKIP` and `RETRY_WITH_ALTERNATE`, the same decisions for a choreography (#665), concurrency, idempotency with the #569 step keys, and why a `partially_committed` saga is not resumed (a replay does its remaining work). The Flink SQL and Iceberg summaries do not map the two events yet: a follow-up.
 
 - **The engine resumes a saga stopped for forward recovery, in the same run (#716).** It

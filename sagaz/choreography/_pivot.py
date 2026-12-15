@@ -15,6 +15,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from typing import Any, Protocol
 
+import sagaz.choreography._stamp as _stamp
 from sagaz.choreography._identity import names
 from sagaz.choreography._observe import Listeners, with_trace_context
 from sagaz.choreography.events import PIVOTED, Event
@@ -33,6 +34,7 @@ class Participant(Protocol):
     _recovers: dict[str, Any]
     _state: ParticipantState
     _publish: Callable[[Event], Awaitable[None]] | None
+    _stamp: str | None
     _listeners: Listeners
     _compensators: dict[str, Any]
     _undo_policies: dict[str, tuple[int | None, float | None]]
@@ -105,7 +107,8 @@ async def announce(saga: Participant, cause: Event | None) -> bool:
         "pivot_event_type": cause.event_type,
         "pivot_event_id": cause.event_id,
     }
-    notice = with_trace_context(Event(PIVOTED, data, source=saga.name).caused_by(cause))
+    notice = Event(PIVOTED, data, source=saga.name).caused_by(cause)
+    notice = with_trace_context(_stamp.stamped(saga._stamp, notice))
     await saga._state.publish(saga.name, notice, saga._publish)
     return True
 
