@@ -464,9 +464,9 @@ reads them as `UnrecognizedEvent` and keeps the saga in `forward_recovery`, so t
 that writes them (#716, #717) says, in its changelog, to upgrade the readers first:
 projections, `sagaz event-log`, the listings and the analytics. The embedded reports read
 the unified log's row, which the adapter keeps right. The Flink SQL and Iceberg summaries
-read the events and do not map these two yet: they keep a resumed or resolved saga in
-`forward_recovery` until a follow-up maps `SagaResumed` to `executing` and `SagaResolved`
-to its `resolution`.
+read the events: they map `SagaResumed` to `executing` and `SagaResolved` to its
+`resolution`, and count either only after `SagaStoppedForRecovery`, as the projection does
+(#873). Before that release they kept a resumed or resolved saga in `forward_recovery`.
 
 ## Choreographed forward recovery (planned)
 
@@ -742,7 +742,9 @@ equal the embedded one on the same log.
   `ended_at` and a duration) and `_CHOREOGRAPHY_STATUSES` in `analytics/sources.py` (so
   the row's status wins over the projection, as for the others).
 - **Flink SQL and Iceberg.** The status `CASE` maps `SagaPartiallyCommitted` to
-  `partially_committed` and `SagaStoppedForRecovery` to `forward_recovery`.
+  `partially_committed` and `SagaStoppedForRecovery` to `forward_recovery`;
+  `SagaResumed` to `executing` and `SagaResolved` to its payload's `resolution`, each
+  counted only when the status before it is `forward_recovery` (#873).
   `TransactionStatusChanged` already passes `partially_committed` through. The two
   queries stay the same SQL in two dialects.
 - **`sagaz_flow_transactions{status}`** (the Iceberg collector) gains the
@@ -841,5 +843,5 @@ set by `SagaStallMonitor` from one indexed count per poll
 | `resume_forward` in the engine, and its pickup after a restart | #716 |
 | `resume_forward`, `pending_steps`, resolving, the claim on the classic storage, the CLI | #717, #835 |
 | Tests across restarts and layouts | #718 |
-| `SagaResumed` and `SagaResolved` in the Flink SQL and Iceberg summaries | a follow-up of #715 |
+| `SagaResumed` and `SagaResolved` in the Flink SQL and Iceberg summaries, and in the lakehouse release gates | #873 |
 | Forward recovery for a choreography, with the same decisions ([ADR-045](../architecture/adr/adr-045-choreography-forward-recovery.md)) | #665 |
