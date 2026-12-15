@@ -15,6 +15,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from typing import Any, Protocol
 
+import sagaz.choreography._recovery as _recovery
 from sagaz.choreography._identity import names
 from sagaz.choreography._observe import Listeners, with_trace_context
 from sagaz.choreography.events import PIVOTED, Event
@@ -97,8 +98,8 @@ async def announce(saga: Participant, cause: Event | None) -> bool:
     """
     if cause is None or not cause.saga_id or cause.event_type not in saga._pivots:
         return False
-    if cause.event_id in saga._pivoting or saga._publish is None:
-        return False
+    if cause.event_id in saga._pivoting or saga._publish is None or _recovery.asking():
+        return False  # announced already, not registered, or a recovery handler (#665)
     saga._pivoting.add(cause.event_id)
     data = {
         "participant": saga.name,

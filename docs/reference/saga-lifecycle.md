@@ -599,7 +599,13 @@ true.
   read rule, the constant (`saga_log._model.RECOVERY_KIND`, `EventKind.RECOVERY`,
   `LogEvent.is_recovery_event`) and the [migration](#the-postgresql-migration) are in
   (#904), with the participant state's stops, the claim on their answer and the deadline
-  suspension. Nothing publishes the six events yet (#905, #906).
+  suspension. Nothing publishes the six events yet (#906).
+- **The recovery handlers and their actions are in (#905):** `@forward_recovery` and
+  `on(..., recover=)`, asked after a recorded pivot only. `RETRY`, the alternate and
+  `SKIP` are carried out by the failing participant in the same delivery, and
+  `MANUAL_INTERVENTION` or an unusable answer records a stop and compensates nothing.
+  Until #906 publishes `choreography.stopped`, a stopped transaction stays `executing` for
+  the tracker; that is why the rows above are still planned.
 
 The payloads of the six events are in the ADR. `choreography.stopped` carries the fields
 of `SagaStoppedForRecovery` (`failed_step` as `failed_event_type` and `failed_event_id`,
