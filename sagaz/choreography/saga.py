@@ -88,6 +88,7 @@ class ChoreographedSaga:
         self._emits: dict[str, frozenset[str]] = {}  # event_type → what it declared it emits
         self._pivots: set[str] = set()  # event types whose handler is a pivot (#571)
         self._pivoting: set[str] = set()  # pivot deliveries in hand, already announced
+        self._recovers: dict[str, Any] = {}  # event_type → forward recovery handler (#665)
         self._role: Role | None = None  # set by an engine with choreography= (#757)
         self._stamp: str | None = None  # and its blueprint's "<name>@<version>" (#758)
         self._expected: dict[str, frozenset[str]] = {}  # event_type → it must emit one of

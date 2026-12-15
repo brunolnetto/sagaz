@@ -162,4 +162,5 @@ def to_deadline(row: Row) -> Deadline:
         claimed_until=as_datetime(row["claimed_until"]),
         tenant_id=row["tenant_id"],
         event_due_at=as_datetime(row["event_due_at"]),  # NULL: processing time (#749)
+        suspended_at=as_datetime(row["suspended_at"]),  # NULL: running (#665)
     )
