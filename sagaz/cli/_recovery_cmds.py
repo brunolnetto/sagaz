@@ -31,7 +31,7 @@ from sagaz.core.storage.saga_log import ConcurrencyError
 from sagaz.core.tenant import DEFAULT_TENANT, TenantError, tenant_scope
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Coroutine
 
     from sagaz.core.decorators import Saga
 
@@ -69,7 +69,7 @@ async def _awaited(value: Awaitable[object]) -> object:
     return await value
 
 
-def _decide(run: Callable[[], Awaitable[T]]) -> T:
+def _decide(run: Callable[[], Coroutine[Any, Any, T]]) -> T:
     """Run an operator request; a refusal is an error message, not a traceback.
 
     ``ConcurrencyError`` covers ``NotAwaitingRecoveryError``, its subclass.
@@ -185,7 +185,7 @@ def resolve_cmd(
     tenant: str,
 ) -> None:
     """Settle SAGA_ID, stopped in forward_recovery, without running a step."""
-    fields = {
+    fields: dict[str, Any] = {
         "resolution": resolution,
         "resolved_by": by,
         "note": note,

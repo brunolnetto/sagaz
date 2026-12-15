@@ -62,10 +62,11 @@ async def resolve_stored(
     store (a history, recorded after the classic *storage*); *required* makes a failure
     to record in the latter an error. Raises ``NotAwaitingRecoveryError`` unless the
     saga is in ``forward_recovery`` (or its parent ``ConcurrencyError``, when another
-    operator won between the read and the write) and ``ValueError`` for an unknown saga or resolution.
+    operator won between the read and the write) and ``ValueError`` for an unknown saga
+    or resolution.
     """
     check_resolution(resolution, replayed_as)
-    fields = {
+    fields: dict[str, Any] = {
         "resolution": resolution,
         "resolved_by": resolved_by,
         "note": note,
@@ -98,8 +99,8 @@ async def _resolve_on_log(
     event = SagaResolved(
         saga_id, saga_name=transaction.flow, tenant_id=transaction.tenant_id, **fields
     )
-    stored: SagaResolved = await event_store.append(event)  # the guard refuses a loser
-    return stored
+    stored = await event_store.append(event)  # the guard refuses a loser
+    return stored if isinstance(stored, SagaResolved) else event
 
 
 def _resolved_metadata(state: dict[str, Any], fields: dict[str, Any]) -> dict[str, Any]:
