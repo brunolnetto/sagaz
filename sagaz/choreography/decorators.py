@@ -83,7 +83,8 @@ def on_event(
     emits:
         The event types the handler publishes with ``emit()`` (#565). Optional: it
         draws the handler's edges in ``ChoreographyEngine.to_mermaid()``, and an
-        ``emit()`` of an undeclared type logs a warning.
+        ``emit()`` of an undeclared type logs a warning. With an engine's
+        ``choreography=``, the role's types apply and an undeclared one is refused (#757).
 
     Example
     -------

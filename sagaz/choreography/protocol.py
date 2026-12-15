@@ -14,7 +14,7 @@ Construction checks that the definition is well formed: names, event types, and 
 role compensates or pivots only on events it handles. Whether the graph is sound (every
 handled event is produced, every transaction can reach a completion event) is checked on
 demand, with :meth:`Choreography.check_graph` and :meth:`Choreography.validate` (#756).
-Enforcing a role on a running participant is #757.
+An engine built with ``choreography=`` enforces each role on its participants (#757).
 """
 
 from __future__ import annotations

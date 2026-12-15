@@ -11,6 +11,7 @@ import logging
 from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
+import sagaz.choreography._roles as _roles
 import sagaz.core._checks as _checks
 from sagaz.choreography._attempts import (
     DEFAULT_MAX_RETRIES,
@@ -32,6 +33,7 @@ from sagaz.choreography.saga import ChoreographedSaga
 from sagaz.choreography.state import ParticipantState, create_participant_state
 
 if TYPE_CHECKING:
+    from sagaz.choreography.protocol import Choreography
     from sagaz.core.listeners import SagaListener
     from sagaz.core.storage.saga_log import SagaLogStore
     from sagaz.core.tenant import TenantRegistry
@@ -48,6 +50,11 @@ class ChoreographyEngine:
     ----------
     bus:
         The ``EventBus`` to subscribe to.
+    choreography:
+        The ``Choreography`` its participants play (#757). ``register()`` then refuses a
+        participant that plays no role, or differs from its role; a participant emits only
+        what its role declares (``ContractViolationError`` otherwise), and a handler that
+        must emit and does not fails. ``completion_events`` defaults to the blueprint's.
     completion_events:
         Event types that end a transaction successfully (e.g. ``"order.shipped"``);
         participants then forget what they would have compensated, and the
@@ -159,6 +166,7 @@ class ChoreographyEngine:
         self,
         bus: AbstractEventBus,
         *,
+        choreography: Choreography | None = None,
         completion_events: Iterable[str] = (),
         act_after_completion: bool = False,
         shared_deadlines: bool = True,
@@ -188,7 +196,10 @@ class ChoreographyEngine:
         _checks.number("listener_timeout", listener_timeout, optional=True)
         _checks.instance("deadline_policy", deadline_policy, DeadlinePolicy, optional=True)
         self._deadline_policy = deadline_policy
-        self._completion_events = frozenset(_checks.texts("completion_events", completion_events))
+        #: The blueprint its participants are checked against (#757), or ``None``.
+        self.choreography, self._completion_events = _roles.completion_events(
+            choreography, completion_events
+        )
         defaults = RetryDefaults(
             default_max_retries, default_timeout, retry_backoff_base, delivery_lease
         )
@@ -284,7 +295,12 @@ class ChoreographyEngine:
         saga:
             A ``ChoreographedSaga`` instance with ``@on_event``-decorated
             methods.
+
+        Raises:
+            SagaDefinitionError: with ``choreography=``, *saga* plays no role, or its
+                handlers, compensations, pivots or ``emits=`` differ from its role's.
         """
+        _roles.bind(self.choreography, saga)  # with a blueprint: plays its role (#757)
         if saga.saga_id in self._sagas:
             logger.warning("Saga %r is already registered; replacing.", saga.saga_id)
             self._deregister(self._sagas[saga.saga_id])
