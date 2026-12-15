@@ -22,6 +22,7 @@ only logs a warning, as before.
 from __future__ import annotations
 
 import logging
+import warnings
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Protocol
@@ -93,6 +94,7 @@ class Participant(Protocol):
     _emits: dict[str, frozenset[str]]
     _role: Role | None
     _expected: dict[str, frozenset[str]]
+    _stamp: str | None
 
 
 # ----------------------------------------------------------------------
@@ -101,17 +103,26 @@ class Participant(Protocol):
 
 
 def completion_events(
-    choreography: Choreography | None, given: Iterable[str]
+    choreography: Choreography | None, given: Iterable[str], owner: str = "ChoreographyEngine"
 ) -> tuple[Choreography | None, frozenset[str]]:
-    """The engine's blueprint, checked, and its completion events.
+    """The blueprint of an engine or a tracker (*owner*), checked, and its completion events.
 
     With a blueprint, ``completion_events=`` defaults to the blueprint's, and a different
-    set is refused: which events end a transaction is protocol (#626).
+    set is refused: which events end a transaction is protocol (#626). Giving
+    ``completion_events=`` at all is deprecated (#758): it stays until 3.0, with a
+    ``DeprecationWarning``, in favour of the blueprint's.
     """
     _checks.instance(
         "choreography", choreography, Choreography, optional=True, error=SagaDefinitionError
     )
     events = frozenset(_checks.texts("completion_events", given))
+    if events:
+        warnings.warn(
+            f"{owner}(completion_events=...) is deprecated and will be removed in 3.0: "
+            "declare them in a Choreography and pass choreography=",
+            DeprecationWarning,
+            stacklevel=3,
+        )
     if choreography is None:
         return None, events
     if events and events != choreography.completion_events:
@@ -151,12 +162,15 @@ def _emits_differ(declared: Mapping[str, frozenset[str]], role: Role) -> list[st
 def bind(choreography: Choreography | None, participant: Participant) -> Role | None:
     """Bind *participant* to its role in *choreography*; ``None`` without a blueprint.
 
+    It also gives the participant the blueprint's stamp, put on what it publishes (#758).
+
     Raises:
         SagaDefinitionError: the participant's name is no role's, or its handlers,
             compensations, pivots or declared ``emits=`` differ from its role (each
             difference listed).
     """
     if choreography is None:
+        participant._stamp = None
         return None
     name = choreography.role_name(participant.name)
     if name is None:
@@ -178,7 +192,7 @@ def bind(choreography: Choreography | None, participant: Participant) -> Role | 
             problems
         )
         raise SagaDefinitionError(msg)
-    participant._role = role
+    participant._role, participant._stamp = role, choreography.stamp
     participant._expected = {t: emits for t, emits in role.handles.items() if emits}
     return role
 

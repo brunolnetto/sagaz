@@ -45,6 +45,7 @@ from typing import TYPE_CHECKING, Any
 import sagaz.core._checks as _checks
 from sagaz.choreography._shared_deadline import carried
 from sagaz.choreography.events import AbstractEventBus, Event, HandlerT
+from sagaz.core._bus import stamp_of
 from sagaz.core.exceptions import MissingDependencyError
 
 # mypy reads the imports alone: no ignore is needed with or without the dependency.
@@ -136,7 +137,8 @@ class RedisStreamsBusConfig:
 def _event_to_fields(event: Event) -> dict[str, str]:
     """Serialise an ``Event`` to Redis stream field mapping.
 
-    ``deadline`` (#817) is a field only when the event carries one, as in ``to_dict``.
+    ``deadline`` (#817) and the ``choreography`` stamp (#758) are fields only when the
+    event carries them, as in ``to_dict``.
     """
     fields = {
         "event_type": event.event_type,
@@ -152,6 +154,8 @@ def _event_to_fields(event: Event) -> dict[str, str]:
     }
     if event.deadline is not None:
         fields["deadline"] = json.dumps(event.deadline.to_dict())
+    if event.choreography is not None:
+        fields["choreography"] = event.choreography
     return fields
 
 
@@ -174,6 +178,7 @@ def _fields_to_event(fields: dict[bytes, bytes]) -> Event:
         trace_context=json.loads(fields.get(b"trace_context", b"") or b"{}"),
         lineage=tuple((h[0], h[1]) for h in json.loads(fields.get(b"lineage", b"") or b"[]")),
         deadline=carried(json.loads(fields.get(b"deadline", b"") or b"null")),
+        choreography=stamp_of(fields.get(b"choreography", b"").decode()),
     )
 
 

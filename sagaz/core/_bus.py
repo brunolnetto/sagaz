@@ -23,6 +23,11 @@ from sagaz.core.tenant import validate_tenant_id
 HandlerT = Callable[["Event"], Awaitable[None]]
 
 
+def stamp_of(value: object) -> str | None:
+    """The choreography stamp an envelope carries (#758): a non-empty string, else ``None``."""
+    return value if isinstance(value, str) and value else None
+
+
 def _utc(value: str) -> datetime:
     parsed = datetime.fromisoformat(value)
     return parsed.astimezone(UTC) if parsed.tzinfo else parsed.replace(tzinfo=UTC)
@@ -72,6 +77,11 @@ class Event:
         deadline policy is event time (#818), and copied by ``caused_by``: every
         participant judges lateness with it. ``None`` otherwise, and on envelopes
         written before #817.
+    choreography:
+        The stamp ``"<name>@<version>"`` of the choreography blueprint its publisher's
+        engine is bound to (#758, ADR-044), for example ``"checkout@1.2.0"``. Set by the
+        engine when it publishes, never copied by ``caused_by``; ``None`` without a
+        blueprint, and on envelopes written before #758.
     """
 
     event_type: str
@@ -86,6 +96,7 @@ class Event:
     lineage: tuple[tuple[str, str | None], ...] = ()
     recorded_at: datetime | None = None
     deadline: SharedDeadline | None = None
+    choreography: str | None = None
 
     def __post_init__(self) -> None:
         # Refused when the event is made, not in a handler or a serializer (#731).
@@ -132,8 +143,8 @@ class Event:
         """JSON-ready representation used by the distributed buses.
 
         ``recorded_at`` is included only when set: a published event has none, so its
-        envelope is the same as before #747. So is ``deadline`` (#817): an event without
-        one has the envelope it had before.
+        envelope is the same as before #747. So are ``deadline`` (#817) and the
+        ``choreography`` stamp (#758): an event without one has the envelope it had before.
         """
         envelope: dict[str, Any] = {
             "event_type": self.event_type,
@@ -151,6 +162,8 @@ class Event:
             envelope["recorded_at"] = self.recorded_at.isoformat()
         if self.deadline is not None:
             envelope["deadline"] = self.deadline.to_dict()
+        if self.choreography is not None:
+            envelope["choreography"] = self.choreography
         return envelope
 
     @classmethod
@@ -171,6 +184,8 @@ class Event:
             recorded_at=_utc(payload["recorded_at"]) if payload.get("recorded_at") else None,
             # Absent from envelopes without an event-time deadline, and before #817.
             deadline=carried(payload.get("deadline")),
+            # Absent from events published without a blueprint, and before #758.
+            choreography=stamp_of(payload.get("choreography")),
         )
 
     def __repr__(self) -> str:
