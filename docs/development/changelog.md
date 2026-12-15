@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A resumed run whose process stopped is picked up with `Saga.continue_resumed(saga_id)`
+  (#718).** A saga left `executing` after `SagaResumed` goes on from its stored state, in
+  the ambient tenant scope or as `tenant=`, without recording the decision again; before,
+  only the internal `_continue_resumed` could. New tests kill real processes at each point
+  of a resume (before the first step, inside a step, after a step's key is stored), on the
+  classic and unified layouts, on SQLite and PostgreSQL: completed steps never run again,
+  a completed key reuses its result, a key in doubt goes through the `@forward_recovery`
+  handler, a second resume is refused and one of two concurrent operators wins. See
+  [Rebuilding the run](../reference/saga-lifecycle.md#rebuilding-the-run).
 - **The Flink SQL and Iceberg flow summaries read a resumed or resolved saga (#873).**
   `SagaResumed` counts as `executing` (in flight) and `SagaResolved` as its `resolution`
   (`completed` or `partially_committed`), each only after `SagaStoppedForRecovery`, as in

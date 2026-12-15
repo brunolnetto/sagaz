@@ -4,6 +4,7 @@ docs/reference/saga-lifecycle.md, "Forward recovery: resume and resolve":
 
 - :meth:`resume_forward` runs the pending steps again, in the same run (``SagaResumed``);
 - :meth:`pending_steps` lists them, without running anything;
+- :meth:`continue_resumed` goes on with a resumed run a process stop interrupted (#718);
 - :meth:`resolve` settles the saga as ``completed`` or ``partially_committed``
   (``SagaResolved``), without running anything.
 
@@ -47,6 +48,8 @@ class _DecoratorRecoveryApiMixin:
         ) -> dict[str, Any]: ...
 
         async def _pending_steps(self, saga_id: str) -> list[str]: ...
+
+        async def _continue_resumed(self, saga_id: str) -> dict[str, Any]: ...
 
     async def resume_forward(
         self,
@@ -105,6 +108,32 @@ class _DecoratorRecoveryApiMixin:
             except BaseException:
                 await claim.release_if_undecided()  # a refused request leaves the stop open
                 raise
+
+    async def continue_resumed(
+        self, saga_id: str, *, tenant: TenantContext | str | None = None
+    ) -> dict[str, Any]:
+        """Go on with a resumed run that a process stop interrupted (#718).
+
+        For a saga left ``executing`` after ``SagaResumed``: the process that resumed it
+        stopped before the run ended. The steps that completed since the resume do not
+        run again, and the decision is not recorded again. A step that was running when
+        the process stopped runs again, unless its idempotency key fails it with
+        ``StepInDoubtError`` (which its ``@forward_recovery`` handler decides on).
+
+        Call it from one place, as a restarted process does: two calls at once both run
+        the pending steps.
+
+        Returns:
+            The final context, as ``run`` does.
+
+        Raises:
+            NotAwaitingRecoveryError: the saga is not a resumed run under way (it is
+                stopped, ended, or never resumed).
+            ValueError: no stored state for the saga.
+            SagaFailedError: the run failed or stopped again.
+        """
+        async with self._recovery_scope(tenant, admit=True):
+            return await self._continue_resumed(saga_id)
 
     async def pending_steps(
         self, saga_id: str, *, tenant: TenantContext | str | None = None

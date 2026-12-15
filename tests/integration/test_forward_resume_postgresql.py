@@ -1,7 +1,7 @@
-"""Forward resume (#716) and the operator API (#717, #835) on PostgreSQL.
+"""Forward resume (#716), the operator API (#717, #835) and restarts (#718) on PostgreSQL.
 
-Re-runs the unit scenarios of ``test_forward_resume_engine`` and
-``test_operator_recovery_api`` against PostgreSQL, the classic saga storage and the
+Re-runs the unit scenarios of ``test_forward_resume_engine``, ``test_forward_resume_restart``
+and ``test_operator_recovery_api`` against PostgreSQL, the classic saga storage and the
 unified log, in a database of its own.
 """
 
@@ -21,6 +21,12 @@ from tests.unit.core.test_forward_resume_engine import (
     TestResume,
     TestSkip,
 )
+from tests.unit.core.test_forward_resume_restart import (  # noqa: F401 - the fixture
+    TestContinueResumed,
+    TestCrashBeforeTheFirstStep,
+    TestIdempotencyKeysOnEveryLayout,
+    with_keys,
+)
 from tests.unit.core.test_operator_recovery_api import (
     TestOneOperatorWins,
     TestResolve,
@@ -32,6 +38,9 @@ pytest.importorskip("asyncpg")
 pytestmark = [pytest.mark.integration, pytest.mark.xdist_group(name="postgres")]
 
 __all__ = [
+    "TestContinueResumed",
+    "TestCrashBeforeTheFirstStep",
+    "TestIdempotencyKeysOnEveryLayout",
     "TestOneOperatorWins",
     "TestPendingSteps",
     "TestRefused",
