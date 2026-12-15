@@ -16,6 +16,7 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
+import sagaz.choreography._roles as _roles
 from sagaz.choreography._attempts import DEFAULT_RETRY_BACKOFF_BASE, attempt
 from sagaz.choreography._begin import claim_correlation_id, first_event, policy_of, set_deadline
 from sagaz.choreography._compensation import compensate_all
@@ -39,6 +40,7 @@ from sagaz.choreography.state import InMemoryParticipantState, ParticipantState
 from sagaz.core.exceptions import SagaDefinitionError
 
 if TYPE_CHECKING:
+    from sagaz.choreography.protocol import Role
     from sagaz.core.tenant import TenantContext
 
 logger = logging.getLogger(__name__)
@@ -86,6 +88,8 @@ class ChoreographedSaga:
         self._pivots: set[str] = set()  # event types whose handler is a pivot (#571)
         self._pivoting: set[str] = set()  # pivot deliveries in hand, already announced
         self._recovers: dict[str, Any] = {}  # event_type → forward recovery handler (#665)
+        self._role: Role | None = None  # set by an engine with choreography= (#757)
+        self._expected: dict[str, frozenset[str]] = {}  # event_type → it must emit one of
         # Completed actions, finished and compensated transactions, handled
         # deliveries (#448). In memory unless the engine provides a durable state.
         self._state: ParticipantState = InMemoryParticipantState(self.max_tracked_transactions)
@@ -208,11 +212,6 @@ class ChoreographedSaga:
         Looks up by exact event type first, then by ``"*"`` wildcard. The engine
         does not call this method (a participant may name a handler ``handle``): it
         runs the handler with its retries and timeout (#561).
-
-        Parameters
-        ----------
-        event:
-            The incoming domain event.
         """
         await self._run(event)
 
@@ -234,7 +233,7 @@ class ChoreographedSaga:
         logger.debug("%s handling %r (saga_id=%s)", self.name, event.event_type, self.saga_id)
         try:
             await attempt(
-                lambda: handler(event),
+                lambda: _roles.attempt(self, handler, event),
                 max_retries=max_retries,
                 timeout_seconds=timeout_seconds,
                 retry_backoff_base=retry_backoff_base,
@@ -267,20 +266,17 @@ class ChoreographedSaga:
 
         The new event keeps the correlation id and tenant of the event that
         triggered the running handler, records it as its cause, and names this
-        participant as its source.
+        participant as its source. Bound to a role (#757), it raises
+        ``ContractViolationError`` for a type the role does not declare there.
         """
         if self._publish is None:
             msg = f"{self.name} is not registered with a ChoreographyEngine"
             raise RuntimeError(msg)
-        event = Event(event_type, dict(data or {}), source=self.name)
         cause = current_cause.get()
+        _roles.check_emit(self, event_type, cause)
+        event = Event(event_type, dict(data or {}), source=self.name)
         if cause is not None:
             event = event.caused_by(cause)
-            declared = self._emits.get(cause.event_type)
-            if declared is not None and event_type not in declared:  # the diagram is wrong
-                logger.warning(
-                    "%s emits undeclared %r on %r", self.name, event_type, cause.event_type
-                )
         # Announcing the result: the local action is done, so it is recorded
         # (atomically with the event on the unified saga log).
         remember = (
@@ -338,6 +334,7 @@ class ChoreographedSaga:
         if self._publish is None:
             msg = f"{self.name} is not registered with a ChoreographyEngine"
             raise RuntimeError(msg)
+        _roles.check_emit(self, event_type, None)  # bound to a role: an entry point (#757)
         event = first_event(self.name, event_type, data, correlation_id, given, deadline)
         policy = policy_of(self, deadline, deadline_policy)
         # A refused tenant, or one over its quota, raises before the id is claimed (#564).
