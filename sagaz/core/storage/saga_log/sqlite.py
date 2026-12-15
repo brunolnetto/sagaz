@@ -319,6 +319,28 @@ class SQLiteSagaLogStore(SQLiteDeadlineMixin, SQLiteDeliveryMixin, SQLiteExportM
         )
         return [codec.to_transaction(r) for r in rows]
 
+    async def claim_activity(self, activity: Activity) -> Activity:
+        conn = await self._connection()
+        tenant = write_tenant()
+        columns = codec.ACTIVITY_COLUMNS
+        async with self._lock:  # one writer: the insert and the read are one step (#665)
+            await conn.execute(
+                f"INSERT OR IGNORE INTO saga_activity ({', '.join(columns)})"  # nosec B608 - constant SQL
+                f" VALUES ({', '.join('?' for _ in columns)})",
+                _row(codec.activity_values(activity, tenant)),
+            )
+            await conn.commit()
+            cursor = await conn.execute(
+                "SELECT * FROM saga_activity"
+                " WHERE tenant_id = ? AND transaction_id = ? AND activity_id = ?",
+                (tenant, activity.transaction_id, activity.activity_id),
+            )
+            row = await cursor.fetchone()
+        if row is None:  # pragma: no cover - inserted or already there, under the lock
+            msg = f"activity {activity.activity_id!r} vanished while claimed"
+            raise RuntimeError(msg)
+        return codec.to_activity(row)
+
     async def activities(self, transaction_id: str) -> list[Activity]:
         rows = await self._fetch(
             "SELECT * FROM saga_activity WHERE {tenant} AND transaction_id = ?"
