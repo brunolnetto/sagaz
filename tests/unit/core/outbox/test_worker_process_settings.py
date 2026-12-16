@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import warnings
+from typing import Any
 
 import pytest
 
@@ -128,3 +129,12 @@ def test_configure_worker_logging_applies_level_and_format() -> None:
     finally:
         root.setLevel(saved[0])
         root.handlers = saved[1]
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [{"log_level": "LOUD"}, {"log_format": "xml"}, {"metrics_port": -1}, {"metrics_port": 70000}],
+)
+def test_the_settings_refuse_an_invalid_value(kwargs: dict[str, Any]) -> None:
+    with pytest.raises(ValueError, match="WorkerProcessSettings"):
+        WorkerProcessSettings(**kwargs)

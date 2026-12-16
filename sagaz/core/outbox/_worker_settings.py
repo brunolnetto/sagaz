@@ -23,6 +23,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 
+import sagaz.core._checks as _checks
 from sagaz.core.outbox.types import _env, _flag, _integer
 
 LOG_FORMATS = ("text", "json")
@@ -36,6 +37,17 @@ class WorkerProcessSettings:
     log_level: str = "INFO"
     log_format: str = "text"
     metrics_port: int = 8000
+
+    def __post_init__(self) -> None:
+        """Refuse a value the worker cannot run with, naming the field (#730)."""
+        _checks.one_of("WorkerProcessSettings.log_level", self.log_level, _LEVELS)
+        _checks.one_of("WorkerProcessSettings.log_format", self.log_format, LOG_FORMATS)
+        port = _checks.number(
+            "WorkerProcessSettings.metrics_port", self.metrics_port, inclusive=True, integer=True
+        )
+        if port > 65535:
+            msg = f"WorkerProcessSettings.metrics_port must be at most 65535, not {port}"
+            raise ValueError(msg)
 
     @property
     def level(self) -> int:
