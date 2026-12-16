@@ -411,7 +411,7 @@ REINDEX INDEX CONCURRENTLY idx_saga_executions_status_created;
 
 ## 📚 Additional Resources
 
-- **Full Documentation:** [docs/architecture/scalable-deployment-plan.md](../architecture/implementation-plans/scalable-deployment-plan.md)
+- **Full Documentation:** [docs/architecture/scalable-deployment-plan.md](https://github.com/brunolnetto/sagaz/blob/develop/project/archive/implementation-plans/scalable-deployment-plan.md)
 - **Local Setup Guide:** [sagaz/deployment/resources/local/postgres/README.md](https://github.com/brunolnetto/sagaz/blob/main/sagaz/deployment/resources/local/postgres/README.md)
 - **Partitioning Guide:** docs/guides/partitioning.md (TODO)
 - **Connection Pooling Guide:** docs/guides/connection-pooling.md (TODO)

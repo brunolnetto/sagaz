@@ -438,7 +438,7 @@ await replay.from_checkpoint(
 **User Documentation:**
 - [`docs/guides/saga-replay.md`](../../guides/saga-replay.md) - Getting started guide
 - [`docs/guides/replay-storage-backends.md`](../../guides/replay-storage-backends.md) - Storage backend comparison
-- [`docs/architecture/implementation-plans/saga-replay-implementation-plan.md`](../implementation-plans/saga-replay-implementation-plan.md) - Implementation plan
+- [`docs/architecture/implementation-plans/saga-replay-implementation-plan.md`](https://github.com/brunolnetto/sagaz/blob/develop/project/archive/implementation-plans/saga-replay-implementation-plan.md) - Implementation plan
 
 ### Phase 7: Advanced Features (v2.2.0) - 📋 PLANNED
 

@@ -3,8 +3,7 @@
 A documented import that fails is the first thing a newcomer hits. This
 extracts ``from sagaz... import ...`` and ``import sagaz...`` statements
 (multi-line ones included) from fenced ``python`` blocks in README.md and
-docs/ (except docs/archive and docs/architecture: history, and ADRs or plans that may
-describe proposed APIs), runs each one, and
+docs/ (except docs/architecture: ADRs that may describe proposed APIs), runs each one, and
 fails listing the ones that raise.
 
     python scripts/check_doc_imports.py [paths...]
@@ -18,7 +17,7 @@ from pathlib import Path
 
 FENCE = re.compile(r"^```(\w*)\s*$")
 IMPORT = re.compile(r"^\s*(from\s+sagaz[\w.]*\s+import\s+|import\s+sagaz)")
-SKIP_DIRS = {"archive", "architecture"}  # history, and ADRs/plans describing proposals
+SKIP_DIRS = {"architecture"}  # ADRs describing proposals
 OPTIONAL = {  # extras a plain dev install may lack; their imports are skipped, not failed
     "aiokafka",
     "aio_pika",

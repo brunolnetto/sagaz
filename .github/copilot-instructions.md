@@ -42,4 +42,4 @@ The `Makefile` wraps them: `make test`, `make lint`, `make format`, `make typech
   `docs/development/contributing.md`.
 
 Everything else, including the release process and branch protection, is in
-`docs/development/contributing.md` and `docs/development/github-branch-protection.md`.
+`docs/development/contributing.md` and `project/engineering/branch-protection.md`.

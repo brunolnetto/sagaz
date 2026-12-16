@@ -332,7 +332,7 @@ jobs:
             const title = context.payload.pull_request.title || "";
             const body = (context.payload.pull_request.body || "").toLowerCase();
 
-            // PR types that DO NOT require issue references (per docs/development/ISSUE-PR-POLICY.md)
+            // PR types that DO NOT require issue references (per project/governance/issue-pr-policy.md)
             const exemptTypes = [
               "test/",      // Test improvements
               "ci/",        // CI/CD workflow updates
@@ -367,7 +367,7 @@ jobs:
               core.setFailed(
                 `Pull Request of type '${head.split('/')[0]}/' must reference an Issue.\n\n` +
                 `Use one of: 'Closes #<number>', 'Fixes #<number>', 'Resolves #<number>', 'Relates to #<number>', or 'Ref #<number>'.\n\n` +
-                `See: docs/development/ISSUE-PR-POLICY.md for details on when issues are required.\n\n` +
+                `See: https://github.com/brunolnetto/sagaz/blob/develop/project/governance/issue-pr-policy.md for details on when issues are required.\n\n` +
                 `Exempt PR types: test/, ci/, build/, chore/, docs/`
               );
             }

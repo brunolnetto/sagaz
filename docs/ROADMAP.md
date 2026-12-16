@@ -1,7 +1,7 @@
 # Sagaz Roadmap
 
 Where Sagaz is and where it goes next. The release ordering, entry conditions
-and gates live in the [release plan](planning/release-plan.md); this page
+and gates live in the [release plan](https://github.com/brunolnetto/sagaz/blob/develop/project/planning/release-plan.md); this page
 summarizes it.
 
 > **Latest release**: v2.6.2 (2026-12-14) | **In development**: v2.7.0, Choreography Protocol | **Next**: v2.8.0, 3.0 Preparation
@@ -71,4 +71,4 @@ What 2.x deprecated goes away ([#630](https://github.com/brunolnetto/sagaz/issue
 - **An API reference generated from docstrings** on the documentation site.
 
 The planning history before v2.0 (sprint calendars, alternative schedules) is archived in
-[ROADMAP_2026_PLANNING.md](archive/ROADMAP_2026_PLANNING.md).
+[ROADMAP_2026_PLANNING.md](https://github.com/brunolnetto/sagaz/blob/develop/project/archive/legacy-docs/ROADMAP_2026_PLANNING.md).

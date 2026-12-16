@@ -173,6 +173,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Internal engineering documents are no longer published (#925).** The documentation site
+  published every page under `docs/`, including plans, design drafts, trackers and reports that
+  were not in its navigation. Those now live in a root `project/` directory, outside the site:
+  the release plan and backlogs, the issue and PR policy, branch protection, and an archive of
+  delivered plans and superseded designs. The strict build now fails on a page that is neither
+  in the navigation nor listed on purpose, and the ADRs, the schema registry page and the
+  tracing demonstration gained navigation entries.
 - **`main` and `develop` require their checks to pass (#894).** Branch protection requires
   twelve checks, blocks force pushes and deletion, and on `develop` requires the branch to
   be up to date. A new `Unit Tests` job stands for the unit test matrix, whose name a

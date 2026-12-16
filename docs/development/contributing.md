@@ -37,7 +37,7 @@ The repository enforces GitFlow discipline via automated workflow checks:
    - Target: `develop` (for features) or `main` (for develop→main release PR)
    - Title must follow conventional commit format
    - Description must include motivation, impact, and changes
-   - **Link related issues** (see [Issue-PR Policy](./ISSUE-PR-POLICY.md)):
+   - **Link related issues** (see [Issue-PR Policy](https://github.com/brunolnetto/sagaz/blob/develop/project/governance/issue-pr-policy.md)):
      - **Required for**: feature/*, fix/*, refactor/* (major), perf/*, revert/* PRs
      - **Use**: `Closes #<n>`, `Fixes #<n>`, `Resolves #<n>` to auto-close on merge
      - **Optional refs**: `Relates to #<n>` for partial/related work (doesn't auto-close)
