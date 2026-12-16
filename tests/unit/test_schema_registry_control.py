@@ -1,7 +1,8 @@
 """The choreography engine's control events through a schema registry (#768).
 
 The events are produced by a real engine on the in-process bus: a failed handler after a
-pivot, an expired deadline (processing and event time), a late event, and an engine
+pivot, an expired deadline (processing and event time), a late event, a handler that
+completes after its participant compensated (the ``late`` report, #945), and an engine
 announcing its participants. Each one must round-trip through a strict serializer
 (``on_missing="error"``) in Avro and JSON Schema, so a payload field the engine adds
 without a schema fails here.
@@ -32,6 +33,7 @@ from sagaz.choreography import (  # noqa: E402
     EventBus,
 )
 from sagaz.choreography.events import PARTICIPANT  # noqa: E402
+from sagaz.choreography.protocol import CONTROL_EVENTS  # noqa: E402
 from sagaz.cli.app import cli  # noqa: E402
 from sagaz.integrations._control_schemas import CONTROL_FIELDS  # noqa: E402
 from sagaz.integrations.schema_registry import (  # noqa: E402
@@ -41,6 +43,8 @@ from sagaz.integrations.schema_registry import (  # noqa: E402
     control_payload_schema,
 )
 from tests.unit.test_choreography_compensation import Orders  # noqa: E402
+from tests.unit.test_choreography_inflight import Run as InFlightRun  # noqa: E402
+from tests.unit.test_choreography_inflight import Shop as InFlightShop  # noqa: E402
 from tests.unit.test_choreography_lateness import (  # noqa: E402
     SHIPPED,
     Shop,
@@ -63,6 +67,9 @@ async def produced(clock) -> list[Event]:  # noqa: F811
     run = Run(PivotShop(fails="ship"))  # payments pivots, then shipping fails
     await run.go()
     events += control(run.seen)
+    late = InFlightRun(InFlightShop(), {})  # a handler completes after it compensated
+    await late.go()
+    events += control(late.seen)
     async with Shop(clock) as shop:  # an event-time deadline, and a late completion
         await shop.begin()
         await shop.deliver(SHIPPED, created=20, arrives=45)
@@ -81,12 +88,34 @@ async def produced(clock) -> list[Event]:  # noqa: F811
     return events
 
 
+def test_every_control_event_the_engine_owns_has_a_schema():
+    """A control event type added to the engine needs its schema here (#945)."""
+    assert set(CONTROL_FIELDS) == set(CONTROL_EVENTS)
+
+
 def test_the_scenarios_produce_every_control_event_and_payload_field(produced):
-    """Guards the fixture: each type, and each field of compensate, is exercised."""
+    """Guards the fixture: each type, and each field of its schema, is exercised."""
     assert {e.event_type for e in produced} == {COMPENSATE, COMPENSATED, PIVOTED, PARTICIPANT}
-    seen = {key for e in produced if e.event_type == COMPENSATE for key in e.data}
-    assert seen == {name for name, *_ in CONTROL_FIELDS[COMPENSATE]}
+    for event_type, fields in CONTROL_FIELDS.items():
+        seen = {key for e in produced if e.event_type == event_type for key in e.data}
+        assert seen == {name for name, *_ in fields}, event_type
     assert any(e.data.get("kept") for e in produced if e.event_type == COMPENSATED)
+    assert any(e.data.get("late") is True for e in produced if e.event_type == COMPENSATED)
+
+
+def test_every_payload_field_the_engine_sends_is_in_its_schema(produced):
+    """A field the engine sends without a schema is dropped or refused by a reader (#945)."""
+    for event in produced:
+        for fmt in FORMATS:
+            schema = control_payload_schema(event.event_type, fmt)
+            assert schema is not None, event.event_type
+            names = (
+                {f["name"] for f in schema["fields"]}
+                if fmt == "avro"
+                else set(schema["properties"])
+            )
+            missing = set(event.data) - names
+            assert not missing, f"{event.event_type} ({fmt}) has no schema for {sorted(missing)}"
 
 
 @pytest.mark.parametrize("fmt", FORMATS)

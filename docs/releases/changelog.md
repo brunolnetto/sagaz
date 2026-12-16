@@ -156,6 +156,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The `late` report of a choreography compensation keeps its flag through a schema
+  registry (#945).** The `choreography.compensated` a participant publishes when an action
+  completes after it compensated carries `"late": true`, but the control schema had no such
+  field, so Avro dropped it. `late` is now an optional boolean of that schema (null by
+  default, BACKWARD compatible), and a test requires every field the engine sends to be in
+  its type's schema and every engine control event type to have one. See
+  [Control events](../library/integrations/schema-registry.md#control-events).
 - **The documentation site builds again (#923).** Every Read the Docs build since 2026-12-14
   failed on links from `docs/` to files outside it, so the published site still showed the
   documentation of 2026-11-26. Those links now point to GitHub, and CI runs the same strict

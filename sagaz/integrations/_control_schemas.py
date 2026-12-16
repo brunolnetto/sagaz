@@ -21,8 +21,9 @@ from typing import Any, Literal
 
 from sagaz.choreography.events import COMPENSATE, COMPENSATED, PARTICIPANT, PIVOTED
 
-# A field: (name, kind, required). "string" is text; "strings" a list of text.
-Kind = Literal["string", "strings"]
+# A field: (name, kind, required). "string" is text; "strings" a list of text; "boolean" a
+# flag, true or absent.
+Kind = Literal["string", "strings", "boolean"]
 _REQUIRED, _OPTIONAL = True, False
 
 CONTROL_FIELDS: dict[str, tuple[tuple[str, Kind, bool], ...]] = {
@@ -43,11 +44,14 @@ CONTROL_FIELDS: dict[str, tuple[tuple[str, Kind, bool], ...]] = {
         ("recorded_at", "string", _OPTIONAL),
     ),
     # A participant ran its compensations: the event types undone, failed and kept.
+    # ``late`` marks the second report of an action that completed after its participant
+    # compensated the transaction (#676, #945).
     COMPENSATED: (
         ("participant", "string", _REQUIRED),
         ("undone", "strings", _OPTIONAL),
         ("failed", "strings", _OPTIONAL),
         ("kept", "strings", _OPTIONAL),
+        ("late", "boolean", _OPTIONAL),
     ),
     # A participant's pivot handler completed (#571).
     PIVOTED: (
@@ -89,14 +93,14 @@ def _avro_field(name: str, kind: Kind, required: bool) -> dict[str, Any]:
     if kind == "strings":
         return {"name": name, "type": {"type": "array", "items": "string"}, "default": []}
     if required:
-        return {"name": name, "type": "string"}
-    return {"name": name, "type": ["null", "string"], "default": None}
+        return {"name": name, "type": kind}
+    return {"name": name, "type": ["null", kind], "default": None}
 
 
 def _json_type(kind: Kind, required: bool) -> dict[str, Any]:
     if kind == "strings":
         return {"type": "array", "items": {"type": "string"}}
-    return {"type": "string"} if required else {"type": ["string", "null"]}
+    return {"type": kind} if required else {"type": [kind, "null"]}
 
 
 def without_absent(record: dict[str, Any]) -> dict[str, Any]:
