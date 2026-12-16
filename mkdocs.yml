@@ -109,6 +109,13 @@ nav:
       - CDC with Debezium: library/integrations/cdc-debezium.md
       - Schema registry: library/integrations/schema-registry.md
 
+  - Concepts:
+    - Introduction: concepts/index.md
+    - Orchestration and choreography: concepts/orchestration-and-choreography.md
+    - Pivots: concepts/pivots.md
+    - Idempotency and at-least-once delivery: concepts/idempotency.md
+    - Time and ordering: concepts/time-and-ordering.md
+
   - Infrastructure:
     - Deployment topologies: infrastructure/topologies.md
     - Kubernetes topology: infrastructure/k8s-topology.md

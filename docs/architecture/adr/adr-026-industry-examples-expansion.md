@@ -1,6 +1,6 @@
 # ADR-026: Industry Examples Expansion Strategy
 
-**Status:** Proposed  
+**Status:** Accepted (2026-12-16)  
 **Date:** 2026-01-07  
 **Deciders:** Sagaz Core Team
 

@@ -1,7 +1,7 @@
 # ADR-028: Web Framework Integration (FastAPI, Django, Flask)
 
 **Date**: 2026-01-07  
-**Status**: Proposed  
+**Status**: Accepted (2026-12-16; implemented in `sagaz.integrations`)  
 **Target Version**: v1.3.0  
 **Priority**: High  
 **Complexity**: Medium  

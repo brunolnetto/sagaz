@@ -216,3 +216,5 @@ still open ([#906](https://github.com/brunolnetto/sagaz/issues/906),
   `SagaStoppedForRecovery` leaves one waiting in `forward_recovery`. The
   [saga lifecycle reference](../../reference/saga-lifecycle.md) defines the events, the
   transitions and how reports count both statuses.
+
+See also: [Pivots](../../concepts/pivots.md) in Concepts.
