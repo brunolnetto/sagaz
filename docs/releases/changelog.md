@@ -156,6 +156,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The outbox worker does what its configuration reference says (#943).**
+  `python -m sagaz.core.outbox.worker` now serves `/metrics`, `/health/live` and
+  `/health/ready` on `METRICS_PORT` (8000; `0` for none), and reads `LOG_LEVEL` (checked)
+  and `LOG_FORMAT` (`text` or `json`); before, it served nothing and the manifests'
+  probes and scrape found no endpoint. The Kubernetes manifests and the Helm chart probe
+  `/health/live` and `/health/ready` (the chart by default, on `metrics.port`, with a new
+  `logFormat` value). `OUTBOX_OPTIMISTIC` and `OUTBOX_OPTIMISTIC_TIMEOUT_MS` take effect:
+  a `SagaConfig` with a broker gives its outbox listener an `OptimisticPublisher`
+  (`OptimisticPublisher.from_env()` / `from_config()`), which publishes each event right
+  after its insert when the process has connected the broker. The `KAFKA_TOPIC`,
+  `METRICS_PATH`, `HEALTH_*` and `OTEL_*` settings, which nothing read, are gone from the
+  docs and the ConfigMap; `SAGAZ_LOG_LEVEL`, `SAGAZ_LOG_JSON` and `SAGAZ_METRICS_PORT`,
+  written by `sagaz deploy`, still work with a `DeprecationWarning`. The never-recorded
+  `sagaz_outbox_events_by_state` and `sagaz_outbox_replay_loop_detected_total` are no
+  longer registered, and the outbox dashboards' "Retry Distribution" (by a `retry_count`
+  label that does not exist) and "Events by State" panels now read metrics that exist.
+  Tests under `tests/unit/consistency/` fail when a documented or manifest variable is not
+  read, a metric of the metrics reference is not registered and recorded (or a registered
+  one is not documented), or a dashboard queries a metric or label that does not exist.
+
 - **The documentation site builds again (#923).** Every Read the Docs build since 2026-12-14
   failed on links from `docs/` to files outside it, so the published site still showed the
   documentation of 2026-11-26. Those links now point to GitHub, and CI runs the same strict
@@ -230,6 +250,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrade notes
 
+- **Optimistic sending is on where the broker is connected (#943).** A service whose
+  `SagaConfig` has a broker it has connected now publishes each saga event right after
+  inserting it (`OUTBOX_OPTIMISTIC` defaults to `true`, as documented); the worker still
+  publishes what that misses. Set `OUTBOX_OPTIMISTIC=false` to keep the previous
+  behaviour. The outbox worker now binds port 8000 (`METRICS_PORT`); set `METRICS_PORT=0`
+  where that port is taken and nothing probes it.
 - **The `recovery` log kind (#904).** This release reads `recovery` and still writes the
   forward recovery events as `business`; v2.8.0 writes `recovery` (#910). A reader older
   than this release fails on a `recovery` row (`EventKind(row["kind"])`), so upgrade every
