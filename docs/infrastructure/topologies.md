@@ -104,7 +104,7 @@ deploys Kafka, RabbitMQ or Redis; use a managed service or an operator.
 | CDC, `pg_logical` | the chart with `outbox.mode: cdc` (`charts/sagaz/ci/cdc-pglogical.yaml`): one replica | the broker; PostgreSQL with `wal_level=logical` |
 | CDC, Debezium | the chart (`charts/sagaz/ci/cdc-debezium.yaml`) | Kafka, Kafka Connect with Debezium, the broker |
 | Metrics, dashboards, logs, alerts | `k8s/monitoring/`: Grafana, Loki, Promtail, ServiceMonitors, the alert rules and dashboards as ConfigMaps | Prometheus and Alertmanager (the ServiceMonitors need the Prometheus Operator) |
-| Tracing | — | an OTLP receiver (`OTEL_EXPORTER_OTLP_ENDPOINT` in the chart's `extraEnv`) |
+| Tracing | — | an OTLP receiver for your application processes, which call `setup_tracing(endpoint=...)` and register `TracingSagaListener` ([Observability](../operations/observability.md#opentelemetry-tracing)). The outbox worker creates no spans, so the chart has no tracing setting |
 
 Choreography, multi-region, the monitors and the lakehouse have no manifests: run your
 participants, regional workers and monitors as your own Deployments. No CI job applies the
