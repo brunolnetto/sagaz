@@ -72,6 +72,10 @@ leading to repeat failures and retry loops going undetected.
 4. **`OUTBOX_REPLAY_LOOP_DETECTED` counter** — incremented when `ReplayLoopError` is raised so
    AlertManager can fire on retry loops.
 
+   *Not implemented; removed in #943.* The counter was registered but never incremented:
+   replays run in `sagaz dlq replay` or the application, processes no one scrapes, and
+   `ReplayLoopError` already tells the operator who asked for the replay.
+
 ### Phase 3 — Pattern Detection (future, v1.4.0+)
 
 Phase 3 adds a correlation engine that periodically scans DLQ events and:

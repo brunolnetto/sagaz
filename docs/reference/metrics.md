@@ -402,8 +402,8 @@ The Grafana dashboards ship in two places with the same saga and outbox panels:
 | Worker Health | `up{job="outbox-worker"}` | `sum(...)` |
 | Average Publish Latency | `sagaz_outbox_publish_duration_seconds` | `histogram_quantile(0.95, ...)` |
 | Publish Latency Distribution | `sagaz_outbox_publish_duration_seconds` | p50/p95/p99 |
-| Retry Distribution | `sagaz_outbox_retry_attempts_total` | `sum by (retry_count) (...)` |
-| Events by State | `sagaz_outbox_events_by_state` | `sum by (state) (...)` |
+| Retry Rate | `sagaz_outbox_retry_attempts_total` | `sum by (worker_id) (rate(...[5m]))` |
+| Pending, In Flight and Dead-Lettered Events | `sagaz_outbox_pending_events_total`, `sagaz_outbox_processing_events_total`, `sagaz_dlq_depth` | `max(...)`, `sum(...)`, `max(...)` |
 | Optimistic Send Performance | `sagaz_outbox_optimistic_send_attempts_total`, `sagaz_outbox_optimistic_send_failures_total` | `rate(...[5m])` |
 | Worker CPU Usage, Worker Memory Usage | `container_cpu_usage_seconds_total`, `container_memory_working_set_bytes` (cAdvisor) | per `outbox-worker` pod |
 | Batch Processing Metrics | `sagaz_outbox_batch_processed_total`, `sagaz_outbox_batch_size` | rate and avg |
@@ -411,8 +411,10 @@ The Grafana dashboards ship in two places with the same saga and outbox panels:
 | CDC throughput | `sagaz_cdc_events_total` | `sum(rate(...[1m])) by (source)` |
 | CDC errors | `sagaz_cdc_errors_total` | `sum(rate(...[5m])) by (source, kind)` |
 
-Two panels show no data: `sagaz_outbox_events_by_state` is registered but the worker
-never sets it, and `sagaz_outbox_retry_attempts_total` has no `retry_count` label.
+Every panel queries metrics and labels sagaz registers (or `up` and the cAdvisor
+`container_*` series): `tests/unit/consistency/test_dashboard_queries.py` checks it.
+`sagaz_outbox_events_by_state` and `sagaz_outbox_replay_loop_detected_total`, registered
+but never recorded, were removed in #943 with the panel that read the first.
 
 The lakehouse preset's `sagaz-flows.json` dashboard reads the analytics exporter's
 metrics ([Fluss and Iceberg analytics](../operations/analytics.md#prometheus-and-grafana)).
