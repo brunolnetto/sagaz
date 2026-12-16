@@ -176,8 +176,6 @@ extra:
       link: https://github.com/brunolnetto/sagaz
     - icon: fontawesome/brands/python
       link: https://pypi.org/project/sagaz/
-  version:
-    provider: mike
 
 # Exclude archive folder and other unwanted files
 exclude_docs: |

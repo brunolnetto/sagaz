@@ -194,7 +194,7 @@ Only `develop` pushes to `main` — never feature branches directly.
 
 ## See Also
 
-- [Development Policy](../../.github/skills/development-policy/SKILL.md) — enforced policies and branch protection
+- [Development Policy](https://github.com/brunolnetto/sagaz/blob/main/.github/skills/development-policy/SKILL.md) — enforced policies and branch protection
 - Workflow Improvements — potential future enhancements
 - [Testing Guide](testing.md) — running tests and writing new ones
 - [Makefile Reference](makefile.md) — all available make targets
@@ -205,6 +205,6 @@ Only `develop` pushes to `main` — never feature branches directly.
 ## Questions?
 
 If you encounter GitFlow issues or need clarification, please:
-1. Check the [Development Policy](../../.github/skills/development-policy/SKILL.md)
+1. Check the [Development Policy](https://github.com/brunolnetto/sagaz/blob/main/.github/skills/development-policy/SKILL.md)
 2. Review the automated messages from failing jobs
 3. Create an issue with label `enhancement` if something could be improved

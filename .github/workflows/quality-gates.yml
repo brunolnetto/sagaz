@@ -89,6 +89,14 @@ jobs:
       - name: Check documentation links
         run: uv run python scripts/check_doc_links.py
 
+      - name: Build the documentation site
+        # The same strict build Read the Docs runs (fail_on_warning). The link check above reads
+        # links as files on disk, so a link that leaves docs/ passes it and still breaks the
+        # site (#923). The site's own requirements, apart from the project's environment.
+        run: >-
+          uvx --with-requirements docs/requirements.txt
+          mkdocs build --strict --site-dir "$RUNNER_TEMP/site"
+
       - name: Install optional dependencies for type checking
         run: uv pip install redis aio-pika aiokafka prometheus_client asyncpg
 

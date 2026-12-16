@@ -333,7 +333,7 @@ sagaz_partition_size_bytes{table="saga_outbox"}
 |----------|---------|
 | [scalable-deployment-plan.md](scalable-deployment-plan.md) | Detailed architecture plan & rationale |
 | [ha-postgres-quickref.md](../../guides/ha-postgres-quickref.md) | Quick reference for operators |
-| [local-postgres/README.md](../../../sagaz/deployment/resources/local/postgres/README.md) | Local development guide |
+| [local-postgres/README.md](https://github.com/brunolnetto/sagaz/blob/main/sagaz/deployment/resources/local/postgres/README.md) | Local development guide |
 | This file | Implementation summary |
 
 ---

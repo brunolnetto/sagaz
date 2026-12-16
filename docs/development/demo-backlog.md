@@ -135,7 +135,7 @@ async def test_otel_sends_to_collector():
 
 ## How to Add a Demo
 
-1. **Create issue** using [demo.md template](../../.github/ISSUE_TEMPLATE/demo.md)
+1. **Create issue** using [demo.md template](https://github.com/brunolnetto/sagaz/blob/main/.github/ISSUE_TEMPLATE/demo.md)
    ```bash
    gh issue create --template=demo.md \
      --title "demo: [domain] [pattern]" \
@@ -209,8 +209,8 @@ ruff check sagaz/demonstrations/
 ## Related Documents
 
 - **Template:** [docs/development/demo-module-template.md](demo-module-template.md)
-- **Issue Template:** [.github/ISSUE_TEMPLATE/demo.md](../../.github/ISSUE_TEMPLATE/demo.md)
-- **Inventory Script:** [scripts/inventory_demos.py](../../scripts/inventory_demos.py)
+- **Issue Template:** [.github/ISSUE_TEMPLATE/demo.md](https://github.com/brunolnetto/sagaz/blob/main/.github/ISSUE_TEMPLATE/demo.md)
+- **Inventory Script:** [scripts/inventory_demos.py](https://github.com/brunolnetto/sagaz/blob/main/scripts/inventory_demos.py)
 - **Feature Roadmap:** [docs/ROADMAP.md](../ROADMAP.md)
 
 ---

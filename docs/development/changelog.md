@@ -156,6 +156,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The documentation site builds again (#923).** Every Read the Docs build since 2026-12-14
+  failed on links from `docs/` to files outside it, so the published site still showed the
+  documentation of 2026-11-26. Those links now point to GitHub, and CI runs the same strict
+  `mkdocs build` as Read the Docs, so a page that breaks the site fails before merge.
 - **A recovery claim left by a crashed operator no longer blocks the stop (#915).** On the
   classic saga storage, a process that died after claiming a resume or resolve and before
   recording it left the saga refused to every later request. A claim now holds for
