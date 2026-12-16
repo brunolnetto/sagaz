@@ -42,6 +42,7 @@ from sagaz.core.storage.backends._filesystem_snapshot_maintenance import (
 )
 from sagaz.core.storage.backends._filesystem_snapshot_replay import _FilesystemReplayLogMixin
 from sagaz.core.storage.interfaces.snapshot import SnapshotStorage
+from sagaz.core.storage.snapshot_encryption import SnapshotEncryption
 
 
 class FilesystemSnapshotStorage(
@@ -75,6 +76,7 @@ class FilesystemSnapshotStorage(
         base_path: str = "./saga-snapshots",
         enable_compression: bool = False,
         pretty_json: bool = True,
+        encryption: SnapshotEncryption | None = None,
     ) -> None:
         """
         Initialize filesystem snapshot storage.
@@ -83,10 +85,14 @@ class FilesystemSnapshotStorage(
             base_path: Root directory for snapshots (default: ./saga-snapshots)
             enable_compression: Enable gzip compression for JSON files
             pretty_json: Pretty-print JSON for readability (indent=2)
+            encryption: Keys to encrypt snapshots at rest with (#947); defaults to
+                ``SAGAZ_SNAPSHOT_ENCRYPTION_KEYS``, and no encryption when that is unset.
         """
         self.base_path = Path(base_path)
         self.enable_compression = enable_compression
         self.pretty_json = pretty_json
+        if encryption is not None:
+            self.encryption = encryption
 
         # Create directory structure
         self.snapshots_dir = self.base_path / "snapshots"

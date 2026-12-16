@@ -3,7 +3,7 @@
 Complete production-ready PostgreSQL deployment with:
 - **Primary/Replica** streaming replication
 - **PgBouncer** connection pooling (separate RW/RO pools)
-- **Table partitioning** (time-based for scalability)
+- **The sagaz tables created by sagaz itself** (the template creates none)
 - **Monitoring** (Prometheus + Grafana)
 
 ---
@@ -14,16 +14,10 @@ Complete production-ready PostgreSQL deployment with:
 # 1. Start all services
 docker-compose up -d
 
-# 2. Wait for initialization (30-60 seconds)
-docker-compose logs -f postgres-init
-
-# 3. Verify services are healthy
+# 2. Verify services are healthy
 docker-compose ps
 
-# 4. Check partition setup
-docker-compose exec postgres-primary psql -U postgres -d sagaz -c "SELECT * FROM get_partition_statistics();"
-
-# 5. Open Grafana dashboard
+# 3. Open Grafana dashboard
 open http://localhost:3000
 ```
 
@@ -77,7 +71,6 @@ POSTGRES_REPLICA="postgresql://postgres:postgres@localhost:5433/sagaz"
 | `postgres-replica` | 5433 | Read replica | `docker-compose exec postgres-replica pg_isready` |
 | `pgbouncer-rw` | 6432 | Write pool | `psql -h localhost -p 6432 -U postgres -d pgbouncer -c 'SHOW POOLS;'` |
 | `pgbouncer-ro` | 6433 | Read pool | `psql -h localhost -p 6433 -U postgres -d pgbouncer -c 'SHOW POOLS;'` |
-| `postgres-init` | - | Partitioning setup | `docker-compose logs postgres-init` |
 | `redis` | 6379 | Broker/Cache | `redis-cli ping` |
 | `prometheus` | 9090 | Metrics | http://localhost:9090 |
 | `grafana` | 3000 | Dashboards | http://localhost:3000 |
@@ -93,63 +86,19 @@ in `/var/lib/postgresql/replica`.
 
 ---
 
-## Table Partitioning
+## Tables
 
-### Partitioned Tables
+The template creates no sagaz table. The storage backends create theirs, with their own
+schema, when they first initialize (`sagas`, `saga_steps`, `saga_outbox`,
+`saga_outbox_archive`, `consumer_inbox`, and the unified saga log's tables): a table
+created beforehand with another schema would be kept as it is and break them.
+`init-primary.sh` creates the replication role, and `init-extensions.sql` enables
+`pg_stat_statements`; both run once, when the primary's data directory is created.
 
-**`saga_executions`** (monthly partitions)
-```sql
--- Partition naming: saga_executions_y2025m01
--- Retention: 12 months
--- Indexes: (status, created_at), (saga_name, created_at)
-```
-
-**`saga_outbox`** (daily partitions)
-```sql
--- Partition naming: saga_outbox_y2025m01d15
--- Retention: 30 days
--- Indexes: (status, created_at WHERE status='PENDING')
-```
-
-**`saga_audit_log`** (monthly partitions)
-```sql
--- Partition naming: saga_audit_log_y2025m01
--- Retention: 12 months
--- Indexes: (saga_id, created_at), (event_type, created_at)
-```
-
-### Partition Management
-
-```bash
-# View current partitions
-docker-compose exec postgres-primary psql -U postgres -d sagaz -c \
-  "SELECT * FROM get_partition_statistics();"
-
-# List all partitions
-docker-compose exec postgres-primary psql -U postgres -d sagaz -c \
-  "SELECT * FROM partition_metadata ORDER BY partition_start DESC;"
-
-# Manual maintenance (create/drop partitions)
-docker-compose exec postgres-primary psql -U postgres -d sagaz -c \
-  "SELECT * FROM maintain_all_partitions();"
-
-# Clean up old inbox entries (90+ days old)
-docker-compose exec postgres-primary psql -U postgres -d sagaz -c \
-  "SELECT cleanup_consumer_inbox(90);"
-```
-
-### Automated Maintenance
-
-Partitions are auto-created and cleaned up via `maintain_all_partitions()`:
-- **Creates:** Next 3 months (saga_executions), next 7 days (saga_outbox)
-- **Drops:** Older than 12 months (executions), older than 30 days (outbox)
-
-For production, schedule with `pg_cron`:
-```sql
--- Daily maintenance at 2 AM
-SELECT cron.schedule('sagaz-partition-maintenance', '0 2 * * *', 
-  $$SELECT maintain_all_partitions();$$);
-```
+The tables are not partitioned: their primary keys hold no time column, which
+PostgreSQL requires of a table partitioned by time. Keep them small with the storage's
+retention methods (`archive_sent_events`, `cleanup_inbox`, `cleanup_completed_sagas`),
+see the [PostgreSQL runbook](../../../../../docs/operations/runbooks/postgres.md).
 
 ---
 
@@ -215,28 +164,20 @@ docker-compose exec postgres-replica psql -U postgres -c \
 
 ---
 
-## Testing Partitions
+## Testing Replication
 
 ```bash
-# Insert test saga execution
+# Write on the primary, in a scratch table
 docker-compose exec postgres-primary psql -U postgres -d sagaz -c \
-  "INSERT INTO saga_executions (saga_name, status) VALUES ('test-saga', 'SUCCESS');"
+  "CREATE TABLE replication_check (id int); INSERT INTO replication_check VALUES (1);"
 
-# Verify partition was used (should show partition pruning)
-docker-compose exec postgres-primary psql -U postgres -d sagaz -c \
-  "EXPLAIN (ANALYZE, BUFFERS) 
-   SELECT * FROM saga_executions 
-   WHERE created_at >= CURRENT_DATE - INTERVAL '1 day';"
-
-# Insert test outbox event
-docker-compose exec postgres-primary psql -U postgres -d sagaz -c \
-  "INSERT INTO saga_outbox (topic, payload, status) 
-   VALUES ('test.topic', '{\"foo\": \"bar\"}'::jsonb, 'PENDING');"
-
-# Verify event is visible on replica (tests replication)
+# Verify the row is visible on the replica
 sleep 2  # Wait for replication
 docker-compose exec postgres-replica psql -U postgres -d sagaz -c \
-  "SELECT COUNT(*) FROM saga_outbox WHERE status = 'PENDING';"
+  "SELECT COUNT(*) FROM replication_check;"
+
+# Clean up
+docker-compose exec postgres-primary psql -U postgres -d sagaz -c "DROP TABLE replication_check;"
 ```
 
 ---
@@ -285,31 +226,19 @@ psql -h localhost -p 6432 -U postgres -d pgbouncer -c "SHOW CLIENTS;"
 docker-compose up -d pgbouncer-rw
 ```
 
-### Partition Not Created
-
-```bash
-# Check for errors in init logs
-docker-compose logs postgres-init
-
-# Manually create partition
-docker-compose exec postgres-primary psql -U postgres -d sagaz -c \
-  "SELECT create_saga_executions_partition(CURRENT_DATE);"
-```
-
 ### Out of Space
 
 ```bash
 # Check disk usage
 docker system df
 
-# Drop old partitions manually
+# Find the largest tables
 docker-compose exec postgres-primary psql -U postgres -d sagaz -c \
-  "DROP TABLE saga_outbox_y2024m12d01;"
-
-# Run cleanup
-docker-compose exec postgres-primary psql -U postgres -d sagaz -c \
-  "SELECT maintain_all_partitions();"
+  "SELECT relname, pg_size_pretty(pg_total_relation_size(relid))
+   FROM pg_statio_user_tables ORDER BY pg_total_relation_size(relid) DESC LIMIT 10;"
 ```
+
+Then run the storage's retention methods with shorter periods (see the runbook).
 
 ---
 
@@ -330,7 +259,7 @@ For production use:
 
 1. **Change passwords** in `docker-compose.yaml` and `init-primary.sh`
 2. **Enable SSL/TLS** for PostgreSQL connections
-3. **Setup pg_cron** for automated partition maintenance
+3. **Schedule retention** (outbox archive, inbox and finished sagas cleanup)
 4. **Configure backup** (pg_basebackup, WAL archiving)
 5. **Add monitoring alerts** (replication lag, pool saturation)
 6. **Use external volumes** for data persistence
@@ -359,13 +288,13 @@ docker volume rm local-postgres_postgres_primary_data
 - [ ] Deploy to production (Kubernetes or VM)
 - [ ] Add automated backups (pg_basebackup + WAL archiving)
 - [ ] Configure Grafana alerts for replication lag
-- [ ] Tune autovacuum settings for partitions
+- [ ] Tune autovacuum for the outbox and inbox tables
 - [ ] Add more read replicas for geographic distribution
 
 ---
 
 **Documentation:**
-- [HA PostgreSQL quick reference](../../../../../docs/infrastructure/deployment/ha-postgres.md): partitioning, pooling and replication
+- [HA PostgreSQL quick reference](../../../../../docs/infrastructure/deployment/ha-postgres.md): tables, pooling and replication
 - [Kubernetes guide](../../../../../docs/infrastructure/deployment/kubernetes.md): the same topology on Kubernetes
 
 **Support:** https://github.com/brunolnetto/sagaz/issues

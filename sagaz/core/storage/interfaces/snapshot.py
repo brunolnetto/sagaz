@@ -16,10 +16,37 @@ from uuid import UUID
 
 from sagaz.core.replay import ReplayResult, SagaSnapshot
 from sagaz.core.storage._error_metrics import InstrumentedStorage
+from sagaz.core.storage.snapshot_encryption import SnapshotEncryption, encrypt_at_rest
 
 
 class SnapshotStorage(InstrumentedStorage, ABC, store="snapshot"):
-    """Abstract interface for snapshot storage"""
+    """Abstract interface for snapshot storage
+
+    Every backend encrypts snapshots at rest the same way (#947): see
+    :mod:`sagaz.core.storage.snapshot_encryption`. A backend passes its ``encryption=``
+    argument to :attr:`encryption`; without one, the keys of
+    ``SAGAZ_SNAPSHOT_ENCRYPTION_KEYS`` are used, and none means no encryption.
+    """
+
+    _snapshot_encryption: SnapshotEncryption | None = None
+    _snapshot_encryption_set = False
+
+    def __init_subclass__(cls, store: str | None = None, **kwargs: object) -> None:
+        # Before the error counting wraps them, so it counts a failed decryption too.
+        encrypt_at_rest(cls)
+        super().__init_subclass__(store=store, **kwargs)
+
+    @property
+    def encryption(self) -> SnapshotEncryption | None:
+        """The keys snapshots are encrypted with, or ``None`` for no encryption."""
+        if not self._snapshot_encryption_set:
+            self.encryption = SnapshotEncryption.from_env()
+        return self._snapshot_encryption
+
+    @encryption.setter
+    def encryption(self, value: SnapshotEncryption | None) -> None:
+        self._snapshot_encryption = value
+        self._snapshot_encryption_set = True
 
     @abstractmethod
     async def save_snapshot(self, snapshot: SagaSnapshot) -> None:

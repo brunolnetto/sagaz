@@ -20,6 +20,7 @@ from uuid import UUID
 from sagaz.core.exceptions import MissingDependencyError
 from sagaz.core.replay import ReplayResult, SagaSnapshot
 from sagaz.core.storage.interfaces.snapshot import SnapshotStorage
+from sagaz.core.storage.snapshot_encryption import SnapshotEncryption
 
 # mypy reads the imports alone: no ignore is needed with or without the dependency.
 if TYPE_CHECKING:
@@ -66,6 +67,7 @@ class RedisSnapshotStorage(SnapshotStorage):
         default_ttl: int | None = None,  # TTL in seconds for snapshots
         enable_compression: bool = True,
         compression_level: int = 3,  # zstd compression level (1-22)
+        encryption: SnapshotEncryption | None = None,  # at rest (#947); env default
         **redis_kwargs: Any,
     ) -> None:
         if not REDIS_AVAILABLE:
@@ -84,6 +86,8 @@ class RedisSnapshotStorage(SnapshotStorage):
         self.enable_compression = enable_compression and ZSTD_AVAILABLE
         self.compression_level = compression_level
         self.redis_kwargs = redis_kwargs
+        if encryption is not None:
+            self.encryption = encryption
         self._redis: Any = None
         self._lock = asyncio.Lock()
         self._compressor = (

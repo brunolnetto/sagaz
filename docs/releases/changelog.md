@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Snapshots are encrypted at rest (#947).** Every snapshot storage (in-memory,
+  filesystem, Redis, PostgreSQL, S3) takes `encryption=SnapshotEncryption({...})`, or reads
+  `SAGAZ_SNAPSHOT_ENCRYPTION_KEYS` (so the `sagaz replay` CLI and workers get the keys), and
+  then stores each snapshot's `context` and each replay log's `context_override` as
+  AES-256-GCM ciphertext, compressed first. The first key encrypts and every key decrypts,
+  by the key id in the envelope (rotation). Plaintext snapshots written before still read;
+  an encrypted one read without keys raises `SnapshotKeyMissingError`, a wrong key or
+  altered data `SnapshotDecryptionError`. Needs `pip install 'sagaz[encryption]'`. Before,
+  the replay documentation promised encryption that no code applied. See
+  [Encryption at rest](../library/state/snapshot-storage.md#encryption-at-rest).
 - **A resumed run whose process stopped is picked up with `Saga.continue_resumed(saga_id)`
   (#718).** A saga left `executing` after `SagaResumed` goes on from its stored state, in
   the ambient tenant scope or as `tenant=`, without recording the decision again; before,
@@ -196,9 +206,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the CLI prints it. A decided stop is never taken over. A claim written before leases
   reads as the first generation. See
   [One operator wins](../reference/saga-lifecycle.md#one-operator-wins).
+- **The PostgreSQL deployment templates no longer create sagaz tables with another schema
+  (#939, #944).** The HA template's partitioning SQL created `saga_outbox`, `saga_steps`
+  and `consumer_inbox` with its own columns, kept by the storage backends
+  (`CREATE TABLE IF NOT EXISTS`), so the outbox failed on its first insert; it also
+  created `saga_executions` and `saga_audit_log`, which nothing uses, and did not apply on
+  PostgreSQL at all. The template now creates no table (the local stack only enables
+  `pg_stat_statements`), and the Kubernetes migration Job runs the backends' own DDL with
+  the worker image instead of a schema of its own. The tables are not partitioned: their
+  keys hold no time column. Tests reject a template that creates a sagaz table and run the
+  backends on a database the template prepared. See
+  [Tables and retention](../infrastructure/deployment/ha-postgres.md#tables-and-retention).
+- **One CDC compose stack, with its worker (#944).** The root `docker-compose.yaml`'s
+  `cdc` profile ran Debezium with no outbox worker. It is removed:
+  `sagaz/deployment/resources/local/cdc/` is the Debezium stack, with the worker in CDC
+  mode. See [Debezium CDC](../library/integrations/cdc-debezium.md#local-stack-docker-compose).
+- **The pre-push hook stops a push with an empty commit message (#940).** It reported the
+  commit, then let the push go on: its `exit 1` ran in a piped loop, a subshell. The hook
+  is POSIX `sh` (husky runs it with `sh -e`) and is tested against a scratch repository.
 
 ### Changed
 
+- **`ComplianceManager.encrypt_context()` encrypts with AES-256-GCM (#947).** It was XOR
+  obfuscation. Each sensitive value becomes `{"_encrypted": True, "_value": <envelope>}`,
+  bound to its key name, and keeps its JSON type through `decrypt_context()`.
+  `ComplianceConfig.encryption_key` takes `"<key-id>:<base64 32-byte key>"` entries (the
+  first encrypts, all decrypt); a passphrase still works, with a `DeprecationWarning`.
+  `enable_encryption=True` without a key now raises `ValueError` instead of leaving the
+  context unencrypted, and a value that does not decrypt raises
+  `ComplianceDecryptionError` instead of being returned as is. XOR values written before
+  still decrypt; `simple_encrypt` and `simple_decrypt` are deprecated, for removal in 3.0.
 - **The documentation is organized by what the reader wants to do (#926).** Pages moved into
   Library (tour, examples, orchestration, choreography, messaging, state, integrations),
   Infrastructure (topologies and deployment), Operations (alerting, observability, analytics,

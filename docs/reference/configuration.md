@@ -169,6 +169,17 @@ Booleans read true/false, 1/0, yes/no or on/off, as `SagaConfig.from_env()` does
 that cannot be read raises `ValueError` naming the variable, before the worker starts
 (#806).
 
+### Snapshot encryption
+
+| Variable | Description | Default | Example |
+|----------|-------------|---------|---------|
+| `SAGAZ_SNAPSHOT_ENCRYPTION_KEYS` | Keys that encrypt snapshots and replay logs at rest (AES-256-GCM): `<key-id>:<base64 32-byte key>` entries, comma separated; the first encrypts, every one decrypts | unset (no encryption) | `2026-12:<base64>,2026-06:<base64>` |
+
+Every snapshot storage reads it when it is not given `encryption=` (#947), so the saga's
+process, workers and the `sagaz replay` CLI share the keys. It needs
+`pip install 'sagaz[encryption]'`. See
+[Encryption at rest](../library/state/snapshot-storage.md#encryption-at-rest).
+
 ### Logging and HTTP
 
 The worker process (`python -m sagaz.core.outbox.worker`) reads:

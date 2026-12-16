@@ -52,44 +52,33 @@ sagaz side.
 
 ### Local stack (docker compose)
 
-Two compose stacks run Debezium locally:
-
-- **The root `docker-compose.yaml`, profile `cdc`** (below): adds Kafka, Kafka Connect
-  and the connector registration to the repository's development stack. It runs no
-  outbox worker: run one yourself in CDC mode.
-- **The CDC template,
-  [`sagaz/deployment/resources/local/cdc/`](https://github.com/brunolnetto/sagaz/blob/develop/sagaz/deployment/resources/local/cdc/README.md)**:
-  a self-contained stack with its own PostgreSQL (host port 5433), Kafka, Kafka Connect,
-  the connector registration and an outbox worker in CDC mode
-  (`docker compose up -d --wait` in that directory). See
-  [Deployment topologies](../../infrastructure/topologies.md).
-
-The root `docker-compose.yaml` has an optional `cdc` profile:
+The CDC template,
+[`sagaz/deployment/resources/local/cdc/`](https://github.com/brunolnetto/sagaz/blob/develop/sagaz/deployment/resources/local/cdc/README.md),
+runs the whole pipeline: PostgreSQL with `wal_level=logical` (host port 5433), Kafka,
+Kafka Connect with Debezium, a one-shot `register-connector` that creates `saga_outbox`
+and registers the connector, and an outbox worker in CDC mode that publishes what
+Debezium captures. It is the only compose stack with Debezium; the CI job `cdc` runs an
+order saga against it.
 
 ```bash
-docker compose --profile cdc up -d
-```
-
-It adds:
-
-| Service | Image | Purpose |
-|---|---|---|
-| `kafka` | `apache/kafka:4.2.2` | Single-node KRaft broker; `kafka:9092` inside the network, `localhost:29092` from the host |
-| `connect` | `quay.io/debezium/connect:3.7.1.Final` | Kafka Connect with the Debezium connectors, REST API on `localhost:8083` |
-| `connect-register` | same image | One-shot: waits for Connect and registers the outbox connector |
-
-The `postgres` service runs with `wal_level=logical` (required for logical
-decoding; without a slot it only adds a little WAL).
-
-The connector creates its publication for `public.saga_outbox`, so the table
-must exist before it is registered: initialize the outbox storage
-(`PostgreSQLOutboxStorage.initialize()`) first, then re-run the registration
-if it failed:
-
-```bash
-docker compose --profile cdc up connect-register
+cd sagaz/deployment/resources/local/cdc
+docker compose up -d --wait
 curl -s localhost:8083/connectors/sagaz-outbox/status
 ```
+
+| Service | Purpose |
+|---|---|
+| `postgres` | Saga state and `saga_outbox`, `wal_level=logical` (required for logical decoding) |
+| `kafka` | Single-node KRaft broker: the change topic and the published events (`localhost:9092`) |
+| `connect` | Kafka Connect with the Debezium connectors, REST API on `localhost:8083` |
+| `register-connector` | One-shot: creates `saga_outbox` and the change topic, registers the outbox connector and waits until it streams |
+| `outbox-worker` | `SAGAZ_OUTBOX_MODE=cdc`, `SAGAZ_CDC_SOURCE=debezium`: reads the change topic, publishes each event and marks it sent |
+
+The connector creates its publication for `public.saga_outbox`, so the table must exist
+before it is registered: `register-connector` initializes the outbox storage
+(`PostgreSQLOutboxStorage.initialize()`) first. The repository's root
+`docker-compose.yaml` runs PostgreSQL with `wal_level=logical` too, which is enough for
+the [`pg_logical` source](cdc.md), without Kafka Connect.
 
 ### Connector configuration
 

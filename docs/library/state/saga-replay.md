@@ -276,12 +276,33 @@ a `saga_factory`.
 
 ### Context Encryption
 
-Snapshots are **not** encrypted by sagaz: no snapshot backend or replay code applies
-`ComplianceConfig` ([#929](https://github.com/brunolnetto/sagaz/issues/929)), and
-`ComplianceConfig` has no `sensitive_fields` option. `ComplianceManager.encrypt_context()`
-is a demonstration (XOR), not encryption to rely on. Keep secrets out of the saga context
-(store references, such as token ids, instead), and use the storage's own encryption at
-rest (PostgreSQL, Redis or S3 settings).
+Snapshots are encrypted at rest by the snapshot storage, when it has keys: every
+backend (in-memory, filesystem, Redis, PostgreSQL, S3) encrypts each snapshot's
+`context` and each replay log's `context_override` with AES-256-GCM. Pass the keys to the
+storage, or set `SAGAZ_SNAPSHOT_ENCRYPTION_KEYS` for every process that writes or reads
+snapshots (the saga's, the `sagaz replay` CLI's):
+
+```python
+from sagaz.core.storage.snapshot_encryption import SnapshotEncryption
+
+storage = RedisSnapshotStorage(
+    "redis://localhost:6379",
+    encryption=SnapshotEncryption({"2026-12": new_key, "2026-06": old_key}),
+)
+```
+
+Reads decrypt, so `SagaReplay`, `SagaTimeTravel` and `run_from_snapshot()` see the plain
+context. Without keys nothing is encrypted. See
+[Encryption at rest](snapshot-storage.md#encryption-at-rest) for the key format,
+rotation and the errors.
+
+`ComplianceManager.encrypt_context()` is a separate, field-level tool: it encrypts the
+values of sensitive keys (`password`, `token`, `ssn`, `card`, ...) with AES-256-GCM, for
+data you hand to other systems. `ComplianceConfig(enable_encryption=True)` requires
+`encryption_key`, given as `"<key-id>:<base64 32-byte key>"` entries (the first encrypts,
+all decrypt); a passphrase still works, deprecated. Values that earlier releases
+XOR-obfuscated still decrypt, with a `DeprecationWarning`. `ComplianceConfig` does not
+configure snapshot encryption, and has no `sensitive_fields` option.
 
 ### Async Saga Factory
 

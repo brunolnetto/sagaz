@@ -114,7 +114,7 @@ def _copy_docker_compose_files(
         _copy_resource(f"{HA_DIR}/docker-compose.yaml", "docker-compose.yaml")
         _point_at_copied_dashboards(Path("docker-compose.yaml"))
         _copy_resource(f"{HA_DIR}/init-primary.sh", "init-primary.sh")
-        _copy_dir_resource(f"{HA_DIR}/partitioning", "partitioning")
+        _copy_resource(f"{HA_DIR}/init-extensions.sql", "init-extensions.sql")
     else:
         _copy_resource(f"local/{broker}/docker-compose.yaml", "docker-compose.yaml")
 
