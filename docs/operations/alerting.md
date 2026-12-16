@@ -1,7 +1,8 @@
 # Sagaz Alerting Guide
 
 This guide explains how to load the alert rules sagaz ships into Prometheus and
-AlertManager, and what to do when each alert fires.
+AlertManager, and what to do when each alert fires. Every alert's expression, duration and
+severity are listed in [Alert rules](../reference/alerts.md).
 
 sagaz ships two rule sets:
 
@@ -285,7 +286,7 @@ the system scope, so it covers every tenant. Several
 replicas running a monitor report the same values: the rules aggregate with `max`. The
 memory, SQLite and PostgreSQL saga storages support it; Redis does not. Choreographed
 transactions that a `ChoreographyTracker` keeps in a saga storage appear under the saga
-name `choreography`. See [observability-signals.md](../reference/observability-signals.md) for what
+name `choreography`. See [Stalled sagas](../reference/metrics.md#stalled-sagas) for what
 is covered.
 
 `SagaNoActivity` uses `sagaz_saga_started_total{saga_name}`, which `MetricsSagaListener`
@@ -504,6 +505,6 @@ inhibit_rules:
 - [Dead Letter Queue pattern](../library/messaging/dead-letter-queue.md)
 - [Outbox pattern](../library/messaging/optimistic-sending.md)
 - [Observability reference](observability.md)
-- [Observability signals contract](../reference/observability-signals.md): the metrics behind the
+- [Metrics reference](../reference/metrics.md#signals-contract): the metrics behind the
   stalled-saga, storage, pool, DLQ, outbox, CDC and broker alerts
 - [AlertManager rules file](alertmanager-rules.yml)

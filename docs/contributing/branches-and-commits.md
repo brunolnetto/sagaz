@@ -1,12 +1,42 @@
-# Commit Validation & Branch Protection Guide
+# Branches and Commits
 
-This document describes the gitflow compliance measures and how to enforce them.
+The sagaz project uses **conventional commits** with **branch naming conventions** and
+automated validation to maintain code quality and enforce gitflow compliance. Pull
+requests target `develop`.
 
-## Overview
+## Branch Names
 
-The sagaz project uses **conventional commits** with **branch naming conventions** and automated validation to maintain code quality and enforce gitflow compliance.
+### Pattern
 
-## Conventional Commit Format
+`<type>/<topic>`
+
+Where:
+
+- **type** — category of the change (see table below)
+- **topic** — short hyphen-separated description
+
+### Allowed Types
+
+| Prefix | Purpose | Example |
+|--------|---------|---------|
+| `feature/` | New functionality | `feature/saga-replay` |
+| `fix/` | Bug fixes | `fix/storage-pool-leak` |
+| `docs/` | Documentation updates | `docs/refactor-dev-guides` |
+| `refactor/` | Code restructuring without behaviour change | `refactor/outbox-worker` |
+| `test/` | Tests only | `test/dag-parallel-ordering` |
+| `chore/` | Maintenance (deps, tooling, CI) | `chore/update-commitlint` |
+| `ci/` | CI/CD workflow changes | `ci/add-branch-validation` |
+
+### Recommendations
+
+- Use lowercase letters only
+- Use hyphens (`-`) to separate words — no underscores, no spaces
+- Keep names concise and descriptive
+- Scope to a single concern per branch
+
+## Commit Messages
+
+### Conventional Commit Format
 
 All commits must follow this format:
 
@@ -18,14 +48,14 @@ All commits must follow this format:
 [optional footer]
 ```
 
-### Rules
+#### Rules
 
 - **Type**: One of `feat`, `fix`, `docs`, `refactor`, `test`, `perf`, `build`, `ci`, `chore`, `revert`
 - **Scope**: One of the approved scopes (see `commitlint.config.cjs`)
 - **Subject**: Lowercase, no period, maximum 72 characters, imperative mood
 - **Empty messages**: NOT allowed and will be rejected
 
-### Approved Scopes
+#### Approved Scopes
 
 - `saga` - core saga engine
 - `dag` - DAG / parallel execution  
@@ -44,7 +74,7 @@ All commits must follow this format:
 - `deps` - dependency updates
 - `tests` - test suite
 
-### Examples
+#### Examples
 
 ✅ Good commits:
 ```
@@ -148,18 +178,13 @@ If your commit message is empty, the `prepare-commit-msg` hook adds a template c
 
 ## CI Validation
 
-### Commit Validation Workflow
+The `GitFlow Compliance` workflow (`.github/workflows/gitflow-compliance.yml`) runs on
+every pull request:
 
-A GitHub Actions workflow (`.github/workflows/validate-commits.yml`) runs on all:
-
-- **Pull requests** - validates all commits to be merged
-- **Pushes to feature branches** - validates before merge
-- **Pushes to develop/main** - validates to prevent bad commits
-
-**Checks:**
-1. ✅ commitlint validation (type, scope, subject format)
-2. ✅ Rejects empty commit messages
-3. ✅ Validates branch names match `<type>/<topic>` pattern (PRs only)
+- **Validate Branch Name** rejects a head branch that does not match `<type>/<topic>`
+  (`^(feature|fix|docs|refactor|test|chore|ci)/[a-z0-9][a-z0-9-]*$`).
+- **Validate Commit Messages** runs commitlint (type, scope, subject format) on the
+  pull request's commits and rejects empty commit messages.
 
 If validation fails, the workflow will fail and block merging until issues are fixed.
 

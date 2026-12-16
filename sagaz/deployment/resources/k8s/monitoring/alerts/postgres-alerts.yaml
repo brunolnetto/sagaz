@@ -109,7 +109,7 @@ data:
               description: "May indicate capacity issues or slow downstream services."
               runbook_url: "https://sagaz.readthedocs.io/en/latest/operations/alerting/#saga-concurrency"
 
-          # Warning: storage calls failing (docs/reference/observability-signals.md, #735)
+          # Warning: storage calls failing (docs/reference/metrics.md, #735)
           - alert: SagaStorageErrors
             expr: |
               sum by (store, backend, operation) (rate(sagaz_storage_errors_total[5m])) > 1

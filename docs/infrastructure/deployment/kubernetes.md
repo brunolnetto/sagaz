@@ -24,6 +24,9 @@ For a Helm-based install of the outbox worker, see
 Which topologies these manifests and the Helm chart cover, and which services stay
 external, is in [Deployment topologies](../topologies.md#kubernetes).
 
+Scaling, monitoring and troubleshooting a running deployment are in the
+[Kubernetes runbook](../../operations/runbooks/kubernetes.md).
+
 ## Prerequisites
 
 - Docker installed and running
@@ -146,98 +149,6 @@ psql postgresql://postgres:<password>@localhost:5433/saga_db
 
 ---
 
-## Scaling
-
-### Manual Scaling
-
-```bash
-# Scale up
-kubectl scale deployment outbox-worker --replicas=10 -n sagaz
-
-# Scale down
-kubectl scale deployment outbox-worker --replicas=3 -n sagaz
-```
-
-### Auto Scaling (HPA)
-
-`k8s/base/outbox-worker.yaml` includes an HPA:
-
-```yaml
-apiVersion: autoscaling/v2
-kind: HorizontalPodAutoscaler
-spec:
-  minReplicas: 3
-  maxReplicas: 10
-  metrics:
-    - type: Resource
-      resource:
-        name: cpu
-        target:
-          type: Utilization
-          averageUtilization: 70
-```
-
----
-
-## Monitoring
-
-### View Logs
-
-```bash
-# All workers
-kubectl logs -n sagaz -l app=outbox-worker --tail=50
-
-# Specific pod
-kubectl logs -n sagaz outbox-worker-xxx-xxx -f
-```
-
-### Check Metrics
-
-```bash
-kubectl port-forward -n sagaz svc/outbox-worker-metrics 8000:8000
-curl http://localhost:8000/metrics
-```
-
----
-
-## Troubleshooting
-
-### Pod Not Starting
-
-```bash
-# Check events
-kubectl describe pod -n sagaz <pod-name>
-
-# Check logs
-kubectl logs -n sagaz <pod-name> --previous
-```
-
-### Connection Issues
-
-```bash
-# Verify secrets
-kubectl get secret sagaz-db-credentials -n sagaz -o yaml
-
-# Test PostgreSQL connection
-kubectl run -it --rm debug --image=postgres:19-alpine -n sagaz -- \
-  psql postgresql://postgres:<password>@postgresql:5432/saga_db -c '\l'
-```
-
-The worker exits with `No broker URL configured` when the variable for its
-`BROKER_TYPE` is empty: check `sagaz-broker-credentials`.
-
-### Image Pull Errors
-
-```bash
-# For kind, ensure image is loaded
-kind load docker-image sagaz-outbox-worker:latest --name sagaz
-
-# Verify
-docker exec -it sagaz-control-plane crictl images | grep sagaz
-```
-
----
-
 ## Production Considerations
 
 ### 1. Use External PostgreSQL
@@ -293,6 +204,7 @@ kind delete cluster --name sagaz
 
 ## Related
 
+- [Kubernetes runbook](../../operations/runbooks/kubernetes.md)
 - [Architecture Overview](../../architecture/overview.md)
 - [Benchmarking Guide](../../operations/performance/benchmarking.md)
 - [K8s Topology Diagram](../k8s-topology.md)

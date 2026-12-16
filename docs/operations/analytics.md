@@ -204,3 +204,56 @@ source, the coordination style and the flow.
   union of Fluss and Iceberg. Query history from the `iceberg` catalog.
 - **Python 3.13:** `pyfluss` 1.0 has no wheel for it yet, so it must be built
   from source with a Rust toolchain.
+
+## Exporting the log
+
+### Reading committed events
+
+An exporter (the Fluss sink of ADR-013, or your own) reads committed events of
+every tenant with a `SagaLogReader`. It resumes after the position it
+acknowledged last, which is stored in `saga_export_cursor` in the log's database:
+
+```python
+reader = SagaLogReader(log, "fluss")
+while batch := await reader.read():
+    await sink.write(batch.events)   # ExportedEvent: event, coordination, flow
+    await reader.acknowledge(batch)  # only after the sink accepted it
+```
+
+Delivery is at least once. A crash between the write and `acknowledge` repeats
+the batch, so the sink must be idempotent, for example by keying rows on
+`(tenant_id, transaction_id, sequence)`.
+
+The order never lets a later commit land before the position:
+- **SQLite:** the rowid, since there is one writer at a time.
+- **PostgreSQL:** the writing transaction's id (`writer_xid`), and only rows of
+  transactions older than every one still running are read. A long-running
+  transaction therefore delays the export until it ends, and its events are
+  never skipped.
+
+### To Apache Fluss
+
+`SagaLogExporter` runs that loop in the background. It acknowledges a batch only
+after the sink accepted it, and it backs off while the sink is down. `FlussSink`
+writes to a Fluss primary-key table on `(dt, tenant_id, transaction_id, sequence)`,
+so a repeated batch is an upsert of the same rows. With the datalake enabled,
+Fluss's tiering service moves the table to Iceberg (ADR-013).
+
+```python
+from sagaz.core.storage.saga_log import SagaLogExporter, SagaLogReader
+from sagaz.integrations.fluss import FlussSink
+
+exporter = SagaLogExporter(SagaLogReader(log, "fluss"), FlussSink("fluss:9123"))
+await exporter.start()           # exporter.metrics(): exported, errors, lag_seconds
+```
+
+From the command line:
+
+```bash
+sagaz analytics export --saga-log-url postgresql://... --to fluss://fluss:9123   # continuous
+sagaz analytics export --saga-log-url ... --to fluss://... --once                # catch up, exit
+sagaz analytics fluss-ddl                                                    # Flink SQL DDL
+```
+
+Install it with `pip install 'sagaz[fluss]'`. pyfluss 1.0 ships wheels up to
+Python 3.12; on 3.13 it builds from source, which needs a Rust toolchain.

@@ -63,5 +63,5 @@ class OrderSaga(Saga):
 ## Next
 
 - [Storage](storage.md).
-- [Observability reference](../../operations/observability.md): every metric and span.
+- [Metrics reference](../../reference/metrics.md): every metric; [Observability](../../operations/observability.md) and [Tracing](../../operations/tracing.md): collecting metrics, logs and spans.
 - [Alerting](../../operations/alerting.md): ready-made Prometheus alert rules.
