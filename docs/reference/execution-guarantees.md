@@ -132,7 +132,7 @@ store. No configuration makes an effect outside the database happen exactly once
 | An orchestrated process dies during a forward resume | ✅ after `SagaResumed`, `continue_resumed(saga_id)` goes on in a new process; a step that completed never runs again, before the first step `tests/unit/core/test_forward_resume_processes.py::TestCrashAfterTheDecision::test_before_the_first_step_a_restart_runs_each_pending_step_once` or later `tests/unit/core/test_forward_resume_processes.py::TestCrashDuringAStep::test_a_step_completed_before_the_crash_does_not_run_again`, across repeated crashes `tests/unit/core/test_forward_resume_processes.py::TestCrashDuringAStep::test_repeated_crashes_each_restart_goes_on`, and a second resume is refused `tests/unit/core/test_forward_resume_processes.py::TestCrashAfterTheDecision::test_a_second_resume_is_refused_and_runs_nothing`; on both layouts, on SQLite and PostgreSQL. A step whose key completed reuses its result `tests/unit/core/test_forward_resume_processes.py::TestIdempotencyKeysAcrossARestart::test_a_completed_key_reuses_its_result`. ⚠️ The step running at the crash runs again `tests/unit/core/test_forward_resume_processes.py::TestCrashDuringAStep::test_a_step_without_a_key_runs_again`, unless its `idempotency_key` fails it with `StepInDoubtError`, which its `@forward_recovery` handler decides on `tests/unit/core/test_forward_resume_processes.py::TestIdempotencyKeysAcrossARestart::test_a_key_in_doubt_goes_through_the_handler_and_stops_again`; keys need `SagaConfig.storage`, on the unified layout too |
 | A participant replica dies | ✅ any replica sharing the state store compensates what it did `tests/unit/test_choreography_state.py::TestAcrossProcesses::test_a_restarted_participant_compensates_earlier_actions`; a deadline claimed by a dead replica is retried after its lease `tests/unit/test_choreography_deadlines.py::TestReplicas::test_an_unfinished_claim_is_retried_after_the_lease`; an event-time deadline ([#749]) survives a restart `tests/unit/test_choreography_lateness.py::TestDurable::test_an_event_time_deadline_survives_a_restart`, a `begin(deadline_policy=...)` ([#818]) too `tests/unit/test_choreography_deadline_policy.py::TestDurable::test_a_restart_keeps_the_overrides_effect`, and of a late event's claim and the watcher's, one compensates `tests/integration/test_choreography_state_postgresql.py::test_one_replica_claims_a_late_events_deadline` |
 | An orchestrated process dies after a transition, before any relay | ✅ with a `Publication`, the selected event's outbox row committed with the transition, so a worker started later publishes it `tests/integration/test_orchestration_outbox_postgresql.py::TestAtomicity::test_a_message_committed_with_its_transition_survives_a_crash`; with `OutboxSagaListener`, a crash between the transition and the listener's insert loses the message |
-| The unified log cannot record a transition | ✅ the saga stops and compensates what ran; it never reports a success the log does not hold `tests/unit/core/test_unified_log_required_writes.py::TestDeclarativeUnified::test_a_failed_step_record_stops_and_compensates`. See [When a write fails](../library/state/unified-saga-log.md#when-a-write-fails) |
+| The unified log cannot record a transition | ✅ the saga stops and compensates what ran; it never reports a success the log does not hold `tests/unit/core/test_unified_log_required_writes.py::TestDeclarativeUnified::test_a_failed_step_record_stops_and_compensates`. See [When a write fails](saga-log.md#when-a-write-fails) |
 
 Process-local stores (memory, the in-memory `EventBus`, a tracker without storage)
 lose everything with the process. SQLite survives a restart on the same host, but
@@ -167,6 +167,21 @@ behind does not change a transaction's reported order ✅ `tests/unit/test_chore
 an event-time deadline trusts the publishers' clocks, so one ahead makes an on-time event
 look late ⚠️ `tests/unit/test_choreography_time_axes.py::TestLatenessEndToEnd::test_a_publisher_clock_ahead_makes_an_on_time_event_look_late`
 ([clock skew](time-axes.md#clock-skew)).
+
+## Ordering per choreography bus
+
+Within one transaction, the buses deliver events in the order they were published:
+
+| Bus | Ordering |
+|---|---|
+| Kafka | Per transaction. Events are keyed by correlation id, so a transaction's events share a partition. Events without one are keyed by type. |
+| Redis Streams | Per stream: the whole topic is one ordered stream. |
+| RabbitMQ | Per queue, with a single consumer per queue. |
+| In-memory | Nested and depth-first: an event published by a handler is delivered before the handler returns. |
+
+There is no ordering between different transactions. Participants still handle a
+`choreography.compensate` that overtakes a business event correctly (see
+[Saga choreography](../library/choreography.md#compensation)).
 
 ## Where a guarantee is weaker
 

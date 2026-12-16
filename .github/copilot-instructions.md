@@ -31,10 +31,10 @@ The `Makefile` wraps them: `make test`, `make lint`, `make format`, `make typech
 ## Conventions
 
 - **Branches:** `<type>/<topic>`, with type in `feature`, `fix`, `docs`, `refactor`, `test`,
-  `chore`, `ci`. Pull requests target `develop`. See `docs/contributing/branch-naming.md`.
+  `chore`, `ci`. Pull requests target `develop`. See `docs/contributing/branches-and-commits.md`.
 - **Commits:** conventional, `<type>(<scope>): <subject>`, lowercase subject without a full
   stop. The scope is required and comes from `commitlint.config.cjs`. See
-  `docs/contributing/commit-validation.md`.
+  `docs/contributing/branches-and-commits.md`.
 - **Pull requests:** the template asks for Changes, Motivation and Impact. A PR closes its
   issue with `Closes #<n>`.
 - **Tests:** test-driven, unit and integration kept apart. Quality gates (typing budget,
