@@ -27,6 +27,13 @@ spec:
   minReplicas: 3
   maxReplicas: 10
   metrics:
+    - type: Pods
+      pods:
+        metric:
+          name: sagaz_outbox_pending_events_total
+        target:
+          type: AverageValue
+          averageValue: "1000"
     - type: Resource
       resource:
         name: cpu
@@ -34,6 +41,11 @@ spec:
           type: Utilization
           averageUtilization: 70
 ```
+
+The `Pods` metric needs a custom metrics adapter (such as prometheus-adapter) and a
+worker that serves its metrics; the stock worker serves none (see
+[#929](https://github.com/brunolnetto/sagaz/issues/929)), so without them the HPA scales
+up on CPU only, and Kubernetes skips a scale-down while a metric cannot be fetched.
 
 ---
 
@@ -55,6 +67,10 @@ kubectl logs -n sagaz outbox-worker-xxx-xxx -f
 kubectl port-forward -n sagaz svc/outbox-worker-metrics 8000:8000
 curl http://localhost:8000/metrics
 ```
+
+This answers only when the worker's command starts a metrics server
+(`start_metrics_server`): the stock entry point does not (see
+[#929](https://github.com/brunolnetto/sagaz/issues/929)).
 
 ---
 

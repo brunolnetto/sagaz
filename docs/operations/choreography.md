@@ -191,10 +191,12 @@ await tracker.stop()  # makes the queued announcements, or logs those it drops
 With `"queued"`, `observe()` records the event, plans the hooks its status change
 calls, appends them to a queue and returns; one worker task calls the listeners.
 
-- **Order and exactly once.** Announcements run in the order the changes were
+- **Order, and once per hook.** Announcements run in the order the changes were
   observed, one listener call at a time, so a transaction's `on_saga_start` comes before
   its `on_saga_complete` or `on_saga_failed`. Each change is planned once, with the
-  `ctx` it had then, so each transaction is still announced once per hook.
+  `ctx` it had then, so in this tracker process each transaction is still announced
+  once per hook (`stop()` may drop announcements still queued past
+  `listener_drain_timeout`, and logs them).
 - **Backpressure.** When more than `listener_queue_size` announcements are pending,
   `observe()` waits until the worker makes room: the bus consumer slows down, and no
   announcement is dropped. The wait is bounded by the listeners themselves, each async

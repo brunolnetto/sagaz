@@ -30,7 +30,8 @@ Scaling, monitoring and troubleshooting a running deployment are in the
 ## Prerequisites
 
 - Docker installed and running
-- `kubectl` configured (1.14+ for `kubectl apply -k`)
+- A Kubernetes 1.23+ cluster (the manifests use `autoscaling/v2` and `policy/v1`) and a
+  matching `kubectl` (`kubectl apply -k` needs kustomize, built in since 1.14)
 - For local: `kind` installed
 - A reachable message broker (Kafka, RabbitMQ or Redis)
 

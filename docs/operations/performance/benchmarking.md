@@ -5,10 +5,9 @@ Measure and optimize sagaz performance: the saga engine (`sagaz benchmark`) and 
 ## Overview
 
 This guide covers:
-1. Running the standard test suite
-2. High-throughput benchmarking
-3. Interpreting results
-4. Performance optimization
+1. The saga engine, with `sagaz benchmark`
+2. The outbox table in a cluster, with an in-cluster job
+3. Tuning the outbox worker
 
 ---
 
@@ -37,42 +36,17 @@ For the multi-tenancy overhead benchmark, see
 
 ---
 
-## Outbox worker: quick benchmark (Kubernetes)
+## Outbox table: in-cluster benchmark (Kubernetes)
 
-### Prerequisites
+`sagaz/deployment/resources/k8s/jobs/benchmark-job.yaml` measures how fast PostgreSQL
+moves rows through the outbox table. It runs a standalone `asyncpg` script, not the sagaz
+outbox worker: it inserts events with `COPY`, then workers claim them with
+`FOR UPDATE SKIP LOCKED` and mark them sent, with no broker. Run it inside the cluster to
+avoid the port-forward bottleneck.
 
-```bash
-# Port-forward PostgreSQL (use 5433 if 5432 is in use)
-kubectl port-forward -nsagaz svc/postgresql 5433:5432 &
-
-# Install dependencies
-pip install asyncpg rich
-```
-
-### Run Basic Tests
-
-```bash
-python scripts/k8s_cluster_test.py all
-```
-
-**Expected Output:**
-
-```
-┏━━━━━━━━━━━━━━━━━━┳━━━━━━━━┓
-┃ Test             ┃ Result ┃
-┡━━━━━━━━━━━━━━━━━━╇━━━━━━━━┩
-│ Basic Processing │ ✓ PASS │
-│ Bulk Processing  │ ✓ PASS │
-│ Idempotency      │ ✓ PASS │
-│ Monitor          │ ✓ PASS │
-└──────────────────┴────────┘
-```
-
----
-
-## High-Throughput Benchmark
-
-For maximum throughput testing, run the benchmark **inside** the cluster to avoid port-forward bottleneck.
+!!! warning
+    The job starts with `DELETE FROM saga_outbox`. Run it only against a database whose
+    outbox you can empty.
 
 ### Run In-Cluster Benchmark
 
@@ -81,7 +55,7 @@ For maximum throughput testing, run the benchmark **inside** the cluster to avoi
 kubectl scale deployment outbox-worker --replicas=0 -nsagaz
 
 # Apply benchmark job
-kubectl apply -f k8s/jobs/benchmark-job.yaml
+kubectl apply -f sagaz/deployment/resources/k8s/jobs/benchmark-job.yaml
 
 # Watch logs
 kubectl logs -f job/outbox-benchmark -nsagaz
@@ -89,12 +63,12 @@ kubectl logs -f job/outbox-benchmark -nsagaz
 
 ### Benchmark Configuration
 
-Edit `k8s/jobs/benchmark-job.yaml`:
+Edit the job's `env` (the values it ships with):
 
 ```yaml
 env:
   - name: NUM_EVENTS
-    value: "100000"      # Total events to process
+    value: "50000"       # Total events to process
   - name: NUM_WORKERS
     value: "10"          # Parallel processing workers
   - name: BATCH_SIZE
@@ -105,7 +79,8 @@ env:
 
 ## Benchmark Results
 
-### Local (kind cluster, single node)
+One run of the job above, on a single-node kind cluster; the hardware was not
+recorded. Rerun the job for figures that apply to your cluster.
 
 | Metric | Value |
 |--------|-------|
@@ -124,6 +99,9 @@ env:
 
 *Higher worker counts may cause connection issues on single-node clusters.
 
+These figures leave out the broker: the sagaz worker also publishes each event and waits
+for the broker to accept it, so its throughput is lower and depends on the broker.
+
 ---
 
 ## Performance Optimization
@@ -131,7 +109,7 @@ env:
 ### 1. Increase Batch Size
 
 ```yaml
-# k8s/base/configmap.yaml
+# sagaz/deployment/resources/k8s/base/configmap.yaml
 data:
   OUTBOX_BATCH_SIZE: "500"  # Default: 100
 ```
@@ -151,15 +129,10 @@ data:
 
 ### 4. Increase DB Connection Pool
 
-```yaml
-# In worker deployment
-env:
-  - name: DB_POOL_SIZE
-    value: "20"
-```
+No environment variable sets the pool. `PostgreSQLOutboxStorage` takes
+`pool_min_size` and `pool_max_size` (5 and 20 by default) when you construct it.
 
 ---
-
 ## Bottleneck Analysis
 
 ### Database Bottlenecks
@@ -187,49 +160,11 @@ kubectl logs -nsagaz -l app=outbox-worker --tail=100 | grep -i error
 
 ---
 
-## Benchmark Comparison
-
-### With RabbitMQ (Production Mode)
-
-```
-Events: 1,000
-Time: 33.9s
-Throughput: ~30 events/sec
-```
-
-### With In-Memory Broker (Benchmark Mode)
-
-```
-Events: 50,000
-Time: 39.5s
-Throughput: ~1,265 events/sec
-```
-
-**Conclusion:** RabbitMQ adds ~40x overhead. For higher throughput:
-- Use Kafka (better batching)
-- Increase batch size
-- Use CDC instead of polling
-
----
-
-## Production Expectations
-
-| Environment | Expected Throughput |
-|-------------|---------------------|
-| Local (kind) | 1,000-2,000/sec |
-| Small K8s (3 nodes) | 3,000-5,000/sec |
-| Medium K8s (10 nodes) | 10,000-15,000/sec |
-| Large K8s + Kafka | 20,000+/sec |
-
----
-
 ## Scripts Reference
 
-| Script | Purpose |
-|--------|---------|
-| `scripts/k8s_cluster_test.py` | Basic cluster tests |
-| `scripts/high_throughput_benchmark.py` | Local high-throughput test |
-| `k8s/jobs/benchmark-job.yaml` | In-cluster benchmark job |
+| File | Purpose |
+|------|---------|
+| `sagaz/deployment/resources/k8s/jobs/benchmark-job.yaml` | In-cluster outbox table benchmark job |
 
 ---
 

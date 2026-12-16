@@ -186,14 +186,14 @@ that cannot be read raises `ValueError` naming the variable, before the worker s
 
 ## Kubernetes ConfigMap
 
-Default configuration in `k8s/base/configmap.yaml`:
+Default configuration in `sagaz/deployment/resources/k8s/base/configmap.yaml` (excerpt):
 
 ```yaml
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: outbox-worker-config
-  namespace:sagaz
+  namespace: sagaz
 data:
   # Outbox worker (OutboxConfig.from_env, #773)
   OUTBOX_BATCH_SIZE: "100"
@@ -243,12 +243,12 @@ from sagaz.core.outbox.brokers.kafka import KafkaBrokerConfig
 
 config = KafkaBrokerConfig(
     bootstrap_servers="kafka:9092",
-    topic="saga-events",
     acks="all",                  # Wait for all replicas
     compression_type="gzip",     # Compress messages
-    batch_size=16384,            # Batch size in bytes
+    max_batch_size=16384,        # Batch size in bytes
     linger_ms=5,                 # Batch wait time
 )
+# The topic is not part of the config: each publish names its topic.
 ```
 
 ### RabbitMQBrokerConfig
@@ -260,9 +260,9 @@ config = RabbitMQBrokerConfig(
     url="amqp://user:pass@localhost:5672/",
     exchange_name="saga-events",
     exchange_type="topic",       # topic, direct, fanout
-    durable=True,                # Survive broker restart
-    delivery_mode=2,             # Persistent messages
+    exchange_durable=True,       # Survive broker restart
 )
+# Messages are always published as persistent.
 ```
 
 ---
@@ -375,16 +375,8 @@ data:
 
 ## Prometheus Metrics
 
-Exposed at `/metrics`:
-
-| Metric | Type | Description |
-|--------|------|-------------|
-| `outbox_events_processed_total` | Counter | Total events processed |
-| `outbox_events_failed_total` | Counter | Total events failed |
-| `outbox_events_dead_lettered_total` | Counter | Events in dead letter |
-| `sagaz_outbox_batch_size` | Histogram | Batch sizes |
-| `sagaz_outbox_publish_duration_seconds` | Histogram | Publish latency |
-| `outbox_pending_events` | Gauge | Current pending count |
+The outbox worker's metrics, their types and labels are in the
+[metrics reference](metrics.md#outbox-worker).
 
 ---
 

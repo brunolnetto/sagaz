@@ -48,26 +48,33 @@ Sagaz provides structured JSON logging with correlation IDs:
 ```python
 from sagaz.observability.monitoring import setup_saga_logging
 
-# Configure structured logging
+# Configure structured logging on the "saga" logger, and get a SagaLogger
 logger = setup_saga_logging(
-    level="INFO",
-    json_format=True,  # JSON output for log aggregation
-    correlation_id=True  # Add correlation IDs
+    log_level="INFO",
+    json_format=True,      # JSON output for log aggregation
+    include_console=True,  # log to stderr
 )
+logger.saga_started("abc-123", "OrderProcessing", total_steps=2)
 ```
+
+`setup_saga_logging` configures the `saga` logger, the one `SagaLogger` writes to; the
+correlation id defaults to the saga id.
 
 ### Log Format (JSON)
 
 ```json
 {
-  "timestamp": "2024-12-28T19:00:00.000Z",
+  "timestamp": "2024-12-28T19:00:00.000000+00:00",
   "level": "INFO",
-  "logger": "sagaz.core",
-  "message": "Saga OrderProcessing completed successfully",
+  "logger": "saga",
+  "message": "Saga started: OrderProcessing",
+  "module": "logging",
+  "function": "saga_started",
+  "line": 136,
   "saga_id": "abc-123",
   "saga_name": "OrderProcessing",
-  "duration_ms": 45,
-  "correlation_id": "req-xyz-789"
+  "step_name": null,
+  "correlation_id": "abc-123"
 }
 ```
 
@@ -155,7 +162,8 @@ Spans can be exported over OTLP to:
 - **Honeycomb**
 - **Datadog APM**
 
-Export endpoint: `OTEL_EXPORTER_OTLP_ENDPOINT`
+Export endpoint: the `endpoint=` of `setup_tracing` (OTLP over gRPC). Without it,
+`setup_tracing` installs no exporter.
 
 ---
 
@@ -225,6 +233,14 @@ class OrderSaga(Saga):
 | `SAGAZ_LOG_JSON` | JSON log format | `false` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | OpenTelemetry endpoint | - |
 | `OTEL_SERVICE_NAME` | Service name for tracing | - |
+
+The library reads none of these variables. The files `sagaz deploy` generates set the
+three `SAGAZ_` ones, but nothing reads them (see
+[#929](https://github.com/brunolnetto/sagaz/issues/929)): pass the port to
+`start_metrics_server(port=)` and the level and format to
+`setup_saga_logging(log_level=, json_format=)`. `setup_tracing` takes `service_name=` and
+`endpoint=` and sets the service name itself, so `OTEL_SERVICE_NAME` and
+`OTEL_EXPORTER_OTLP_ENDPOINT` apply only to a tracer provider you configure yourself.
 
 ---
 

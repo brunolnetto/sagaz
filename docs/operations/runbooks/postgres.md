@@ -7,6 +7,11 @@ PgBouncer pools are described in
 
 ## Partition Management
 
+These functions, and the `saga_executions` table used in the examples below, come from
+the template's partitioning SQL. Sagaz itself does not read or write the partitioned
+tables: see
+[the warning on partitioned tables](../../infrastructure/deployment/ha-postgres.md#partitioned-tables).
+
 ```sql
 -- View current partition statistics
 SELECT * FROM get_partition_statistics();

@@ -217,10 +217,13 @@ happened and in which saga. When it fires:
    (`--all-tenants`), a page at a time (`--limit`, `--offset`), and `--json` prints it
    for scripts. `sagaz saga show <id>` and `sagaz choreography status <id>` show one.
 2. Decide with the owners of the steps whether to finish each saga forward or undo by
-   hand, and record what you did.
+   hand, and record what you did. An orchestrated saga in `forward_recovery` is resumed
+   or resolved with `sagaz saga resume` or `sagaz saga resolve`
+   ([Pivots and forward recovery](../library/orchestration/pivots-and-forward-recovery.md));
+   a choreographed transaction cannot be resumed or resolved yet (#907).
 3. Delete the record once it is dealt with, or clean the old ones up with
    `cleanup_completed_sagas(older_than, statuses=[SagaStatus.PARTIALLY_COMMITTED])`: a
-   stopped saga stays in its status, since nothing resolves it yet.
+   stopped saga stays in `forward_recovery` until it is resumed or resolved.
 
 The alert fires on what happened in the last 15 minutes. How many still wait is the
 gauge `sagaz_saga_needs_attention{saga_name, status}`, which a `SagaStallMonitor` sets
@@ -503,7 +506,8 @@ inhibit_rules:
 ## Related documentation
 
 - [Dead Letter Queue pattern](../library/messaging/dead-letter-queue.md)
-- [Outbox pattern](../library/messaging/optimistic-sending.md)
+- [Outbox flow](../architecture/diagrams/outbox-flow.md)
+- [Optimistic sending](../library/messaging/optimistic-sending.md)
 - [Observability reference](observability.md)
 - [Metrics reference](../reference/metrics.md#signals-contract): the metrics behind the
   stalled-saga, storage, pool, DLQ, outbox, CDC and broker alerts
