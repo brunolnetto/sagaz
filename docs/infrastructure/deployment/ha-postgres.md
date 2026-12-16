@@ -114,6 +114,7 @@ storage's retention methods instead, run from your own scheduler:
 | `saga_outbox` | sent events move to `saga_outbox_archive` | `PostgreSQLOutboxStorage.archive_sent_events(older_than_days=7)` |
 | `consumer_inbox` | per consumer | `PostgreSQLOutboxStorage.cleanup_inbox(consumer_name, older_than_days)` |
 | `sagas`, `saga_steps` | finished sagas | `PostgreSQLSagaStorage.cleanup_completed_sagas(older_than, statuses=None)` |
+| `sagas` (`__sagaz_webhooks__` records) | finished webhooks | `sagaz.integrations.webhook_status.cleanup_webhook_status(storage, older_than)` |
 
 ---
 

@@ -178,6 +178,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `SAGAZ_OUTBOX_BATCH_SIZE`); nothing read the old names. A test renders every generated
   file and fails on a variable nothing reads.
 
+- **Webhook status records are cleaned up, Flask and Django webhooks finish their sagas,
+  and steps see the webhook's correlation ID (#957).** `cleanup_webhook_status(storage,
+  older_than=timedelta(days=7))` (in `sagaz.integrations.webhook_status`) deletes the
+  reserved `__sagaz_webhooks__` records last updated before the cutoff once their webhook
+  is finished (firing failed, no saga triggered, or every triggered saga finished or gone);
+  before, nothing removed them. The Flask and Django integrations ran each webhook on a
+  private event loop closed as soon as `fire_event` returned, so the sagas it started in the
+  background could be abandoned; they now run sagaz on one long-lived loop thread owned by
+  the integration (still answering 202 before the sagas finish), drained at exit. The
+  sagas a webhook triggers now run with its correlation ID in `SagaContextManager`, as the
+  page already claimed. See
+  [Webhook status tracking](../library/integrations/webhook-status-tracking.md#retention).
+- **The root `docker-compose.yaml` keeps PostgreSQL's data in its volume (#953).** It runs
+  `postgres:19-alpine`, which since PostgreSQL 18 keeps its data in
+  `/var/lib/postgresql/<major>/docker`, but mounted the volume at `/var/lib/postgresql/data`,
+  so the data was not kept. The volume is now at `/var/lib/postgresql`, as in the deployment
+  templates. `tests/unit/deployment/test_postgres_data_volume.py` checks every Compose file
+  and Kubernetes manifest of the repository: PostgreSQL 18 and later mount
+  `/var/lib/postgresql`, older versions `/var/lib/postgresql/data`.
+- **The deployment topologies page no longer suggests tracing the outbox worker (#956).**
+  It told readers to set `OTEL_EXPORTER_OTLP_ENDPOINT` in the chart's `extraEnv`; the
+  worker creates no spans and reads no OTEL variable. The page now says tracing is set up
+  by `setup_tracing(endpoint=...)` in the application processes. The environment-variable
+  guard of #943 also reads the variables set in the code blocks of
+  `docs/infrastructure` and `docs/operations` (YAML `env`/`extraEnv`/`environment`, shell
+  `KEY=value`) and the backticked names on lines about `extraEnv`: each must be read by
+  sagaz or by a component listed with its reason.
 - **Webhook status tracking reads the status from saga storage (#946).** The FastAPI, Flask
   and Django integrations kept each correlation ID's status in an in-process dictionary
   that was lost on restart, not shared between replicas and never evicted. With saga

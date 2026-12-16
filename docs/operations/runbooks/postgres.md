@@ -18,6 +18,7 @@ from datetime import UTC, datetime, timedelta
 
 from sagaz.core.storage.backends.postgresql.outbox import PostgreSQLOutboxStorage
 from sagaz.core.storage.backends.postgresql.saga import PostgreSQLSagaStorage
+from sagaz.integrations.webhook_status import cleanup_webhook_status
 
 outbox = PostgreSQLOutboxStorage(database_url)
 await outbox.initialize()
@@ -27,6 +28,8 @@ await outbox.close()
 
 async with PostgreSQLSagaStorage(database_url) as sagas:
     await sagas.cleanup_completed_sagas(older_than=datetime.now(UTC) - timedelta(days=90))
+    # webhook status records (FastAPI/Flask/Django integrations), see webhook-status-tracking
+    await cleanup_webhook_status(sagas, older_than=timedelta(days=90))
 ```
 
 ---
