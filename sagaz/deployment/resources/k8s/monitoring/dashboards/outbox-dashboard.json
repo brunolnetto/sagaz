@@ -191,30 +191,40 @@
         ]
       },
       {
-        "title": "Retry Distribution",
+        "title": "Retry Rate",
         "type": "graph",
         "gridPos": {"x": 12, "y": 12, "w": 12, "h": 8},
         "targets": [
           {
-            "expr": "sum by (retry_count) (sagaz_outbox_retry_attempts_total)",
-            "legendFormat": "Retry {{ retry_count }}",
+            "expr": "sum by (worker_id) (rate(sagaz_outbox_retry_attempts_total[5m]))",
+            "legendFormat": "{{ worker_id }}",
             "refId": "A"
           }
         ],
         "yaxes": [
-          {"format": "short", "label": "Attempts"},
+          {"format": "ops", "label": "Retries"},
           {"format": "short"}
         ]
       },
       {
-        "title": "Events by State",
+        "title": "Pending, In Flight and Dead-Lettered Events",
         "type": "piechart",
         "gridPos": {"x": 0, "y": 20, "w": 8, "h": 8},
         "targets": [
           {
-            "expr": "sum by (state) (sagaz_outbox_events_by_state)",
-            "legendFormat": "{{ state }}",
+            "expr": "max(sagaz_outbox_pending_events_total)",
+            "legendFormat": "pending",
             "refId": "A"
+          },
+          {
+            "expr": "sum(sagaz_outbox_processing_events_total)",
+            "legendFormat": "in flight",
+            "refId": "B"
+          },
+          {
+            "expr": "max(sagaz_dlq_depth)",
+            "legendFormat": "dead letter",
+            "refId": "C"
           }
         ]
       },

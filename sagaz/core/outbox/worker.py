@@ -27,6 +27,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING
 
+import sagaz.core.outbox._worker_metrics as _worker_metrics
 from sagaz.core.outbox._worker_bootstrap import cdc_config_from_env as cdc_config_from_env
 from sagaz.core.outbox._worker_bootstrap import get_broker as get_broker
 from sagaz.core.outbox._worker_bootstrap import get_cdc_source as get_cdc_source
@@ -34,54 +35,30 @@ from sagaz.core.outbox._worker_bootstrap import get_storage as get_storage
 from sagaz.core.outbox._worker_cdc import OutboxWorkerCDCMixin
 from sagaz.core.outbox._worker_failures import OutboxWorkerFailureMixin
 from sagaz.core.outbox._worker_health import OutboxWorkerHealthMixin
+from sagaz.core.outbox._worker_http import start_worker_http
 from sagaz.core.outbox._worker_logging import configure_worker_logging, logger
 from sagaz.core.outbox._worker_logging import log_level as log_level
-
-# Metrics live in _worker_metrics; re-exported here for backward compatibility.
-from sagaz.core.outbox._worker_metrics import (
-    OUTBOX_BATCH_PROCESSED as OUTBOX_BATCH_PROCESSED,
-)
-from sagaz.core.outbox._worker_metrics import (
-    OUTBOX_BATCH_SIZE as OUTBOX_BATCH_SIZE,
-)
-from sagaz.core.outbox._worker_metrics import (
-    OUTBOX_DEAD_LETTER_EVENTS as OUTBOX_DEAD_LETTER_EVENTS,
-)
-from sagaz.core.outbox._worker_metrics import (
-    OUTBOX_DLQ_DEPTH as OUTBOX_DLQ_DEPTH,
-)
-from sagaz.core.outbox._worker_metrics import (
-    OUTBOX_EVENTS_BY_STATE as OUTBOX_EVENTS_BY_STATE,
-)
-from sagaz.core.outbox._worker_metrics import (
-    OUTBOX_FAILED_EVENTS as OUTBOX_FAILED_EVENTS,
-)
-from sagaz.core.outbox._worker_metrics import (
-    OUTBOX_PENDING_EVENTS as OUTBOX_PENDING_EVENTS,
-)
-from sagaz.core.outbox._worker_metrics import (
-    OUTBOX_PROCESSING_EVENTS as OUTBOX_PROCESSING_EVENTS,
-)
-from sagaz.core.outbox._worker_metrics import (
-    OUTBOX_PUBLISH_DURATION as OUTBOX_PUBLISH_DURATION,
-)
-from sagaz.core.outbox._worker_metrics import (
-    OUTBOX_PUBLISHED_EVENTS as OUTBOX_PUBLISHED_EVENTS,
-)
-from sagaz.core.outbox._worker_metrics import (
-    OUTBOX_REPLAY_LOOP_DETECTED as OUTBOX_REPLAY_LOOP_DETECTED,
-)
-from sagaz.core.outbox._worker_metrics import (
-    OUTBOX_RETRY_ATTEMPTS as OUTBOX_RETRY_ATTEMPTS,
-)
-from sagaz.core.outbox._worker_metrics import (
-    PROMETHEUS_AVAILABLE as PROMETHEUS_AVAILABLE,
-)
+from sagaz.core.outbox._worker_settings import WorkerProcessSettings
 from sagaz.core.outbox.brokers.base import BrokerError, MessageBroker
 from sagaz.core.outbox.state_machine import OutboxStateMachine
 from sagaz.core.outbox.types import OutboxConfig, OutboxEvent, OutboxStatus
 from sagaz.core.storage.interfaces.outbox import OutboxStorage
 from sagaz.core.tenant import system_scope, tenant_scope
+
+# Metrics live in _worker_metrics; re-exported here for backward compatibility.
+OUTBOX_BATCH_PROCESSED = _worker_metrics.OUTBOX_BATCH_PROCESSED
+OUTBOX_BATCH_SIZE = _worker_metrics.OUTBOX_BATCH_SIZE
+OUTBOX_DEAD_LETTER_EVENTS = _worker_metrics.OUTBOX_DEAD_LETTER_EVENTS
+OUTBOX_DLQ_DEPTH = _worker_metrics.OUTBOX_DLQ_DEPTH
+OUTBOX_EVENTS_BY_STATE = _worker_metrics.OUTBOX_EVENTS_BY_STATE
+OUTBOX_FAILED_EVENTS = _worker_metrics.OUTBOX_FAILED_EVENTS
+OUTBOX_PENDING_EVENTS = _worker_metrics.OUTBOX_PENDING_EVENTS
+OUTBOX_PROCESSING_EVENTS = _worker_metrics.OUTBOX_PROCESSING_EVENTS
+OUTBOX_PUBLISH_DURATION = _worker_metrics.OUTBOX_PUBLISH_DURATION
+OUTBOX_PUBLISHED_EVENTS = _worker_metrics.OUTBOX_PUBLISHED_EVENTS
+OUTBOX_REPLAY_LOOP_DETECTED = _worker_metrics.OUTBOX_REPLAY_LOOP_DETECTED
+OUTBOX_RETRY_ATTEMPTS = _worker_metrics.OUTBOX_RETRY_ATTEMPTS
+PROMETHEUS_AVAILABLE = _worker_metrics.PROMETHEUS_AVAILABLE
 
 if TYPE_CHECKING:
     from sagaz.integrations.cdc import CDCSource
@@ -354,8 +331,14 @@ class OutboxWorker(OutboxWorkerCDCMixin, OutboxWorkerFailureMixin, OutboxWorkerH
 
 
 async def main() -> None:
-    """Main entry point (the standalone worker process)."""
-    configure_worker_logging()
+    """Main entry point (the standalone worker process).
+
+    Reads ``LOG_LEVEL``, ``LOG_FORMAT`` and ``METRICS_PORT`` (#943) besides the
+    storage, broker and ``OutboxConfig`` variables; serves ``/metrics``,
+    ``/health/live`` and ``/health/ready`` on ``METRICS_PORT`` unless it is 0.
+    """
+    settings = WorkerProcessSettings.from_env()
+    configure_worker_logging(settings)
     logger.info("Starting sagaz outbox worker...")
 
     # Create storage and broker
@@ -371,6 +354,9 @@ async def main() -> None:
         worker_id=os.getenv("WORKER_ID"),
         cdc_source=get_cdc_source(),
     )
+    server = None
+    if settings.metrics_port:
+        server = await start_worker_http(worker, settings.metrics_port)
 
     try:
         # Initialize connections
@@ -388,6 +374,8 @@ async def main() -> None:
     finally:
         logger.info("Shutting down...")
         await worker.stop()
+        if server is not None:
+            server.close()
         await broker.close()
         await storage.close()
         logger.info("Worker stopped.")

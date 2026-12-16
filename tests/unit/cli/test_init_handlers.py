@@ -389,6 +389,12 @@ class TestInitSelfhost:
             assert (tmp_path / "selfhost").is_dir()
             assert (tmp_path / "selfhost" / "sagaz.env").exists()
             assert (tmp_path / "selfhost" / "install.sh").exists()
+            # The names the worker reads (#943), not the SAGAZ_ ones it ignored.
+            env = (tmp_path / "selfhost" / "sagaz.env").read_text()
+            assert {"METRICS_PORT=8000", "LOG_LEVEL=INFO", "LOG_FORMAT=json"} <= set(
+                env.splitlines()
+            )
+            assert "SAGAZ_LOG" not in env
         finally:
             os.chdir(old_cwd)
 

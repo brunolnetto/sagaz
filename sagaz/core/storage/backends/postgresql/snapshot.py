@@ -24,6 +24,7 @@ from sagaz.core.storage.backends.postgresql._schema_version import apply_schema,
 from sagaz.core.storage.backends.postgresql._snapshot_replay import _PostgreSQLReplayLogMixin
 from sagaz.core.storage.backends.postgresql._snapshot_schema import SNAPSHOT_TABLES_SQL
 from sagaz.core.storage.interfaces.snapshot import SnapshotStorage
+from sagaz.core.storage.snapshot_encryption import SnapshotEncryption
 
 try:
     import asyncpg
@@ -63,6 +64,7 @@ class PostgreSQLSnapshotStorage(_PostgreSQLReplayLogMixin, SnapshotStorage):
         connection_string: str,
         pool_min_size: int = 5,
         pool_max_size: int = 20,
+        encryption: SnapshotEncryption | None = None,
         **pool_kwargs: Any,
     ) -> None:
         """
@@ -73,6 +75,8 @@ class PostgreSQLSnapshotStorage(_PostgreSQLReplayLogMixin, SnapshotStorage):
                 (e.g. ``postgresql://user:pass@host/db``).
             pool_min_size: Minimum number of connections to keep alive.
             pool_max_size: Maximum connections; extra requests will wait.
+            encryption: Keys to encrypt snapshots at rest with (#947); defaults to
+                ``SAGAZ_SNAPSHOT_ENCRYPTION_KEYS``, and no encryption when that is unset.
             **pool_kwargs: Forwarded verbatim to ``asyncpg.create_pool``.
 
         Raises:
@@ -86,6 +90,8 @@ class PostgreSQLSnapshotStorage(_PostgreSQLReplayLogMixin, SnapshotStorage):
         self.pool_min_size = pool_min_size
         self.pool_max_size = pool_max_size
         self.pool_kwargs = pool_kwargs
+        if encryption is not None:
+            self.encryption = encryption
         self._pool: Any = None
         self._lock = asyncio.Lock()
 

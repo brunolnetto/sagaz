@@ -101,7 +101,7 @@ def test_the_library_registers_every_outbox_and_inbox_metric_as_sagaz():
     assert "outbox_lag_seconds" not in names
     new = {name for name in names if name.startswith(("sagaz_outbox_", "sagaz_inbox_"))}
     new -= added_later
-    assert len(new) == 18
+    assert len(new) == 16  # events_by_state and replay_loop_detected went in #943
     old = {name for name in names if name.startswith(("outbox_", "consumer_inbox_"))}
     assert old == {
         name.removeprefix("sagaz_").replace("inbox_", "consumer_inbox_", 1) for name in new

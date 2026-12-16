@@ -29,8 +29,8 @@ kubectl get pods -n sagaz
 kubectl apply -k k8s/base
 kubectl apply -k k8s/database/ha
 
-# Run partition setup (included in HA deployment)
-kubectl logs -n sagaz postgresql-0
+# Create the sagaz tables (the storage backends' own DDL)
+kubectl apply -f k8s/jobs/migration-job.yaml
 
 # Verify replication
 kubectl exec -n sagaz postgresql-0 -- psql -U postgres -c "SELECT * FROM pg_stat_replication;"
@@ -71,14 +71,10 @@ k8s/
 │   └── ha/                          # HA PostgreSQL
 │       ├── kustomization.yaml
 │       ├── postgresql-ha.yaml       # StatefulSet (primary + replicas)
-│       ├── pgbouncer.yaml           # Connection pooling
-│       └── partitioning/            # SQL migrations (auto-loaded)
-│           ├── 001_create_partitioned_tables.sql
-│           ├── 002_partition_maintenance_functions.sql
-│           └── 003_initial_partitions.sql
+│       └── pgbouncer.yaml           # Connection pooling
 │
 ├── jobs/                            # One-time or scheduled jobs
-│   ├── migration-job.yaml           # Initial DB setup
+│   ├── migration-job.yaml           # Creates the sagaz tables (worker image)
 │   └── benchmark-job.yaml           # Performance testing
 │
 └── monitoring/                      # Optional monitoring stack
@@ -174,14 +170,16 @@ stringData:
 
 ### ConfigMap
 
-Edit `k8s/base/configmap.yaml` for application settings:
+Edit `k8s/base/configmap.yaml` for the worker's settings (every variable is in
+`docs/reference/configuration.md`):
 
 ```yaml
 data:
-  SAGAZ_LOG_LEVEL: "INFO"
-  SAGAZ_METRICS_ENABLED: "true"
-  SAGAZ_OUTBOX_BATCH_SIZE: "100"
-  SAGAZ_OUTBOX_POLL_INTERVAL: "1000"  # milliseconds
+  LOG_LEVEL: "INFO"
+  LOG_FORMAT: "json"
+  METRICS_PORT: "8000"          # /metrics, /health/live, /health/ready
+  OUTBOX_BATCH_SIZE: "100"
+  OUTBOX_POLL_INTERVAL: "1.0"   # seconds
 ```
 
 ---
@@ -325,12 +323,9 @@ For detailed troubleshooting procedures, see the [Monitoring Runbooks](../../../
 #### No events being processed
 
 ```bash
-# Check init logs from postgresql-0
-kubectl logs -n sagaz postgresql-0 | grep -i partition
-
-# Manually apply partitioning (if needed)
-kubectl exec -it -n sagaz postgresql-0 -- \
-  psql -U postgres -d sagaz -f /partitioning/001_create_partitioned_tables.sql
+# Check that the migration Job created the sagaz tables
+kubectl logs -n sagaz job/sagaz-migration
+kubectl exec -it -n sagaz postgresql-0 -- psql -U postgres -d sagaz -c "\dt"
 ```
 
 ---

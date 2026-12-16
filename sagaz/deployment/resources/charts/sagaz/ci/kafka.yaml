@@ -13,5 +13,5 @@ metrics:
   serviceMonitor:
     enabled: true
 extraEnv:
-  - name: OTEL_SERVICE_NAME
-    value: sagaz-outbox-worker
+  - name: OUTBOX_CLAIM_TIMEOUT
+    value: "120"

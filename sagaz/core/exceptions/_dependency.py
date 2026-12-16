@@ -19,6 +19,7 @@ class MissingDependencyError(Exception):
             "asyncpg": "pip install asyncpg",
             "opentelemetry": "pip install opentelemetry-api opentelemetry-sdk",
             "opentelemetry-otlp": "pip install opentelemetry-exporter-otlp-proto-grpc",
+            "cryptography": "pip install 'sagaz[encryption]'",
         }
 
     def __init__(self, package: str, feature: str | None = None) -> None:

@@ -8,6 +8,7 @@ import sagaz.core._checks as _checks
 from sagaz.core.compliance._access import AccessLevel, check_access, delete_user_data
 from sagaz.core.compliance._audit import anonymize_context, create_audit_log
 from sagaz.core.compliance._encryption import (
+    compliance_keys,
     decrypt_context,
     encrypt_context,
     is_sensitive,
@@ -23,9 +24,11 @@ if TYPE_CHECKING:
 class ComplianceConfig:
     """Configuration for compliance features"""
 
-    # Encryption
+    # Encryption: AES-256-GCM of the sensitive context values (#947). The key is
+    # "<key-id>:<base64 32-byte key>" entries separated by commas; the first encrypts,
+    # every one decrypts. Needs cryptography (pip install 'sagaz[encryption]').
     enable_encryption: bool = False
-    encryption_key: str | None = None  # In production, use proper key management
+    encryption_key: str | None = None
 
     # GDPR
     enable_gdpr: bool = False
@@ -42,6 +45,11 @@ class ComplianceConfig:
     def __post_init__(self) -> None:
         """Refuse an invalid setting, naming the field (#730)."""
         _checks.number("ComplianceConfig.retention_days", self.retention_days, integer=True)
+        if self.enable_encryption:
+            if not self.encryption_key:
+                msg = "ComplianceConfig.encryption_key is required when enable_encryption is True"
+                raise ValueError(msg)
+            compliance_keys(self.encryption_key)  # refuses a missing cryptography early
 
 
 class ComplianceManager:
@@ -51,13 +59,13 @@ class ComplianceManager:
     Example:
         config = ComplianceConfig(
             enable_encryption=True,
-            encryption_key="your-secret-key",
+            encryption_key=os.environ["COMPLIANCE_KEY"],  # "<key-id>:<base64 key>"
             enable_gdpr=True,
         )
 
         manager = ComplianceManager(config)
 
-        # Encrypt sensitive data
+        # Encrypt sensitive data (AES-256-GCM)
         encrypted = manager.encrypt_context({"ssn": "123-45-6789"})
 
         # Decrypt for authorized use
@@ -118,6 +126,7 @@ class ComplianceManager:
         return anonymize_context(context)
 
     # Backward compatibility: expose private methods as is_sensitive, simple_encrypt, simple_decrypt
+    # (the last two are XOR obfuscation, deprecated: see sagaz.core.compliance._encryption)
     def _is_sensitive(self, key: str) -> bool:
         """Backward compatible: determine if a context key contains sensitive data"""
         return is_sensitive(key)

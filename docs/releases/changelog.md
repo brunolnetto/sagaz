@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Snapshots are encrypted at rest (#947).** Every snapshot storage (in-memory,
+  filesystem, Redis, PostgreSQL, S3) takes `encryption=SnapshotEncryption({...})`, or reads
+  `SAGAZ_SNAPSHOT_ENCRYPTION_KEYS` (so the `sagaz replay` CLI and workers get the keys), and
+  then stores each snapshot's `context` and each replay log's `context_override` as
+  AES-256-GCM ciphertext, compressed first. The first key encrypts and every key decrypts,
+  by the key id in the envelope (rotation). Plaintext snapshots written before still read;
+  an encrypted one read without keys raises `SnapshotKeyMissingError`, a wrong key or
+  altered data `SnapshotDecryptionError`. Needs `pip install 'sagaz[encryption]'`. Before,
+  the replay documentation promised encryption that no code applied. See
+  [Encryption at rest](../library/state/snapshot-storage.md#encryption-at-rest).
 - **A resumed run whose process stopped is picked up with `Saga.continue_resumed(saga_id)`
   (#718).** A saga left `executing` after `SagaResumed` goes on from its stored state, in
   the ambient tenant scope or as `tenant=`, without recording the decision again; before,
@@ -166,6 +176,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`configure_webhook_status(max_entries=...)`). The three integrations share one module,
   `sagaz.integrations.webhook_status`; their endpoints and responses are unchanged. See
   [Where the status is kept](../library/integrations/webhook-status-tracking.md#where-the-status-is-kept).
+- **The outbox worker does what its configuration reference says (#943).**
+  `python -m sagaz.core.outbox.worker` now serves `/metrics`, `/health/live` and
+  `/health/ready` on `METRICS_PORT` (8000; `0` for none), and reads `LOG_LEVEL` (checked)
+  and `LOG_FORMAT` (`text` or `json`); before, it served nothing and the manifests'
+  probes and scrape found no endpoint. The Kubernetes manifests and the Helm chart probe
+  `/health/live` and `/health/ready` (the chart by default, on `metrics.port`, with a new
+  `logFormat` value). `OUTBOX_OPTIMISTIC` and `OUTBOX_OPTIMISTIC_TIMEOUT_MS` take effect:
+  a `SagaConfig` with a broker gives its outbox listener an `OptimisticPublisher`
+  (`OptimisticPublisher.from_env()` / `from_config()`), which publishes each event right
+  after its insert when the process has connected the broker. The `KAFKA_TOPIC`,
+  `METRICS_PATH`, `HEALTH_*` and `OTEL_*` settings, which nothing read, are gone from the
+  docs and the ConfigMap; `SAGAZ_LOG_LEVEL`, `SAGAZ_LOG_JSON` and `SAGAZ_METRICS_PORT`,
+  written by `sagaz deploy`, still work with a `DeprecationWarning`. The never-recorded
+  `sagaz_outbox_events_by_state` and `sagaz_outbox_replay_loop_detected_total` are no
+  longer registered, and the outbox dashboards' "Retry Distribution" (by a `retry_count`
+  label that does not exist) and "Events by State" panels now read metrics that exist.
+  Tests under `tests/unit/consistency/` fail when a documented or manifest variable is not
+  read, a metric of the metrics reference is not registered and recorded (or a registered
+  one is not documented), or a dashboard queries a metric or label that does not exist.
 - **The `late` report of a choreography compensation keeps its flag through a schema
   registry (#945).** The `choreography.compensated` a participant publishes when an action
   completes after it compensated carries `"late": true`, but the control schema had no such
@@ -187,9 +216,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the CLI prints it. A decided stop is never taken over. A claim written before leases
   reads as the first generation. See
   [One operator wins](../reference/saga-lifecycle.md#one-operator-wins).
+- **The PostgreSQL deployment templates no longer create sagaz tables with another schema
+  (#939, #944).** The HA template's partitioning SQL created `saga_outbox`, `saga_steps`
+  and `consumer_inbox` with its own columns, kept by the storage backends
+  (`CREATE TABLE IF NOT EXISTS`), so the outbox failed on its first insert; it also
+  created `saga_executions` and `saga_audit_log`, which nothing uses, and did not apply on
+  PostgreSQL at all. The template now creates no table (the local stack only enables
+  `pg_stat_statements`), and the Kubernetes migration Job runs the backends' own DDL with
+  the worker image instead of a schema of its own. The tables are not partitioned: their
+  keys hold no time column. Tests reject a template that creates a sagaz table and run the
+  backends on a database the template prepared. See
+  [Tables and retention](../infrastructure/deployment/ha-postgres.md#tables-and-retention).
+- **One CDC compose stack, with its worker (#944).** The root `docker-compose.yaml`'s
+  `cdc` profile ran Debezium with no outbox worker. It is removed:
+  `sagaz/deployment/resources/local/cdc/` is the Debezium stack, with the worker in CDC
+  mode. See [Debezium CDC](../library/integrations/cdc-debezium.md#local-stack-docker-compose).
+- **The pre-push hook stops a push with an empty commit message (#940).** It reported the
+  commit, then let the push go on: its `exit 1` ran in a piped loop, a subshell. The hook
+  is POSIX `sh` (husky runs it with `sh -e`) and is tested against a scratch repository.
 
 ### Changed
 
+- **`ComplianceManager.encrypt_context()` encrypts with AES-256-GCM (#947).** It was XOR
+  obfuscation. Each sensitive value becomes `{"_encrypted": True, "_value": <envelope>}`,
+  bound to its key name, and keeps its JSON type through `decrypt_context()`.
+  `ComplianceConfig.encryption_key` takes `"<key-id>:<base64 32-byte key>"` entries (the
+  first encrypts, all decrypt); a passphrase still works, with a `DeprecationWarning`.
+  `enable_encryption=True` without a key now raises `ValueError` instead of leaving the
+  context unencrypted, and a value that does not decrypt raises
+  `ComplianceDecryptionError` instead of being returned as is. XOR values written before
+  still decrypt; `simple_encrypt` and `simple_decrypt` are deprecated, for removal in 3.0.
 - **The documentation is organized by what the reader wants to do (#926).** Pages moved into
   Library (tour, examples, orchestration, choreography, messaging, state, integrations),
   Infrastructure (topologies and deployment), Operations (alerting, observability, analytics,
@@ -247,6 +303,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrade notes
 
+- **Optimistic sending is on where the broker is connected (#943).** A service whose
+  `SagaConfig` has a broker it has connected now publishes each saga event right after
+  inserting it (`OUTBOX_OPTIMISTIC` defaults to `true`, as documented); the worker still
+  publishes what that misses. Set `OUTBOX_OPTIMISTIC=false` to keep the previous
+  behaviour. The outbox worker now binds port 8000 (`METRICS_PORT`); set `METRICS_PORT=0`
+  where that port is taken and nothing probes it.
 - **The `recovery` log kind (#904).** This release reads `recovery` and still writes the
   forward recovery events as `business`; v2.8.0 writes `recovery` (#910). A reader older
   than this release fails on a `recovery` row (`EventKind(row["kind"])`), so upgrade every

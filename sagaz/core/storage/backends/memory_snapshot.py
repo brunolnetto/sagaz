@@ -15,12 +15,16 @@ from uuid import UUID
 
 from sagaz.core.replay import ReplayResult, SagaSnapshot
 from sagaz.core.storage.interfaces.snapshot import SnapshotStorage
+from sagaz.core.storage.snapshot_encryption import SnapshotEncryption
 
 
 class InMemorySnapshotStorage(SnapshotStorage):
     """In-memory implementation of snapshot storage"""
 
-    def __init__(self) -> None:
+    def __init__(self, encryption: SnapshotEncryption | None = None) -> None:
+        """*encryption*: keys to encrypt snapshots with (#947); see :class:`SnapshotStorage`."""
+        if encryption is not None:
+            self.encryption = encryption
         self._snapshots: dict[UUID, SagaSnapshot] = {}
         self._saga_snapshots: dict[UUID, list[UUID]] = {}  # saga_id -> [snapshot_ids]
         self._replay_logs: dict[UUID, dict[str, Any]] = {}

@@ -58,10 +58,10 @@ BROKER_TYPE={broker}
         env_content += "RABBITMQ_URL=amqp://guest:guest@localhost:5672\n"
 
     env_content += """
-# Observability
-SAGAZ_METRICS_PORT=8000
-SAGAZ_LOG_LEVEL=INFO
-SAGAZ_LOG_JSON=true
+# Outbox worker: /metrics, /health/live and /health/ready on METRICS_PORT; logs
+METRICS_PORT=8000
+LOG_LEVEL=INFO
+LOG_FORMAT=json
 """
 
     if with_observability:

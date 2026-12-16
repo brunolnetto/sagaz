@@ -16,6 +16,8 @@ from sagaz.core.replay._models import (
     ReplayStatus,
     SagaSnapshot,
     SnapshotCaptureError,
+    SnapshotDecryptionError,
+    SnapshotKeyMissingError,
     SnapshotNotFoundError,
     SnapshotStrategy,
 )
@@ -28,6 +30,8 @@ __all__ = [
     "ReplayStatus",
     "SagaSnapshot",
     "SnapshotCaptureError",
+    "SnapshotDecryptionError",
+    "SnapshotKeyMissingError",
     "SnapshotNotFoundError",
     "SnapshotStrategy",
 ]
