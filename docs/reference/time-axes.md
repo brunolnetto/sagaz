@@ -1,7 +1,7 @@
 # Time axes in choreography
 
-A choreographed transaction runs across services with different clocks. Sagaz keeps two
-times for each event and states which one each decision uses (#628). This page is the
+Sagaz keeps two times for each choreography event and states which one each decision
+uses (#628); why is in [Time and ordering](../concepts/time-and-ordering.md). This page is the
 contract, and it describes shipped behaviour: recording time (#747), causal order (#748),
 allowed lateness (#749), arrival delay (#750), the completion tombstone (#816) and the
 deadline every participant shares (#817). The
@@ -56,10 +56,9 @@ existed, reads as `None`.
 
 ## Order is causal
 
-Timestamps from different services cannot order events across services. Order comes from
-causality: an event's `causation_id` names the event whose handling produced it
-(Lamport's happened-before). Within one store, the log's `sequence` orders what that store
-recorded.
+Order comes from causality (`causation_id`), and within one store from the log's
+`sequence`, never from timestamps of different services (see
+[Order is causal](../concepts/time-and-ordering.md#order-is-causal)).
 
 | Decision | Axis |
 |---|---|
@@ -119,13 +118,10 @@ participant that called `begin(deadline=...)` measures it on its own clock, from
 moment it recorded the transaction (processing time). Nothing delivered before #628
 changes meaning.
 
-A deadline measured in **event time** starts from the first event's `created_at`. An
-event counts as on time when its own event time is before the deadline, even if it arrives
-later, up to an **allowed lateness**: how long after the deadline the engine still waits
-for events that concluded in time. The engine compensates when the deadline plus the
-allowed lateness has passed on its clock and no completion with an event time before the
-deadline has arrived. This is the watermark of the Dataflow model: lateness bounds how long
-to wait for the past.
+A deadline measured in **event time** starts from the first event's `created_at`; the
+engine compensates when the deadline plus the **allowed lateness** has passed on its clock
+and no completion with an event time before the deadline has arrived (see
+[Watermarks and allowed lateness](../concepts/time-and-ordering.md#watermarks-and-allowed-lateness)).
 
 ### Configuring it
 
@@ -340,19 +336,10 @@ Services' clocks drift. What skew does to each decision:
 | An event-time deadline (#749) | Judged by `created_at`, as written: see below |
 
 **The risk of event-time deadlines.** An event-time deadline trusts the publishers'
-clocks. The deadline runs from the first event's `created_at`, on the initiator's clock,
-and each event is judged by its own `created_at`, on its publisher's:
-
-- a publisher whose clock is **ahead** makes an on-time event look late: the owner does
-  not act on it and compensates the transaction;
-- a publisher whose clock is **behind** makes a late event look on time: it is accepted;
-- an initiator whose clock is behind ends the deadline early, by everyone else's clocks;
-  ahead, late.
-
-The allowed lateness absorbs delay in transit, not skew: skew moves the event time
-itself. Keep clocks synchronised (NTP) where event-time deadlines are used, watch
-`sagaz_choreography_arrivals_skewed_total`, and keep the processing-time default where
-the publishers' clocks cannot be trusted.
+clocks, and the allowed lateness does not absorb skew. Keep clocks synchronised (NTP)
+where event-time deadlines are used, watch `sagaz_choreography_arrivals_skewed_total`,
+and keep the processing-time default where the publishers' clocks cannot be trusted; what
+each direction of skew does is in [the limitations](../concepts/time-and-ordering.md#limitations).
 
 ## A join's window (#629)
 
@@ -402,10 +389,5 @@ The late-event rules above apply to contributions, and so does the clock-skew ri
 
 ## References
 
-- Akidau et al., *The Dataflow Model* (VLDB 2015): event time, processing time,
-  watermarks and allowed lateness.
-- Lamport, *Time, Clocks, and the Ordering of Events in a Distributed System* (1978).
-- Data Vault: the load date (recording time) kept apart from the business effective date
-  (event time).
-
-See also: [Time and ordering](../concepts/time-and-ordering.md) in Concepts.
+The literature behind these rules is listed in
+[Time and ordering](../concepts/time-and-ordering.md#literature).

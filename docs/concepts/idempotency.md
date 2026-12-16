@@ -42,7 +42,8 @@ and is skipped.
 
 ## Limitations
 
-Neither method covers effects outside the database: an HTTP call, an email
+Neither inbox method (`process_in_transaction`, `process_idempotent`) covers effects
+outside the database: an HTTP call, an email
 or a message to another broker cannot join the transaction, and needs its own
 idempotency key or outbox.
 

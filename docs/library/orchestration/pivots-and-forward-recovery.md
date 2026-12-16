@@ -1,8 +1,8 @@
 # Pivots and forward recovery
 
-Some steps cannot be undone: a payment captured, a parcel handed to a carrier, a message
-sent. Such a step is a **pivot**. Before it, a failed saga rolls back. After it, the saga
-can only move forward.
+A **pivot** is a step that cannot be undone: before it, a failed saga rolls back; after
+it, the saga can only move forward. What a pivot is, and the rules below, are explained in
+[Pivots](../../concepts/pivots.md).
 
 ## A pivot
 
@@ -25,9 +25,8 @@ class OrderSaga(Saga):
     async def ship(self, ctx): ...
 ```
 
-Once `charge` completes, it is not compensated, and neither are the steps it depended on
-(`reserve`): they are *tainted*, because undoing them would contradict a payment that
-stands.
+Once `charge` completes, neither it nor `reserve`, the step it depends on, is compensated
+(see [How Sagaz applies it](../../concepts/pivots.md#how-sagaz-applies-it)).
 
 ## When a step fails after the pivot
 
@@ -158,26 +157,14 @@ decorate it: `@forward_recovery("ship", max_retries=5, timeout_seconds=10)`.
 
 ## Several pivots
 
-A saga may have more than one pivot. One rule covers every arrangement:
+A saga may have more than one pivot: a step stays done if it is a completed pivot or a
+step a completed pivot depends on, and everything else that ran is undone. What that means
+for pivots in series and in parallel is in
+[Several pivots](../../concepts/pivots.md#several-pivots).
 
-> A step stays done if it is a completed pivot, or a step a completed pivot depends on,
-> directly or not. Everything else that ran is undone.
-
-| Arrangement | Fails at | Undone | Kept |
-|---|---|---|---|
-| In series: `a → P1 → b → P2 → c → d` | `d` | `c` | `a`, `P1`, `b`, `P2` |
-| In series, between the pivots: `a → P1 → b → c → P2` | `c` | `b` | `a`, `P1` |
-| Parallel branches, both pivots done, the step that joins them fails | the join | nothing | everything |
-| Parallel branches, one pivot done, the other branch fails before its own | the other branch | that branch, and the steps after `P1` | the shared root, and `P1`'s branch up to it |
-
-**Pivots in series** are always safe to reason about: everything up to the last pivot
-that completed stays.
-
-**Pivots in parallel branches** follow the same rule, but its outcome depends on timing.
-Take a saga that charges a card and reserves an account side by side, both pivots. If the
-reservation fails an instant *before* the charge completes, everything is rolled back.
-An instant *after*, the card is charged and stays charged, without the account. sagaz
-warns when it sees such a saga:
+**Pivots in parallel branches** make the outcome depend on the order they complete in
+(see [the limitations of pivots](../../concepts/pivots.md#limitations)). sagaz warns when
+it sees such a saga:
 
 ```text
 ParallelPivotsWarning: saga 'payment': the pivots 'charge_card' and 'reserve_account' are in
@@ -216,5 +203,3 @@ still open ([#906](https://github.com/brunolnetto/sagaz/issues/906),
   `SagaStoppedForRecovery` leaves one waiting in `forward_recovery`. The
   [saga lifecycle reference](../../reference/saga-lifecycle.md) defines the events, the
   transitions and how reports count both statuses.
-
-See also: [Pivots](../../concepts/pivots.md) in Concepts.
