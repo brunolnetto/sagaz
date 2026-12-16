@@ -545,3 +545,5 @@ works there, [deprecated](#completion_events-is-deprecated) until 3.0.
 [#757]: https://github.com/brunolnetto/sagaz/issues/757
 [#758]: https://github.com/brunolnetto/sagaz/issues/758
 [#816]: https://github.com/brunolnetto/sagaz/issues/816
+
+See also: [Orchestration and choreography](../concepts/orchestration-and-choreography.md) in Concepts.

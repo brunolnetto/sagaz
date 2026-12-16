@@ -407,3 +407,5 @@ The late-event rules above apply to contributions, and so does the clock-skew ri
 - Lamport, *Time, Clocks, and the Ordering of Events in a Distributed System* (1978).
 - Data Vault: the load date (recording time) kept apart from the business effective date
   (event time).
+
+See also: [Time and ordering](../concepts/time-and-ordering.md) in Concepts.

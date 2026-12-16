@@ -214,3 +214,5 @@ recovery for a choreography yet
   [saga lifecycle reference](../../reference/saga-lifecycle.md) defines the events
   (`SagaPartiallyCommitted`, `SagaStoppedForRecovery`), the transitions and how reports
   count both statuses, which #673 implements.
+
+See also: [Pivots](../../concepts/pivots.md) in Concepts.

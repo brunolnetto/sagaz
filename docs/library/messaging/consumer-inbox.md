@@ -493,3 +493,5 @@ LIMIT 10000;  -- Batch delete
 - Monitor duplicate detection rates
 - Set up cleanup cron job
 - Add alerting for high duplicate rates
+
+See also: [Idempotency and at-least-once delivery](../../concepts/idempotency.md) in Concepts.

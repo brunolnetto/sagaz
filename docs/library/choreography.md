@@ -885,3 +885,5 @@ value, instead of misbehaving later (#731):
 [#757]: https://github.com/brunolnetto/sagaz/issues/757
 [#758]: https://github.com/brunolnetto/sagaz/issues/758
 [#627]: https://github.com/brunolnetto/sagaz/issues/627
+
+See also: [Orchestration and choreography](../concepts/orchestration-and-choreography.md) and [Pivots](../concepts/pivots.md) in Concepts.
