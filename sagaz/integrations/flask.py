@@ -8,7 +8,6 @@ Provides:
 - Webhook status tracking
 """
 
-import threading
 from typing import TYPE_CHECKING
 
 from sagaz.core.logger import get_logger
@@ -17,6 +16,7 @@ from sagaz.integrations._base import (
     SagaContextManager,
     generate_correlation_id,
 )
+from sagaz.integrations._webhook_loop import run_sync, submit
 from sagaz.integrations.webhook_status import (
     build_status_response,
     ensure_listener_registered,
@@ -24,7 +24,6 @@ from sagaz.integrations.webhook_status import (
     load_webhook_status,
     not_found_response,
     process_webhook,
-    run_sync,
     webhook_accepted,
 )
 
@@ -89,7 +88,7 @@ class SagaFlask:
         """
         Register a webhook blueprint for event handling (fire-and-forget).
 
-        Events are processed asynchronously in a background thread.
+        Events are processed on the integration's event loop thread.
         The webhook returns immediately with 202 Accepted.
 
         Args:
@@ -160,12 +159,9 @@ class SagaFlask:
 
             run_sync(webhook_accepted(correlation_id, source))
 
-            # Fire event in background thread (fire-and-forget)
-            def process_in_thread() -> None:
-                run_sync(process_webhook(correlation_id, source, payload))
-
-            thread = threading.Thread(target=process_in_thread, daemon=True)
-            thread.start()
+            # Fire the event on the integration loop (fire-and-forget): the sagas it starts
+            # keep running there after the 202.
+            submit(process_webhook(correlation_id, source, payload))
 
             return jsonify(
                 {

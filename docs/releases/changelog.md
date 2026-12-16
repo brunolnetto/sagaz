@@ -166,6 +166,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Webhook status records are cleaned up, Flask and Django webhooks finish their sagas,
+  and steps see the webhook's correlation ID (#957).** `cleanup_webhook_status(storage,
+  older_than=timedelta(days=7))` (in `sagaz.integrations.webhook_status`) deletes the
+  reserved `__sagaz_webhooks__` records last updated before the cutoff once their webhook
+  is finished (firing failed, no saga triggered, or every triggered saga finished or gone);
+  before, nothing removed them. The Flask and Django integrations ran each webhook on a
+  private event loop closed as soon as `fire_event` returned, so the sagas it started in the
+  background could be abandoned; they now run sagaz on one long-lived loop thread owned by
+  the integration (still answering 202 before the sagas finish), drained at exit. The
+  sagas a webhook triggers now run with its correlation ID in `SagaContextManager`, as the
+  page already claimed. See
+  [Webhook status tracking](../library/integrations/webhook-status-tracking.md#retention).
 - **Webhook status tracking reads the status from saga storage (#946).** The FastAPI, Flask
   and Django integrations kept each correlation ID's status in an in-process dictionary
   that was lost on restart, not shared between replicas and never evicted. With saga

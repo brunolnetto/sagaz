@@ -9,7 +9,6 @@ Provides:
 
 import asyncio
 import json
-import threading
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
@@ -18,6 +17,7 @@ from sagaz.integrations._base import (
     SagaContextManager,
     generate_correlation_id,
 )
+from sagaz.integrations._webhook_loop import run_sync, submit
 from sagaz.integrations.webhook_status import (
     build_status_response,
     ensure_listener_registered,
@@ -25,7 +25,6 @@ from sagaz.integrations.webhook_status import (
     load_webhook_status,
     not_found_response,
     process_webhook,
-    run_sync,
     webhook_accepted,
 )
 
@@ -141,7 +140,7 @@ def sagaz_webhook_view(request: "HttpRequest", source: str) -> "HttpResponse":
     """
     Django view for handling webhook events (fire-and-forget).
 
-    Events are processed asynchronously in a background thread.
+    Events are processed on the integration's event loop thread.
     Returns immediately with 202 Accepted.
 
     Usage in urls.py:
@@ -176,11 +175,9 @@ def sagaz_webhook_view(request: "HttpRequest", source: str) -> "HttpResponse":
 
     run_sync(webhook_accepted(correlation_id, source))
 
-    def process_in_thread() -> None:
-        run_sync(process_webhook(correlation_id, source, payload))
-
-    thread = threading.Thread(target=process_in_thread, daemon=True)
-    thread.start()
+    # Fire the event on the integration loop (fire-and-forget): the sagas it starts
+    # keep running there after the 202.
+    submit(process_webhook(correlation_id, source, payload))
 
     return JsonResponse(
         {

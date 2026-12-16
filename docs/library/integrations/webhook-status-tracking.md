@@ -62,8 +62,8 @@ saga's status is read live from the storage. So the status survives a restart, a
 process or replica using the same storage answers it, whichever one received the webhook.
 This works with every saga storage backend (memory, SQLite, PostgreSQL, Redis), since it
 only saves and loads saga records. Like sagaz's other reserved records, these are not
-removed by `cleanup_completed_sagas`; delete old ones with
-`storage.delete_saga_state("__sagaz_webhooks__:<correlation_id>")` if you need to.
+removed by `cleanup_completed_sagas`; remove them with `cleanup_webhook_status` (see
+[Retention](#retention)).
 
 A saga counts as `completed` when its stored status is `completed`, and as `failed` when it
 is `failed`, `rolled_back` or `partially_committed`; its error is the first step error
@@ -85,10 +85,57 @@ configure_webhook_status(max_entries=50_000)
 If the storage cannot be written or read, the integration logs a warning and answers from
 this process's record.
 
+### Retention
+
+Run `cleanup_webhook_status` from your scheduler, next to the storage's other retention
+methods (`cleanup_completed_sagas`, `archive_sent_events`, `cleanup_inbox`). It deletes the
+webhook records last updated before the cutoff whose webhook is finished: firing the event
+failed, it triggered no saga (this covers records left `queued` or `processing` by a
+process that stopped), or each saga it triggered is `completed`, `failed`, `rolled_back` or
+`partially_committed`, or no longer in the storage. A record whose sagas are still running
+is kept. It returns how many records it deleted.
+
+```python
+from datetime import timedelta
+
+from sagaz.integrations.webhook_status import cleanup_webhook_status
+
+# The configured storage; records older than 7 days (the default, DEFAULT_WEBHOOK_RETENTION).
+await cleanup_webhook_status()
+
+# An explicit storage, and an age or a cutoff datetime.
+await cleanup_webhook_status(storage, older_than=timedelta(days=30))
+```
+
+It finds the records with `list_sagas(saga_name="__sagaz_webhooks__")` and removes them
+with `delete_saga_state`, so it works on every saga storage backend. Run it after
+`cleanup_completed_sagas`, or with a longer age: a record whose sagas were deleted counts
+as finished. The status of a deleted correlation ID answers 404. Without storage there is
+nothing to clean: the in-process records are bounded (below).
+
 `get_webhook_status(correlation_id)` (in each integration module) returns this process's
 record only; `await load_webhook_status(correlation_id)` (in
 `sagaz.integrations.webhook_status`) returns what the status endpoint uses, storage
 included.
+
+## Where the sagas run
+
+**FastAPI** processes the event in a background task of the request, on the server's
+event loop; the sagas it triggers keep running on that loop.
+
+**Flask and Django** views are synchronous. The integration runs sagaz on one event loop
+in a daemon thread it owns (`sagaz-integration-loop`), started at the first webhook: the
+view records the webhook as `queued`, hands the event to that loop and answers 202 at
+once, and the sagas the event triggers run there to completion after the response. Every
+WSGI thread of the process shares the loop (handing work to it is thread-safe), and so does
+the status endpoint, so storage clients bound to an event loop (such as asyncpg pools) are
+always used from the same one. In a process forked after the loop started (for example a
+preloading Gunicorn), the loop is started again in the child. At interpreter exit, running
+sagas get 10 seconds to finish, then they are cancelled; with saga storage, their state
+stays in it for recovery.
+
+Steps run on that loop, so a step that blocks (synchronous I/O) delays the other sagas of
+the process: make blocking steps `async` or run them in a thread.
 
 ## API Usage
 
@@ -213,11 +260,28 @@ curl -X POST http://localhost:8000/webhooks/order_created \
   -d '{"order_id": "ORD-001", "amount": 99.99}'
 ```
 
-The provided correlation ID will be:
+The provided correlation ID (or the generated one) is:
 - Returned in the response
 - Used for status lookups
-- Propagated through saga execution
-- Available in logs for tracing
+- Visible to the sagas the webhook triggers: their steps and listeners read it with
+  `SagaContextManager.get("correlation_id")`
+- Written in the integration's log lines for the webhook (`Webhook <source>
+  (<correlation_id>) triggered sagas: [...]`)
+
+```python
+from sagaz.integrations import SagaContextManager
+
+
+class OrderSaga(Saga):
+    @action("charge")
+    async def charge(self, ctx):
+        correlation_id = SagaContextManager.get("correlation_id")
+        logger.info(f"charging order {ctx['order_id']} ({correlation_id})")
+        ...
+```
+
+It is not added to the saga's context or stored with the saga: a saga resumed later by
+recovery, outside the webhook, does not see it.
 
 ## See Also
 
