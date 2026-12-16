@@ -8,7 +8,7 @@ copying it.
 
 | Directory | Holds |
 |---|---|
-| `planning/` | The release plan (kept in step with `docs/ROADMAP.md` by `scripts/check_release_docs.py`) and backlogs |
+| `planning/` | The release plan (kept in step with `docs/releases/roadmap.md` by `scripts/check_release_docs.py`) and backlogs |
 | `governance/` | Policies (issue and PR rules, enforced by `.github/workflows/gitflow-compliance.yml`) and recorded decisions |
 | `engineering/` | How the repository is run: branch protection (applied by `scripts/setup-branch-protection.sh`) |
 | `maintenance/` | Records of maintenance work, such as the documentation migration map |

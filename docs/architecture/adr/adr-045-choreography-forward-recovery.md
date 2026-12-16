@@ -500,5 +500,5 @@ and the tracker are the same.
   pivot statuses and events), #676 (late undo), #749, #816 and #817 (deadlines and
   lateness), #755 (`Role.pivots`, `Role.compensates`).
 - [Saga lifecycle after a pivot](../../reference/saga-lifecycle.md)
-- [Saga choreography](../../patterns/choreography.md)
-- [Pivots and forward recovery](../../guides/pivots-and-forward-recovery.md)
+- [Saga choreography](../../library/choreography.md)
+- [Pivots and forward recovery](../../library/orchestration/pivots-and-forward-recovery.md)

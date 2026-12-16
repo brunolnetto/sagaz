@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-PAGE = REPO_ROOT / "docs" / "reference" / "deployment-topologies.md"
+PAGE = REPO_ROOT / "docs" / "infrastructure" / "topologies.md"
 RESOURCES = REPO_ROOT / "sagaz" / "deployment" / "resources"
 
 # Paths from the repository root, and template paths relative to the resources tree.
@@ -55,11 +55,11 @@ def test_every_local_template_is_on_the_page(template):
 
 
 def test_the_page_is_in_the_nav_and_linked():
-    assert "reference/deployment-topologies.md" in (REPO_ROOT / "mkdocs.yml").read_text()
+    assert "infrastructure/topologies.md" in (REPO_ROOT / "mkdocs.yml").read_text()
     for doc in (
         "docs/reference/execution-guarantees.md",
-        "docs/guides/kubernetes.md",
-        "docs/quickstart.md",
+        "docs/infrastructure/deployment/kubernetes.md",
+        "docs/library/quickstart.md",
         "sagaz/deployment/resources/README.md",
     ):
-        assert "deployment-topologies.md" in (REPO_ROOT / doc).read_text(encoding="utf-8"), doc
+        assert "topologies.md" in (REPO_ROOT / doc).read_text(encoding="utf-8"), doc

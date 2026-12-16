@@ -9,7 +9,7 @@ This directory contains monitoring configurations for the sagaz saga orchestrati
   - `dashboards/outbox-dashboard.json` - Outbox pattern metrics
   - `grafana-dashboard-logs.json` - Log aggregation and analysis
 
-- **Prometheus Alerts** (runbooks: `docs/monitoring/alerting.md`)
+- **Prometheus Alerts** (runbooks: `docs/operations/alerting.md`)
   - `alertmanager-rules.yml` - General saga, step, compensation, DLQ, outbox and CDC rules
     (a plain Prometheus rules file; Kustomize wraps it in the `sagaz-alert-rules` ConfigMap)
   - `alerts/postgres-alerts.yaml` - The `prometheus-alerts` ConfigMap: saga and outbox-worker rules
@@ -19,7 +19,7 @@ This directory contains monitoring configurations for the sagaz saga orchestrati
   - `promtail.yaml` - Promtail log shipping agent
 
 - **Operational Runbooks**
-  - [`docs/monitoring/alerting.md`](https://sagaz.readthedocs.io/en/latest/monitoring/alerting/) - A runbook for every alert
+  - [`docs/operations/alerting.md`](https://sagaz.readthedocs.io/en/latest/operations/alerting/) - A runbook for every alert
 
 ## Three Pillars of Observability
 
@@ -816,7 +816,7 @@ curl http://alertmanager:9093/api/v2/alerts | jq '.'
 - [LogQL Documentation](https://grafana.com/docs/loki/latest/logql/)
 - [Promtail Documentation](https://grafana.com/docs/loki/latest/clients/promtail/)
 - [Alertmanager Documentation](https://prometheus.io/docs/alerting/latest/alertmanager/)
-- [Runbooks](https://sagaz.readthedocs.io/en/latest/monitoring/alerting/#runbooks)
+- [Runbooks](https://sagaz.readthedocs.io/en/latest/operations/alerting/#runbooks)
 
 ## Support
 

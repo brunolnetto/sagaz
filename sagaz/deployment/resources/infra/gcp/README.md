@@ -110,7 +110,7 @@ ALTER USER "sagaz" WITH REPLICATION;
 ```
 
 A replication slot retains WAL while the worker is stopped; storage auto-resize is
-on, so monitor `pg_replication_slots` (see `docs/integrations/cdc.md`).
+on, so monitor `pg_replication_slots` (see `docs/library/integrations/cdc.md`).
 
 ## Teardown and deletion protection
 

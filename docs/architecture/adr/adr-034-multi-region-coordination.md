@@ -13,7 +13,7 @@
 
 ## Revision (v2.0.0): data residency first
 
-Guide: [Multi-region sagas](../../guides/multi-region.md). Issue #59.
+Guide: [Multi-region sagas](../../library/orchestration/multi-region.md). Issue #59.
 
 The proposal below conflicted with itself. Principle 3 says a step's data stays in its
 declared region, but automatic failover "to the nearest healthy region" would send an

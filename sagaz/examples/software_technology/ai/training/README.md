@@ -818,7 +818,7 @@ async def train_model(self, ctx: dict[str, Any]):
 ## 📚 Related Documentation
 
 - [Main Sagaz README](../../../README.md) - Project overview
-- [Configuration Guide](../../../docs/guides/configuration.md) - Configuration options
+- [Configuration Guide](../../../docs/library/configuration.md) - Configuration options
 - [API Documentation](../../../docs/api/) - Complete API reference
 - [Other Examples](../../README.md) - More saga examples
 

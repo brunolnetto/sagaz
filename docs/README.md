@@ -73,7 +73,7 @@ failed at charge -> rolled_back
 ```
 
 The second order's card is declined, so sagaz releases the stock it had reserved and
-raises `SagaFailedError`. [The tour explains it line by line](tour/first-saga.md).
+raises `SagaFailedError`. [The tour explains it line by line](library/tour/first-saga.md).
 
 ## Two ways to coordinate
 
@@ -81,7 +81,7 @@ raises `SagaFailedError`. [The tour explains it line by line](tour/first-saga.md
 |---|---|---|
 | **Who knows the steps** | One saga object | Nobody: each service reacts to events |
 | **Fits** | A workflow inside one service | A flow across services that should not know each other |
-| **Start with** | [Your first saga](tour/first-saga.md) | [Your first choreography](tour/choreography.md) |
+| **Start with** | [Your first saga](library/tour/first-saga.md) | [Your first choreography](library/tour/choreography.md) |
 
 Both offer the same capabilities: retries and timeouts, running once, deadlines, points
 of no return, listeners, tenants, diagrams. The [feature matrix](reference/feature-matrix.md)
@@ -92,16 +92,16 @@ says what each configuration guarantees: atomicity, delivery, recovery, tenancy.
 
 <div class="grid cards" markdown>
 
-- **[Tour](tour/index.md)**
+- **[Tour](library/tour/index.md)**
 
     One feature per page, each with a script of about twenty lines that runs as shown.
     Start here.
 
-- **[Examples](examples/index.md)**
+- **[Examples](library/examples/index.md)**
 
     Whole scenarios: two explained step by step, and 57 shipped with the package.
 
-- **[Guides](guides/first-saga-service.md)**
+- **[Guides](library/first-saga-service.md)**
 
     How to do one thing well: a saga behind an HTTP endpoint, configuration, multi-tenancy,
     replay, deployment.
@@ -128,4 +128,4 @@ says what each configuration guarantees: atomicity, delivery, recovery, tenancy.
 
 - Source and issues: [github.com/brunolnetto/sagaz](https://github.com/brunolnetto/sagaz)
 - Package: [pypi.org/project/sagaz](https://pypi.org/project/sagaz/)
-- [Changelog](development/changelog.md) · [Roadmap](ROADMAP.md) · [Contributing](development/contributing.md)
+- [Changelog](releases/changelog.md) · [Roadmap](releases/roadmap.md) · [Contributing](contributing/index.md)

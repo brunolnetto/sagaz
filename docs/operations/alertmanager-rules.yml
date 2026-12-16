@@ -1,0 +1,363 @@
+# Sagaz AlertManager Rules
+#
+# Load this file into your Prometheus configuration:
+#
+#   rule_files:
+#     - "alertmanager-rules.yml"
+#
+# Each group covers a different operational concern. Thresholds are starting
+# points: tune them to your SLOs. Every alert links its runbook in
+# docs/operations/alerting.md.
+#
+# This is a copy of the rule groups sagaz ships in
+# sagaz/deployment/resources/k8s/monitoring/alertmanager-rules.yml. Edit that file
+# and copy its groups here: tests/unit/observability/test_alert_rules.py fails
+# while the two differ.
+
+groups:
+  # =========================================================================
+  # Saga Execution Alerts
+  # =========================================================================
+  - name: sagaz.saga_execution
+    rules:
+      # High saga failure rate
+      - alert: SagaHighFailureRate
+        expr: |
+          (
+            sum(rate(sagaz_saga_execution_total{status!="completed"}[5m]))
+            /
+            sum(rate(sagaz_saga_execution_total[5m]))
+          ) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "High saga failure rate detected"
+          description: |
+            Saga failure rate is {{ $value | humanizePercentage }} over the last 5 minutes.
+            Threshold: 5%
+          runbook_url: "https://sagaz.readthedocs.io/en/latest/operations/alerting/#saga-failures"
+          dashboard_url: "https://grafana.example.com/d/sagaz-overview"
+
+      # A saga stopped after a pivot: nothing recovers it on its own
+      - alert: SagaNeedsAttention
+        expr: |
+          sum by (saga_name, status) (
+            increase(sagaz_saga_execution_total{status=~"partially_committed|forward_recovery"}[15m])
+          ) > 0
+        for: 0m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "A saga stopped after a point of no return and needs a person"
+          description: |
+            Sagas of {{ $labels.saga_name }} ended {{ $labels.status }} in the last 15 minutes.
+            A pivot step completed and a later step failed. Someone must act on them.
+          runbook_url: "https://sagaz.readthedocs.io/en/latest/operations/alerting/#sagas-that-need-a-person"
+          dashboard_url: "https://grafana.example.com/d/sagaz-overview"
+
+      # Critical saga failure rate
+      - alert: SagaCriticalFailureRate
+        expr: |
+          (
+            sum(rate(sagaz_saga_execution_total{status!="completed"}[5m]))
+            /
+            sum(rate(sagaz_saga_execution_total[5m]))
+          ) > 0.20
+        for: 2m
+        labels:
+          severity: critical
+          team: platform
+          pagerduty: "true"
+        annotations:
+          summary: "CRITICAL: Saga failure rate above 20%"
+          description: |
+            Saga failure rate is {{ $value | humanizePercentage }}.
+            Immediate investigation required.
+          runbook_url: "https://sagaz.readthedocs.io/en/latest/operations/alerting/#saga-failures"
+
+      # Saga stuck: no recorded progress for too long (contract: #733, metric: #734)
+      - alert: SagaStuckExecution
+        expr: |
+          max by (saga_name, status) (sagaz_saga_max_idle_seconds) > 300
+        for: 1m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "Saga without progress for over 5 minutes"
+          description: |
+            A {{ $labels.status }} saga of {{ $labels.saga_name }}
+            has recorded no progress for {{ $value | humanizeDuration }}.
+          runbook_url: "https://sagaz.readthedocs.io/en/latest/operations/alerting/#stalled-sagas"
+
+      # No saga started (contract: #733, metric: #734)
+      - alert: SagaNoActivity
+        expr: |
+          sum(rate(sagaz_saga_started_total[10m])) == 0
+        for: 15m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "No saga activity detected"
+          description: |
+            No sagas have started in the last 15 minutes.
+            This may indicate an application issue.
+          runbook_url: "https://sagaz.readthedocs.io/en/latest/operations/alerting/#stalled-sagas"
+
+  # =========================================================================
+  # Step Execution Alerts
+  # =========================================================================
+  - name: sagaz.step_execution
+    rules:
+      # Step consistently failing
+      - alert: StepConsistentlyFailing
+        expr: |
+          (
+            sum by (saga_name, step_name) (rate(sagaz_saga_step_executions_total{status="failed"}[15m]))
+            /
+            sum by (saga_name, step_name) (rate(sagaz_saga_step_executions_total[15m]))
+          ) > 0.50
+        for: 10m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "Step {{ $labels.step_name }} failing frequently"
+          description: |
+            Step {{ $labels.step_name }} in saga {{ $labels.saga_name }}
+            has a {{ $value | humanizePercentage }} failure rate.
+          runbook_url: "https://sagaz.readthedocs.io/en/latest/operations/alerting/#step-failures-and-latency"
+
+      # Step latency SLA breach
+      - alert: StepLatencySLABreach
+        expr: |
+          histogram_quantile(0.95, 
+            sum by (saga_name, step_name, le) (
+              rate(sagaz_saga_step_duration_seconds_bucket[5m])
+            )
+          ) > 5
+        for: 5m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "Step {{ $labels.step_name }} P95 latency above SLA"
+          description: |
+            Step {{ $labels.step_name }} P95 latency is {{ $value | humanizeDuration }}.
+            SLA: 5 seconds.
+          runbook_url: "https://sagaz.readthedocs.io/en/latest/operations/alerting/#step-failures-and-latency"
+
+  # =========================================================================
+  # Compensation Alerts
+  # =========================================================================
+  - name: sagaz.compensation
+    rules:
+      # High compensation rate
+      - alert: HighCompensationRate
+        expr: |
+          (
+            sum(rate(sagaz_saga_compensations_total[5m]))
+            /
+            sum(rate(sagaz_saga_execution_total[5m]))
+          ) > 0.10
+        for: 10m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "High saga compensation rate"
+          description: |
+            {{ $value | humanizePercentage }} of sagas are triggering compensation.
+            This may indicate systemic issues.
+          runbook_url: "https://sagaz.readthedocs.io/en/latest/operations/alerting/#saga-failures"
+
+      # Compensation failure
+      - alert: CompensationFailure
+        expr: |
+          increase(sagaz_saga_compensation_failures_total[5m]) > 0
+        labels:
+          severity: critical
+          team: platform
+          pagerduty: "true"
+        annotations:
+          summary: "Saga compensation failed"
+          description: |
+            Compensation for {{ $labels.saga_name }}.{{ $labels.step_name }} failed.
+            This may leave the system in an inconsistent state.
+            IMMEDIATE ACTION REQUIRED.
+          runbook_url: "https://sagaz.readthedocs.io/en/latest/operations/alerting/#compensation-failures"
+
+  # =========================================================================
+  # Dead Letter Queue Alerts
+  # =========================================================================
+  - name: sagaz.dlq
+    rules:
+      # DLQ has messages (read from storage, the same on every replica: #736)
+      - alert: DLQMessagesPresent
+        expr: |
+          max(sagaz_dlq_depth) > 0
+        for: 5m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "Messages in Dead Letter Queue"
+          description: |
+            {{ $value }} messages in the dead letter queue.
+            Review and process DLQ messages.
+          runbook_url: "https://sagaz.readthedocs.io/en/latest/operations/alerting/#dead-letter-queue"
+
+      # DLQ growing rapidly
+      - alert: DLQGrowingRapidly
+        expr: |
+          rate(sagaz_outbox_dead_letter_events_total[5m]) > 1
+        for: 5m
+        labels:
+          severity: critical
+          team: platform
+        annotations:
+          summary: "DLQ growing rapidly"
+          description: |
+            DLQ is receiving {{ $value | humanize }} messages/sec.
+            Immediate investigation required.
+          runbook_url: "https://sagaz.readthedocs.io/en/latest/operations/alerting/#dead-letter-queue"
+
+      # DLQ messages too old (contract: #733, metric: #736)
+      - alert: DLQStaleMessages
+        expr: |
+          max(sagaz_dlq_oldest_message_age_seconds) > 86400
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "Stale messages in DLQ"
+          description: |
+            DLQ has messages older than 24 hours.
+            Review and resolve or purge.
+          runbook_url: "https://sagaz.readthedocs.io/en/latest/operations/alerting/#dead-letter-queue"
+
+  # =========================================================================
+  # Outbox Alerts
+  # =========================================================================
+  - name: sagaz.outbox
+    rules:
+      # Outbox backlog growing
+      - alert: OutboxBacklogGrowing
+        expr: |
+          sagaz_outbox_pending_events_total > 1000
+        for: 5m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "Outbox backlog growing"
+          description: |
+            {{ $value }} pending messages in outbox.
+            Outbox worker may be down or slow.
+          runbook_url: "https://sagaz.readthedocs.io/en/latest/operations/alerting/#outbox-backlog-and-lag"
+
+      # Outbox worker not processing
+      - alert: OutboxWorkerStalled
+        expr: |
+          rate(sagaz_outbox_published_events_total[5m]) == 0 
+          and 
+          sagaz_outbox_pending_events_total > 0
+        for: 5m
+        labels:
+          severity: critical
+          team: platform
+        annotations:
+          summary: "Outbox worker stalled"
+          description: |
+            Outbox worker is not processing messages.
+            Check worker health and logs.
+          runbook_url: "https://sagaz.readthedocs.io/en/latest/operations/alerting/#outbox-backlog-and-lag"
+
+      # Outbox lag too high: age of the oldest pending event (contract: #733, metric: #736)
+      - alert: OutboxHighLag
+        expr: |
+          max(sagaz_outbox_lag_seconds) > 60
+        for: 2m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "Outbox processing lag too high"
+          description: |
+            Outbox lag is {{ $value | humanizeDuration }}.
+            Events are delayed reaching consumers.
+          runbook_url: "https://sagaz.readthedocs.io/en/latest/operations/alerting/#outbox-backlog-and-lag"
+
+  # =========================================================================
+  # CDC Alerts (v2.0.0+)
+  # =========================================================================
+  - name: sagaz.cdc
+    rules:
+      # CDC connector down: 1 running, 0 not (contract: #733, metric: #736)
+      - alert: CDCConnectorDown
+        expr: |
+          min by (source, connector) (sagaz_cdc_connector_status) == 0
+        for: 2m
+        labels:
+          severity: critical
+          team: platform
+        annotations:
+          summary: "CDC connector is down"
+          description: |
+            CDC source {{ $labels.source }} ({{ $labels.connector }}) is not running.
+            Check Kafka Connect or the replication slot.
+          runbook_url: "https://sagaz.readthedocs.io/en/latest/operations/alerting/#cdc-connector-down"
+
+      # CDC replication lag
+      - alert: CDCReplicationLag
+        expr: |
+          histogram_quantile(0.95, sum by (le, source) (rate(sagaz_cdc_lag_seconds_bucket[5m]))) > 30
+        for: 5m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "CDC replication lag high"
+          description: |
+            CDC lag is {{ $value | humanizeDuration }}.
+            Events may be delayed.
+          runbook_url: "https://sagaz.readthedocs.io/en/latest/operations/alerting/#cdc-connector-down"
+
+  # =========================================================================
+  # Infrastructure Alerts
+  # =========================================================================
+  - name: sagaz.infrastructure
+    rules:
+      # Database connection pool exhausted (contract: #733, metric: #735)
+      - alert: DatabasePoolExhausted
+        expr: |
+          min by (backend, pool) (sagaz_db_pool_available) == 0
+        for: 1m
+        labels:
+          severity: critical
+          team: platform
+        annotations:
+          summary: "Database connection pool exhausted"
+          description: |
+            No available database connections.
+            Sagas may be failing to start.
+          runbook_url: "https://sagaz.readthedocs.io/en/latest/operations/alerting/#database-pool-exhausted"
+
+      # Broker connection issues in the last 5 minutes (contract: #733, metric: #736)
+      - alert: BrokerConnectionIssues
+        expr: |
+          sum by (broker) (increase(sagaz_broker_connection_errors_total[5m])) > 0
+        for: 1m
+        labels:
+          severity: warning
+          team: platform
+        annotations:
+          summary: "Broker connection issues detected"
+          description: |
+            Connection errors to message broker.
+            Check broker health and network.
+          runbook_url: "https://sagaz.readthedocs.io/en/latest/operations/alerting/#broker-connection-issues"

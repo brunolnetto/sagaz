@@ -519,7 +519,7 @@ await saga.run(context, tenant_context=eu_tenant)
 
 ## Implementation (v1.9.0)
 
-Phase 1 of #54. User guide: [Multi-tenancy](../../guides/multi-tenancy.md).
+Phase 1 of #54. User guide: [Multi-tenancy](../../library/orchestration/multi-tenancy.md).
 
 ### Tenant scope
 
@@ -612,7 +612,7 @@ sagas. Global rate limiting and quota metrics are not implemented.
 ### Performance benchmark (phase 2)
 
 Criterion: "1000 tenants × 10 concurrent sagas, <5% overhead" (scaled down to 100 × 10 by
-default, with documented local numbers). Result: [Multi-tenancy overhead](../../benchmarks/tenancy-overhead.md).
+default, with documented local numbers). Result: [Multi-tenancy overhead](../../operations/performance/tenancy-overhead.md).
 Multi-tenant sagas send the same storage operations as single-tenant ones and add a
 few microseconds of client work (well under 1% of a saga); on PostgreSQL the
 per-connection `set_config` (2 of 13 statements per saga) is the measurable cost of

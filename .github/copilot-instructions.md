@@ -31,15 +31,15 @@ The `Makefile` wraps them: `make test`, `make lint`, `make format`, `make typech
 ## Conventions
 
 - **Branches:** `<type>/<topic>`, with type in `feature`, `fix`, `docs`, `refactor`, `test`,
-  `chore`, `ci`. Pull requests target `develop`. See `docs/development/branch-naming.md`.
+  `chore`, `ci`. Pull requests target `develop`. See `docs/contributing/branch-naming.md`.
 - **Commits:** conventional, `<type>(<scope>): <subject>`, lowercase subject without a full
   stop. The scope is required and comes from `commitlint.config.cjs`. See
-  `docs/development/commit-validation.md`.
+  `docs/contributing/commit-validation.md`.
 - **Pull requests:** the template asks for Changes, Motivation and Impact. A PR closes its
   issue with `Closes #<n>`.
 - **Tests:** test-driven, unit and integration kept apart. Quality gates (typing budget,
   module size and complexity, the execution-guarantee matrix) run in CI; see
-  `docs/development/contributing.md`.
+  `docs/contributing/index.md`.
 
 Everything else, including the release process and branch protection, is in
-`docs/development/contributing.md` and `project/engineering/branch-protection.md`.
+`docs/contributing/index.md` and `project/engineering/branch-protection.md`.

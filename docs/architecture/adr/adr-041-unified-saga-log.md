@@ -11,7 +11,7 @@ choreography on the log, with atomic publishing through the outbox
 (`ChoreographyEngine(saga_log=...)`, `ChoreographyRelay`), and the tracker as a
 projection. Phase 4 (#467): analytics reads the log (`SagaAnalyticsPipeline(saga_log)`,
 `FLOW_SUMMARY`). Guide:
-[Unified saga log](../../guides/unified-saga-log.md). Phases 2–4: #465, #466, #467.
+[Unified saga log](../../library/state/unified-saga-log.md). Phases 2–4: #465, #466, #467.
 
 Prerequisite of the Fluss/Iceberg analytics (ADR-013, now v2.2.0): the log this ADR
 introduces is what gets streamed and tiered.

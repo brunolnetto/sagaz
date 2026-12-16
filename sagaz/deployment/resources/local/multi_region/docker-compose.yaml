@@ -1,6 +1,6 @@
 # Multi-region sagas: a coordinator (your application, home region us-east-1)
 # sends the steps declared for eu-west-1 and ap-south-1 to those regions' workers
-# over a shared Redis Streams bus. See README.md and docs/guides/multi-region.md.
+# over a shared Redis Streams bus. See README.md and docs/library/orchestration/multi-region.md.
 
 x-worker: &worker
   image: sagaz-multi-region:local

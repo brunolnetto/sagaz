@@ -314,11 +314,11 @@ Operational runbooks with step-by-step troubleshooting:
 - Dead letter queue handling
 - Loki/Promtail issues
 
-See the [runbooks](../../../../docs/monitoring/alerting.md#runbooks) for complete procedures.
+See the [runbooks](../../../../docs/operations/alerting.md#runbooks) for complete procedures.
 
 ## Troubleshooting
 
-For detailed troubleshooting procedures, see the [Monitoring Runbooks](../../../../docs/monitoring/alerting.md#runbooks).
+For detailed troubleshooting procedures, see the [Monitoring Runbooks](../../../../docs/operations/alerting.md#runbooks).
 
 ### Quick Checks
 
@@ -431,7 +431,7 @@ kubectl delete -k k8s/base
 ## 📚 Additional Resources
 
 - **Architecture Guide:** [docs/architecture/README.md](../../../../docs/architecture/README.md)
-- **HA PostgreSQL Deep Dive:** [docs/guides/ha-postgres-quickref.md](../../../../docs/guides/ha-postgres-quickref.md)
+- **HA PostgreSQL Deep Dive:** [docs/infrastructure/deployment/ha-postgres.md](../../../../docs/infrastructure/deployment/ha-postgres.md)
 - **Monitoring Setup:** [k8s/monitoring/README.md](monitoring/README.md)
 
 ---

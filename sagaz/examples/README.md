@@ -621,7 +621,7 @@ pip install -r requirements.txt
 - [Main README](../README.md) - Project overview
 - [Saga Class](../sagaz/decorators.py) - Declarative API implementation
 - [Action/Compensate Decorators](../sagaz/decorators.py) - Decorator details
-- [Configuration](../docs/guides/configuration.md) - Global configuration
+- [Configuration](../docs/library/configuration.md) - Global configuration
 - [Patterns](../docs/patterns/) - Implementation patterns
 
 ---

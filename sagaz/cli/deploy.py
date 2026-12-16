@@ -4,7 +4,7 @@
 - ``gcp``: Cloud Run + Cloud SQL PostgreSQL + Memorystore Redis (Terraform)
 - ``k8s``: the sagaz Helm chart in the current kube context
 
-Guide: docs/guides/cloud-deployment.md.
+Guide: docs/infrastructure/deployment/cloud.md.
 """
 
 from __future__ import annotations

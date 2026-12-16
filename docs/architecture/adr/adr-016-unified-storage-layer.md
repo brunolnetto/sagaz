@@ -194,7 +194,7 @@ See **[Unified Storage Implementation Plan](https://github.com/brunolnetto/sagaz
 ## References
 
 - [Unified Storage Implementation Plan](https://github.com/brunolnetto/sagaz/blob/develop/project/archive/implementation-plans/unified-storage-implementation-plan.md)
-- [ROADMAP v1.2.0](../../ROADMAP.md)
+- [ROADMAP v1.2.0](../../releases/roadmap.md)
 - Current implementations:
   - `sagaz/storage/` (saga storage)
   - `sagaz/outbox/storage/` (outbox storage)

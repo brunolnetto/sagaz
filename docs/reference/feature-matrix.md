@@ -84,7 +84,7 @@ Orchestration has one more implementation, `sagaz.core.saga.Saga` (`await add_st
 `execute() -> SagaResult`). It came before `sagaz.Saga`. Nothing runs only on it any more:
 `sagaz.Saga` has what it had, so creating one emits a `DeprecationWarning` since 2.6.0
 (`tests/unit/core/test_classic_saga_deprecation.py::test_creating_a_classic_saga_warns_and_names_the_replacement`, [#544]),
-and 3.0 removes it with this section. [Migrating from the classic Saga](../guides/migrating-from-the-classic-saga.md)
+and 3.0 removes it with this section. [Migrating from the classic Saga](../releases/migrating-from-the-classic-saga.md)
 maps one to the other.
 
 - **`SagaOrchestrator`** runs both kinds: `tests/unit/test_orchestrator_runs_sagaz_saga.py::TestBothKinds::test_statistics_and_counts_cover_classic_and_sagaz_sagas`
@@ -177,7 +177,7 @@ when a cited test file, class or function no longer exists, and runs in CI.
    still true, and does the cited test still show it? Run the cited tests.
 2. Update the header: the date, the released version (`project.version` in
    `pyproject.toml`) and the revision you read, as `git rev-parse HEAD` gives it.
-3. Update the [roadmap](../ROADMAP.md) and the [release plan](https://github.com/brunolnetto/sagaz/blob/develop/project/planning/release-plan.md)
+3. Update the [roadmap](../releases/roadmap.md) and the [release plan](https://github.com/brunolnetto/sagaz/blob/develop/project/planning/release-plan.md)
    in the same pull request: the latest release, what is in development, what comes next.
 4. Run `python scripts/check_release_docs.py`. It checks that the three documents name
    the same released version as `pyproject.toml` and that the header's revision is a full

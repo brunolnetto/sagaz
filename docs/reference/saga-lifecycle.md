@@ -1,6 +1,6 @@
 # Saga lifecycle after a pivot
 
-A saga that fails after a [pivot](../guides/pivots-and-forward-recovery.md) ends in one of
+A saga that fails after a [pivot](../library/orchestration/pivots-and-forward-recovery.md) ends in one of
 two statuses that #570 and #571 added: `partially_committed` or `forward_recovery`.
 `SagaFailedError.status`, the classic stored state, listeners, metrics and the
 choreography tracker report them. The event stream and the unified saga log record them
@@ -130,7 +130,7 @@ Terminal: it is in `TERMINAL_EVENTS`. Recorded by the operator API of #717 and #
 | `resolution` | `str` | The status it ends in, one of `RESOLUTIONS`: `completed` or `partially_committed` |
 | `resolved_by` | `str` | Who decided |
 | `note` | `str` | Why, for the record. May be empty |
-| `replayed_as` | `str` or `null` | The saga id of the [replay](../guides/saga-replay.md) that did the remaining work, or `null` |
+| `replayed_as` | `str` or `null` | The saga id of the [replay](../library/state/saga-replay.md) that did the remaining work, or `null` |
 
 A reader older than #715 reads both as `UnrecognizedEvent` and leaves the saga where it
 was (`forward_recovery`), as it does for any newer event; see
@@ -159,7 +159,7 @@ was (`forward_recovery`), as it does for any newer event; see
   identity payload of the two outcome events is `saga_id`, `saga_name`, `tenant_id`,
   `lifecycle_event`, `lifecycle_event_id`, `occurred_at` and `error_type`, all strings
   (`SagaResumed` and `SagaResolved` have no `error_type`);
-  `docs/integrations/schema-registry.md` gains an example for a selected lifecycle event.
+  `docs/library/integrations/schema-registry.md` gains an example for a selected lifecycle event.
 
 ## Transitions: orchestrated sagas
 
@@ -258,7 +258,7 @@ meanings.
 
 ### Same run, not a replay
 
-A [replay](../guides/saga-replay.md) is a new run under a new saga id: the original stays
+A [replay](../library/state/saga-replay.md) is a new run under a new saga id: the original stays
 as it was. A resume continues the original run:
 
 | | Resume (`resume_forward`) | Replay (`SagaReplay`) |
@@ -943,7 +943,7 @@ it stopped.
 The waiting gauge of #674 is `sagaz_saga_needs_attention{saga_name, status}`: how many
 sagas of a name are `partially_committed` or `forward_recovery` in the saga storage,
 set by `SagaStallMonitor` from one indexed count per poll
-([observability-signals.md](../monitoring/observability-signals.md)).
+([observability-signals.md](observability-signals.md)).
 
 ## Who implements what
 

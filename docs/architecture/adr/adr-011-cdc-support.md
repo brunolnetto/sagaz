@@ -91,8 +91,8 @@ Allow both modes:
 
 ## Implementation (v1.9.0)
 
-Issue #50. Guide: [Change Data Capture](../../integrations/cdc.md). Benchmark:
-[CDC outbox throughput and lag](../../benchmarks/cdc-outbox.md).
+Issue #50. Guide: [Change Data Capture](../../library/integrations/cdc.md). Benchmark:
+[CDC outbox throughput and lag](../../operations/performance/cdc-outbox.md).
 
 ### Sources (`sagaz.integrations.cdc`, extra `sagaz[cdc]`)
 
@@ -922,7 +922,7 @@ For now, polling workers are sufficient for most use cases. CDC provides a clear
 
 ## See Also
 
-- [Roadmap](../../ROADMAP.md#q2-2026) - Implementation timeline
+- [Roadmap](../../releases/roadmap.md#q2-2026) - Implementation timeline
 - [ADR-012: Synchronous Orchestration](adr-012-synchronous-orchestration-model.md) - Current architecture
 - [ADR-013: Fluss Analytics](adr-013-fluss-iceberg-analytics.md) - Analytics layer
 

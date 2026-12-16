@@ -16,7 +16,7 @@
 
 ## Implementation (v1.10.0)
 
-Guide: [Saga choreography](../../patterns/choreography.md).
+Guide: [Saga choreography](../../library/choreography.md).
 
 - **Participants and engine.** `ChoreographedSaga` participants declare `@on_event`
   handlers and `@compensate` undo methods, and are registered with a

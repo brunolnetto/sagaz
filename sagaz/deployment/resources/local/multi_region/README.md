@@ -1,7 +1,7 @@
 # Multi-region template
 
 A saga runs some of its steps in other regions (ADR-034,
-[docs/guides/multi-region.md](../../../../../docs/guides/multi-region.md)). The
+[docs/library/orchestration/multi-region.md](../../../../../docs/library/orchestration/multi-region.md)). The
 coordinator, your application, runs in the home region us-east-1. It sends the steps
 declared for eu-west-1 and ap-south-1 to those regions' workers, and waits for the
 result.

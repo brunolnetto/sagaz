@@ -166,7 +166,7 @@ Wave 11 ─── v2.6.0 ─────── Mode parity                    (o
 > - cloud deployment: #414, #420 (#49);
 > - fixes #396–#399, #402 (#401), #406–#408 and #410.
 >
-> See the [changelog](../../docs/development/changelog.md#190---2026-11-18).
+> See the [changelog](../../docs/releases/changelog.md#190---2026-11-18).
 
 **Target**: June / July 2026
 **Risk**: Medium — CDC requires Docker/Kafka in integration tests; tenancy extends executor layer
@@ -193,7 +193,7 @@ Wave 11 ─── v2.6.0 ─────── Mode parity                    (o
 > #441 brought #69 onto develop (closing it) and added compensation, transaction
 > tracking, `sagaz choreography status`, correlation and tenant propagation, idempotent
 > delivery, metrics and the guide. Closes #56. See the
-> [changelog](../../docs/development/changelog.md#1100---2026-11-18).
+> [changelog](../../docs/releases/changelog.md#1100---2026-11-18).
 
 **Target**: August / September 2026
 **Risk**: Medium — new execution model but fully isolated from `Saga` class
@@ -216,7 +216,7 @@ Wave 11 ─── v2.6.0 ─────── Mode parity                    (o
 > **Released 2026-11-18.** The planned wiring issues (#102, #104) had been closed
 > without code, and #70 and #72 were unwired or in-process stubs. Both features were
 > implemented on develop instead, and #70 and #72 were closed as superseded. See the
-> [changelog](../../docs/development/changelog.md#200---2026-11-18).
+> [changelog](../../docs/releases/changelog.md#200---2026-11-18).
 
 | PR | Feature | Issue |
 |----|---------|-------|
@@ -371,7 +371,7 @@ choreography (#571), one vocabulary (#572), and the classic engine absorbed into
 | #110 | #60 / Wave 1 | Add DLQ fill-and-replay integration test |
 | #111 | #79 / Wave 2 | ✅ Closed — E2E chaos test: real Saga + ChaosMonkey → compensation fires (merged with #79) |
 | #112 | #81 / Wave 3 | Add runtime schema validation + persistent registry to saga versioning |
-| #113 | #374 / Wave 2 | ✅ Closed — SSE smoke test; CORS/auth policy documented in `docs/monitoring/visualization-ui.md` |
+| #113 | #374 / Wave 2 | ✅ Closed — SSE smoke test; CORS/auth policy documented in `docs/operations/visualization-ui.md` |
 | #114 | #69 / Wave 4 | Add compensating-event integration test for choreographed rollback |
 | #108 | #115 / Wave 4 | ✅ Closed — Redis Streams EventBus adapter (PR #115) |
 
@@ -384,7 +384,7 @@ choreography (#571), one vocabulary (#572), and the classic engine absorbed into
 | `@pytest.mark.parametrize` | All 16 code PRs lack parametrize coverage — global quality follow-up | Post Wave 3 |
 | Durable event store | Event sourcing v2 (PostgreSQL/SQLite backend) | Wave 5 follow-up |
 | Broker adapters for #66, #69 | Kafka/RabbitMQ integration beyond in-memory | Post Wave 4 |
-| Auth/CORS policy | FastAPI viz server (#374) — documented in `docs/monitoring/visualization-ui.md` | Wave 2 ✅ |
+| Auth/CORS policy | FastAPI viz server (#374) — documented in `docs/operations/visualization-ui.md` | Wave 2 ✅ |
 
 ---
 
@@ -456,5 +456,5 @@ ADR-041 unified saga log ──────────────────�
 ## Related Documents
 
 - [release-review-next.md](../archive/reports/release-review-next.md) — CI/ADR compliance report for all 17 PRs
-- [docs/ROADMAP.md](../../docs/ROADMAP.md) — Strategic timeline and feature backlog
+- [docs/releases/roadmap.md](../../docs/releases/roadmap.md) — Strategic timeline and feature backlog
 - [docs/architecture/adr/README.md](../../docs/architecture/adr/README.md) — ADR index

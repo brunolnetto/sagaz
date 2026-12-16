@@ -99,7 +99,7 @@ time (see below).
 
 The default image installs the `postgres`, `kafka`, `rabbitmq`, `tracing` and
 `prometheus` extras. CDC needs the `cdc` extra (`pip install 'sagaz[cdc]'`) in the image.
-See `docs/integrations/cdc.md` for PostgreSQL prerequisites.
+See `docs/library/integrations/cdc.md` for PostgreSQL prerequisites.
 
 ## Metrics
 
@@ -113,7 +113,7 @@ The worker's health poll (every `outbox.metricsInterval` seconds) sets the gauge
 outbox alerts read: `sagaz_outbox_lag_seconds` (`OutboxHighLag`), `sagaz_dlq_depth` and
 `sagaz_dlq_oldest_message_age_seconds` (`DLQStaleMessages`). With Debezium, set
 `outbox.cdc.debezium.connectUrl` so it also polls Kafka Connect and sets
-`sagaz_cdc_connector_status` (`CDCConnectorDown`). See `docs/monitoring/alerting.md`.
+`sagaz_cdc_connector_status` (`CDCConnectorDown`). See `docs/operations/alerting.md`.
 
 ## Linting
 

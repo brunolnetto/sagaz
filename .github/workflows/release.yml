@@ -56,8 +56,8 @@ jobs:
             echo "Tag $TAG points at a commit that is not on main." >&2
             exit 1
           fi
-          if ! grep -q "^## \[${VERSION}\] - " docs/development/changelog.md; then
-            echo "docs/development/changelog.md has no dated section for ${VERSION}." >&2
+          if ! grep -q "^## \[${VERSION}\] - " docs/releases/changelog.md; then
+            echo "docs/releases/changelog.md has no dated section for ${VERSION}." >&2
             exit 1
           fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
@@ -146,6 +146,6 @@ jobs:
             $0 ~ "^## \\[" v "\\] - " { found = 1; next }
             found && /^## \[/ { exit }
             found { print }
-          ' docs/development/changelog.md > notes.md
+          ' docs/releases/changelog.md > notes.md
           printf '\n### Installation\n\n```\npip install sagaz==%s\n```\n' "$VERSION" >> notes.md
           gh release create "$TAG" dist/* --verify-tag --title "$TAG" --notes-file notes.md

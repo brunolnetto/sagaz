@@ -40,7 +40,7 @@ P = ParamSpec("P")
 R = TypeVar("R")
 S = TypeVar("S")
 
-#: The ``backend`` label values (docs/monitoring/observability-signals.md).
+#: The ``backend`` label values (docs/reference/observability-signals.md).
 BACKENDS = ("postgresql", "sqlite", "redis", "memory", "s3", "filesystem")
 #: The ``kind`` label values.
 KINDS = ("connection", "timeout", "serialization", "transaction", "concurrency", "capacity")

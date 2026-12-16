@@ -68,7 +68,7 @@ outbox:
   # only when the worker serves metrics (see `metrics` below).
   metricsInterval: 30
   cdc:
-    # pg_logical | debezium (see docs/integrations/cdc.md). The image must
+    # pg_logical | debezium (see docs/library/integrations/cdc.md). The image must
     # include the `cdc` extra (pip install 'sagaz[cdc]').
     source: pg_logical
     # SAGAZ_CDC_SWEEP_INTERVAL: seconds between sweeps for events CDC missed; 0 disables.
