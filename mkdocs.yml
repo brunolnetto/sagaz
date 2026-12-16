@@ -116,6 +116,7 @@ nav:
       - Kubernetes: infrastructure/deployment/kubernetes.md
       - Cloud (sagaz deploy): infrastructure/deployment/cloud.md
       - High-availability PostgreSQL: infrastructure/deployment/ha-postgres.md
+    - Saga log database: infrastructure/saga-log-database.md
 
   - Operations:
     - Alerting: operations/alerting.md
@@ -124,12 +125,18 @@ nav:
     - Visualization UI: operations/visualization-ui.md
     - Visualization UI access: operations/visualization-ui-access.md
     - Fluss and Iceberg analytics: operations/analytics.md
+    - Choreography: operations/choreography.md
+    - Saga log maintenance: operations/saga-log-maintenance.md
+    - Runbooks:
+      - Kubernetes: operations/runbooks/kubernetes.md
+      - PostgreSQL: operations/runbooks/postgres.md
     - Performance:
       - Benchmarking: operations/performance/benchmarking.md
       - Multi-tenancy overhead: operations/performance/tenancy-overhead.md
       - CDC outbox throughput and lag: operations/performance/cdc-outbox.md
 
   - Architecture:
+    - Introduction: architecture/index.md
     - Overview: architecture/overview.md
     - Components: architecture/components.md
     - Data flow: architecture/dataflow.md
@@ -181,6 +188,7 @@ nav:
     - Configuration: reference/configuration.md
     - Saga lifecycle after a pivot: reference/saga-lifecycle.md
     - Choreography protocol: reference/choreography-protocol.md
+    - Saga log: reference/saga-log.md
     - Time axes in choreography: reference/time-axes.md
     - Observability signals: reference/observability-signals.md
     - Metrics compatibility: reference/metrics-compatibility.md
@@ -188,8 +196,7 @@ nav:
 
   - Contributing:
     - Contributing guide: contributing/index.md
-    - Branch naming: contributing/branch-naming.md
-    - Commit validation: contributing/commit-validation.md
+    - Branches and commits: contributing/branches-and-commits.md
     - Testing: contributing/testing.md
     - Makefile: contributing/makefile.md
     - Engineering policies: contributing/engineering-policies.md
@@ -264,8 +271,10 @@ plugins:
         monitoring/observability-signals.md: reference/observability-signals.md
         architecture/idempotency-webhook-behavior.md: reference/webhook-idempotency.md
         development/contributing.md: contributing/index.md
-        development/branch-naming.md: contributing/branch-naming.md
-        development/commit-validation.md: contributing/commit-validation.md
+        development/branch-naming.md: contributing/branches-and-commits.md
+        development/commit-validation.md: contributing/branches-and-commits.md
+        contributing/branch-naming.md: contributing/branches-and-commits.md
+        contributing/commit-validation.md: contributing/branches-and-commits.md
         development/testing.md: contributing/testing.md
         development/makefile.md: contributing/makefile.md
         development/engineering-policies.md: contributing/engineering-policies.md
@@ -284,12 +293,8 @@ extra:
       link: https://pypi.org/project/sagaz/
 
 # Internal engineering material lives in project/, outside docs_dir, so it is never published.
-exclude_docs: |
-  STRUCTURE.md
-
-# Pages that are in no nav entry: listed here on purpose, or the strict build fails.
-not_in_nav: |
-  architecture/README.md
+# Every page under docs/ is in the nav: validation.nav.omitted_files makes the strict build
+# fail on any other page.
 
 validation:
   nav:

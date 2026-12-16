@@ -154,6 +154,6 @@ Reviewers must flag policy violations before approving a PR.
 ## See Also
 
 - [Contributing Guide](index.md)
-- [Branch Naming](branch-naming.md)
+- [Branches and Commits](branches-and-commits.md)
 - [Testing Guide](testing.md)
 - [Architecture Overview](../architecture/overview.md)
