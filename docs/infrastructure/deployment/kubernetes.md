@@ -10,8 +10,8 @@ into your project's `./k8s`, keeping the layout:
 |-----------|----------|
 | `k8s/base/` | `sagaz` namespace, worker ConfigMap, Secrets, outbox worker (Deployment, Service, PDB, HPA) |
 | `k8s/database/simple/` | single PostgreSQL StatefulSet |
-| `k8s/database/ha/` | PostgreSQL primary + replicas, PgBouncer RW/RO pools, partitioning SQL |
-| `k8s/jobs/migration-job.yaml` | schema migration Job |
+| `k8s/database/ha/` | PostgreSQL primary + replicas, PgBouncer RW/RO pools |
+| `k8s/jobs/migration-job.yaml` | Job creating the sagaz tables with the storage backends' own DDL (worker image) |
 | `k8s/monitoring/` | Grafana, Loki, Promtail, alert rules, dashboards (optional) |
 
 **The message broker is not deployed by these manifests.** Run Kafka, RabbitMQ or
@@ -89,7 +89,17 @@ kubectl -n sagaz expose deployment rabbitmq --port=5672
 # rabbitmq-url: amqp://guest:guest@rabbitmq:5672/
 ```
 
-### 5. Deploy
+### 5. Build & Load Worker Image
+
+```bash
+# Build image
+docker build -t sagaz-outbox-worker:latest .
+
+# Load into kind
+kind load docker-image sagaz-outbox-worker:latest --name sagaz
+```
+
+### 6. Deploy
 
 ```bash
 kubectl apply -k k8s/base
@@ -98,19 +108,9 @@ kubectl apply -k k8s/database/simple      # or k8s/database/ha
 # Wait for PostgreSQL
 kubectl wait --for=condition=ready pod -l app=postgresql -n sagaz --timeout=120s
 
-# Run migrations
+# Create the sagaz tables (runs the worker image)
 kubectl apply -f k8s/jobs/migration-job.yaml
 kubectl logs -f job/sagaz-migration -n sagaz
-```
-
-### 6. Build & Load Worker Image
-
-```bash
-# Build image
-docker build -t sagaz-outbox-worker:latest .
-
-# Load into kind
-kind load docker-image sagaz-outbox-worker:latest --name sagaz
 ```
 
 ### 7. Monitoring (optional)

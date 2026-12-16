@@ -23,7 +23,7 @@ sagaz/deployment/resources/
 │   ├── postgres/                   # HA PostgreSQL: primary + replica + PgBouncer RW/RO + Redis
 │   │   ├── docker-compose.yaml
 │   │   ├── init-primary.sh
-│   │   ├── partitioning/           # 001..003 partitioning SQL
+│   │   ├── init-extensions.sql     # pg_stat_statements (creates no table)
 │   │   ├── monitoring/             # prometheus.yml, Grafana provisioning (dashboards: k8s/monitoring/)
 │   │   ├── debezium/               # Debezium outbox connector (CDC)
 │   │   └── README.md
@@ -38,7 +38,7 @@ sagaz/deployment/resources/
 │   ├── base/                       # namespace, configmap, secrets, outbox-worker
 │   ├── database/
 │   │   ├── simple/                 # single PostgreSQL
-│   │   └── ha/                     # PostgreSQL StatefulSet + PgBouncer + partitioning SQL
+│   │   └── ha/                     # PostgreSQL StatefulSet + PgBouncer
 │   ├── jobs/                       # migration-job.yaml, benchmark-job.yaml
 │   ├── monitoring/                 # Grafana, Loki, Promtail, alert rules, dashboards
 │   └── README.md
@@ -61,7 +61,7 @@ sagaz/deployment/resources/
 | Choice | Copied from |
 |--------|-------------|
 | Broker redis, kafka or rabbitmq | `local/<broker>/docker-compose.yaml`, plus `local/<broker>/monitoring/` with observability |
-| PostgreSQL with high availability | `local/postgres/docker-compose.yaml`, `local/postgres/init-primary.sh`, `local/postgres/partitioning/`, plus `local/postgres/monitoring/` with observability |
+| PostgreSQL with high availability | `local/postgres/docker-compose.yaml`, `local/postgres/init-primary.sh`, `local/postgres/init-extensions.sql`, plus `local/postgres/monitoring/` with observability |
 | Development (in-memory) mode | the broker service of `local/<broker>/docker-compose.yaml`, plus its Prometheus and Grafana with observability |
 
 Without observability, the Prometheus and Grafana services are removed from the copied

@@ -111,11 +111,9 @@ class TestEveryInitModeCopiesRealFiles:
         provisioning = tmp_path / "monitoring" / "grafana" / "provisioning"
         assert (provisioning / "datasources" / "prometheus.yaml").is_file() is observability
         assert (tmp_path / "init-primary.sh").is_file()
-        assert sorted(p.name for p in (tmp_path / "partitioning").iterdir()) == [
-            "001_create_partitioned_tables.sql",
-            "002_partition_maintenance_functions.sql",
-            "003_initial_partitions.sql",
-        ]
+        # The template creates no sagaz table (#939): no partitioning SQL.
+        assert (tmp_path / "init-extensions.sql").is_file()
+        assert not (tmp_path / "partitioning").exists()
 
     @pytest.mark.parametrize("broker", ["redis", "kafka", "rabbitmq"])
     def test_dev_uses_the_preset_broker_service(self, broker, tmp_path, monkeypatch):
