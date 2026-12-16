@@ -1,30 +1,32 @@
 # PostgreSQL runbook
 
-Day-to-day operation of the high-availability PostgreSQL setup: partition maintenance,
+Day-to-day operation of the high-availability PostgreSQL setup: retention,
 monitoring, common operations, troubleshooting and tuning. The topology, services and
 PgBouncer pools are described in
 [High-availability PostgreSQL](../../infrastructure/deployment/ha-postgres.md).
 
-## Partition Management
+## Retention
 
-These functions, and the `saga_executions` table used in the examples below, come from
-the template's partitioning SQL. Sagaz itself does not read or write the partitioned
-tables: see
-[the warning on partitioned tables](../../infrastructure/deployment/ha-postgres.md#partitioned-tables).
+The sagaz storage backends create their own tables (the template creates none, see
+[Tables and retention](../../infrastructure/deployment/ha-postgres.md#tables-and-retention)),
+and the tables are not partitioned. Keep them small with the storage's retention
+methods, run from your own scheduler (a cron job, a Kubernetes CronJob running the
+worker image):
 
-```sql
--- View current partition statistics
-SELECT * FROM get_partition_statistics();
+```python
+from datetime import UTC, datetime, timedelta
 
--- Create new partition manually
-SELECT create_saga_executions_partition('2025-12-01'::DATE);
-SELECT create_saga_outbox_partition('2025-12-15'::DATE);
+from sagaz.core.storage.backends.postgresql.outbox import PostgreSQLOutboxStorage
+from sagaz.core.storage.backends.postgresql.saga import PostgreSQLSagaStorage
 
--- Run full maintenance (create future, drop old, analyze recent)
-SELECT * FROM maintain_all_partitions();
+outbox = PostgreSQLOutboxStorage(database_url)
+await outbox.initialize()
+await outbox.archive_sent_events(older_than_days=7)  # sent events -> saga_outbox_archive
+await outbox.cleanup_inbox("order-service", older_than_days=90)
+await outbox.close()
 
--- Cleanup old inbox entries (90+ days)
-SELECT cleanup_consumer_inbox(90);
+async with PostgreSQLSagaStorage(database_url) as sagas:
+    await sagas.cleanup_completed_sagas(older_than=datetime.now(UTC) - timedelta(days=90))
 ```
 
 ---
@@ -100,42 +102,23 @@ kubectl scale statefulset postgresql --replicas=5 -n sagaz
 kubectl get pods -n sagaz -l app=postgresql
 ```
 
-### Manual Partition Creation
-
-```sql
--- Create next month's saga_executions partition
-SELECT create_saga_executions_partition('2025-02-01'::DATE);
-
--- Create next week of outbox partitions
-SELECT create_saga_outbox_partition('2025-01-20'::DATE);
-SELECT create_saga_outbox_partition('2025-01-21'::DATE);
--- ... repeat for 7 days
-```
-
-### Force Partition Maintenance
-
-```bash
-# Local
-docker-compose exec postgres-primary psql -U postgres -d sagaz -c "SELECT * FROM maintain_all_partitions();"
-
-# Kubernetes
-kubectl exec -it -n sagaz postgresql-0 -- psql -U postgres -d sagaz -c "SELECT * FROM maintain_all_partitions();"
-```
-
 ### Test Replication
 
 ```bash
-# Insert on primary (local)
+# Write on primary (local), in a scratch table
 docker-compose exec postgres-primary psql -U postgres -d sagaz -c \
-  "INSERT INTO saga_executions (saga_name, status) VALUES ('test-saga', 'SUCCESS');"
+  "CREATE TABLE replication_check (id int); INSERT INTO replication_check VALUES (1);"
 
 # Wait 1-2 seconds for replication
 sleep 2
 
 # Query from replica
 docker-compose exec postgres-replica psql -U postgres -d sagaz -c \
-  "SELECT COUNT(*) FROM saga_executions WHERE saga_name = 'test-saga';"
+  "SELECT COUNT(*) FROM replication_check;"
 # Should return: 1
+
+# Clean up
+docker-compose exec postgres-primary psql -U postgres -d sagaz -c "DROP TABLE replication_check;"
 ```
 
 ---
@@ -182,37 +165,20 @@ psql -h localhost -p 6432 -U postgres -d pgbouncer -c "KILL <client_id>;"
 docker-compose up -d pgbouncer-rw
 ```
 
-### Partition Creation Failed
-
-**Symptoms:** postgres-init container errors
-
-**Solution:**
-```bash
-# 1. Check init logs
-docker-compose logs postgres-init
-
-# 2. Manually run migrations
-docker-compose exec postgres-primary psql -U postgres -d sagaz -f /partitioning/001_create_partitioned_tables.sql
-docker-compose exec postgres-primary psql -U postgres -d sagaz -f /partitioning/002_partition_maintenance_functions.sql
-docker-compose exec postgres-primary psql -U postgres -d sagaz -f /partitioning/003_initial_partitions.sql
-```
-
 ### Out of Disk Space
 
 **Solution:**
 ```bash
-# 1. Drop old partitions manually
+# 1. Find the largest tables
 docker-compose exec postgres-primary psql -U postgres -d sagaz -c \
-  "DROP TABLE saga_outbox_y2024m11d01 CASCADE;"
-
-# 2. Run cleanup
-docker-compose exec postgres-primary psql -U postgres -d sagaz -c \
-  "SELECT maintain_all_partitions();"
-
-# 3. Clean up inbox
-docker-compose exec postgres-primary psql -U postgres -d sagaz -c \
-  "SELECT cleanup_consumer_inbox(30);"  -- Keep only 30 days
+  "SELECT relname, pg_size_pretty(pg_total_relation_size(relid))
+   FROM pg_statio_user_tables ORDER BY pg_total_relation_size(relid) DESC LIMIT 10;"
 ```
+
+2. Run the [retention methods](#retention) with shorter periods (`archive_sent_events`,
+   `cleanup_inbox`, `cleanup_completed_sagas`).
+3. `VACUUM` reclaims the space for reuse; `VACUUM FULL` returns it to the file system,
+   but locks the table while it runs.
 
 ---
 
@@ -240,7 +206,7 @@ effective_io_concurrency = 200    # For SSD
 # Connections
 max_connections = 200             # + PgBouncer = many more clients
 
-# Autovacuum (important for partitions!)
+# Autovacuum (the outbox and inbox churn)
 autovacuum_max_workers = 4
 autovacuum_naptime = 10s
 ```
@@ -249,11 +215,11 @@ autovacuum_naptime = 10s
 
 ```sql
 -- Add custom indexes if needed
-CREATE INDEX idx_saga_custom ON saga_executions (saga_name, created_at DESC) 
-  WHERE status IN ('RUNNING', 'PENDING');
+CREATE INDEX CONCURRENTLY idx_sagas_name_updated ON sagas (saga_name, updated_at DESC)
+  WHERE status IN ('executing', 'compensating');
 
 -- Rebuild bloated indexes
-REINDEX INDEX CONCURRENTLY idx_saga_executions_status_created;
+REINDEX INDEX CONCURRENTLY idx_outbox_pending;
 ```
 
 ---
@@ -266,7 +232,6 @@ REINDEX INDEX CONCURRENTLY idx_saga_executions_status_created;
 | Analytics query latency | < 200ms (p95) | Via pgbouncer-ro |
 | Replication lag | < 5 seconds (p99) | Local/K8s |
 | PgBouncer overhead | < 1ms | Connection pooling |
-| Partition maintenance | < 10 seconds | Daily cron job |
 
 ---
 
@@ -280,17 +245,17 @@ REINDEX INDEX CONCURRENTLY idx_saga_executions_status_created;
 - [ ] Set up monitoring alerts (replication lag, pool saturation)
 - [ ] Test failover scenarios
 - [ ] Load test with realistic traffic
-- [ ] Review partition retention policies
+- [ ] Schedule the retention methods (outbox archive, inbox, finished sagas)
 - [ ] Configure external volumes (K8s persistent storage)
 - [ ] Set up log aggregation (ELK/Loki)
 - [ ] Document runbook for operations team
 
 ### Ongoing Maintenance
 
-- [ ] Monitor partition growth weekly
+- [ ] Monitor table growth weekly
 - [ ] Review replication lag daily
 - [ ] Check PgBouncer pool saturation
-- [ ] Vacuum analyze partitions monthly
+- [ ] Check autovacuum keeps up on `saga_outbox` and `consumer_inbox`
 - [ ] Test backups & restore procedures
 - [ ] Update PostgreSQL minor versions
 - [ ] Audit security settings quarterly

@@ -5,7 +5,9 @@
 #   - postgres-replica: OLAP read replica (streaming replication)
 #   - pgbouncer-rw: Connection pool for writes (transaction mode)
 #   - pgbouncer-ro: Connection pool for reads (session mode)
-#   - postgres-init: Runs partitioning migrations
+#
+# The template creates no sagaz table: the storage backends create theirs on
+# initialize(). init-extensions.sql only enables pg_stat_statements.
 #
 # Usage:
 #   docker-compose up -d
@@ -34,6 +36,7 @@ services:
       # PostgreSQL 18+ keeps its data under /var/lib/postgresql/<major>/docker.
       - postgres_primary_data:/var/lib/postgresql
       - ./init-primary.sh:/docker-entrypoint-initdb.d/01-init-primary.sh:ro
+      - ./init-extensions.sql:/docker-entrypoint-initdb.d/02-init-extensions.sql:ro
     networks:
       - sagaz-network
     healthcheck:
@@ -103,8 +106,6 @@ services:
     depends_on:
       postgres-primary:
         condition: service_healthy
-      postgres-init:
-        condition: service_completed_successfully
     healthcheck:
       test: [ "CMD-SHELL", "PGPASSWORD=postgres psql -h 127.0.0.1 -p 5432 -U postgres -d pgbouncer -c 'SHOW POOLS;' || exit 1" ]
       interval: 10s
@@ -139,29 +140,6 @@ services:
       interval: 10s
       timeout: 5s
       retries: 3
-
-  # ============================================================================
-  # PostgreSQL Initialization (Partitioning)
-  # ============================================================================
-  postgres-init:
-    image: postgres:19-alpine
-    container_name: sagaz-postgres-init
-    environment:
-      PGHOST: postgres-primary
-      PGPORT: 5432
-      PGUSER: postgres
-      PGPASSWORD: postgres
-      PGDATABASE: sagaz
-    volumes:
-      - ./partitioning:/partitioning:ro
-    networks:
-      - sagaz-network
-    depends_on:
-      postgres-primary:
-        condition: service_healthy
-    command: >
-      sh -c " echo 'Waiting for primary to be fully ready...'; sleep 5; echo 'Running partitioning migrations...'; psql -f /partitioning/001_create_partitioned_tables.sql; psql -f /partitioning/002_partition_maintenance_functions.sql; psql -f /partitioning/003_initial_partitions.sql; echo 'Partitioning setup complete!'; "
-    restart: "no"
 
   # ============================================================================
   # Redis (Optional - for broker/cache)

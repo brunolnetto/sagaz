@@ -8,20 +8,17 @@
 
 ```bash
 # Initialize HA setup: answer yes to high availability
-# (copies local/postgres/docker-compose.yaml, init-primary.sh and partitioning/)
+# (copies local/postgres/docker-compose.yaml, init-primary.sh and init-extensions.sql)
 sagaz init --local
 
 # Start all services (PostgreSQL primary + replica + PgBouncer + monitoring)
 docker-compose up -d
 
-# Wait for initialization (check logs)
-docker-compose logs -f postgres-init
-
 # Verify all services are running
 docker-compose ps
 
-# Check partition statistics
-docker-compose exec postgres-primary psql -U postgres -d sagaz -c "SELECT * FROM get_partition_statistics();"
+# Once a sagaz process has initialized its storage, list the tables it created
+docker-compose exec postgres-primary psql -U postgres -d sagaz -c "\dt"
 ```
 
 ### Kubernetes (Production)
@@ -34,10 +31,10 @@ sagaz setup
 # (edit k8s/base/secrets.yaml first; the broker is external)
 kubectl apply -k k8s/base
 
-# Deploy HA PostgreSQL (StatefulSet + PgBouncer + partitioning SQL)
+# Deploy HA PostgreSQL (StatefulSet + PgBouncer)
 kubectl apply -k k8s/database/ha
 
-# Run migrations
+# Create the sagaz tables (the storage backends' own DDL, run by the worker image)
 kubectl apply -f k8s/jobs/migration-job.yaml
 
 # Monitor deployment
@@ -68,7 +65,7 @@ kubectl get pods -n sagaz -w
       ┌─────▼──────────────────────────────────▼──────┐
       │         PostgreSQL Primary (pod-0)            │
       │  - OLTP transactions                          │
-      │  - Partitioned tables                         │
+      │  - The sagaz tables                           │
       │  - Port: 5432                                 │
       └─────┬─────────────────────────────────────────┘
             │ (streaming replication)
@@ -91,48 +88,32 @@ kubectl get pods -n sagaz -w
 
 ---
 
-## 🗂️ Table Partitioning
+## 🗂️ Tables and retention
 
-### Partitioned Tables
+The template creates no sagaz table. The storage backends create theirs, with their own
+schema, the first time they initialize (`CREATE TABLE IF NOT EXISTS`, versioned in
+`sagaz_schema_version`): `sagas` and `saga_steps` (saga storage), `saga_outbox`,
+`saga_outbox_archive` and `consumer_inbox` (outbox storage). On Kubernetes the migration
+Job runs the same DDL before the workers start. A table created beforehand with another
+schema would be kept as it is and break the backends, so a test
+(`tests/unit/deployment/test_postgres_template_schema.py`) rejects a template that
+creates one, and `tests/integration/test_postgres_template_schema.py` runs the backends
+on a database the template's SQL prepared.
 
-!!! warning "A pattern of the template, not the tables sagaz uses"
-    The partitioning SQL (`partitioning/001_create_partitioned_tables.sql`) is an example
-    of how to partition saga tables. No sagaz code reads or writes `saga_executions`,
-    `saga_audit_log` or `partition_metadata`. Its `saga_outbox`, `saga_steps` and
-    `consumer_inbox` have other columns than the ones the sagaz storage backends create
-    (the outbox has no `aggregate_id`, `event_type` or `claimed_at`, and upper-case
-    statuses), and the backends do not recreate a table that already exists. The local
-    compose runs this SQL on the `sagaz` database at start (`postgres-init`), so point the
-    sagaz storage at a database the SQL did not touch, or adapt the SQL to the schema the
-    backends create on first use (`sagas`, `saga_steps`, `saga_outbox`, `consumer_inbox`).
+The only SQL the template runs, `init-extensions.sql`, enables `pg_stat_statements` on
+the `sagaz` database when the primary is first initialized.
 
-| Table | Partition Interval | Retention | Purpose |
-|-------|-------------------|-----------|---------|
-| `saga_executions` | Monthly | 12 months | Saga state & history |
-| `saga_outbox` | Daily | 30 days | Transactional outbox events |
-| `saga_audit_log` | Monthly | 12 months | Audit trail |
-| `consumer_inbox` | **Not partitioned** | 90 days | Idempotency (fast PK lookups) |
+The tables are not partitioned. PostgreSQL requires the partition key in every primary
+key and unique constraint of a partitioned table, and the sagaz keys (`event_id` for the
+outbox, `(tenant_id, saga_id)` for sagas) hold no time column, so partitioning them by
+time would change the constraints the backends rely on. Keep the tables small with the
+storage's retention methods instead, run from your own scheduler:
 
-### Partition Naming
-
-```sql
--- saga_executions partitions (monthly)
-saga_executions_y2025m01  -- January 2025
-saga_executions_y2025m02  -- February 2025
-...
-
--- saga_outbox partitions (daily)
-saga_outbox_y2025m01d15   -- January 15, 2025
-saga_outbox_y2025m01d16   -- January 16, 2025
-...
-
--- saga_audit_log partitions (monthly)
-saga_audit_log_y2025m01   -- January 2025
-...
-```
-
-Creating, maintaining and dropping partitions is covered in the
-[PostgreSQL runbook](../../operations/runbooks/postgres.md#partition-management).
+| Table | Retention | Method |
+|-------|-----------|--------|
+| `saga_outbox` | sent events move to `saga_outbox_archive` | `PostgreSQLOutboxStorage.archive_sent_events(older_than_days=7)` |
+| `consumer_inbox` | per consumer | `PostgreSQLOutboxStorage.cleanup_inbox(consumer_name, older_than_days)` |
+| `sagas`, `saga_steps` | finished sagas | `PostgreSQLSagaStorage.cleanup_completed_sagas(older_than, statuses=None)` |
 
 ---
 
