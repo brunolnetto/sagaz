@@ -132,15 +132,20 @@ automatically derive the outbox storage from your saga storage:
 config = SagaConfig(
     storage=PostgreSQLSagaStorage("postgresql://localhost/db"),
     broker=KafkaBroker(...),
-    # outbox_storage auto-derived as PostgreSQLOutboxStorage with same connection!
+    # outbox_storage auto-derived as PostgreSQLOutboxStorage on the same database
 )
 ```
 
 ### Why This Matters
 
-For the **transactional outbox pattern** to work correctly, both saga state and 
-outbox events should be in the **same database transaction**. Deriving the outbox 
-storage from the saga storage ensures this.
+Deriving the outbox storage from a PostgreSQL saga storage puts the outbox table in the
+**same database** as the saga state, so queued events survive restarts. It does **not**
+make them atomic with the saga's state: the derived `PostgreSQLOutboxStorage` opens its own
+connection pool, and in the classic layout `OutboxSagaListener` inserts the event after the
+state write, so a crash between the two loses the event. To queue lifecycle events in the
+same transaction as the transition, use the unified layout with a `Publication`; see
+[the unified saga log](state/unified-saga-log.md) and
+[execution guarantees](../reference/execution-guarantees.md#what-commits-atomically).
 
 ### Warnings
 

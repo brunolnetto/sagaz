@@ -200,17 +200,19 @@ warnings.filterwarnings("ignore", category=ParallelPivotsWarning)
 A handler can be a pivot too: `@on_event("stock.reserved", pivot=True)`. Once it
 completes, every participant keeps what it had done in the transaction, and a
 transaction compensated after it ends `partially_committed`, as here. See
-[Pivots in a choreography](../choreography.md#pivots). There is no forward
-recovery for a choreography yet
-([#665](https://github.com/brunolnetto/sagaz/issues/665)).
+[Pivots in a choreography](../choreography.md#pivots). A handler that fails after a pivot
+can recover forward with `@forward_recovery(event_type)`: see
+[Forward recovery after a pivot](../choreography.md#forward-recovery-after-a-pivot). The
+stop notice, the `forward_recovery` status and resume and resolve in a choreography are
+still open ([#906](https://github.com/brunolnetto/sagaz/issues/906),
+[#907](https://github.com/brunolnetto/sagaz/issues/907)).
 
 ## What the statuses mean elsewhere
 
 - **The saga's stored state**, `SagaFailedError.status`, listeners (`on_saga_failed`) and
   `SagaOrchestrator.get_statistics()` report the four statuses above.
-- **Event-sourced sagas and the unified saga log** record a partially committed saga as
-  rolled back, and one that stopped for forward recovery as failed: their event stream has
-  no event of its own for the two statuses yet. The
-  [saga lifecycle reference](../../reference/saga-lifecycle.md) defines the events
-  (`SagaPartiallyCommitted`, `SagaStoppedForRecovery`), the transitions and how reports
-  count both statuses, which #673 implements.
+- **Event-sourced sagas and the unified saga log** record the two statuses with events of
+  their own: `SagaPartiallyCommitted` ends a partially committed saga, and
+  `SagaStoppedForRecovery` leaves one waiting in `forward_recovery`. The
+  [saga lifecycle reference](../../reference/saga-lifecycle.md) defines the events, the
+  transitions and how reports count both statuses.

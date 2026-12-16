@@ -17,7 +17,9 @@ It prints:
 What to notice:
 
 - **`@on_event` handles an event type;** `self.emit(...)` publishes the next one, in the
-  same transaction.
+  same saga transaction (it keeps the correlation id). It is written in one database
+  transaction with the participant's state only when the engine has a `saga_log=`; see
+  [Choreography on the log](../state/unified-saga-log.md#choreography-on-the-log).
 - **`begin()` starts a transaction.** Every event that follows carries its correlation id.
 - **The participants do not know each other.** `Inventory` never mentions `Shipping`.
 - **The bus here is in memory.** In production each service has its own engine on a

@@ -66,7 +66,9 @@ configure(config)   # the default for every saga; or pass config= per saga
 ## 3. One request, one run
 
 Use your request's natural key as the saga id. A saga id runs once, even when the
-client retries or two workers pick up the same request:
+client retries or two workers pick up the same request, as long as they share the saga
+storage: the start is an atomic insert (`INSERT ... ON CONFLICT DO NOTHING` on PostgreSQL).
+The in-memory default only refuses a second run within the same process:
 
 ```python
 from sagaz import SagaAlreadyExistsError
@@ -146,8 +148,9 @@ class OrderSaga(Saga):
 - **Past the deadline:** the steps still running are cancelled, and the saga fails as when
   a step fails. It compensates what completed and raises `SagaFailedError`, whose
   `__cause__` is a `SagaTimeoutError`.
-- **Compensation is not bounded by it.** It runs to its end under its own timeouts, so a
-  saga is never left half undone.
+- **Compensation is not bounded by it.** It runs to its end under its own timeouts, so the
+  deadline does not cut a compensation short. A compensation that itself fails still
+  ends the saga `FAILED`, with its effects left for you to resolve.
 - **A cancelled step is not compensated,** because it did not complete. If it can leave an
   external effect half done, give the step its own shorter timeout, or an idempotency key
   (the key then stays held, in doubt, until you check).

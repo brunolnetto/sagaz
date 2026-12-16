@@ -4,8 +4,13 @@
 
 The Dead Letter Queue pattern handles messages that cannot be processed
 successfully after multiple retry attempts.  Instead of losing these
-messages, they are moved to a separate queue for later analysis and
-reprocessing.
+messages, they are set aside for later analysis and reprocessing.
+
+In sagaz the DLQ is on the **producer side**, in the outbox: an event the outbox
+worker fails to publish `max_retries` times stays in the outbox storage with the status
+`dead_letter`. It is not a broker topic, and nothing is published for it. A consumer
+whose handler fails is a separate concern: with the [consumer inbox](consumer-inbox.md),
+its message is redelivered by the broker.
 
 ## OutboxEvent DLQ fields
 
@@ -37,11 +42,12 @@ reports the same value: aggregate with `max`.
 
 ```mermaid
 graph TB
-    Outbox[Outbox Worker] --> Broker["Broker<br/>(Kafka/RabbitMQ)"]
-    Broker --> Consumer["Consumer<br/>(Inbox)"]
-    Consumer -->|Failed after max retries| Retry[Retry Handler]
-    Retry --> DLQ[DLQ Topic]
-    DLQ --> Monitor["DLQ Monitor<br/>(Alerts)"]
+    Outbox["Outbox storage<br/>(pending events)"] --> Worker[Outbox Worker]
+    Worker -->|publish| Broker["Broker<br/>(Kafka/RabbitMQ/Redis)"]
+    Worker -->|"publish failed, attempts left"| Outbox
+    Worker -->|"publish failed max_retries times"| DLQ["Outbox row<br/>status dead_letter"]
+    DLQ --> Monitor["sagaz_dlq_* gauges<br/>(Alerts)"]
+    DLQ -->|"sagaz dlq replay"| Outbox
 ```
 
 ## Configuration
@@ -179,11 +185,11 @@ NON_RETRYABLE = [
 
 ### 2. Set Appropriate Retention
 
-```yaml
-# Kafka topic config
-saga_events_dlq:
-  retention.ms: 604800000  # 7 days
-  cleanup.policy: delete
+Dead-lettered events stay in the outbox storage until they are replayed or purged.
+Purge the ones you will not replay on a schedule:
+
+```bash
+sagaz dlq purge --older 7d
 ```
 
 ### 3. Monitor DLQ Depth
@@ -246,6 +252,6 @@ sagaz dlq purge
 
 ## Related Documentation
 
-- [ADR-011: CDC Support](../../architecture/adr/adr-011-cdc-support.md)
 - [AlertManager Rules](../../operations/alertmanager-rules.yml)
-- Outbox Pattern
+- [The transactional outbox](../quickstart.md#with-transactional-outbox)
+- [Consumer inbox](consumer-inbox.md)
