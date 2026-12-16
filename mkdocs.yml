@@ -190,6 +190,7 @@ nav:
     - Saga log: reference/saga-log.md
     - Time axes in choreography: reference/time-axes.md
     - Metrics: reference/metrics.md
+    - Alert rules: reference/alerts.md
     - Webhook idempotency: reference/webhook-idempotency.md
 
   - Contributing:

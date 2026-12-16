@@ -1,7 +1,8 @@
 # Sagaz Alerting Guide
 
 This guide explains how to load the alert rules sagaz ships into Prometheus and
-AlertManager, and what to do when each alert fires.
+AlertManager, and what to do when each alert fires. Every alert's expression, duration and
+severity are listed in [Alert rules](../reference/alerts.md).
 
 sagaz ships two rule sets:
 

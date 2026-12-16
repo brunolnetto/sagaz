@@ -28,8 +28,8 @@ from tests.unit.observability.alert_files import (
 
 RULE_FILES = rule_files()
 ALERTING_GUIDE = ROOT / "docs" / "operations" / "alerting.md"
-#: The #733 contract's alerts, with their expressions, are kept with the epic's history.
-SIGNALS_HISTORY = ROOT / "project" / "engineering" / "observability-signals-history.md"
+#: The specification of every shipped alert: one table row per alert.
+ALERTS_REFERENCE = ROOT / "docs" / "reference" / "alerts.md"
 RUNBOOKS = "https://sagaz.readthedocs.io/en/latest/operations/alerting/#"
 
 #: The keys Prometheus accepts (it refuses a rules file with any other).
@@ -121,22 +121,33 @@ def test_the_failure_rate_alerts_form_one_ladder():
     assert rules["SagaCriticalFailureRate"]["labels"]["severity"] == "critical"
 
 
-def _contract_alerts() -> list[list[str]]:
-    text = SIGNALS_HISTORY.read_text(encoding="utf-8")
-    section = text.split("\n## Alerts\n", 1)[1].split("\n## ", 1)[0]
-    rows = [line.strip("|").split(" | ") for line in section.splitlines() if line.startswith("| `")]
-    return [[cell.strip().strip("`") for cell in row] for row in rows]
+def _reference_alerts() -> dict[tuple[str, str], tuple[str, str, str]]:
+    """The reference's rows by (rules file, alert): (expression, for, severity)."""
+    rows = {}
+    file = None
+    for line in ALERTS_REFERENCE.read_text(encoding="utf-8").splitlines():
+        if heading := re.match(r"`([\w.-]+\.ya?ml)`: ", line):
+            file = heading.group(1)
+        elif line.startswith("| `"):
+            cells = [cell.strip() for cell in re.split(r"(?<!\\)\|", line)[1:-1]]
+            name, expr, duration, severity = (cell.strip("`") for cell in cells[:4])
+            rows[(file, name)] = (_flat(expr.replace("\\|", "|")), duration, severity)
+    return rows
 
 
-@pytest.mark.parametrize("row", _contract_alerts(), ids=lambda row: row[0])
-def test_the_contract_alerts_are_shipped_as_written(row: list[str]):
-    """Each alert of the #733 contract is in its file with the contract's expression."""
-    name, file, expr, duration, severity = row[:5]
-    path = next(path for path in RULE_FILES if path.name == file and "k8s" in path.parts)
-    rule = next(rule for rule in alerts(path) if rule["alert"] == name)
-    assert _flat(rule["expr"]) == _flat(expr)
-    assert rule.get("for", "0m") == duration
-    assert rule["labels"]["severity"] == severity
+def test_the_alerts_reference_is_the_shipped_rules():
+    """``docs/reference/alerts.md`` lists every shipped alert as its rules file has it."""
+    shipped = {
+        (path.name, rule["alert"]): (
+            _flat(rule["expr"]),
+            rule.get("for", "0m"),
+            rule["labels"]["severity"],
+        )
+        for path in RULE_FILES
+        if "k8s" in path.parts
+        for rule in alerts(path)
+    }
+    assert _reference_alerts() == shipped
 
 
 def _slug(heading: str) -> str:

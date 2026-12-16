@@ -48,9 +48,9 @@ the expressions below.
 
 ## Alerts
 
-The alerts of the contract, as shipped. Their thresholds and runbooks are maintained in
-the alerting guide; `test_alert_rules.py` checks that each row below is in its file with
-this expression, duration and severity.
+The alerts of the contract when #637 closed, with the issue that delivered each. The current
+specification of every shipped alert is `docs/reference/alerts.md`, which `test_alert_rules.py`
+checks against the rule files; this table is not kept up to date.
 
 
 | Alert | File | Expression | For | Severity | Owner |
