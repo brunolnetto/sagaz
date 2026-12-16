@@ -153,18 +153,17 @@ autoscaling:
 ```
 
 The chart runs the worker as a non-root user with a read-only root filesystem. The
-stock worker entry point serves no HTTP endpoint, so the chart sets no probes and no
-metrics port by default; `metrics.enabled: true` adds a metrics Service on port 8000 for
-an image whose command calls `start_metrics_server`. See the chart's `README.md` for
+worker serves `/metrics`, `/health/live` and `/health/ready` on `metrics.port`
+(`METRICS_PORT`, 8000), which the chart's liveness and readiness probes use;
+`metrics.enabled: true` adds the scrape annotations and a metrics Service (and, with
+`metrics.serviceMonitor.enabled`, a ServiceMonitor). See the chart's `README.md` for
 every value. The chart bundles neither PostgreSQL nor Redis: use managed services,
 existing charts, or the raw manifests in `sagaz/deployment/resources/k8s` for local
 clusters.
 
-The raw manifests differ: their worker Deployment declares a `metrics` port 8000 with
-Prometheus scrape annotations and a metrics Service, and exec probes that only import
-`sagaz`. The stock worker serves nothing on that port, so the scrape finds no target
-until the command starts a metrics server (see
-[#929](https://github.com/brunolnetto/sagaz/issues/929)).
+The raw manifests serve the same endpoints: their worker Deployment declares the
+`metrics` port 8000 with Prometheus scrape annotations, a metrics Service, and HTTP
+probes on `/health/live` and `/health/ready`.
 
 ## Notes
 

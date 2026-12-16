@@ -96,7 +96,10 @@ async def _raw_rows(url, tenant, sql):
         await conn.close()
 
 
-async def test_two_tenants_running_the_same_saga_stay_isolated(stores, app_role_url):
+async def test_two_tenants_running_the_same_saga_stay_isolated(stores, app_role_url, monkeypatch):
+    # The worker publishes every event here: no optimistic send from the saga's process,
+    # which a connected broker would otherwise get (OUTBOX_OPTIMISTIC, #943).
+    monkeypatch.setenv("OUTBOX_OPTIMISTIC", "false")
     saga_storage, outbox = stores
     broker = InMemoryBroker()
     await broker.connect()

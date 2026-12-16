@@ -18,6 +18,7 @@ from .types import OutboxEvent, OutboxStatus
 
 if TYPE_CHECKING:
     from sagaz.core.outbox.brokers.base import BaseBroker
+    from sagaz.core.outbox.types import OutboxConfig
     from sagaz.core.storage.interfaces import OutboxStorage
 
 logger = logging.getLogger(__name__)
@@ -73,6 +74,37 @@ class OptimisticPublisher:
         self.broker = broker
         self.enabled = enabled
         self.timeout_seconds = timeout_seconds
+
+    @classmethod
+    def from_config(
+        cls, storage: OutboxStorage, broker: BaseBroker, config: OutboxConfig
+    ) -> OptimisticPublisher:
+        """A publisher set by ``config.optimistic_publish`` and ``optimistic_timeout_ms``."""
+        return cls(
+            storage,
+            broker,
+            enabled=config.optimistic_publish,
+            timeout_seconds=config.optimistic_timeout_ms / 1000,
+        )
+
+    @classmethod
+    def from_env(cls, storage: OutboxStorage, broker: BaseBroker) -> OptimisticPublisher:
+        """A publisher set by ``OUTBOX_OPTIMISTIC`` (default true) and
+        ``OUTBOX_OPTIMISTIC_TIMEOUT_MS`` (default 500), as ``OutboxConfig.from_env`` reads
+        them (#943); an unreadable value raises ``ValueError`` naming the variable.
+        """
+        from sagaz.core.outbox.types import _flag, _integer
+
+        timeout_ms = _integer("OUTBOX_OPTIMISTIC_TIMEOUT_MS", 500)
+        if timeout_ms <= 0:
+            msg = f"OUTBOX_OPTIMISTIC_TIMEOUT_MS must be an integer > 0, not {timeout_ms}"
+            raise ValueError(msg)
+        return cls(
+            storage,
+            broker,
+            enabled=_flag("OUTBOX_OPTIMISTIC", default=True),
+            timeout_seconds=timeout_ms / 1000,
+        )
 
     async def publish_after_commit(self, event: OutboxEvent) -> bool:
         """

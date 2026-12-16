@@ -30,6 +30,29 @@ Optimistic Flow:
 
 ## Usage
 
+### With SagaConfig
+
+A `SagaConfig` with a broker does it for you: its outbox listener publishes each saga
+event right after inserting it, with a publisher set by `OUTBOX_OPTIMISTIC` (default
+`true`) and `OUTBOX_OPTIMISTIC_TIMEOUT_MS` (default `500`), read when the config is
+built. It does so only when your process has connected the broker
+(`await broker.connect()`); otherwise the event waits for the outbox worker, as before.
+
+```python
+import os
+
+from sagaz import SagaConfig, configure
+from sagaz.core.outbox import InMemoryBroker
+
+os.environ["OUTBOX_OPTIMISTIC_TIMEOUT_MS"] = "200"  # usually set in the deployment
+broker = InMemoryBroker()
+await broker.connect()  # without it, the worker publishes every event
+configure(SagaConfig(broker=broker))
+```
+
+Set `OUTBOX_OPTIMISTIC=false` to leave every event to the worker. The outbox worker
+itself does not read these variables: it is the polling path.
+
 ### Basic Setup
 
 ```python
@@ -186,13 +209,11 @@ publisher = OptimisticPublisher(
 ### 4. Feature Flag for Safety
 
 ```python
-# Enable/disable based on environment
-import os
+# OUTBOX_OPTIMISTIC (true/false) and OUTBOX_OPTIMISTIC_TIMEOUT_MS, as SagaConfig reads them
+publisher = OptimisticPublisher.from_env(storage, broker)
 
-publisher = OptimisticPublisher(
-    storage, broker,
-    enabled=os.getenv("OPTIMISTIC_SEND_ENABLED", "true").lower() == "true"
-)
+# or from an OutboxConfig (optimistic_publish, optimistic_timeout_ms)
+publisher = OptimisticPublisher.from_config(storage, broker, OutboxConfig.from_env())
 ```
 
 ## Failure Handling
@@ -254,15 +275,15 @@ Consider disabling if:
 ### High Failure Rate
 
 ```bash
-# Check metrics
-curl http://localhost:8000/metrics | grep optimistic_send_failures
+# Check metrics: the process that runs your sagas records them, not the outbox worker
+curl http://<your-service>:<metrics-port>/metrics | grep optimistic_send_failures
 
 # Check if broker is healthy
 kubectl get pods -l app=kafka
 kubectl logs -f kafka-0
 
-# Temporarily disable
-export OPTIMISTIC_SEND_ENABLED=false
+# Temporarily disable, in the services that run sagas
+export OUTBOX_OPTIMISTIC=false
 ```
 
 ### Messages Not Being Published
@@ -283,22 +304,21 @@ SELECT COUNT(*) FROM saga_outbox WHERE status='pending';
 
 ## Kubernetes Configuration
 
+Set the variables on the Deployment of the service that runs your sagas (the outbox
+worker does not read them):
+
 ```yaml
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: outbox-worker-config
+  name: order-service-config
 data:
-  # Enable optimistic sending
-  ENABLE_OPTIMISTIC_SEND: "true"
-  
-  # Timeout for optimistic attempts
-  OPTIMISTIC_SEND_TIMEOUT_SECONDS: "0.5"
-```
+  # Publish right after the commit (true/false)
+  OUTBOX_OPTIMISTIC: "true"
 
-Nothing in sagaz reads these keys (nor `OUTBOX_OPTIMISTIC`; see
-[#929](https://github.com/brunolnetto/sagaz/issues/929)): pass their values to
-`OptimisticPublisher(enabled=..., timeout_seconds=...)` in your own code.
+  # Timeout of that publish, in milliseconds
+  OUTBOX_OPTIMISTIC_TIMEOUT_MS: "500"
+```
 
 ## Example: Complete Flow
 

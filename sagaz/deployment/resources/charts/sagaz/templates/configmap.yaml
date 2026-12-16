@@ -7,6 +7,9 @@ metadata:
     {{- include "sagaz.labels" . | nindent 4 }}
 data:
   LOG_LEVEL: {{ .Values.logLevel | quote }}
+  LOG_FORMAT: {{ .Values.logFormat | quote }}
+  # The worker serves /metrics, /health/live and /health/ready on this port.
+  METRICS_PORT: {{ .Values.metrics.port | int | quote }}
   PYTHONUNBUFFERED: "1"
   # The root filesystem is read-only: do not try to write .pyc files.
   PYTHONDONTWRITEBYTECODE: "1"

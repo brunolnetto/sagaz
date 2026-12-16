@@ -138,11 +138,16 @@ configure(global_config)
 
 | Variable | Description | Default | Example |
 |----------|-------------|---------|---------|
-| `BROKER_TYPE` | Broker type | `kafka` | `kafka`, `rabbitmq` |
+| `BROKER_TYPE` | Broker type | `kafka` | `kafka`, `rabbitmq`, `redis` |
 | `KAFKA_BOOTSTRAP_SERVERS` | Kafka brokers | - | `kafka:9092` |
-| `KAFKA_TOPIC` | Kafka topic | `saga-events` | `my-events` |
 | `RABBITMQ_URL` | RabbitMQ connection | - | `amqp://user:pass@host:5672/` |
 | `RABBITMQ_EXCHANGE` | RabbitMQ exchange | `saga-events` | `my-exchange` |
+| `REDIS_URL` | Redis connection | - | `redis://redis:6379` |
+| `REDIS_STREAM` | Redis stream every event goes to | `sage.outbox` | `orders.outbox` |
+| `BROKER_URL` | Used when the broker type's own variable is not set | - | `kafka:9092` |
+
+There is no Kafka topic setting: each event goes to the topic (Kafka) or routing key
+(RabbitMQ) named by its `event_type`.
 
 ### Worker
 
@@ -153,8 +158,6 @@ configure(global_config)
 | `OUTBOX_POLL_INTERVAL` | Seconds between polls | `1.0` | `0.5` |
 | `OUTBOX_MAX_RETRIES` | Publish attempts before an event is dead-lettered | `10` | `5` |
 | `OUTBOX_CLAIM_TIMEOUT` | Seconds before a claimed event is considered stuck | `300` | `120` |
-| `OUTBOX_OPTIMISTIC` | Publish right after the commit | `true` | `false` |
-| `OUTBOX_OPTIMISTIC_TIMEOUT_MS` | Timeout of that publish | `500` | `200` |
 | `OUTBOX_ARCHIVE_DAYS` | Days to keep sent events | `7` | `30` |
 | `SAGAZ_CDC_SWEEP_INTERVAL` / `SAGAZ_CDC_SWEEP_MIN_AGE` | CDC mode sweep (seconds; interval `0` disables it) | `30` / `30` | `60` / `120` |
 | `OUTBOX_METRICS_INTERVAL` | Seconds between the health poll's reads of the backlog (outbox lag, DLQ age and depth); `0` disables it | `30` | `15` |
@@ -177,27 +180,42 @@ process, workers and the `sagaz replay` CLI share the keys. It needs
 `pip install 'sagaz[encryption]'`. See
 [Encryption at rest](../library/state/snapshot-storage.md#encryption-at-rest).
 
-### Logging
+### Logging and HTTP
+
+The worker process (`python -m sagaz.core.outbox.worker`) reads:
 
 | Variable | Description | Default | Example |
 |----------|-------------|---------|---------|
-| `LOG_LEVEL` | Logging level | `INFO` | `DEBUG`, `WARNING` |
-| `LOG_FORMAT` | Log format | `text` | `json` |
+| `LOG_LEVEL` | `DEBUG`, `INFO`, `WARNING`, `ERROR` or `CRITICAL` | `INFO` | `DEBUG` |
+| `LOG_FORMAT` | `text`, or `json`: one object per line with `timestamp`, `level`, `logger`, `message` (and `exception`) | `text` | `json` |
+| `METRICS_PORT` | Port of `/metrics`, `/health/live` and `/health/ready`; `0` serves nothing | `8000` | `9100` |
 
-### Observability
+`/metrics` serves the Prometheus registry (503 without `prometheus-client`).
+`/health/live` answers 200 while the worker's event loop runs; `/health/ready` answers 200
+while the worker runs and its broker is connected, 503 with the reason otherwise. The
+Kubernetes manifests and the Helm chart probe them.
+
+`SAGAZ_LOG_LEVEL`, `SAGAZ_LOG_JSON` (`true` for `json`) and `SAGAZ_METRICS_PORT`, which
+earlier `sagaz deploy` files set, still work with a deprecation warning until 3.0.
+The worker does no tracing, so it reads no `OTEL_*` variable.
+
+### Optimistic sending
+
+Read where sagas run, not by the worker: a `SagaConfig` with a broker gives its outbox
+listener an `OptimisticPublisher` that publishes each event right after its insert
+commits, when that process has connected the broker. See
+[Optimistic sending](../library/messaging/optimistic-sending.md).
 
 | Variable | Description | Default | Example |
 |----------|-------------|---------|---------|
-| `METRICS_PORT` | Prometheus metrics port | `8000` | `9090` |
-| `OTEL_ENABLED` | Enable OpenTelemetry | `false` | `true` |
-| `OTEL_SERVICE_NAME` | Service name | `sagaz-outbox-worker` | `my-worker` |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | OTLP endpoint | - | `http://jaeger:4318` |
+| `OUTBOX_OPTIMISTIC` | Publish right after the commit | `true` | `false` |
+| `OUTBOX_OPTIMISTIC_TIMEOUT_MS` | Timeout of that publish (ms); on timeout the worker publishes the event | `500` | `200` |
 
 ---
 
 ## Kubernetes ConfigMap
 
-Default configuration in `sagaz/deployment/resources/k8s/base/configmap.yaml` (excerpt):
+Default configuration in `sagaz/deployment/resources/k8s/base/configmap.yaml`:
 
 ```yaml
 apiVersion: v1
@@ -212,23 +230,19 @@ data:
   OUTBOX_MAX_RETRIES: "10"
   # Seconds before a claimed event is considered stuck
   OUTBOX_CLAIM_TIMEOUT: "300"
-  # Optimistic publish right after the commit
-  OUTBOX_OPTIMISTIC: "true"
-  OUTBOX_OPTIMISTIC_TIMEOUT_MS: "500"
-  
-  # Logging
+  # Seconds between the health poll's reads of the backlog (lag and DLQ gauges)
+  OUTBOX_METRICS_INTERVAL: "30"
+
+  # Logging: LOG_LEVEL (DEBUG, INFO, WARNING, ERROR, CRITICAL), LOG_FORMAT (text or json)
   LOG_LEVEL: "INFO"
   LOG_FORMAT: "json"
-  
-  # Metrics
+
+  # Port of /metrics, /health/live and /health/ready (outbox-worker.yaml probes it)
   METRICS_PORT: "8000"
-  METRICS_PATH: "/metrics"
-  
-  # Health checks
-  HEALTH_PORT: "8000"
-  HEALTH_LIVE_PATH: "/health/live"
-  HEALTH_READY_PATH: "/health/ready"
 ```
+
+`tests/unit/consistency/test_documented_env_vars.py` checks that sagaz reads every
+variable of this page, of that ConfigMap and of the Helm chart.
 
 ---
 

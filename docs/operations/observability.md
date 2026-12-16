@@ -28,8 +28,9 @@ What each process emits:
 - **Stalled sagas and sagas waiting for a person**: a `SagaStallMonitor` started in a
   process that owns the saga storage
   ([Stalled sagas](../reference/metrics.md#stalled-sagas)).
-- **Outbox, dead letter queue, CDC and brokers**: the outbox worker, which must serve
-  its metrics too.
+- **Outbox, dead letter queue, CDC and brokers**: the outbox worker, which serves them
+  on `/metrics` of `METRICS_PORT` (8000), with `/health/live` and `/health/ready`.
+- **Optimistic sending**: the process that runs your sagas, where events are committed.
 
 The storage-derived gauges (`sagaz_outbox_lag_seconds`, `sagaz_dlq_depth`,
 `sagaz_dlq_oldest_message_age_seconds`) are set every `OUTBOX_METRICS_INTERVAL`
@@ -226,21 +227,24 @@ class OrderSaga(Saga):
 
 ### Environment Variables
 
+In your own process, the library reads no environment variable for these: pass the port
+to `start_metrics_server(port=)`, the level and format to
+`setup_saga_logging(log_level=, json_format=)`, and the service name and endpoint to
+`setup_tracing(service_name=, endpoint=)`. `OTEL_SERVICE_NAME` and
+`OTEL_EXPORTER_OTLP_ENDPOINT` apply only to a tracer provider you configure yourself.
+
+The outbox worker process (`python -m sagaz.core.outbox.worker`) reads them from its
+environment:
+
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `SAGAZ_METRICS_PORT` | Prometheus metrics port | `8000` |
-| `SAGAZ_LOG_LEVEL` | Log level | `INFO` |
-| `SAGAZ_LOG_JSON` | JSON log format | `false` |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | OpenTelemetry endpoint | - |
-| `OTEL_SERVICE_NAME` | Service name for tracing | - |
+| `METRICS_PORT` | Port of `/metrics`, `/health/live` and `/health/ready`; `0` serves nothing | `8000` |
+| `LOG_LEVEL` | Log level | `INFO` |
+| `LOG_FORMAT` | `text` or `json` | `text` |
 
-The library reads none of these variables. The files `sagaz deploy` generates set the
-three `SAGAZ_` ones, but nothing reads them (see
-[#929](https://github.com/brunolnetto/sagaz/issues/929)): pass the port to
-`start_metrics_server(port=)` and the level and format to
-`setup_saga_logging(log_level=, json_format=)`. `setup_tracing` takes `service_name=` and
-`endpoint=` and sets the service name itself, so `OTEL_SERVICE_NAME` and
-`OTEL_EXPORTER_OTLP_ENDPOINT` apply only to a tracer provider you configure yourself.
+It accepts the names earlier `sagaz deploy` files wrote, `SAGAZ_METRICS_PORT`,
+`SAGAZ_LOG_LEVEL` and `SAGAZ_LOG_JSON`, with a deprecation warning until 3.0. See the
+[configuration reference](../reference/configuration.md#logging-and-http).
 
 ---
 

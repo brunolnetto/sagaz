@@ -88,11 +88,6 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.name
-            
-            - name: POD_NAMESPACE
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.namespace
           
           # Resource limits
           resources:
@@ -103,27 +98,24 @@ spec:
               cpu: "1000m"
               memory: "1Gi"
           
-          # Health checks - exec-based since worker doesn't expose HTTP
+          # Health checks: the worker serves them on METRICS_PORT (8000), with /metrics.
+          # Live while its event loop answers; ready while it runs with a connected broker.
           livenessProbe:
-            exec:
-              command:
-                - python
-                - -c
-                - "import sagaz; print('alive')"
-            initialDelaySeconds: 60
+            httpGet:
+              path: /health/live
+              port: metrics
+            initialDelaySeconds: 10
             periodSeconds: 30
-            timeoutSeconds: 10
+            timeoutSeconds: 5
             failureThreshold: 3
           
           readinessProbe:
-            exec:
-              command:
-                - python
-                - -c
-                - "import sagaz; print('ready')"
-            initialDelaySeconds: 30
+            httpGet:
+              path: /health/ready
+              port: metrics
+            initialDelaySeconds: 5
             periodSeconds: 15
-            timeoutSeconds: 10
+            timeoutSeconds: 5
             failureThreshold: 3
           
           # Graceful shutdown

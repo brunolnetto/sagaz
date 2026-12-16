@@ -12,24 +12,15 @@ data:
   OUTBOX_MAX_RETRIES: "10"
   # Seconds before a claimed event is considered stuck
   OUTBOX_CLAIM_TIMEOUT: "300"
-  # Optimistic publish right after the commit
-  OUTBOX_OPTIMISTIC: "true"
-  OUTBOX_OPTIMISTIC_TIMEOUT_MS: "500"
-  
-  # Logging
+  # Seconds between the health poll's reads of the backlog (lag and DLQ gauges)
+  OUTBOX_METRICS_INTERVAL: "30"
+
+  # Logging: LOG_LEVEL (DEBUG, INFO, WARNING, ERROR, CRITICAL), LOG_FORMAT (text or json)
   LOG_LEVEL: "INFO"
   LOG_FORMAT: "json"
-  
-  # Metrics
+
+  # Port of /metrics, /health/live and /health/ready (outbox-worker.yaml probes it)
   METRICS_PORT: "8000"
-  METRICS_PATH: "/metrics"
-  
-  # Health checks
-  HEALTH_PORT: "8000"
-  HEALTH_LIVE_PATH: "/health/live"
-  HEALTH_READY_PATH: "/health/ready"
-  
-  # OpenTelemetry (optional)
-  OTEL_ENABLED: "true"
-  OTEL_SERVICE_NAME: "sage-outbox-worker"
-  OTEL_EXPORTER_OTLP_ENDPOINT: "http://jaeger-collector.observability.svc:4318"
+
+  # OUTBOX_OPTIMISTIC and OUTBOX_OPTIMISTIC_TIMEOUT_MS belong to the services that run
+  # sagas (they publish right after the commit); the worker does not read them.

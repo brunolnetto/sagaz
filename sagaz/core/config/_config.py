@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from sagaz.core.storage.interfaces.outbox import OutboxStorage
 
 from sagaz.core.config._broker import BrokerConfigManager, EnvLike
-from sagaz.core.config._outbox_storage import outbox_storage_from_file
+from sagaz.core.config._outbox_storage import outbox_listener, outbox_storage_from_file
 from sagaz.core.config._sources import section, settings_from_env, settings_from_file
 from sagaz.core.config._storage import StorageConfigManager
 from sagaz.core.config._validation import check
@@ -178,7 +178,6 @@ class SagaConfig:
         from sagaz.core.listeners import (
             LoggingSagaListener,
             MetricsSagaListener,
-            OutboxSagaListener,
             SagaListener,
             TracingSagaListener,
         )
@@ -205,7 +204,7 @@ class SagaConfig:
 
         # Outbox listener (if broker is configured)
         if self.broker is not None and self._derived_outbox_storage is not None:
-            listeners.append(OutboxSagaListener(storage=self._derived_outbox_storage))
+            listeners.append(outbox_listener(self._derived_outbox_storage, self.broker))
             logger.debug(
                 f"Outbox listener enabled with {type(self._derived_outbox_storage).__name__}"
             )
