@@ -1,6 +1,6 @@
 """``sagaz_storage_errors_total``: every storage backend counts its failed calls (#735).
 
-The contract (docs/reference/observability-signals.md): one increment per storage
+The contract (docs/reference/metrics.md, "Storage errors and pools"): one increment per storage
 call that raised to its caller, labelled ``store``, ``backend``, ``operation`` and
 ``kind``; a miss is not an error.
 """

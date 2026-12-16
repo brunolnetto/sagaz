@@ -28,7 +28,8 @@ from tests.unit.observability.alert_files import (
 
 RULE_FILES = rule_files()
 ALERTING_GUIDE = ROOT / "docs" / "operations" / "alerting.md"
-SIGNALS_DOC = ROOT / "docs" / "reference" / "observability-signals.md"
+#: The #733 contract's alerts, with their expressions, are kept with the epic's history.
+SIGNALS_HISTORY = ROOT / "project" / "engineering" / "observability-signals-history.md"
 RUNBOOKS = "https://sagaz.readthedocs.io/en/latest/operations/alerting/#"
 
 #: The keys Prometheus accepts (it refuses a rules file with any other).
@@ -121,7 +122,7 @@ def test_the_failure_rate_alerts_form_one_ladder():
 
 
 def _contract_alerts() -> list[list[str]]:
-    text = SIGNALS_DOC.read_text(encoding="utf-8")
+    text = SIGNALS_HISTORY.read_text(encoding="utf-8")
     section = text.split("\n## Alerts\n", 1)[1].split("\n## ", 1)[0]
     rows = [line.strip("|").split(" | ") for line in section.splitlines() if line.startswith("| `")]
     return [[cell.strip().strip("`") for cell in row] for row in rows]

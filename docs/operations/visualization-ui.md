@@ -190,10 +190,22 @@ when you need long-term history or several replicas.
 
 | Surface | Policy |
 |---------|--------|
-| Event ingestion (`POST /events`) | Requires `Authorization: Bearer <event token>`, compared in constant time. Ingestion is **disabled** (`503`) unless a token is configured. `sagaz monitor` reads `SAGAZ_VISUALIZATION_TOKEN`, or generates a random 256-bit token per process |
+| Event ingestion (`POST /api/v1/events`) | Requires `Authorization: Bearer <event token>`, compared in constant time. Ingestion is **disabled** (`503`) unless a token is configured. `sagaz monitor` reads `SAGAZ_VISUALIZATION_TOKEN`, or generates a random 256-bit token per process |
 | Read endpoints (dashboard, `/static/*`, REST, analytics, both SSE families, OpenAPI docs) | Open when no read token is configured, which `sagaz monitor` allows only on loopback. With a read token, they need a session cookie or `Authorization: Bearer <read token>`. See [Read authentication](#read-authentication) |
 | Bind address | Defaults to `127.0.0.1`. Any other address requires `--unsafe-expose` **and** a read token (or the insecure `--insecure-no-read-auth` opt-out) |
-| CORS | **No CORS middleware is installed**, so browsers allow same-origin access only. Pages on other origins cannot read the API, and their cross-origin `POST /events` (which sends a custom `Authorization` header) fails the preflight. No response carries `Access-Control-Allow-Credentials`. There is no `SAGAZ_VIZ_ALLOWED_ORIGINS` setting |
+| CORS | **No CORS middleware is installed**, so browsers allow same-origin access only. Pages on other origins cannot read the API, and their cross-origin `POST /api/v1/events` (which sends a custom `Authorization` header) fails the preflight. No response carries `Access-Control-Allow-Credentials`. There is no `SAGAZ_VIZ_ALLOWED_ORIGINS` setting |
+| Gradio asset monitor | Same read token, through Gradio's own login form; refused beyond loopback without one. See [Asset monitor (Gradio)](#asset-monitor-gradio) |
+
+`--unsafe-expose` is an acknowledgement that the listener is reachable from other
+hosts. It is **not** access control: the read token is.
+
+### Allowed origins
+
+If another web app must call the API, put both behind the same reverse proxy so they
+share an origin, or mount the app returned by `create_app()` inside your own FastAPI
+application and add `CORSMiddleware` there with an explicit origin list. With read
+authentication on, never combine `allow_credentials=True` with a wildcard or reflected
+origin: that would let any site read the API with a signed-in user's session cookie.
 
 ### Read authentication
 
@@ -272,17 +284,30 @@ now refuses to start without a read token. Either:
 non-loopback `host` needs `read_auth=` or `allow_unauthenticated_reads=True`.
 Workers are unaffected: they keep sending events with `SAGAZ_VISUALIZATION_TOKEN`.
 
-Recommended deployment patterns:
+### Recommended deployment patterns
 
 - **Local development**: use the defaults (loopback bind, generated token, no
-  read token).
+  read token), so the dashboard opens without a login.
 - **Shared or remote access**: an SSH tunnel to a loopback bind
   (`ssh -L 7070:127.0.0.1:7070 host`) is the smallest exposure. Otherwise set a
-  read token, serve behind a TLS-terminating proxy and bind with `--unsafe-expose`.
-  Use `--advertise-host` to set the URL printed for workers.
+  long random read token, serve behind a TLS-terminating proxy and bind with
+  `--unsafe-expose`. Use `--advertise-host` to set the URL printed for workers:
+
+    ```bash
+    export SAGAZ_VISUALIZATION_READ_TOKEN=$(python -c "import secrets; print(secrets.token_urlsafe(32))")
+    export SAGAZ_VISUALIZATION_SESSION_SECRET=$(python -c "import secrets; print(secrets.token_urlsafe(32))")
+    sagaz monitor --host 0.0.0.0 --unsafe-expose --secure-cookie --no-browser
+    ```
+
+    Users sign in once at `/login`.
+- **Scripts**: send `Authorization: Bearer $SAGAZ_VISUALIZATION_READ_TOKEN` on
+  REST and SSE requests. Never put the token in a URL.
+- **Behind an authenticating proxy (OAuth2 proxy, mTLS)**: keep the read token as
+  a second layer, or pass `--insecure-no-read-auth` only when the proxy is the
+  sole way to reach the monitor.
 - **Workers on other hosts**: set the same `SAGAZ_VISUALIZATION_TOKEN` on the
   monitor and on every worker, and use HTTPS when traffic crosses untrusted
-  networks.
+  networks. Workers do not need the read token.
 
 ## Embedding the API
 

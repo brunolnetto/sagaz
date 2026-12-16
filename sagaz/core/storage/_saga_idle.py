@@ -4,7 +4,7 @@ The saga storage backends that can answer it with one aggregate query (memory, S
 PostgreSQL) implement ``saga_idle_summary``; :class:`SagaStallMonitor
 <sagaz.observability.monitoring.saga_stall.SagaStallMonitor>` turns the rows into the
 ``sagaz_saga_max_idle_seconds`` and ``sagaz_saga_stalled`` gauges
-(docs/reference/observability-signals.md).
+(docs/reference/metrics.md, "Stalled sagas").
 
 Progress is a saga's ``updated_at``: every saved state and step update moves it. The
 summary covers the current scope; call it in ``system_scope()`` to span every tenant.
