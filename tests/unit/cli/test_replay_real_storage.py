@@ -108,3 +108,30 @@ def test_errors_exit_non_zero(tmp_path):
     assert "needs --storage-url" in no_url.output
     bad_id = invoke("list-changes", "not-a-uuid")
     assert bad_id.exit_code != 0
+
+
+def test_the_cli_reads_encrypted_snapshots_with_the_environment_s_keys(tmp_path, monkeypatch):
+    """The saga process and the CLI share SAGAZ_SNAPSHOT_ENCRYPTION_KEYS (#947)."""
+    import base64
+    import os
+
+    import pytest
+
+    pytest.importorskip("cryptography")
+    key = "k1:" + base64.b64encode(os.urandom(32)).decode()
+    monkeypatch.setenv("SAGAZ_SNAPSHOT_ENCRYPTION_KEYS", key)
+    saga_id = record_run(tmp_path)
+    on_disk = "".join(p.read_text() for p in tmp_path.rglob("*.json"))
+    assert "__sagaz_encrypted__" in on_disk
+    assert '"amount"' not in on_disk
+
+    now = datetime.now(UTC).isoformat()
+    args = ("time-travel", saga_id, "--at", now, "--storage-url", str(tmp_path))
+    state = invoke(*args, "--format", "json")
+    assert state.exit_code == 0, state.output
+    assert "40" in state.output  # the decrypted amount
+
+    monkeypatch.delenv("SAGAZ_SNAPSHOT_ENCRYPTION_KEYS")
+    refused = invoke(*args, "--format", "json")
+    assert refused.exit_code != 0
+    assert "SAGAZ_SNAPSHOT_ENCRYPTION_KEYS" in refused.output + str(refused.exception)

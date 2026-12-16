@@ -231,3 +231,15 @@ class ReplayError(Exception):
 
 class SnapshotNotFoundError(Exception):
     """Raised when requested snapshot doesn't exist"""
+
+
+class SnapshotDecryptionError(Exception):
+    """Raised when an encrypted snapshot or replay log cannot be decrypted (#947).
+
+    The key that encrypted it is not configured, or the data does not authenticate:
+    a wrong key, or a ciphertext that was altered or moved to another snapshot.
+    """
+
+
+class SnapshotKeyMissingError(SnapshotDecryptionError):
+    """Raised when an encrypted snapshot is read by a storage with no encryption keys."""

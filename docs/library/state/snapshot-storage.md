@@ -15,7 +15,7 @@ Sagaz provides multiple storage backends for saga snapshots and replay logs. Cho
 | **Cost** | Free | Free | Low | Medium | Low-Medium |
 | **ACID** | ❌ No | ❌ No | ❌ No | ✅ Yes | ❌ No |
 | **Compression** | ❌ No | ✅ gzip (opt-in) | ✅ Yes | ❌ No | ✅ Yes |
-| **Encryption** | ❌ No | ❌ No | ⚠️ Client-side | ⚠️ TDE | ✅ SSE-S3 |
+| **Encryption** | ✅ With keys | ✅ With keys | ✅ With keys | ✅ With keys | ✅ With keys, plus SSE-S3 |
 | **TTL** | ❌ No | ⚠️ Manual | ✅ Native | ⚠️ Manual | ⚠️ Lifecycle |
 | **Human readable** | ❌ No | ✅ JSON files | ❌ No | ❌ No | ❌ No |
 | **Production ready** | ❌ No | ❌ No | ⚠️ Maybe | ✅ Yes | ✅ Yes |
@@ -619,8 +619,10 @@ async with storage:
 - `prefix`: Object key prefix (default: "snapshots/")
 - `enable_compression`: Enable zstd compression (default: True)
 - `compression_level`: Compression level 1-22 (default: 3)
-- `enable_encryption`: Server-side encryption (default: True)
+- `enable_encryption`: Server-side encryption, SSE-S3, with AWS's keys (default: True)
 - `storage_class`: S3 storage class (default: "STANDARD")
+- `encryption`: Client-side encryption with your keys, as every backend takes it: see
+  [Encryption at rest](#encryption-at-rest)
 
 **Storage Classes:**
 - `STANDARD`: General purpose, low latency
@@ -677,6 +679,64 @@ zstd level 22:       2,048 bytes  (50% slower save)
 ```
 
 **Recommendation:** Use level 3 for most cases, level 10 for high-volume storage.
+
+---
+
+## Encryption at rest
+
+Every snapshot storage encrypts at rest when it has keys (#947): the snapshot's `context`
+and the replay log's `context_override` are stored as AES-256-GCM ciphertext. The
+encryption happens in `SnapshotStorage` itself, the same for every backend. It needs the
+`encryption` extra:
+
+```bash
+pip install 'sagaz[encryption]'
+```
+
+Give the storage its keys with `encryption=`, or set `SAGAZ_SNAPSHOT_ENCRYPTION_KEYS`
+(read when `encryption=` is not given: that is how the `sagaz replay` CLI and workers get
+them):
+
+```python
+import os
+
+from sagaz.core.storage.backends.filesystem_snapshot import FilesystemSnapshotStorage
+from sagaz.core.storage.snapshot_encryption import SnapshotEncryption
+
+encryption = SnapshotEncryption.from_spec(os.environ["SNAPSHOT_KEYS"])
+storage = FilesystemSnapshotStorage(base_path="./snapshots", encryption=encryption)
+```
+
+```bash
+# <key-id>:<base64 of a 32-byte key>, comma separated; the first one encrypts
+export SAGAZ_SNAPSHOT_ENCRYPTION_KEYS="2026-12:$(head -c 32 /dev/urandom | base64)"
+```
+
+**Keys and rotation.** `SnapshotEncryption({"2026-12": new_key, "2026-06": old_key})`
+takes 32-byte keys (raw bytes or base64 text). The first key encrypts new snapshots;
+every key decrypts, by the key id stored with each ciphertext. To rotate, put the new key
+first and keep the old one until the snapshots it encrypted have expired.
+
+**What is encrypted.** The context (the JSON of it, compressed with zlib, then
+encrypted) and the replay context override. The snapshot and saga ids, the saga and step
+names, the status, the completed step names and the timestamps stay in the clear: the
+backends index and query them. The snapshot and saga ids are authenticated with the
+ciphertext, so a context copied into another snapshot does not decrypt. Encrypted data
+does not compress, so the backends' own compression (`enable_compression`) gains little
+on an encrypted context.
+
+**Reading.** Reads return the decrypted snapshot. Snapshots written before encryption was
+turned on, in plaintext, still read. Otherwise a read raises:
+
+| Error | When |
+|-------|------|
+| `SnapshotKeyMissingError` | The snapshot is encrypted and the storage has no keys |
+| `SnapshotDecryptionError` | Its key id is not configured, the key is wrong, or the data was altered |
+| `MissingDependencyError` | Keys are configured and `cryptography` is not installed |
+| `ValueError` | A key is not 32 bytes, or not valid base64 |
+
+Both errors are in `sagaz.core.replay`; `SnapshotKeyMissingError` is a
+`SnapshotDecryptionError`. Deleting a snapshot needs no key.
 
 ---
 
@@ -789,6 +849,10 @@ Ensure your AWS credentials have these permissions:
 ---
 
 ## Security Considerations
+
+### All backends
+- Encrypt snapshots at rest: see [Encryption at rest](#encryption-at-rest)
+- Keep the keys in a secret store, not next to the snapshots
 
 ### Redis
 - Use TLS: `redis_url="rediss://..."`

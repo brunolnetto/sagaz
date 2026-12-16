@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Snapshots are encrypted at rest (#947).** Every snapshot storage (in-memory,
+  filesystem, Redis, PostgreSQL, S3) takes `encryption=SnapshotEncryption({...})`, or reads
+  `SAGAZ_SNAPSHOT_ENCRYPTION_KEYS` (so the `sagaz replay` CLI and workers get the keys), and
+  then stores each snapshot's `context` and each replay log's `context_override` as
+  AES-256-GCM ciphertext, compressed first. The first key encrypts and every key decrypts,
+  by the key id in the envelope (rotation). Plaintext snapshots written before still read;
+  an encrypted one read without keys raises `SnapshotKeyMissingError`, a wrong key or
+  altered data `SnapshotDecryptionError`. Needs `pip install 'sagaz[encryption]'`. Before,
+  the replay documentation promised encryption that no code applied. See
+  [Encryption at rest](../library/state/snapshot-storage.md#encryption-at-rest).
 - **A resumed run whose process stopped is picked up with `Saga.continue_resumed(saga_id)`
   (#718).** A saga left `executing` after `SagaResumed` goes on from its stored state, in
   the ambient tenant scope or as `tenant=`, without recording the decision again; before,
@@ -198,6 +208,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`ComplianceManager.encrypt_context()` encrypts with AES-256-GCM (#947).** It was XOR
+  obfuscation. Each sensitive value becomes `{"_encrypted": True, "_value": <envelope>}`,
+  bound to its key name, and keeps its JSON type through `decrypt_context()`.
+  `ComplianceConfig.encryption_key` takes `"<key-id>:<base64 32-byte key>"` entries (the
+  first encrypts, all decrypt); a passphrase still works, with a `DeprecationWarning`.
+  `enable_encryption=True` without a key now raises `ValueError` instead of leaving the
+  context unencrypted, and a value that does not decrypt raises
+  `ComplianceDecryptionError` instead of being returned as is. XOR values written before
+  still decrypt; `simple_encrypt` and `simple_decrypt` are deprecated, for removal in 3.0.
 - **The documentation is organized by what the reader wants to do (#926).** Pages moved into
   Library (tour, examples, orchestration, choreography, messaging, state, integrations),
   Infrastructure (topologies and deployment), Operations (alerting, observability, analytics,
