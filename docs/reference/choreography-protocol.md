@@ -1,8 +1,8 @@
 # The protocol of a choreography
 
-In a choreography each service runs its own `ChoreographyEngine`, so the contract between
-participants is implicit: when a setting that other participants depend on differs, the
-transaction breaks and nothing reports it ([#626]). Sagaz lets you declare that contract
+Without a shared declaration the contract between choreography participants is implicit
+([#626]; see [The contract between participants](../concepts/orchestration-and-choreography.md#the-contract-between-participants)).
+Sagaz lets you declare that contract
 once, as data, in a package every participating service imports. This page is the contract
 of those types ([#755], design in [ADR-044](../architecture/adr/adr-044-choreography-blueprint-and-role-scripts.md)).
 
@@ -545,5 +545,3 @@ works there, [deprecated](#completion_events-is-deprecated) until 3.0.
 [#757]: https://github.com/brunolnetto/sagaz/issues/757
 [#758]: https://github.com/brunolnetto/sagaz/issues/758
 [#816]: https://github.com/brunolnetto/sagaz/issues/816
-
-See also: [Orchestration and choreography](../concepts/orchestration-and-choreography.md) in Concepts.

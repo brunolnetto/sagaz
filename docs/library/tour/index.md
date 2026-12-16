@@ -33,7 +33,7 @@ No one is in charge: each service reacts to the others' events.
 
 Not sure which one you need? Start with an orchestrated saga: it is simpler to read and
 to debug. Choose a choreography when the steps belong to different services that should
-not know about each other. [Orchestration or choreography?](../choreography.md#orchestration-or-choreography)
+not know about each other. [Orchestration or choreography?](../../concepts/orchestration-and-choreography.md#how-sagaz-applies-it)
 compares them.
 
 When you want a complete scenario instead of one feature, go to the

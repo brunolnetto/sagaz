@@ -2,9 +2,9 @@
 
 ## Overview
 
-A broker delivers each message **at least once**. The consumer inbox records, per
-tenant, consumer and event id, the events a consumer has processed, so that a
-redelivery is skipped. It is the consumer-side complement of the transactional outbox.
+The consumer inbox records, per tenant, consumer and event id, the events a consumer has
+processed, so that a redelivery from an at-least-once broker is skipped (why a consumer
+needs it is in [Idempotency and at-least-once delivery](../../concepts/idempotency.md)).
 
 What it guarantees depends on where the handler's writes go (#686):
 
@@ -13,42 +13,15 @@ What it guarantees depends on where the handler's writes go (#686):
 | `process_in_transaction` | In the inbox's transaction: committed with the claim, or not at all | Leaves no claim: the redelivery runs it again | Skipped; its writes exist once |
 | `process_idempotent` | Outside it (the handler gets the payload only) | Leaves no claim: the redelivery runs it again (with `PostgreSQLOutboxStorage`; see below for other storages) | Skipped. A crash between the handler's own commit and the claim's runs it again: at least once |
 
-Neither method makes effects outside the database exactly once: an HTTP call, an email
-or a message to another broker cannot join the transaction, and needs its own
-idempotency key or outbox.
-
-## Problem Statement
-
-Message brokers typically provide **at-least-once delivery**:
-- Messages may be delivered multiple times
-- Consumer crashes before ack → message redelivered
-- Network issues → message redelivered
-- Kafka rebalancing → message redelivered
-
-**Without inbox:** Your business logic may execute multiple times, causing:
-- Duplicate charges to customers
-- Double inventory deductions
-- Inconsistent state
-
-**With inbox:** a processed event is recognized and skipped.
+Neither method covers effects outside the database (an HTTP call, an email, a message to
+another broker): see [the limitations](../../concepts/idempotency.md#limitations).
 
 ## How It Works
 
-```
-1. Receive message from broker
-2. Begin a database transaction
-   a. Claim the event: INSERT INTO consumer_inbox ... ON CONFLICT DO NOTHING
-      - no row inserted: already processed → skip
-      - a concurrent delivery of the same event waits here for the first one's outcome
-   b. Run the handler, writing through the same connection
-   c. Commit: the claim and the handler's writes together
-3. Ack the message to the broker, only now
-```
-
-A failure in 2b or 2c rolls the claim back with everything else, so the redelivery is
-processed. A crash after 2c but before 3 is a lost ack: the redelivery finds the claim
-and is skipped. Sagaz cannot commit a broker offset and a database transaction
-atomically; acking after the commit is what makes the pair safe.
+`process_in_transaction` claims the event and runs the handler in one database
+transaction; ack the message to the broker only after it returns. The steps, and why
+acking after the commit is what makes the pair safe, are in
+[How Sagaz applies it](../../concepts/idempotency.md#how-sagaz-applies-it).
 
 ## Usage
 
@@ -503,5 +476,3 @@ WHERE ctid IN (
 - Monitor duplicate detection rates
 - Set up cleanup cron job
 - Add alerting for high duplicate rates
-
-See also: [Idempotency and at-least-once delivery](../../concepts/idempotency.md) in Concepts.
