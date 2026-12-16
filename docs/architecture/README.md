@@ -136,7 +136,7 @@ Always update this README and [decisions.md](decisions.md) when adding new ADRs.
 - [Main README](https://github.com/brunolnetto/sagaz/blob/main/README.md) - Project overview and quick start
 - [Examples](https://github.com/brunolnetto/sagaz/blob/main/sagaz/examples/README.md) - Usage examples by domain
 - API Reference - API documentation
-- [Guides](../guides/) - How-to guides and tutorials
+- [Library](../library/quickstart.md) - How to use Sagaz
 
 ---
 

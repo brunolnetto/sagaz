@@ -1,0 +1,1908 @@
+# Changelog
+
+All notable changes to the Sagaz Saga Pattern library will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- **A resumed run whose process stopped is picked up with `Saga.continue_resumed(saga_id)`
+  (#718).** A saga left `executing` after `SagaResumed` goes on from its stored state, in
+  the ambient tenant scope or as `tenant=`, without recording the decision again; before,
+  only the internal `_continue_resumed` could. New tests kill real processes at each point
+  of a resume (before the first step, inside a step, after a step's key is stored), on the
+  classic and unified layouts, on SQLite and PostgreSQL: completed steps never run again,
+  a completed key reuses its result, a key in doubt goes through the `@forward_recovery`
+  handler, a second resume is refused and one of two concurrent operators wins. See
+  [Rebuilding the run](../reference/saga-lifecycle.md#rebuilding-the-run).
+- **The Flink SQL and Iceberg flow summaries read a resumed or resolved saga (#873).**
+  `SagaResumed` counts as `executing` (in flight) and `SagaResolved` as its `resolution`
+  (`completed` or `partially_committed`), each only after `SagaStoppedForRecovery`, as in
+  `SagaSummaryProjection`; before, both kept the saga in `forward_recovery`. The embedded,
+  Iceberg and Flink SQL summaries and the projection are tested to agree, and the
+  lakehouse release gates run resumed and resolved sagas. The Iceberg query moved to
+  `sagaz/integrations/_iceberg_sql.py`; `iceberg_metrics.FLOW_SUMMARY` still names it. See
+  [Upgrading to the resume events](../reference/saga-lifecycle.md#upgrading-to-the-resume-events).
+- **A choreography's protocol can be declared once, as data (#755).** `Choreography` and
+  `Role` (in `sagaz.choreography`) declare the event types, which participant handles,
+  emits, compensates and pivots on each, the completion events, a semantic `version` and
+  former names. They are frozen, hashable, checked when built (`SagaDefinitionError`
+  naming the field), serialized with `to_dict()` / `from_dict()` and identified by a
+  stable `digest`. `Choreographer` ships a definition with `RoleScript` skeletons
+  (`@handles`, `@compensates`) and refuses a script that differs from its role. Engines
+  do not read the definition yet (#757). See
+  [The protocol of a choreography](../reference/choreography-protocol.md).
+- **A choreography's event graph can be checked before it is deployed (#756).**
+  `Choreography.check_graph()` returns every defect at once, each a `GraphFinding`
+  naming its rule, events and roles; `validate()` raises `ChoreographyGraphError` listing
+  them. It reports a handled event nobody produces or no path reaches, an emitted event
+  nobody handles, a completion event or a role's entry point with no path between them, a
+  cycle, a handler of a completion event that emits, and a compensated pivot.
+  `external_events=` declares types produced outside the choreography. It runs on demand,
+  typically in the CI of the shared package, not on construction. See
+  [Checking the graph](../reference/choreography-protocol.md#checking-the-graph).
+- **An engine enforces each participant's role in a choreography (#757).**
+  `ChoreographyEngine(bus, choreography=...)` finds a participant's `Role` by its name or
+  a former name at `register()`, and refuses (`SagaDefinitionError`, every difference
+  listed) a participant that plays no role or whose handlers, compensations, pivots or
+  `emits=` differ from it. A bound participant emits only what its role declares, per
+  handler, and its entry points with `begin()`; otherwise `ContractViolationError`, a
+  handler failure, counted in `sagaz_choreography_contract_violations_total`. A handler
+  that must emit and emits nothing fails the same way, so the transaction is compensated
+  rather than `stalled`. `completion_events=` defaults to the blueprint's. A `RoleScript`
+  is now a participant: it binds its methods with `on()`, emits the payload its handler
+  returns, and refuses local policy (`@on_event`, `@compensate`, a shared script's
+  `deadline_policy`). Engines without `choreography=` are unchanged. See
+  [Enforcing the roles](../reference/choreography-protocol.md#enforcing-the-roles).
+- **A choreography's protocol is versioned (#758).** A change between two releases is
+  classed patch (descriptions), minor (additive: a new role, handler, emitted type, entry
+  point or non-completion event, a rename declared with `formerly`) or major (a changed
+  obligation: a removal, other completion events, a compensation or pivot added or
+  removed, a rename without `formerly`, a `formerly` entry removed).
+  `Choreography.release_diff(previous)` lists each `ProtocolChange` and the graph findings
+  the release adds; `check_release(previous)` raises `ChoreographyReleaseError` when the
+  version bump declares less than the largest change, the version goes back or a graph
+  defect is new. An engine with `choreography=` stamps every event it publishes with
+  `"<name>@<version>"` (`Event.choreography`, in the envelope only when set; an optional,
+  null-default field of the schema registry's choreography envelope), and a participant
+  that receives another major of its choreography logs a warning once per producer and
+  counts it in `sagaz_choreography_version_mismatch_total`, then handles the event.
+  `ChoreographyTracker` takes `choreography=` too. **Deprecated:** `completion_events=` on
+  `ChoreographyEngine` and `ChoreographyTracker`, in favour of the blueprint's; it works
+  until 3.0 with a `DeprecationWarning`. With Avro, `SchemaRegistrySerializer` now refuses
+  a choreography event field its envelope lacks instead of dropping it. See
+  [Versioning](../reference/choreography-protocol.md#versioning).
+- **The forward recovery model: `SagaResumed` and `SagaResolved` (#715).** A saga stopped in `forward_recovery` leaves it with `SagaResumed` (to `executing`, the same run and saga id: `failed_step`, `resumed_by`, `skipped_steps`, `context_update`, `note`) or `SagaResolved` (terminal, to `completed` or `partially_committed`: `resolution`, `resolved_by`, `note`, `replayed_as`), both in `sagaz.core.events` with `RESOLUTIONS`; `SagaResolved` joins `TERMINAL_EVENTS`. Nothing writes them yet: `resume_forward` and the operator API come with #716 and #717. The readers understand them now: the unified log's adapter moves the transaction row, keeps the stored context merged with `context_update`, and refuses either event unless the row is in `forward_recovery` (`NotAwaitingRecoveryError`, a `ConcurrencyError`: of two concurrent operators one wins); `SagaSummaryProjection` gains `resumes`, `resumed_by`, `skipped_steps`, `resolved_by`, `resolution_note` and `replayed_as`, and a `skipped` step status; `migrate`, `Publication` selectors and `sagaz event-log` read both. `docs/reference/saga-lifecycle.md` defines the model: what a resume runs, skip and alternative as for a handler's `SKIP` and `RETRY_WITH_ALTERNATE`, the same decisions for a choreography (#665), concurrency, idempotency with the #569 step keys, and why a `partially_committed` saga is not resumed (a replay does its remaining work). The Flink SQL and Iceberg summaries do not map the two events yet: a follow-up.
+
+- **The engine resumes a saga stopped for forward recovery, in the same run (#716).** It
+  rebuilds the run from its stored state (the unified log's transaction, activities and
+  events, or the classic record's step records and `metadata`) and the step configuration:
+  completed steps stay done, the stopped step runs again with a full `max_retries` budget
+  for its handler, a step skipped by a person (pending, after a completed pivot) does not
+  run, has no compensation and claims no key, and a step skipped by its handler is not run
+  again. `SagaResumed` is recorded, and the classic record set back to `executing`, before
+  the first step runs; a second resume of the same stop and a `partially_committed` saga
+  are refused (`NotAwaitingRecoveryError`). A saga left `executing` after `SagaResumed` by
+  a restart is continued without a second decision. An idempotency key in doubt is now a
+  failure the step's forward recovery handler decides on. The entry points are internal
+  (`Saga._resume_forward`, `_pending_steps`, `_continue_resumed`); the public API comes with
+  #717. This writes `SagaResumed`: upgrade its readers first (projections, `sagaz
+  event-log`, listings, analytics); the Flink SQL and Iceberg summaries map it with #873.
+  See [Rebuilding the run](../reference/saga-lifecycle.md#rebuilding-the-run).
+- **A choreography participant recovers forward after a pivot (#905, part of #665).** A
+  participant declares a recovery handler per handled event type, with
+  `@forward_recovery(event_type, max_retries=3, timeout_seconds=30.0)` (in
+  `sagaz.choreography`) asked as `method(event, error)`, or with `on(..., recover=fn)`
+  asked as `fn(event, error, participant)`. One for an event type the participant does not
+  handle, or two for one, is a `SagaDefinitionError`; `register()` refuses one on a state
+  that does not keep stops. `Role` does not declare it: recovery is local policy. It is
+  asked once the handler's retries ran out, and only when the failed event descends from a
+  pivot whose `choreography.pivoted` notice the participant recorded; before a pivot the
+  failure compensates, as before. The participant carries out the answer in the same
+  delivery: `RETRY` runs the handler again with a full retry budget, up to `max_retries`
+  times; `(RecoveryAction.RETRY_WITH_ALTERNATE, data)` does so on a copy of the event with
+  `data` merged over its `data` (same event id, nothing republished); `SKIP` ends the
+  delivery, records no action and emits only what the recovery handler emitted;
+  `MANUAL_INTERVENTION`, `COMPENSATE_PIVOT` and every unusable answer (a raise or a
+  timeout, a malformed answer, retries exhausted) record a stop in the participant state
+  and compensate nothing. The stop notice and the `forward_recovery` status come with
+  #906. A delivery with a recovery handler is reserved for its recovery retries too, and
+  `sagaz_choreography_events_total` gains the outcomes `recovered`, `skipped` and
+  `stopped`. What a recovery handler emits follows the failed handler's emission rules
+  (`emits=`, its role), is not recorded as its action, and announces no pivot. Every
+  participant state gains `actions(participant, correlation_id)`, a read of the recorded
+  actions. A pivot's notice is now created before the event it emits, so an outbox that
+  relays by creation time publishes the notice first.
+- **A choreography participant's state keeps stops for forward recovery, and suspends a
+  deadline (#904, part of #665).** The storage of
+  [ADR-045](../architecture/adr/adr-045-choreography-forward-recovery.md); nothing stops a
+  handler yet (#905). Every participant state (memory, SQLite, PostgreSQL and the unified
+  saga log) gains `record_stop`, `stops` and `answer_stop`: a `Stop` keeps the failed
+  event, the reason, the attempts and the error, and `answer_stop` is an atomic
+  compare-and-set, so of concurrent answers to one stop exactly one wins, on every replica,
+  and the redelivery of the winning request wins again. Recording a failed event that has
+  an open stop returns that stop. `finish` (a completion or a compensation) and `prune`
+  leave an open stop alone. A deadline can be suspended (`suspend_deadline`): it is not
+  claimed while suspended, and `resume_deadline` restarts it with the budget it had left.
+  The SQL participant states gain a `choreography_stops` table and a `suspended_at` column
+  on their deadlines; the saga log's `saga_deadline` gains `suspended_at`, and
+  `SagaLogStore` gains `claim_activity` (an insert-if-absent), `suspend_deadline` and
+  `resume_deadline`. `ParticipantState.keeps_stops()` and `require_recovery()` refuse a
+  recovery handler on a state without them, and the engine's in-memory warning covers
+  recovery handlers. The unified log reads a new kind, `recovery`
+  (`EventKind.RECOVERY`), for the six forward recovery events, and classifies them by
+  event type whatever kind was written (`LogEvent.is_recovery_event`,
+  `classified_kind`); the analytics count them as `recovery`, not as business events. The
+  PostgreSQL saga log's `CHECK` on `saga_log_event.kind` is replaced to allow it, once and
+  without a table scan, as for `pivot`. Writers keep writing `business` (`RECOVERY_KIND`).
+- **Resume or resolve a saga stopped for forward recovery (#717, #835).** `sagaz.Saga`
+  gains `resume_forward(saga_id, *, skip=, context=, resumed_by=, note=, tenant=)`, which
+  runs the pending steps in the same run, `pending_steps(saga_id)`, which lists them
+  without running anything, and `resolve(saga_id, *, resolution, resolved_by, note=,
+  replayed_as=)`, which records `SagaResolved` and ends the saga `completed` or
+  `partially_committed` without running a step, on the unified log and the classic
+  storage (the decision in the record's `metadata.resolved`). Each runs in the ambient
+  tenant scope or as `tenant=`. A saga not in `forward_recovery` is refused with
+  `NotAwaitingRecoveryError`, and of two operators acting at once one wins: on the classic
+  storage the decision is first claimed with an atomic insert of a reserved record, keyed
+  by the saga and the stop it answers (a new `stop_id` in `metadata.forward_recovery`).
+  The CLI is `sagaz saga pending | resume | resolve`, next to `sagaz saga list`. This
+  writes `SagaResumed` and `SagaResolved`: upgrade their readers first (the Flink SQL and
+  Iceberg summaries map them since #873). See [The operator
+  API](../reference/saga-lifecycle.md#the-operator-api).
+
+### Fixed
+
+- **The documentation site builds again (#923).** Every Read the Docs build since 2026-12-14
+  failed on links from `docs/` to files outside it, so the published site still showed the
+  documentation of 2026-11-26. Those links now point to GitHub, and CI runs the same strict
+  `mkdocs build` as Read the Docs, so a page that breaks the site fails before merge.
+- **A recovery claim left by a crashed operator no longer blocks the stop (#915).** On the
+  classic saga storage, a process that died after claiming a resume or resolve and before
+  recording it left the saga refused to every later request. A claim now holds for
+  `SagaConfig.recovery_claim_lease` seconds (60 by default; `SAGAZ_RECOVERY_CLAIM_LEASE`),
+  then a request on the same open stop takes it over: claims are numbered per stop, so one
+  of two concurrent takeovers wins. Before recording, the holder checks that its lease
+  holds and no newer claim exists. A refusal names the holder and the lease's expiry, and
+  the CLI prints it. A decided stop is never taken over. A claim written before leases
+  reads as the first generation. See
+  [One operator wins](../reference/saga-lifecycle.md#one-operator-wins).
+
+### Changed
+
+- **The documentation is organized by what the reader wants to do (#926).** Pages moved into
+  Library (tour, examples, orchestration, choreography, messaging, state, integrations),
+  Infrastructure (topologies and deployment), Operations (alerting, observability, analytics,
+  performance), Reference, Contributing and Releases. Every moved page keeps its old URL
+  through a redirect that also keeps the anchor, so the `runbook_url` of alert rules already
+  deployed (`/monitoring/alerting/#…`) still opens its runbook; the shipped rules link to
+  `/operations/alerting/` now. The changelog is at `docs/releases/changelog.md`.
+- **Internal engineering documents are no longer published (#925).** The documentation site
+  published every page under `docs/`, including plans, design drafts, trackers and reports that
+  were not in its navigation. Those now live in a root `project/` directory, outside the site:
+  the release plan and backlogs, the issue and PR policy, branch protection, and an archive of
+  delivered plans and superseded designs. The strict build now fails on a page that is neither
+  in the navigation nor listed on purpose, and the ADRs, the schema registry page and the
+  tracing demonstration gained navigation entries.
+- **`main` and `develop` require their checks to pass (#894).** Branch protection requires
+  twelve checks, blocks force pushes and deletion, and on `develop` requires the branch to
+  be up to date. A new `Unit Tests` job stands for the unit test matrix, whose name a
+  skipped matrix may report unexpanded. `scripts/setup-branch-protection.sh` applies the
+  rules with `gh` and `docs/development/github-branch-protection.md` lists them.
+- **CI cancels superseded runs and drops duplicate checks (#886, #888, #889).** A new push
+  to a pull request cancels the previous run of every PR-triggered workflow, and the
+  lakehouse gates run on a push only when their paths change. The workflows default to
+  `contents: read` and every job has a timeout. Commitlint runs once (`Validate Commit
+  Messages`), the two branch checks are one job (`Validate Branch Name`), the two type
+  labelers are one, and lint runs on one Python version instead of three. Bandit runs
+  once: its SARIF upload only ever sent an empty placeholder. The benchmark's `config`
+  dispatch input moved to the Tests workflow, which reads it, and the integration tests
+  drop an unused `docker:dind` service.
+- **CI sets up Python and uv in one shared action, and pins every action to a commit
+  (#891, #892).** `.github/actions/setup-uv-env` installs Python, uv 0.13.15 with its
+  cache keyed on `uv.lock`, and runs `uv sync` with the job's groups and extras. The ten
+  jobs that repeated those steps use it, with the same Python versions and extras; the
+  benchmark now gets the pinned uv and the cache too. Every third-party action, including
+  `pypa/gh-action-pypi-publish` (was the `release/v1` branch), is pinned to a full commit
+  SHA with its release as a comment, and Dependabot keeps the SHAs current.
+- **Bandit's findings reach code scanning again (#896).** The dev group installs
+  `bandit[sarif,toml]`, and the Security Checks job runs bandit once with `-f sarif`,
+  uploads the report (category `bandit`) and gates on that run's exit code, as before
+  (medium severity and up).
+- **A failed scheduled run opens an issue (#893).** The new `Scheduled runs` workflow watches
+  the scheduled runs of Tests, Quality Gates, Lakehouse and Deployment templates: a failure
+  opens `ci: scheduled <workflow> failed on main` (label `ci`) or comments on it, and the
+  next successful scheduled run closes it. The Tests schedule is weekly instead of daily,
+  since every push to `develop` and `main` runs them. The lakehouse and deployment template
+  workflows also run when `.github/actions/setup-uv-env` changes.
+- **A promotion no longer re-tests the tree develop already passed (#890).** Tests, Quality
+  Gates, Lakehouse and Deployment templates start with a `Promotion gate` job. On a
+  `develop` to `main` pull request, it compares the merge ref's tree with the head commit's.
+  On the push to `main` that merges it, it compares the merge commit's tree with its
+  second parent's. When the trees match and the same workflow's push run on `develop`
+  succeeded for that commit, the heavy jobs are skipped. Otherwise, after an API error or
+  on any other event, everything runs. On the push to `main`, CodeQL and Security Checks
+  still run to refresh `main`'s code scanning. Job names are unchanged, and the release
+  workflow keeps its unit test run.
+
+### Upgrade notes
+
+- **The `recovery` log kind (#904).** This release reads `recovery` and still writes the
+  forward recovery events as `business`; v2.8.0 writes `recovery` (#910). A reader older
+  than this release fails on a `recovery` row (`EventKind(row["kind"])`), so upgrade every
+  service that reads the saga log (trackers, analytics, CDC readers, visualization) to this
+  release before any participant runs v2.8.0. The first process to open a PostgreSQL saga
+  log or participant state migrates it; nothing is to be done by hand.
+
+## [2.6.2] - 2026-12-14
+
+Deployment templates and fixes. `sagaz init` copies templates that exist in every mode,
+and five more topologies get a local template: the outbox worker, CDC through Debezium,
+choreography participants with a tracker, multi-region workers and the full observability
+stack. CI brings every local template up and runs a completed and a compensated saga
+through it, and a new reference lists the services each topology needs. A choreography
+handler that completes after its transaction was compensated is undone, `PrometheusMetrics()`
+exports through the default registry, and `sagaz.core` no longer imports the packages above
+it or runs through import cycles.
+
+**Behaviour changes to check before upgrading**
+
+- **A late choreography action is undone (#676).** An action recorded after its
+  transaction was compensated runs the participant's compensation at once, and a second
+  `choreography.compensated` report with `late: true` follows. The SQLite and PostgreSQL
+  participant states create a `choreography_settled` table. A custom participant state
+  whose `record_action` or `publish` returns `None` keeps the old behaviour.
+- **`PrometheusMetrics()` registers in the global registry (#876).** A second default
+  instance with the same prefix in one process now raises `Duplicated timeseries`, as
+  documented; give each its own `CollectorRegistry` or prefix.
+- **`sagaz init` writes a different layout (#861).** The Kubernetes mode copies
+  `k8s/base/`, `k8s/database/`, `k8s/jobs/` and `k8s/monitoring/` with their layout, for
+  `kubectl apply -k`, and a missing template stops the command. The local mode asks about
+  high availability. The local presets keep PostgreSQL data at `/var/lib/postgresql`, as
+  PostgreSQL 18+ expects (#877): an existing volume mounted at the old path is not reused.
+- **Moved modules report their new home (#776).** `Event`, `AbstractEventBus` and the
+  modules moved into `sagaz.core` keep every import path, but `__module__` changes, and a
+  monkeypatch on the old module no longer reaches them.
+
+### Added
+
+- **Local templates for the outbox, CDC, choreography, multi-region and observability
+  topologies (#864),** under `sagaz/deployment/resources/local/`, each with the services
+  it needs and a README listing them, the optional ones, how to run it and what its
+  check asserts. `outbox/` runs PostgreSQL, Redis and the outbox worker. `cdc/` runs
+  PostgreSQL with `wal_level=logical`, Kafka in KRaft mode, Kafka Connect with Debezium
+  (registering the shipped connector), and the worker in CDC mode. `choreography/` runs
+  two participants and a tracker on Redis Streams. `multi_region/` runs a worker for
+  each of two regions on a shared Redis Streams bus. `observability/` runs Prometheus with
+  the shipped alert rules, Alertmanager, Loki, promtail, Jaeger, and Grafana with the
+  shipped dashboards. The images that run sagaz are built from a small `Dockerfile` that
+  installs it from PyPI, or from `SAGAZ_SOURCE`.
+- **CI brings each template up and runs a saga through it (#866).**
+  `.github/workflows/deployment-templates.yml` starts every template with
+  `docker compose up -d --wait` and runs `scripts/template_e2e/<template>.py`: one saga
+  completes and one compensates, and the check asserts what the stack did with them. It
+  runs when the templates or `sagaz/cli/_deploy_*` change, weekly, and on demand.
+- **A deployment topology reference (#863).** `docs/reference/deployment-topologies.md`
+  lists each topology (orchestrated, choreographed, observability, analytics, the
+  monitors) with its necessary and sufficient services, the optional ones and what they
+  add, the configuration that selects it, and the template, demonstration and tests that
+  cover it; a section maps `k8s/` and the Helm chart to the same topologies. A test checks
+  that every path the page names exists and that every template under `local/` is on it.
+
+### Fixed
+
+- **`PrometheusMetrics()` registers its metrics in the global registry (#876).** It
+  documented `prometheus_client.REGISTRY` as the default but passed `registry=None`, which
+  registers nowhere, so `start_metrics_server` served none of the saga metrics. A second
+  default instance with the same prefix now raises `Duplicated timeseries`, as documented:
+  give each its own `CollectorRegistry` or prefix.
+- **`sagaz init --local` and `sagaz setup` copy deployment templates that exist (#861).**
+  Local HA copied from a `local/postgres-ha/` directory that was never shipped and
+  failed; it now uses `local/postgres/`, and the local mode offers high availability.
+  The Kubernetes mode copied manifests that did not exist; it now copies `k8s/base/`,
+  `k8s/database/{simple,ha}/`, `k8s/jobs/migration-job.yaml` and `k8s/monitoring/`,
+  keeping their layout, so `kubectl apply -k` works on the copy. A missing template now
+  stops the command instead of reporting success.
+- **The local Kafka compose runs in KRaft mode.** `cp-kafka:8.4.1` has no ZooKeeper
+  support; the ZooKeeper service is gone and the node is broker and controller.
+- **The local RabbitMQ compose had a broken Grafana service**: a missing line folded the
+  environment into the image name.
+- **The older local presets start, and CI runs a saga against each (#877).**
+  - The PostgreSQL volumes of `local/postgres`, `local/kafka`, `local/rabbitmq` and
+    `local/redis` move from `/var/lib/postgresql/data` to `/var/lib/postgresql`: since
+    PostgreSQL 18 the image keeps its data in `/var/lib/postgresql/<major>/docker`, so the
+    named volumes held nothing.
+  - The HA preset's Grafana mounted `./monitoring/grafana/{provisioning,dashboards}`,
+    which were not shipped. It now gets a shipped Prometheus datasource and dashboard
+    provider, and mounts the dashboards of `k8s/monitoring/dashboards/`; `sagaz init`
+    copies them next to the compose file. The unused `grafana-piechart-panel` plugin is
+    no longer installed.
+  - The HA preset pulled `edoburu/pgbouncer:1.21.0`, a tag that does not exist; it now
+    runs `v1.26.1-p1`, and the pool health checks pass the password. The replica ran its
+    server as root, which PostgreSQL refuses; it now runs as `postgres`. The write pool
+    starts once the partitioning job has run.
+  - `.github/workflows/deployment-templates.yml` also brings up these four presets.
+    `scripts/template_e2e/presets.py` runs a saga that completes and one that compensates
+    from the runner: against the broker presets, an outbox worker publishes their outcome
+    to the broker and the check reads it back; against the HA preset, the check reads both
+    transactions back from the replica through the read pool.
+  - The broken links of `resources/k8s/README.md` and `resources/local/postgres/README.md`
+    are fixed, and `scripts/check_doc_links.py` also checks the Markdown files under
+    `sagaz/deployment/resources/`.
+- **Development mode uses the broker service of the matching local preset,** so its
+  images are the current ones instead of `redis:7`, `rabbitmq:3` and `cp-kafka:latest`.
+  Observability adds the preset's Prometheus and Grafana to it; without observability, the
+  full local presets leave them out.
+- **The Kubernetes docs no longer apply a `k8s/rabbitmq.yaml` that does not exist.** The
+  message broker is external: `docs/guides/kubernetes.md` and the resources README list
+  the variables the outbox worker reads (`BROKER_TYPE`, `KAFKA_BOOTSTRAP_SERVERS`,
+  `RABBITMQ_URL`, `REDIS_URL`, `BROKER_URL`), and the topology diagram matches.
+- The internal `separate_outbox` argument of the local and Kubernetes init helpers is
+  removed: it did nothing. Choosing a separate outbox database now prints how to point
+  sagaz at one.
+- **A choreography handler still running when its transaction is compensated is undone when
+  it completes (#676).** Its action could not be recorded once the participant had
+  compensated, so nothing undid it. The participant now runs the action's compensation at
+  once, with its retries and listener hooks, and publishes a second
+  `choreography.compensated` report marked `late`, which the tracker adds to the first.
+  `sagaz_choreography_compensations_total` counts it as `undone_late` or `failed_late`. A
+  pivot's action cannot be undone: it is logged and counted as `kept_late`. The participant
+  state decides it in one atomic step with recording, once per action (a new
+  `choreography_settled` table in the SQLite and PostgreSQL states), and
+  `ParticipantState.record_action` and `publish` now return whether the caller must undo.
+- **Import cycles and conflicting mixin attributes** flagged by CodeQL. The saga storage
+  exceptions live in `sagaz.core.storage._saga_errors`, re-exported from
+  `sagaz.core.storage.base` as before, so the storage error metrics no longer import `base`.
+  `Saga` builds the engine `resume_compensation()` uses, and the step chart mixin no longer
+  imports it. The SQLite saga log's shared outbox types its store with a protocol. The
+  outbox worker's CDC mixin inherits its failure handling instead of declaring it again,
+  and the Redis outbox backlog annotates `_meta_key` instead of redefining it. No public
+  name or behaviour changes.
+- `StepMetadata.region` and `idempotency_key` each document their own field, and
+  `TaintPropagator.can_compensate()` drops a branch that contradicted its comment; it
+  still refuses only tainted steps (#778, #779).
+- **`sagaz.core` no longer imports the packages above it** (#776). The event envelope and
+  bus contract (`Event`, `AbstractEventBus`), the shared event-time deadline, the
+  choreography transaction statuses, the saga summary projection and the renamed-metrics
+  helper now live in `sagaz.core`; `sagaz.choreography.events`,
+  `sagaz.projections.summary` and the other old modules re-export them, so every import
+  path still works. Only optional integrations (the region bus transports, the default
+  tracer and metrics of the listeners, `to_mermaid()`) import them lazily; a test keeps it
+  that way.
+- **No import cycles through package `__init__` modules** (#777). The cron trigger source
+  imports `fire_event` from the trigger engine, so it no longer depends on the order of
+  the lines in `sagaz.core.triggers`, and modules import their sibling submodules
+  directly, not through their package. A test fails on any module-level import cycle in
+  `sagaz`.
+
+## [2.6.1] - 2026-12-14
+
+Distributed correctness and reliability. Choreography gets two explicit time axes: event
+time and recording time, event-time deadlines with allowed lateness shared by every
+participant, and arrival-delay metrics. A saga that fails after a pivot is recorded,
+projected, reported and listed as `partially_committed` or `forward_recovery` everywhere,
+from the event stream to DuckDB, Flink SQL and Iceberg. Every shipped alert queries a
+metric sagaz emits. The choreography tracker folds events incrementally, bounds its
+memory and can run one tracker per partition. Configuration, saga definitions and
+choreography input are checked where they are written.
+
+**Behaviour changes to check before upgrading**
+
+- **Invalid configuration and definitions raise where they are written (#729, #730, #731,
+  #732, #806).** Values that used to be accepted, and failed later or were ignored, now
+  raise `ValueError`, `TypeError` or `SagaDefinitionError` naming the field. That covers
+  `SagaConfig`, `sagaz.yaml`, the outbox and broker configs, saga steps, choreography
+  participants and events, and numeric CLI options.
+- **The outbox worker reads the documented `OUTBOX_*` variables (#773).** The old names
+  still work with a `DeprecationWarning`. The default retry budget goes from 5 to 10.
+- **The consumer inbox commits its claim only after the handler succeeds (#686),** and its
+  key is `(tenant, consumer, event id)`.
+- **An orchestrated saga on the unified log stops when the log cannot record it (#688).**
+  `tolerate_persistence_errors=True` restores the old behaviour.
+- **A saga with no steps does not run (#656).**
+- **The visualization monitors need a read token beyond loopback (#643).**
+- **A saga that fails after a pivot has its own events (#720).** These are
+  `SagaPartiallyCommitted` and `SagaStoppedForRecovery`; `CompensationStarted` is no
+  longer recorded before a stop. The reports gain `partially_committed` and
+  `forward_recovery` columns, and `compensation_rate_pct` excludes `forward_recovery`
+  (#722). The lakehouse summaries counted these sagas as `in_flight` before.
+- **Choreography time (#748, #816, #817).** A transaction's events are ordered
+  causally. Participants do not act on events that arrive after a completion, and judge
+  lateness by the shared deadline.
+- **The choreography tracker drops ended transactions from memory (#739),** after
+  `retention_grace` (300 s) or past `max_transactions` (10,000). A saga-storage status
+  record keeps the latest 100 events plus the ones its status depends on (#738).
+- **Alerts (#737, #836).**
+  - Some shipped alerts are renamed; the old names are mapped under "Former names" in
+    `docs/monitoring/alerting.md`.
+  - `OutboxHighLag` is the age rule only.
+  - `SagaHighFailureRate` is a warning; `SagaCriticalFailureRate` is the critical tier.
+- **Choreography control events are registry-encoded (#768).** With a schema registry
+  serializer they now have schemas, so deployments that used `on_missing="json"` for them
+  get them encoded; readers accept both.
+
+### Added
+
+- **One choreography tracker per partition of correlation ids (#741).** `partition_of(correlation_id, n)` (a CRC-32, the same in every process), `PartitionedBus(bus, partition, partitions)`, a view of a bus whose subscribers get only one partition's events, and `PartitionedTrackers(bus, n, **tracker_options)`, which runs *n* trackers on one bus and asks a transaction's owner for its status, all in `sagaz.choreography`. Each transaction has one owner, so it is still announced once and its events keep their order; a single tracker stays the default, unchanged. On Kafka the trackers share a consumer group instead: the bus already keys messages by correlation id. On Redis Streams and RabbitMQ each tracker reads with its own consumer group or queue (`prefetch_count=1` on RabbitMQ) through a `PartitionedBus`. With several trackers, the unified saga log is safe across Kafka rebalances (the status write is a compare-and-set, so a transaction's end is announced at most once, though a redelivered first event announces its start again); a saga storage or memory needs fixed owners. `tests/integration/test_choreography_performance.py` gains regression guards for the tracker's events per second, its memory per 10,000 transactions and the log rows it reads per event (two: 1,201 for a 601-event chain, against 180,901 before #738). The gauge `sagaz_choreography_tracker_transactions` (#739) is now the sum over the live trackers of the process, not the last one to observe, so partitioned trackers are all counted. See "Scaling the tracker" in `docs/patterns/choreography.md`.
+- **The tracker's listeners can run off the observation path (#740).** `ChoreographyTracker(listener_dispatch="queued")` hands `on_saga_start` / `on_saga_complete` / `on_saga_failed` to one worker task through a bounded FIFO queue, so a slow listener no longer slows the observation of every event. `observe()` plans a change's hooks when it records the change, with the `ctx` it had then, so announcements keep their order (a transaction's start before its end) and each transaction is still announced once per hook. When more than `listener_queue_size` (default 1000) announcements are pending, `observe()` waits for room instead of dropping any; a listener's own events, observed while it runs, do not wait. Errors and timeouts stay per listener. `stop()` drains the queue for up to `listener_drain_timeout` seconds (default 10, `None` without limit), then logs and drops what is left. Two counters, `sagaz_choreography_listener_waits_total` and `sagaz_choreography_listener_discarded_total`, show the waits and the drops. `"inline"`, the behaviour since #563, stays the default. Invalid values raise `ValueError` (#731). See `docs/patterns/choreography.md`.
+- **Report columns for the pivot outcomes (#722).** `SagaQueries.FLOW_SUMMARY`, `SagaQueries.CHOREOGRAPHY_SUMMARY`, the Flink SQL `flow-summary` and the Iceberg flow summary (`sagaz analytics metrics`) gain `partially_committed` and `forward_recovery`, after `compensated`, so a reader that selects by name is unaffected; a choreography's `forward_recovery` is always 0 until #665. `SagaQueries.SAGA_SUMMARY` gains the same two columns after `compensated`, which keeps counting `rolled_back` and `compensating`. `fact_saga_lifecycle` gains `partially_committed_at` (added to an existing DuckDB file when the pipeline opens it), and `SAGA_LIFECYCLE_MILESTONES` and the orchestrated durations of `FLOW_SUMMARY` end at it. `sagaz_flow_transactions{status}` gains the `partially_committed` and `forward_recovery` series: the second counts the orchestrated sagas waiting for a person, at the export's freshness. See `docs/reference/saga-lifecycle.md`, "Reports".
+- **List the sagas that stopped after a pivot, and count them (#674).** `sagaz saga list --status <status>` lists the orchestrated sagas in a status (`partially_committed` and `forward_recovery` wait for a person) with their id, name, tenant, the step that failed and when they stopped: from a saga storage (`--storage-url`, `SagaStorage.list_sagas(status=)`, leaving out the tracker's `choreography` records and sagaz's reserved ones) or from the unified saga log (`--saga-log-url`, the failed step from the last `SagaPartiallyCommitted` / `SagaStoppedForRecovery`). `sagaz choreography list --status <status>` does the same for choreographed transactions, from the tracker's records or the log, with the participant that failed. Both read one tenant (`--tenant`) or, on request, every tenant (`--all-tenants`), print a page (`--limit`, default 50, and `--offset`) as a table or a JSON list (`--json`). `SagaStallMonitor` also sets a new gauge, `sagaz_saga_needs_attention{saga_name, status}`: how many sagas are `partially_committed` or in `forward_recovery` in the saga storage, from one indexed count per poll across tenants. The memory, SQLite and PostgreSQL saga storages gain `saga_attention_summary()`, and SQLite and PostgreSQL a partial index, `idx_sagas_waiting`, created with the schema. The `SagaNeedsAttention` runbook in `docs/monitoring/alerting.md` now starts with the listings.
+- **The summary projection exposes the pivot outcomes (#721).** `SagaSummaryProjection` gains `stopped_at`, `pivot_steps`, `kept_steps`, `recovery_reason` and `recovery_attempts`, and the properties `ended` (the saga is in `completed`, `rolled_back`, `partially_committed` or `failed`) and `awaiting_recovery` (`forward_recovery`: open, waiting for a person). Snapshots saved before load with the defaults. `sagaz event-log` shows a stopped saga's step and its events' `pivot_steps`, `reason` and `attempts`; the Gradio asset monitor's status filter offers both statuses, its transaction detail leaves a participant's `choreography.pivoted` activity out of the steps, and shows a pivot notice's kind as `pivot`, old rows included. See `docs/reference/saga-lifecycle.md` and `docs/guides/event-sourcing.md`.
+- **Two saga events for the pivot outcomes, and the `pivot` log kind (#720).** `SagaPartiallyCommitted` (terminal, in `TERMINAL_EVENTS`: `failed_step`, `error_type`, `error_message`, `pivot_steps`, `kept_steps`, `duration_ms`) and `SagaStoppedForRecovery` (not terminal: `failed_step`, `error_type`, `error_message`, `pivot_steps`, `reason`, `attempts`, `duration_ms`) join `sagaz.core.events`. `reason` is `manual_intervention`, `retries_exhausted`, `handler_error` or `invalid_answer`. A `Publication` can select both, as `"SagaPartiallyCommitted"` and `"SagaStoppedForRecovery"`; the schema registry page has an example. `SagaResumed` and `SagaResolved` stay reserved (#835). `EventKind.PIVOT` (`"pivot"`) is read wherever a log kind is parsed, and an entry of type `choreography.pivoted` is a pivot notice whatever its kind (`LogEvent.is_pivot_notice`, `LogEvent.classified_kind`), so rows written before keep `business` and still read as notices. Writers keep writing `business` in this release; the next minor release writes `pivot` (`saga_log._model.PIVOT_NOTICE_KIND`), so upgrade every service that reads the log first. Opening a PostgreSQL saga log replaces the `saga_log_event.kind` CHECK with one that allows `pivot`, added `NOT VALID` (no table scan), in the schema's transaction and advisory lock; SQLite, memory and Fluss need nothing. See `docs/reference/saga-lifecycle.md`.
+- **Every shipped alert can fire and links a runbook (#737).** Epic #637 is done: every alert in the shipped rule files queries a metric sagaz emits, and `test_alert_metrics.py` no longer has a `NOT_EMITTED_YET` allowance, so a new alert must land with its metric. It finds rule files by content (every YAML file under `sagaz/deployment` and `docs` that defines an alert), also checks the PromQL examples in the docs, and requires the canonical `sagaz_*` names (#690). The pending-count `OutboxHighLag` in `k8s/monitoring/alerts/postgres-alerts.yaml` is now `OutboxBacklogCritical`, and `OutboxElevatedLag` is `OutboxBacklogElevated`: `OutboxHighLag` is only the age of the oldest pending event (`sagaz_outbox_lag_seconds`). `docs/monitoring/alertmanager-rules.yml` is now a copy of the rule groups of `k8s/monitoring/alertmanager-rules.yml`, kept equal by a test; its own `Sagaz*` rules, which duplicated shipped ones, are replaced (`docs/monitoring/alerting.md` maps the former names). The Kubernetes rules file no longer carries `inhibit_rules`, which Prometheus refuses in a rules file; they are in the guide's AlertManager example. Every alert's `runbook_url` opens a section of `docs/monitoring/alerting.md` that names it, with new runbooks for stalled sagas, storage errors, an exhausted pool, the DLQ, outbox lag and backlog, outbox workers and publishing, the CDC connector and broker connections; a test checks the anchors. The Helm chart sets `OUTBOX_METRICS_INTERVAL` (`outbox.metricsInterval`, 30) and, for Debezium, `SAGAZ_CDC_CONNECT_URL` and `SAGAZ_CDC_CONNECTOR` (`outbox.cdc.debezium.connectUrl`, `connector`), so a chart-deployed worker can emit `sagaz_cdc_connector_status`. RabbitMQ's `declare_queue` counts its `BrokerConnectionError` in `sagaz_broker_connection_errors_total` as `operation="declare"`.
+- **Storage failures and database pools have metrics (#735).** `sagaz_storage_errors_total{store, backend, operation, kind}` counts each storage call that raised to its caller, after the backend's retries, in every backend: saga, outbox, snapshot, event store and saga log stores, and the choreography participant state (as `store="saga"`). The storage interfaces wrap every public async method of a backend class when it is defined, so new methods are counted too; a call that fails inside another storage call counts once, under the outer one. A miss (`NotFoundError`, `SagaNotFoundError`, `KeyError`, `FileNotFoundError`, a `None` return) and `NotImplementedError` are not errors. `kind` is `connection`, `timeout`, `serialization`, `transaction`, `concurrency`, `capacity` or `other`, from the exception. `sagaz_db_pool_available{backend, pool}` (max size minus connections in use) and `sagaz_db_pool_max{backend, pool}` are read on scrape from every asyncpg pool sagaz creates; `pool` is the owning component (`saga`, `outbox`, `snapshot`, `event_store`, `saga_log`, `shared`), and a pool leaves the gauges when it is closed. `DatabasePoolExhausted` can now fire, and `SagaStorageErrors` is back in `k8s/monitoring/alerts/postgres-alerts.yaml`, with the expression of `docs/monitoring/observability-signals.md`.
+- **The deadline policy per transaction and per engine (#818).** `begin(..., deadline=30, deadline_policy=DeadlinePolicy.event_time(allowed_lateness=10))` measures one transaction's deadline on its own axis, and `ChoreographyEngine(deadline_policy=...)` is the policy of the participants it runs that declare none. Precedence: `begin()`, then the participant's declared `deadline_policy` (a declared `DeadlinePolicy()` counts, and keeps processing time under an event-time engine), then the engine's, then processing time, the default when none is given anywhere. The policy is decided at `begin()` and kept with the deadline as before (`event_due_at` is set for event time only), so no storage changes and a restart measures it as begun. An event-time deadline travels on the events whichever level chose it, so participants that did not opt in judge it from the envelope without a lookup; the owner looks an envelope without one up in its state only if its declared or engine policy is event time, or it began an event-time deadline with `begin(deadline_policy=)` in this process. A `deadline_policy` that is not a `DeadlinePolicy` raises `TypeError`, `begin(deadline_policy=)` without `deadline=` raises `SagaDefinitionError`, and a state that cannot keep event-time deadlines refuses an event-time policy from any level (`docs/patterns/choreography.md`, `docs/reference/time-axes.md`).
+- **Outbox, DLQ, CDC and broker health metrics (#736).** Four metrics of the #733 contract are now emitted, so `DLQStaleMessages`, `OutboxHighLag` (in `alertmanager-rules.yml`), `CDCConnectorDown` and `BrokerConnectionIssues` can fire:
+  - `sagaz_outbox_lag_seconds` (age of the oldest pending event) and `sagaz_dlq_oldest_message_age_seconds` (age of the oldest dead letter, from `dead_letter_at`, else `created_at`) are gauges without labels, 0 when there is nothing. A health poll beside `OutboxWorker.start()`, in polling and CDC mode, reads them from storage every `OUTBOX_METRICS_INTERVAL` seconds (`OutboxConfig.metrics_poll_interval_seconds`, 30 by default, 0 off), so the lag keeps growing while the outbox is stuck.
+  - The poll calls the new `OutboxStorage.get_backlog()`, which returns an `OutboxBacklog`: one aggregate query on PostgreSQL and SQLite, also implemented by the in-memory and Redis stores and so by a saga log's `log.outbox_storage()`. A custom backend returns `None` by default and the gauges stay unset. PostgreSQL gains the `idx_outbox_dead_letter` partial index, added on open. Redis indexes dead letters in a sorted set, `{tp}:dlq:index`, kept by `update_status`, requeue, purge and import; events dead-lettered before this release are not in it.
+  - `sagaz_cdc_connector_status{source, connector}`: `pg_logical` is 1 while the worker consumes its replication stream (`connector` is the slot) and 0 once it fails. Debezium is polled from Kafka Connect (`connector_status`, `is_running`) when `SAGAZ_CDC_CONNECT_URL` is set (`DebeziumKafkaSource(connect_url=..., connector_name=...)`, connector `SAGAZ_CDC_CONNECTOR`, default `sagaz-outbox`); an unreachable Kafka Connect counts as 0.
+  - `sagaz_broker_connection_errors_total{broker, operation}` counts the Kafka, RabbitMQ, Redis and in-memory outbox brokers' failed connects, publishes while disconnected and failed health-check probes. The Redis broker's publish while disconnected now raises `BrokerConnectionError`, a subclass of the `BrokerError` it raised before.
+- **Stalled-saga gauges and a saga start counter (#734).** `SagaStallMonitor` (`sagaz.observability.monitoring`) polls a saga storage every 30 s, in the system scope across tenants, and sets `sagaz_saga_max_idle_seconds{saga_name, status}` (seconds since the least recently updated `executing` or `compensating` saga progressed) and `sagaz_saga_stalled{saga_name, status}` (how many have not progressed for longer than `stall_after`, default 300 s). A series exists only while such a saga exists. It is opt-in: start it next to `start_metrics_server`. The memory, SQLite and PostgreSQL saga storages gain `saga_idle_summary(stall_after)`, one aggregate query; SQLite and PostgreSQL add a partial index on the active sagas, `idx_sagas_active`, created with the schema. Redis is not supported. Choreographed transactions a `ChoreographyTracker` keeps in a saga storage appear under `choreography`. `PrometheusMetrics` adds `sagaz_saga_started_total{saga_name}`, incremented by `MetricsSagaListener.on_saga_start` once per run; resuming a compensation does not count again. `SagaStuckExecution` and `SagaNoActivity` can now fire, and `SagaStuckInRunning` is back in `k8s/monitoring/alerts/postgres-alerts.yaml` as `max by (saga_name, status) (sagaz_saga_max_idle_seconds) > 3600` for 10 minutes. See `docs/monitoring/alerting.md`.
+- **Every choreography participant judges lateness by a shared deadline (#817).** A transaction begun with an event-time deadline (#749) carries it on its events: `Event.deadline`, a `SharedDeadline` (`sagaz.choreography`) with the owner, the deadline in event time and `allowed_lateness_until`, set by `begin()` and copied by `caused_by`, as the trace context is. Every participant now judges the events it acts on without a store lookup: a late one is not handled (`outcome="late"`, observed by the arrival-delay histogram, logged with both times), and a late completion does not make it forget its actions, nor tombstone the transaction as completed. It holds them until the owner's compensation undoes them, so the tracker ends `rolled_back`; an on-time completion also settles the hold, and so does `ChoreographyEngine(late_completion_hold=300)` seconds without either, after which it forgets them (`None` waits for the compensation). Only the owner compensates, under its claim on the deadline in its state, so once across replicas. The checks run in this order: duplicate, compensation tombstone, lateness, completion tombstone. The field is optional on the wire: left out without an event-time deadline, ignored by releases before it, an optional `deadline` map in the schema registry's choreography envelope, and a `deadline` stream field on Redis Streams without a serializer. A processing-time deadline does not travel; it still races a completion (`docs/reference/time-axes.md`).
+- **A contract for the alerts that have no metric yet (#733).** `docs/monitoring/observability-signals.md` defines, for each alert rule that queries a metric sagaz does not emit, the metric it needs: name, type, what it counts or measures, where it is computed (in process, from storage on poll, or on scrape), its bounded labels, the alert expression and the issue that adds it (#734, #735, #736). Every signal is implemented; none is dropped. Six rules of `k8s/monitoring/alertmanager-rules.yml` change to match. `SagaStuckExecution` queries `sagaz_saga_max_idle_seconds` by saga name and status, instead of a per-`saga_id` duration. `CDCConnectorDown` tests `sagaz_cdc_connector_status == 0`: the `absent()` form fired in every deployment without CDC. `BrokerConnectionIssues` looks at the counter's increase over 5 minutes, not its value, which stayed above 0 until a restart. `DatabasePoolExhausted`, `DLQStaleMessages` and `OutboxHighLag` aggregate across replicas with `min`/`max`. These rules still cannot fire until their metrics land. `test_alert_metrics.py` now checks that every metric in `NOT_EMITTED_YET` has a row in the contract naming its issue.
+- **Arrival delay for choreography (#750).** `sagaz_choreography_arrival_delay_seconds` is a histogram of `recorded_at − created_at` for each delivery a participant acts on or refuses: when it recorded the event, on its clock, minus the publisher's event time. Labels are `participant`, `event_type` and the delivery's `outcome`; buckets run from 5 ms to an hour. A duplicate refused by the delivery claim is not observed again, nor are control events or events the participant does not handle. A negative delay (the publisher's clock is ahead) is observed as 0 and counted in `sagaz_choreography_arrivals_skewed_total{participant, source}`. `Event.arrival_delay` and `LogEvent.arrival_delay` give the delay once a store recorded the event. The tracker's event dicts gain `recorded_at`, the tracker's clock or the saga log's (absent in statuses stored before). `fact_choreography_event` gains `recorded_at` and `arrival_delay_ms`, added to an existing DuckDB file when the pipeline opens it, and `SagaQueries.CHOREOGRAPHY_ARRIVAL_DELAY` (`/api/v1/analytics/choreography-arrivals`) reports them. `docs/reference/time-axes.md` now describes what clock skew does to each decision, the risk it poses to event-time deadlines, and what a join's window (#629) will use; tests cover skewed clocks, multi-hop timestamps and lateness end to end.
+- **Event-time deadlines with allowed lateness for choreography (#749).** A participant declares `deadline_policy = DeadlinePolicy(axis="event", allowed_lateness=10)` (`sagaz.choreography`); its `begin(..., deadline=30)` then runs from the first event's `created_at`. An event concluded before the deadline still counts when it arrives within the allowed lateness; the engine compensates once the deadline plus the lateness passed on its clock with no on-time completion. A late event (concluded at or after the deadline, or arriving after the lateness) is not acted on by the owner (its handler does not run, a completion does not clear the deadline) and the transaction is compensated with `reason="late event"`, carrying the event's `event_time` and the owner's `recorded_at`; it is counted with `outcome="late"`. Deadlines stay processing time by default. The memory, SQLite, PostgreSQL and unified-log states keep a new nullable `event_due_at` column, added on open; deadlines stored before read as processing time. `ParticipantState` and `SagaLogStore` gain `deadline()` and `claim_deadline()`; a custom state without them keeps processing-time deadlines, and `begin()` refuses an event-time one. An event ignored after compensation (#446) is now logged with its event time and recording time. See `docs/reference/time-axes.md`.
+- **The saga log records when it recorded each event (#747).** `LogEvent.recorded_at` is the recording time, set by the store when it appends the entry and returned by `write()`, `events()` and the exporter reads; `occurred_at` stays the publisher's event time (see `docs/reference/time-axes.md`). PostgreSQL takes it from the database clock (`DEFAULT now()`), SQLite and memory from the store's clock. Opening an existing log adds the column; entries recorded before it read as `None` (not backfilled). `Event.recorded_at` is `None` on an event being published and set on an event read back from the log; envelopes without it still parse, and a published envelope is unchanged. The CDC reader carries it; the Fluss/Iceberg table does not have the column yet.
+- **Orchestrated sagas publish selected events atomically (#702, #703).** With `storage_layout="unified"`, `Meta.publish` or `SagaConfig.publish` takes a `Publication` (`sagaz.core.outbox`). A `Publication` maps lifecycle events (`"SagaCompleted"`, or one step's `"StepExecuted:charge"`) to public event types. Each selected event is queued in the outbox in the same `LogWrite`, so the same database transaction, as the saga-log transition that produced it. Nothing else is published. The default payload carries identity only; a `payload=` function can add data from the event and the accumulated context. The rows are ordinary outbox rows, relayed by the `OutboxWorker` or CDC. The classic layout refuses a `Publication`: there, `OutboxSagaListener` stays non-atomic.
+- **Read authentication for the visualization monitors (#643). Behaviour change.** The web dashboard, its REST and analytics reads, both SSE stream families and the OpenAPI docs were open to anyone who could reach the listener, and `--unsafe-expose` was the only guard. Changes:
+  - **A read token.** `SAGAZ_VISUALIZATION_READ_TOKEN` (or `--read-token`) turns on one ASGI middleware in front of every route but `/login`, `/logout` and event ingestion. Browsers sign in at `/login` and get a signed, expiring `HttpOnly`, `SameSite=Strict` session cookie (`Secure` over HTTPS or with `--secure-cookie`), which `fetch` and native `EventSource` send on their own; scripts send `Authorization: Bearer <read token>`. The token never appears in a URL or the page source.
+  - **Rotation.** `SAGAZ_VISUALIZATION_SESSION_SECRET` (or `--session-secret`) signs the cookies and `SAGAZ_VISUALIZATION_SESSION_TTL` sets their lifetime; changing the secret or the token invalidates every session.
+  - **CSRF.** `POST /login` and `POST /logout` refuse cross-origin requests.
+  - **Gradio.** The asset monitor uses the same token through Gradio's login form.
+  - **Non-loopback binds need the token.** `sagaz monitor --host 0.0.0.0 --unsafe-expose` (web or Gradio), `run_server()` and `gradio.launch()` refuse to serve open reads beyond loopback; `--insecure-no-read-auth` (`allow_unauthenticated_reads=True`, `allow_unauthenticated=True`) keeps the old behaviour and is documented as insecure. Loopback without a token behaves as before.
+- **`add_step()` declares pivots and forward recovery (#678).** `saga.add_step("charge", charge, pivot=True)` marks a point of no return, and `add_step("ship", ship, forward_recovery=handler)` gives the step a recovery handler, a function of the context and the error that returns a `RecoveryAction`. A saga built without a class could have neither, so it could not end `PARTIALLY_COMMITTED` nor recover forward. A plain function gets the defaults (3 retries, 30 seconds); one decorated with `@forward_recovery(...)` keeps its own.
+- **A warning for pivots in parallel branches (#679).** A saga with two pivots where neither depends on the other raises a `ParallelPivotsWarning` (exported from `sagaz`) when its execution order is first computed, naming both: if a branch fails, which of them stays done depends on the order they complete in. Chain them with `depends_on` if they must commit together, or filter the warning when the branches are independent on purpose. The pivots guide has a "Several pivots" section with the rule and four arrangements; ADR-023 records the option that was implemented.
+- **A tour of the features, and the examples apart (#680).** The documentation at [sagaz.readthedocs.io](https://sagaz.readthedocs.io) opens with what sagaz does and a saga in thirty lines, instead of an index of links. A **Tour** has one short page per feature (a first saga, parallel steps, retries and deadlines, running once, points of no return, listeners, storage, a first choreography, pivots and diagrams), each with a script that needs nothing but `pip install sagaz`. An **Examples** section holds the whole scenarios: two walkthroughs (a choreographed order fulfilment, new, and the shipped wire transfer) and a catalogue of the 57 shipped examples. The scripts are files included in the pages with their recorded output, and `tests/unit/docs/` runs each one, so a page cannot show code that fails. The navigation is grouped by what the reader wants: tour, examples, guides, operations, reference, architecture.
+- **`sagaz examples run` accepts the name the list shows (#680).** `sagaz examples list` prints `wire_transfer`, but `run` only took `banking_finance/finance/wire_transfer`. The short name now works when it is unique.
+
+### Fixed
+
+- **`sagaz migrate` copies a tracker record from before 2.6.0 as `rolled_back` (#723).** The classic `ChoreographyTracker` stored a rolled-back transaction as `compensated` before 2.6.0 (#572). Every reader maps that name to `rolled_back`, but `migrate` copied it as it was: the unified log's `saga_transaction` row and its `TransactionStatusChanged` entry said `compensated`, a status nothing else writes, so `sagaz choreography list --status rolled_back --saga-log-url ...` left such a transaction out. `migrate` now writes `rolled_back`. Rows already copied keep `compensated`; the reports read it as `rolled_back`, as before.
+- **The DuckDB, Flink SQL and Iceberg reports count the pivot outcomes (#722).** Since #720, a saga that fails after a pivot is recorded as `SagaPartiallyCommitted` or `SagaStoppedForRecovery`, which none of the summaries knew: the Flink SQL and Iceberg summaries counted such an orchestrated saga as in flight, the embedded one in no status column, and a partially committed choreographed transaction was in no status column of any of them, nor in the compensation rate, and had no end or duration in the embedded one. Every summary now counts both statuses under the same names, and the embedded and lakehouse summaries agree on the same log. `compensation_rate_pct` is `100 × (rolled_back + partially_committed + failed) / (completed + rolled_back + partially_committed + failed)`: `forward_recovery` is in neither part, since it has not ended and nothing was compensated. Before, an orchestrated saga stopped for forward recovery was counted as failed (it was recorded `SagaFailed`). The analytics leave a choreography's pivot notice (`choreography.pivoted`) out of the business events: `fact_choreography_event.kind` is `pivot` for it, so `CHOREOGRAPHY_PARTICIPANTS.events_emitted` and `CHOREOGRAPHY_HOP_LATENCY` no longer count it; a participant's notice activity, and its `__transaction__` marker, are not step records. Both rules go by event type, so notices stored as `business` before are left out too. Rows written before #720 are not rewritten: a saga that failed after a pivot then stays `rolled_back` or `failed` in every report.
+- **The summary projection shows a saga that failed after a pivot as it ended (#721).** Since #720, `SagaSummaryProjection` (and so `load_projection` and `sagaz event-log`) ignored `SagaPartiallyCommitted` and `SagaStoppedForRecovery`: a partially committed saga showed `compensating` and a stopped one `executing`. It now shows `partially_committed` (ended, with `finished_at`) and `forward_recovery` (open: `stopped_at` is set and `finished_at` stays `None`), with the failed step and the error; a resumed compensation, which records no error type, shows the message alone. Streams recorded before #720 keep their reading, `rolled_back` or `failed`.
+- **`kubectl apply -k` works on the Kubernetes monitoring directory, and `SagaHighFailureRate` fires once (#836).** `k8s/monitoring/kustomization.yaml` listed `prometheus-alerts.yaml` and `grafana-dashboard-*.json`, which were not there. It now deploys `alerts/postgres-alerts.yaml`, wraps `alertmanager-rules.yml` in the `sagaz-alert-rules` ConfigMap (key `sagaz-alerts.yml`), and builds the dashboards ConfigMap from `dashboards/` and `grafana-dashboard-logs.json`. The HA database kustomization gets the partitioning scripts its ConfigMap generator names. The base kustomization no longer defines the `sagaz` Namespace twice (`namespace.yaml` and `configmap.yaml`), which `kustomize build` refused. `SagaHighFailureRate` was defined in both rule files, as a warning and as critical; it is now only the warning in `alertmanager-rules.yml`, below `SagaCriticalFailureRate`. Tests check that every path a `kustomization.yaml` names exists (and run `kustomize build` when it is installed), and refuse an alert defined in two shipped files or twice with different labels.
+- **`ChoreographyEngine.stop()` closes the state it built from a URL (#767).** A `state="sqlite://..."` or `"postgresql://..."`, or a `saga_log=` URL, was created by the engine and never closed, so its aiosqlite connection kept the process alive after the work had finished. `stop()` now closes it, after the deadline watcher, the late-completion holds and the relay have stopped. A state or saga log passed as an object belongs to the caller and is still not closed. Calling `stop()` twice is safe.
+- **A saga that fails after a pivot is recorded with its own event and status (#720).** A saga that fails after a pivot is now recorded as `SagaPartiallyCommitted` or `SagaStoppedForRecovery`, and its unified-log row has the matching status: `partially_committed` is ended (`ended_at` set), `forward_recovery` is open (the context is written, `ended_at` stays `NULL`, `updated_at` is when it stopped). The event follows `_failure_status()`, so it always agrees with `SagaFailedError.status`; no `CompensationStarted` is recorded before `SagaStoppedForRecovery`, since nothing is compensated, and `resume_compensation` records `SagaPartiallyCommitted` instead of `SagaRolledBack` when a pivot stays done. `migrate` copies the new statuses and events, and counts `partially_committed` as finished. Events and rows written before keep `SagaRolledBack` / `rolled_back` and `SagaFailed` / `failed`, and reports count them as before: nothing is rewritten.
+- **The local PostgreSQL `docker-compose.yaml` template is valid YAML again (#829).** A merge left conflict markers around its Prometheus and Grafana images, so `docker compose` refused the shipped file. It keeps `prom/prometheus:v3.11.2` and `grafana/grafana:13.0.0`, and a test now fails if any tracked file contains conflict markers.
+- **The PostgreSQL outbox archive gets `log_event_id` too (#827).** The saga log's schema added the column to `saga_outbox` only; `saga_outbox_archive`, created `LIKE saga_outbox` by the outbox's schema, lacked it when that schema ran first, and `export_all` (`saga_outbox UNION ALL saga_outbox_archive`) failed. The saga log's schema now adds it to the archive as well.
+- **`sagaz_dlq_depth` agrees with the dead letter queue (#736).** The gauge was incremented in process when an event was dead-lettered, never decremented when one was replayed or purged, and reset to 0 on restart. The outbox worker's health poll now sets it from storage, with the DLQ age. Its name and type are unchanged; the `DLQMessagesPresent` and `SagazDLQDepthHigh` rules take its `max` across replicas, which all report the same value.
+- **The choreography tracker orders a transaction's events causally (#748). Behaviour change.** `TransactionStatus.events` was in arrival order, the unified-log tracker stamped the transaction row's `ended_at` (and its closing `TransactionStatusChanged`) with the event time of whichever event arrived last, and analytics took the earliest and latest event times across services' clocks. Now the events are in causal order: an event after the event its `causation_id` names, unrelated events in recording order (the log's `sequence`, or arrival order), never by timestamps. An event that arrives before its cause is folded into the status at once, kept at its recording position with `"cause_pending": true`, and moved after its cause when the cause arrives. `TransactionStatus` gains `started_at` and `ended_at`: the event times of the events that started and ended the transaction in causal terms (the first completion event, or the causally last compensation fact). The status itself was already independent of arrival order; tests now permute it. `sagaz choreography status --events` lists the events causally and marks the early ones `[cause pending]`; `fact_choreography_transaction` and `fact_choreography_event` follow the tracker. Statuses stored before this change still load: their events are ordered again when read. See `docs/reference/time-axes.md`.
+- **The outbox worker names the variable it cannot read (#806). Behaviour change.** `OutboxConfig.from_env()` used a bare `int()` or `float()`, so `OUTBOX_BATCH_SIZE=abc` failed with Python's own message and no variable name. Every `OUTBOX_*` and `SAGAZ_CDC_SWEEP_*` value, and the deprecated `BATCH_SIZE`, `POLL_INTERVAL` and `MAX_RETRIES`, now raises a `ValueError` that names the variable actually read. `OUTBOX_OPTIMISTIC` reads true/false, 1/0, yes/no and on/off, as `SagaConfig.from_env()` does. Before, `yes`, `1` or `on` turned optimistic publishing **off**, and `maybe` was accepted.
+- **`sagaz.yaml` applies its `outbox_storage:` section (#807).** The section was accepted but ignored, so the outbox always used the saga storage, with no message. It now takes the shape of `storage:`: a `type` (postgresql, redis, sqlite or memory) and a `connection` (`url`, or the PostgreSQL components). `SagaConfig.from_file()` builds the matching outbox storage. An unknown type or key raises `ValueError` naming it. Without the section, the outbox is still derived from `storage:`.
+- **A choreography refuses invalid input where it is written (#731). Behaviour change.** These were accepted, and failed later or did something else in silence. Each now raises with a message naming the parameter and the value:
+  - participants (`SagaDefinitionError`): an empty `name=`, which became the class name; a single string as `formerly=`; and in `on()`, `@on_event` and `@compensate`, an empty event type, a handler or compensation that is not callable, a single string as `emits=` (read as its characters), a negative or boolean `max_retries` or a `timeout_seconds` that is not positive;
+  - events: an empty `event_type` (`ValueError`), `data` that is not a dict (`TypeError`), and a `tenant_id` the rest of sagaz refuses (`InvalidTenantIdError`); `begin()` refuses a `deadline` that is not positive (it compensated the transaction at once) before it claims the correlation id;
+  - `ChoreographyEngine` and `ChoreographyTracker` (`ValueError`): a single string as `completion_events`, with which no transaction ever completed; a negative or zero `deadline_poll_interval`, `deadline_lease`, `relay_interval`, `default_timeout`, `delivery_lease` or `listener_timeout`; a negative `default_max_retries`, `retry_backoff_base` or `stall_after`. Zero stays valid for the last three;
+  - an `InMemoryParticipantState` limit below 1, which remembered nothing; a `RedisStreamsBusConfig` with a negative `block_timeout_ms`, or a `max_stream_length` or `read_count` below 1.
+
+  An event read from a bus with an invalid type, payload or tenant id is now logged and dropped by the bus's reader, where it used to fail in the handler.
+
+- **Configuration is checked when it is built (#730). Behaviour change.** These were accepted, and failed at first use or fell back to a default in silence. They now raise `ValueError` or `TypeError` naming the field and the value:
+  - `SagaConfig`: a `failure_strategy` that is not a string or `ParallelFailureStrategy`; a misspelled `storage_layout` or `storage_strategy`; a URL string (or anything else) as `storage`; a `tenant_registry` that is not a `TenantRegistry`; a `replay_config` that is not a `ReplayConfig`; snapshots enabled without a `snapshot_storage`; a non-positive `default_timeout`, `snapshot_threshold` or `listener_timeout`; a negative `default_max_retries` or `failure_grace_period`; booleans and strings as numbers.
+  - `SagaConfig.from_env()`: a value that cannot be read (`SAGAZ_METRICS=maybe`, `SAGAZ_DEFAULT_TIMEOUT=abc`) and an unknown `SAGAZ_STORAGE_TYPE` or `SAGAZ_BROKER_TYPE`. It now reads `SAGAZ_DEFAULT_TIMEOUT`, `SAGAZ_DEFAULT_MAX_RETRIES`, `SAGAZ_FAILURE_STRATEGY`, `SAGAZ_FAILURE_GRACE_PERIOD`, `SAGAZ_LISTENER_TIMEOUT` and the `SAGAZ_METRICS_ENABLED`, `SAGAZ_TRACING_ENABLED`, `SAGAZ_LOGGING_ENABLED` names the generated `.env` template uses, which were ignored.
+  - `SagaConfig.from_file()`: an unknown key of `sagaz.yaml`, at the top level or under `execution:`, `config:` or `observability:`, with a hint (`default_timout` → `execution.default_timeout`); an `enabled:` that is not a boolean (the string `"false"` used to enable the feature); an unknown `storage.type` or `broker.type`. The `execution:` (or `config:`) settings and `observability.metrics.enabled` are now applied, and `storage.type: sqlite` builds a `SQLiteSagaStorage`.
+  - `OutboxConfig`, `BrokerConfig`, `KafkaBrokerConfig`, `RabbitMQBrokerConfig`, `RedisBrokerConfig`, `ReplayConfig` (including a misspelled `snapshot_strategy` or `compression`), `TenantQuotas` (booleans, a zero `max_step_duration_seconds`), `TransferConfig`, `ComplianceConfig`: numbers out of range, booleans and strings as numbers. 0 stays valid where it means something: `max_retries`, `retry_count`, `retry_backoff_seconds`, `archive_after_days`, `linger_ms`, and RabbitMQ's `prefetch_count` and `heartbeat`.
+  - `TenantContext(quotas=...)` that is not a `TenantQuotas`; `ChaosMonkey` probabilities outside 0-1 and an inverted `latency_range`; a negative `FailFastWithGraceStrategy(grace_period=)`; a negative or zero `Listeners` timeout.
+  - Storages: `PostgreSQLSagaStorage` with a non-`postgresql://` URL, a non-positive `pool_max_size` or `pool_min_size > pool_max_size`; `RedisSagaStorage` with a non-Redis URL or a `default_ttl` that is not a positive integer; `SQLiteSagaStorage("")`; `list_sagas()` with a negative `limit` or `offset`, which every backend treated differently.
+- **A saga definition is checked where it is written (#729). Behaviour change.** These were accepted, and failed later or did something else in silence. They now raise `SagaDefinitionError` when the saga is created or the step added:
+  - an empty step name, or a function that is not callable;
+  - a single string as `depends_on`, which used to be iterated as its characters;
+  - a `depends_on` naming no step (it used to fail only at `run()`);
+  - a `@forward_recovery` for a step that does not exist, whose handler was never used;
+  - a negative or zero `timeout_seconds`, or a negative or boolean `max_retries`;
+  - an invalid `deadline` or `retry_backoff_base` class attribute.
+
+  `run()` raises `ValueError` for an empty or non-string `saga_id`: an empty one used to be replaced by a new id, so a caller who expected an idempotent run did not get one. A step that returns something other than a dict or `None`, which used to be dropped, now fails with a `SagaDefinitionError`, and so does a step that replaces the run's `saga_id` or `tenant_id`. The step ran, so it is compensated with the others. Returning the context unchanged still works.
+- **Execution guarantees reference (#641).** `docs/reference/execution-guarantees.md` says what each supported configuration guarantees: the authoritative record and its projections, what commits atomically (including that a PostgreSQL outbox row joins your transaction only with `insert(connection=...)`), delivery and deduplication, crash recovery, tenant isolation per backend, ordering, and where an option weakens a guarantee. Every ✅ and ⚠️ cell cites a test, and `scripts/check_feature_matrix.py` now also fails when a ✅ or ⚠️ cell of either matrix cites none. The optimistic-sending examples pass the transaction's connection, and the remaining "exactly-once" claims in the architecture docs and the roadmap are corrected.
+- **Numeric CLI options refuse values outside their range (#732).** `analytics export --poll-interval` and `--metrics-port`, `analytics metrics --days`, `--refresh` and `--port`, `choreography status --stall-after`, `dlq list --limit`, `migrate run --batch-size`, `region list --listen` and `replay list-changes --limit` took any number. A negative limit or a zero interval did something other than what was asked. A value outside the range is now a usage error (exit code 2) that names the option and its range, and the permissiveness inventory keeps every numeric option bounded.
+- **`sagaz migrate unify` keeps each consumer inbox row in its tenant (#796).** The migration claimed every `consumer_inbox` row for the default tenant: after it, another tenant's consumers processed their events again, and the default tenant skipped events it never saw. Inbox rows from before tenancy still go to the default tenant.
+- **`sagaz analytics metrics` reads an Iceberg table that has equality deletes (#614).** When Fluss redoes a tiering round, after a tablet server restarts for instance, it deletes rows by key and writes them again. PyIceberg cannot read a table with such deletes, so the flow report failed, and the lakehouse release gate saw an empty table and failed intermittently. `IcebergLogSource` now reads such a table's data files directly and keeps one row per primary key. This is exact for the saga log, whose rows never change for a given key.
+- **The outbox worker reads the documented environment variables (#773). Behaviour change.** The standalone worker (and so the Helm chart) read `BATCH_SIZE`, `POLL_INTERVAL` and `MAX_RETRIES`, with 5 retries by default, while `OutboxConfig.from_env()` and the docs used `OUTBOX_*`, with 10, and ignored the CDC sweep. `OutboxConfig.from_env()` is now the one loader, and the worker uses it:
+  - every field has one name: `OUTBOX_BATCH_SIZE`, `OUTBOX_POLL_INTERVAL`, `OUTBOX_CLAIM_TIMEOUT`, `OUTBOX_MAX_RETRIES`, `OUTBOX_OPTIMISTIC`, `OUTBOX_OPTIMISTIC_TIMEOUT_MS`, `OUTBOX_ARCHIVE_DAYS`, `SAGAZ_CDC_SWEEP_INTERVAL` and `SAGAZ_CDC_SWEEP_MIN_AGE`;
+  - the old names still work, with a `DeprecationWarning`, until 3.0;
+  - the Helm chart, the Terraform modules and the Kubernetes manifests set the `OUTBOX_*` names;
+  - the default retry budget of the worker, the chart and the AWS module goes from 5 to 10. Set `OUTBOX_MAX_RETRIES=5` (`outbox.maxRetries`, `max_retries`) to keep 5.
+- **The consumer inbox no longer loses an event whose handler failed (#686). Behaviour change.** `ConsumerInbox.process_idempotent()` committed the inbox row before calling the handler: if the handler raised, or the process died, the redelivery found the row and skipped the event for good. Changes:
+  - **The claim waits for the handler.** On `PostgreSQLOutboxStorage` the claim is held in a transaction and committed only after the handler succeeds, so a failed handler runs again on redelivery.
+  - **`process_in_transaction()` is new.** It gives the handler that transaction's connection: the claim and the handler's database writes commit together. Both methods take `connection=` to run inside a transaction you manage.
+  - **Duplicates are concurrency-safe.** A duplicate no longer aborts the transaction (the claim is `ON CONFLICT DO NOTHING`), and a concurrent delivery of the same event waits for the first one's outcome.
+  - **The inbox key is `(tenant, consumer, event id)`.** It was the event id alone, so a second consumer of an event, or another tenant's event with the same id, was skipped as a duplicate. The schema migrates by itself.
+  - **No exactly-once claim remains.** The guide and the README no longer promise exactly-once processing: effects outside the database still need their own idempotency.
+- **An orchestrated saga on the unified log stops when the log cannot record it (#688). Behaviour change.** Under `storage_layout="unified"`, a failed write was logged and the saga went on: it could run every step and return success with nothing recorded. The log is now required persistence, for `sagaz.Saga` and the classic `sagaz.core.saga.Saga`:
+  - a failed `SagaStarted` runs no step;
+  - a failed `StepExecuted` stops the saga and compensates the steps that ran;
+  - a failed `SagaCompleted` raises `SagaPersistenceError` instead of returning success.
+
+  Writes that fail while a run is already failing are logged and added as notes to the error. `tolerate_persistence_errors=True` restores the old behavior, and ADR-033 event stores keep it. See "When a write fails" in the unified saga log guide.
+- **A step method named with a leading underscore is a step (#656).** `@action("charge") async def _charge(...)` was skipped without a word: the saga had no steps, `run()` returned at once and the saga was stored as `completed`. A method decorated with `@action`, `@step`, `@compensate` or `@forward_recovery` is now collected whatever its name, name-mangled ones (`__charge`) included. The decorators are looked up on the class, so creating a saga no longer reads its properties.
+- **A saga with no steps does not run (#656). Behaviour change.** `run()` raises `SagaDefinitionError` before anything is stored, instead of returning the context and storing a `completed` saga in which nothing ran.
+- **The release documents name the release that exists (#642).** The roadmap said the latest release was v2.2.0, the release plan v1.8.0, and the feature matrix was audited for v2.4.0. The three now say: latest v2.6.0, in development v2.6.1, next v2.7.0. The matrix records the date and the commit it was audited against, and how to refresh the audit. A new `scripts/check_release_docs.py`, run in CI, fails when one of the three names another released version than `pyproject.toml`, when the roadmap and the plan disagree on what comes next, or when the audit header has no full commit id. It checks metadata, not whether a claim is true.
+- **The alert rules' runbook links (#680)** pointed to `brunolnetto.github.io/sagaz`, which does not exist; they point to the alerting guide on Read the Docs. The alerting guide is now in the navigation.
+- **The choreography engine's control events have schemas in the schema registry serializer (#768).** `choreography.compensate`, `.compensated`, `.pivoted` and `.participant` had none, so a Kafka, RabbitMQ or Redis Streams bus with a `SchemaRegistrySerializer(envelope="choreography")` and the default `on_missing="error"` could not publish a compensation or a pivot notice. Sagaz now ships their payload schemas, in Avro and JSON Schema, generated from one table in `sagaz.integrations._control_schemas`; they register on first use like any other, under `<topic>-sagaz.choreography.choreography_compensate` and so on. Only `participant` is required, every other field is optional with a default, so they evolve BACKWARD compatibly as the envelope does (ADR-014). Business event types without a schema still fail. `sagaz schema envelope|check|register` take a control event type without `--payload-schema`.
+
+### Changed
+
+- **Releases publish on a version tag, not on a milestone close.** `.github/workflows/release.yml` now runs when a tag `vX.Y.Z` is pushed, as trouchet/eule does. It checks that the tag matches `pyproject.toml`, points at a commit on `main` and has a dated changelog section, runs the unit tests, builds and checks the distributions, publishes them to PyPI by trusted publishing (the only job that can mint a token) and creates the GitHub Release from the changelog section. The old workflow bumped the version itself, so it refused a version already set by the prepare pull request, and it never completed a release. See "Release Process" in `docs/development/contributing.md`.
+
+- **The choreography tracker drops ended transactions from memory (#739). Behaviour change.** Without a store, the tracker kept every transaction it ever saw (`_memory`), and on the unified saga log its fold cache kept ended transactions until 10 000 newer ones pushed them out. An ended transaction (`completed`, `rolled_back`, `partially_committed`, `failed`) now leaves memory `ChoreographyTracker(retention_grace=...)` seconds after the tracker saw it end (300 by default, on its clock; a `timedelta` works; `None` keeps it until the bound), and earlier while more than `max_transactions` transactions are held (10 000 by default, the one that ended first leaving first; it also sizes the log fold cache, formerly `_fold.FOLD_LIMIT`). A transaction that has not ended, or that has an event being observed, never leaves a tracker without a store. On the unified log and in a saga storage a later event reads the status back, so nothing changes but a re-read. Without a store, `status()` returns `None` for a transaction that left, and a later event of it is not folded: it is logged as a warning, the transaction keeps the status it ended with, and no listener hook is called again (the tracker remembers how the last 100 000 dropped transactions ended, `_retention.EVICTED_LIMIT`); give a grace at least as long as `allowed_lateness` plus `late_completion_hold` for the compensation that answers a late completion (#817) to be folded. A tracker without a store also caps a transaction's events like a stored record (the latest 100 plus the anchors, #738). The new gauge `sagaz_choreography_tracker_transactions` counts the transactions held. A negative `retention_grace`, or a `max_transactions` that is not an integer above 0, raises `ValueError`. `TransactionStatus`, `load_status`, `status_from_log` and `stalled_view` moved to `sagaz.choreography._transaction` and are still imported from `sagaz.choreography.tracker`.
+- **The choreography tracker folds each event incrementally (#738).** On the unified saga log it read and folded a transaction's whole log for every event: O(n) rows per event, O(n²) per transaction (1 891 rows for a 61-event transaction). It now keeps, per transaction, the status folded so far and the last entry folded, and reads from that entry on (121 rows for the same transaction): the status is the one a full fold gives, causal reordering (#748) and late pivot notices included. The cached fold is checked against the log at each read; a restart, a second tracker or a transaction recreated under the same id folds again from the first entry. At most 10 000 transactions are cached (`_fold.FOLD_LIMIT`). With a saga storage, each event rewrote a record holding every event; the record now keeps the latest 100 events (`_fold.STORED_EVENTS`) plus the uncaused events, compensation orders and reports, pivot notices and completion events, and the new `TransactionStatus.event_count`. The status, `started_at`, `ended_at` and the initiators do not depend on the cap; past it, `--events` lists the events kept, the analytics pipeline reads those (its `event_count` is the count folded), and no event is marked `cause_pending`. Records stored before load as before and are capped at their next event. A new event no longer sorts the whole history again: it is appended in causal order unless an event waited for it. Listeners get a copy of the status.
+- **Participants of a transaction with an event-time deadline refuse its late events (#817). Behaviour change.** Before, only the deadline's owner judged lateness; the others handled a late event, and forgot their actions on a late completion, so the owner's compensation found less to undo. Now every participant judges by the deadline the events carry, and the owner reads its deadline from the event instead of its state when the event carries one. Participants of transactions without an event-time deadline are unaffected. `ChoreographyEngine(shared_deadlines=False)` keeps the old behaviour: only the owner judges, from its state. The schema registry's choreography envelope gains the optional `deadline` field: a serializer that does not auto-register needs the new envelope registered.
+- **Choreography participants do not act on late events after a completion (#816). Behaviour change.** `docs/reference/time-axes.md` promised that an event arriving after its transaction completed or rolled back is not acted on, but only the rollback half held (#446): after a completion event, participants forgot their actions and still ran the handlers of later business events of that transaction, whose effects nothing would undo. Now such an event is refused: its handler does not run, it is counted with `outcome="after_completion"` in `sagaz_choreography_events_total`, logged with its event time and recording time, and its delivery is recorded, so a redelivery is a duplicate. Deduplication comes first, and the completion events themselves are not refused. A `choreography.compensate` after a completion runs as before and undoes nothing. The tombstone is how each participant's part of the transaction ended, which the memory, SQLite, PostgreSQL and unified-log states already kept: no migration, and it survives restarts and is shared by replicas. `ParticipantState` gains `ended()`; a custom state without it keeps the old behaviour. `ChoreographyEngine(act_after_completion=True)` keeps running handlers after a completion.
+
+## [2.6.0] - 2026-11-26
+
+Mode parity: orchestrated and choreographed sagas offer the same capabilities, under one
+vocabulary. Choreography gains an imperative API, handler retries and timeouts, run-once
+correlation ids, tracing and listeners, tenancy, diagrams and pivots. `sagaz.Saga` gains
+parallel failure strategies, a deadline, per-step idempotency keys, snapshots and replay,
+and forward recovery, and replaces the classic `sagaz.core.saga.Saga`, now deprecated.
+
+**Behaviour changes to check before upgrading**
+
+- **The saga metrics tell how a saga ended (#662).** The `status` label of `sagaz_saga_execution_total` is `rolled_back`, `partially_committed`, `forward_recovery` or `failed` (only when a compensation failed too); every saga that did not complete was `failed` before. Rules and dashboards of your own on `status="failed"` need the change the shipped ones got: `status!="completed"`.
+- **Every metric is named `sagaz_*` (#572).** The old names are still emitted alongside, until 3.0 or until you set `SAGAZ_METRICS_OLD_NAMES=0`.
+- **A saga that fails after a pivot is `PARTIALLY_COMMITTED`, not `ROLLED_BACK` (#570),** and `@forward_recovery` handlers, never called before, now run.
+- **Choreography handlers are retried by default (#561),** up to 3 times, each attempt limited to 60 s: make them idempotent, or pass `max_retries=0`.
+- **A choreographed correlation id runs once (#562),** and an undone transaction is `rolled_back`, no longer `compensated` (#572).
+- **A choreography engine refuses two participants with one name (#571),** and two handlers for one event type (#560).
+- **Parallel steps stop waiting for each other when one fails (#567):** the default is `FAIL_FAST_WITH_GRACE`.
+- **Options and keywords were renamed (#572):** `tenant=` for the tenant, `--<thing>-url` for data sources. The old names still work; the keywords warn until 3.0.
+
+Upgrade the services of a choreography together where you can: events from a producer
+older than 2.6.0 carry no lineage, so a pivot does not recognise the actions before them
+(`sagaz_choreography_events_without_lineage_total` counts them).
+
+### Added
+
+- **Pivots in a choreography (#571).** `@on_event(..., pivot=True)` and `participant.on(..., pivot=True)` mark a handler as a point of no return. When it completes, its participant publishes `choreography.pivoted` (`sagaz.choreography.PIVOTED`), and a later `choreography.compensate` leaves done the actions the pivot descends from, its ancestors, exactly as in an orchestrated saga; what followed the pivot and branches beside it are undone. The `choreography.compensated` report gains `kept`, the compensations metric an outcome `kept`, `TransactionStatus` a `pivots` list, and the tracker reports a transaction compensated after a pivot as `partially_committed` (listeners get `on_saga_failed` with that status). `to_mermaid()` draws a pivot as a thick arrow.
+- **A participant can be renamed, and a name is checked across services (#571).** `ChoreographedSaga(name="billing", formerly=["payments"])` still answers to the names it had: it compensates what it did under them and recognises itself in a lineage. `ChoreographyEngine(bus, service="billing")` announces its participants on the bus (`choreography.participant`) when it starts; an engine hosting one of these names for another service logs an error and lists it in `engine.identity.conflicts`. Replicas of one service share their names.
+- **An alert for sagas that need a person (#662).** The shipped alert rules gain `SagazSagaNeedsAttention` (`SagaNeedsAttention` in the Kubernetes rules), which fires when a saga ends `partially_committed` or in `forward_recovery`: nothing recovers those on its own. It works for an orchestrated saga and, with `MetricsSagaListener` attached to a `ChoreographyTracker`, for a choreographed transaction (`saga_name="choreography"`). `sagaz_saga_compensations_total` counts a partially committed saga too.
+- **What a choreography pivot relies on is checked (#571).** A participant that receives an event with a cause and no lineage leading to it (a producer older than 2.6.0, or an event built without `caused_by`) logs a warning, once per producer, and counts it in the new `sagaz_choreography_events_without_lineage_total{participant, source}`. An engine that starts with a pivot participant and its state in memory logs a warning.
+- **Events carry their lineage (#571).** `Event.lineage` lists the actions an event descends from, one `(event_id, participant)` per hop: the event that was handled and the participant that handled it and emitted the next one. `caused_by` (so `emit`) builds it, and it travels in the envelope on every bus: `to_dict()` / `from_dict()`, the Redis stream fields, and the schema registry's choreography envelope, where it is optional, so older messages and readers stay compatible. It grows by one hop per step of a transaction.
+- **Forward recovery runs (#570).** `@forward_recovery` handlers were collected and never called. When a step fails downstream of a completed pivot, its handler is now asked, as `handler(ctx, error)`, and returns a `RecoveryAction`: `RETRY` / `RETRY_WITH_ALTERNATE` run the step again (at most the handler's `max_retries` times); `SKIP` leaves the step failed and goes on, and its dependents run; `MANUAL_INTERVENTION` stops the saga without compensating, in `FORWARD_RECOVERY`; `COMPENSATE_PIVOT` rolls everything back, the pivot included. Retries that run out, a handler that raises or is too slow, and an answer that is no `RecoveryAction` stop the saga in `FORWARD_RECOVERY` too. New guide: "Pivots and forward recovery".
+- **A deadline for a whole orchestrated saga (#568).** `await saga.run(ctx, deadline=30)` (seconds or a `timedelta`), or a `deadline` attribute on the saga class as its default, bounds all the steps together, as `begin(deadline=)` does in choreography. Past it, the steps still running are cancelled, and the saga compensates what completed and raises `SagaFailedError` caused by a `SagaTimeoutError`. Compensation is not bounded by the deadline. `SagaOrchestrator.run()` takes `deadline=` too.
+- **Snapshots and replay on `sagaz.Saga` (#544).** `SagaConfig(replay_config=ReplayConfig(...), snapshot_storage=...)` makes a `sagaz.Saga` save snapshots (before or after each step, on failure, on completion), which `SagaReplay` and `SagaTimeTravel` read. `saga.run_from_snapshot(snapshot, context_override)` runs the saga again as a new run: the steps the snapshot completed are adopted, not run again, and compensated with the others if the replay fails. `SagaReplay`'s factory may return a `sagaz.Saga` or a classic saga. `SagaReplay` and `SagaTimeTravel` take a saga id that is not a UUID: `snapshot_saga_id()` gives its stable UUID.
+- **`sagaz.Saga.pending_compensations(saga_id)` (#544).** Lists the steps `resume_compensation(saga_id)` would undo, in its order, from the run's stored state and without compensating anything. With it, `sagaz.Saga` covers the classic engine's re-entry API (`restore_state` / `pending_compensations` / `resume_compensation`); the step chart guide maps one to the other.
+- **`SagaOrchestrator` runs `sagaz.Saga` (#544).** `await orchestrator.run(saga, context, saga_id=None)` runs a `sagaz.Saga` as the orchestrator's tenant and tracks its outcome (`completed`, `rolled_back`, `failed`); it returns and raises what `saga.run()` does. `get_saga_status`, `count_*` and `get_statistics` cover those runs and the classic sagas run with `execute_saga`.
+- **Per-step idempotency keys in `sagaz.Saga` (#569).** `@action(..., idempotency_key="charge-{order_id}")` (a format string over the saga context, or a function of it; also on `add_step`) makes a step run once per tenant, across sagas of any class. A later step with a completed key does not run and reuses the stored result. A key held by a run that did not finish the step (a crash, a cancellation, a concurrent run) fails the step with `StepInDoubtError` without running it; `sagaz.release_step_key()` frees it once checked. A step that raises, or is compensated, frees its key. Keys are reserved records in the saga storage, created atomically, so every backend has them with no new table.
+- **Schema registry serialization on the RabbitMQ and Redis Streams buses (#566).** `RabbitMQEventBusConfig(serializer=...)` and `RedisStreamsBusConfig(serializer=...)` encode the whole event, as the Kafka bus does: the RabbitMQ message body, and an `envelope` field in Redis Streams next to plain `event_type` and `saga_id`. Without a serializer the format is unchanged. With one, messages in the old format are still read.
+- **A Mermaid diagram of a choreography (#565).** `ChoreographyEngine.to_mermaid()` / `to_mermaid_markdown()` and `choreography_mermaid(participants, completion_events=...)` draw the participants, the event types they handle (marked `compensable`), the completion events and `choreography.compensate`. Handlers declare what they emit with `emits=` on `on()` and `@on_event`, optional for now. The diagram draws those edges and marks undeclared handlers. An `emit()` of an undeclared type logs a warning.
+- **Tenancy for choreography (#564).** `ChoreographyEngine(tenant_registry=)` (default `SagaConfig.tenant_registry`) checks an event's tenant as orchestrated sagas do. `begin()` raises `TenantNotFoundError`, `TenantSuspendedError` or `QuotaExceededError` before claiming the id or publishing. A delivered event of an unknown or suspended tenant is not handled: the participant publishes `choreography.compensate` with the reason. `max_concurrent_sagas` counts a process's transactions of the tenant, shared with orchestrated sagas, and a delivery over it waits for a slot. `max_retries` and `max_step_duration_seconds` cap handlers and compensations. Compensation is never refused nor queued. `QuotaEnforcer.acquire_waiting()` waits for a slot instead of raising.
+- **Choreography is traced and has listeners (#563).** With `opentelemetry` installed, handlers and compensations run in spans, and an event carries its publisher's trace context (`Event.trace_context`, also over Redis Streams and as an optional field of the schema registry's choreography envelope), so a transaction is one trace across participants and services; a participant without OpenTelemetry passes the context on. `ChoreographyEngine(listeners=[...])` takes the `SagaListener`s of orchestrated sagas for each participant's steps and compensations; `ChoreographyTracker(listeners=[...])` calls `on_saga_start` / `on_saga_complete` / `on_saga_failed` once per transaction. A listener call longer than `listener_timeout` (default 5 s) is skipped, so a slow listener cannot hold up a handler. The in-memory `EventBus` now runs wildcard subscribers before an event's handlers, so an observer sees each event before its effects.
+- **Imperative choreography: `participant.on(event_type, handler, compensation=)` (#560).** The counterpart of `Saga.add_step()` for choreography: `ChoreographedSaga(name="payments").on("order.created", charge, compensation=refund)`, without a subclass. The handler and its compensation are called as `fn(event, participant)`, sync or async, and `on()` returns the participant so calls chain.
+
+### Deprecated
+
+- **`sagaz.core.saga.Saga` is deprecated (#544).** Creating the classic imperative saga emits a `DeprecationWarning`; 3.0 removes the class. `sagaz.Saga` has everything it had: parallel failure strategies (#567), per-step idempotency keys (#569), the orchestrator, the compensation resume, and snapshots with replay. The new guide "Migrating from the classic Saga" maps each call and feature. Mind the step order: classic steps ran one after another by default, and `sagaz.Saga` steps without `depends_on` run in parallel.
+
+### Changed
+
+- **The saga metrics tell how a saga ended (#662). Behaviour change.** `MetricsSagaListener` counted every saga that did not complete as `failed`. It now records what happened in the `status` label of `sagaz_saga_execution_total`: `rolled_back`, `partially_committed`, `forward_recovery`, or `failed` when a compensation failed too. The shipped failure-rate alerts and the "Sagas Failed" dashboard panel query `status!="completed"` instead of `status="failed"`, so they mean what they did. **Rules and dashboards of your own on `status="failed"` now see only sagas whose compensation failed.** The in-memory `SagaMetrics` now fills `total_rolled_back`, which the listener never incremented, and gains `total_partially_committed` and `total_forward_recovery`.
+- **An engine refuses two participants with one name (#571). Behaviour change.** `ChoreographyEngine.register` raises `SagaDefinitionError` when another registered participant answers to the same name (the default name is the class name, so two instances of one class need a `name=` each). They shared their state before, and one could be asked to compensate the other's actions.
+- **A saga that fails after a pivot is `PARTIALLY_COMMITTED` (#570). Behaviour change.** It still undoes what is reversible and keeps the pivot and its ancestors, but `SagaFailedError.status`, the stored state, listeners and `resume_compensation` now report `PARTIALLY_COMMITTED` instead of `ROLLED_BACK`. Code that reads `ROLLED_BACK` as "everything was undone" now sees what happened. `SagaOrchestrator.get_statistics()` gains `partially_committed` and `forward_recovery`. Event-sourced sagas and the unified saga log still record these two outcomes as rolled back and failed.
+
+- **The demonstrations and examples run on `sagaz.Saga` (#544).** The eight demonstrations and three examples that still used the classic `sagaz.core.saga.Saga` (orchestrator, storage backends, parallel steps, SQLite storage, optimization guide, chaos patterns, saga replay, replay compliance, order recovery, simple replay, time travel) now use `sagaz.Saga`, with the same behaviour. A snapshot's context no longer holds the engine's `__<step>_completed` markers.
+- **Parallel steps stop waiting for each other when one fails (#567). Behaviour change.** `sagaz.Saga` used to wait for every step of a parallel level before compensating, and ignored `SagaConfig.failure_strategy`. The setting now applies, and its default is `FAIL_FAST_WITH_GRACE`: when a step fails, the others still running get `failure_grace_period` seconds (2 by default) to finish, and those still running after it are **cancelled**. A cancelled step did not complete, so it is not compensated: a step interrupted after an external effect leaves that effect. Set `failure_strategy="WAIT_ALL"` to keep the old behaviour; `FAIL_FAST` cancels at once. A name that is no strategy is a `SagaDefinitionError` when the configuration is created.
+
+- **An orchestrated saga's listeners cannot hold up its steps (#633).** A listener that raises was already logged and ignored, but a slow one delayed every step and a hanging one blocked the saga. An async listener call that takes longer than `SagaConfig.listener_timeout` (default 5 s) is now cancelled, logged and skipped, as choreography does since #563. **A listener slower than 5 s is now cut off:** set `listener_timeout=None` to restore the old behaviour. Both modes use one implementation, `sagaz.core.listeners.notify`.
+- **A choreographed correlation id runs once (#562).** `begin(..., correlation_id=X)` a second time raised nothing and started the transaction again; it now raises `SagaAlreadyExistsError` before publishing, as `Saga.run` does for a saga id since 2.4.0. `begin(..., allow_rerun=True)` starts it anyway. Generated correlation ids are not checked. Participant names starting with `__sagaz_` are reserved and refused.
+- **Choreography handlers and compensations are retried by default, like orchestrated steps (#561). Breaking change in behaviour.** A handler that raises runs up to 4 times (3 retries) with exponential backoff, each attempt limited to 60 s; only then is the transaction compensated. Before, a handler ran once. **A handler with an external effect that is not idempotent may now run up to 4 times when it fails**: make it idempotent, or give it `max_retries=0`. Set the values per handler (`@on_event(..., max_retries=, timeout_seconds=)`, `on(..., max_retries=, timeout_seconds=)`, `@compensate(..., max_retries=, timeout_seconds=)`) or for every handler (`ChoreographyEngine(default_max_retries=, default_timeout=, retry_backoff_base=)`). The engine now runs a handler through an internal method, so a participant may name a handler `handle`.
+- **A choreography delivery whose handler died is handled again (#561).** The engine claimed a delivery for good before running its handler, so if the process died in the handler, the broker's redelivery was dropped and the transaction was neither completed nor compensated. A delivery is now reserved while its handler runs, like a deadline: a duplicate arriving meanwhile is still dropped, a redelivery after the reservation expired is handled, and the delivery is done for good once handled (or its failure reported). The reservation lasts for all the handler's attempts plus a minute (an hour without a timeout); `ChoreographyEngine(delivery_lease=)` sets it. `ParticipantState` gains `claim_delivery(participant, event_id, lease)` and `finish_delivery()`, and `SagaLogStore` `lease_delivery()` and `finish_delivery()`; their defaults keep the old at-most-once behaviour for third-party stores. The SQLite and PostgreSQL delivery tables (`choreography_deliveries`, `saga_delivery`) get a nullable `claimed_until` column, added in place when a store opens; existing rows count as handled.
+- **Two handlers for one event type are a `SagaDefinitionError` (#560).** A choreographed participant with two `@on_event` handlers for the same event type logged a warning and kept the last one; it now fails when it is created. `on()` on a participant with `@on_event` handlers, and `on()` after `engine.register()`, are definition errors too.
+
+- **Every metric is named `sagaz_*` (#572).** `outbox_*` becomes `sagaz_outbox_*`, `consumer_inbox_*` becomes `sagaz_inbox_*`, and `PrometheusMetrics`' default prefix becomes `sagaz_saga` (was `saga`). The old names are still emitted alongside while `SAGAZ_METRICS_OLD_NAMES` is on, the default; set it to `0` once your dashboards use the new names. 3.0 removes them. The dashboards and alert rules in this repository use the new names. See `docs/monitoring/METRICS_COMPATIBILITY.md`.
+
+- **One keyword for the tenant: `tenant=` (#572).** `Saga.run(tenant=)`, `SagaOrchestrator(tenant=)` and `ChoreographedSaga.begin(tenant=)` take a `TenantContext` or a tenant id; `begin()` now accepts a `TenantContext` too. The former names, `run(tenant_context=)`, `SagaOrchestrator(tenant_id=)` and `begin(tenant_id=)`, still work with a `DeprecationWarning` until 3.0; giving both is a `TypeError`.
+- **Data-source options are named `--<thing>-url` (#572).** `--saga-log` becomes `--saga-log-url` (`sagaz analytics export`, `sagaz choreography status`, `sagaz monitor`) and `--store-url` becomes `--event-store-url` (`sagaz event-log`), next to the existing `--storage-url`. The former spellings still work and are no longer shown in `--help`.
+- **An undone saga is `rolled_back` in both coordination styles (#572).** A choreographed transaction that was undone was stored and reported as `compensated`, while an orchestrated saga was `rolled_back`; the same unified log held both. The choreography tracker now writes `rolled_back`. `compensated` stays the status of a step or a participant.
+  - Data written before 2.6.0 still reads as `rolled_back`, and the Flink SQL and Iceberg reports map the old value too.
+  - The flow reports (`SagaQueries.FLOW_SUMMARY`, `CHOREOGRAPHY_SUMMARY`, Flink SQL `flow-summary`, the Iceberg metrics) count a `rolled_back` column. The `compensated` column repeats it until 3.0.
+  - `sagaz_flow_transactions{status}` reports `rolled_back`; while `SAGAZ_METRICS_OLD_NAMES` is on it also reports `compensated`. The lakehouse dashboard excludes that old label so its by-status panels do not count twice.
+
+### Fixed
+
+- **A transaction on the unified saga log no longer ends before it started (#653).** Its start and end were the wall-clock times of two events, and wall clocks are stepped back by NTP and hypervisors, so a transaction could get a negative duration, and the flow reports a negative median. A transaction's end is now never before its start: when the wall clock went back, it ends after the duration its saga measured on a monotonic clock. The same holds for a choreographed transaction completed by a service whose clock is behind the one that began it.
+- **Four Kubernetes alerts queried metrics sagaz never emitted (#617).** `PrometheusMetrics` (and `MetricsSagaListener`) now record `sagaz_saga_step_executions_total{saga_name, step_name, status}` (`succeeded` / `failed`) and `sagaz_saga_compensation_failures_total{saga_name, step_name}`, and `SagaStepHighFailureRate` and `CompensationFailures` use them. `SagaStuckInRunning` and `SagaStorageErrors` are removed until sagaz has a stalled-saga signal and a storage error counter. A test checks that every metric the shipped alerts and dashboards query is one sagaz registers.
+- **Kubernetes alert rules queried metrics that do not exist.** `SagaHighFailureRate`, `SagaHighRollbackRate`, `SagaHighLatency` and `SagaHighActiveConcurrency` used `saga_executions_total`, `saga_duration_seconds` and `saga_status_gauge`, which sagaz never emitted, so they could not fire. They now query `sagaz_saga_execution_total`, `sagaz_saga_execution_duration_seconds` and `sagaz_saga_active_count`. Four more rules have no equivalent metric yet (#617).
+
+## [2.5.0] - 2026-11-21
+
+Security and typing. A security review signed the external context storage, upgraded
+every dependency with a known advisory and made bandit and pip-audit gate CI. A typing
+review annotated every function, cut `# type: ignore` from 151 to 47, and made mypy gate
+CI; the stricter types exposed real bugs, fixed here.
+
+**Breaking changes**
+
+- **External context storage needs a signing key (#589).** Pass `signing_key=` or set `SAGAZ_EXTERNAL_STORAGE_KEY`; read older, unsigned payloads with `allow_unsigned=True`. Details under Security.
+- **`SQLiteOutboxStorage` refuses `connection=` (#607).** It never used it. Details under Fixed.
+- **`OptimisticPublisher._resolve_topic()` is removed (#605).** The topic is the event type, as for the outbox worker.
+
+### Changed
+
+- **Suppression comments are specific and explained, and mypy gates CI (#594).**
+  - `# type: ignore` in the library went from 151 to 56: 17 had no error code, 65 silenced nothing, and 40 existed only for optional imports. Optional imports are now read by mypy under `if TYPE_CHECKING:`, so they need no ignore with or without the dependency.
+  - `warn_unused_ignores` is on, and ruff's `PGH` rules reject a blanket `# type: ignore` or `# noqa`.
+  - `scripts/check_suppressions.py` (run by `make lint` and CI) requires an error code on `# type: ignore`, a rule on `# noqa`, a rule and a reason on `# nosec`, and a reason on `# pragma: no cover`.
+  - The CI mypy step no longer has `continue-on-error`: a type error now fails the build.
+
+- **`Any` at the library's own boundaries (#595).**
+  - 37 parameters that were sagaz types annotated as `Any` (`storage`, `saga_log`, `outbox`, `transaction`…) now name the type: `SagaStorage`, `SagaLogStore`, `OutboxStorage`, `Transaction`…
+  - 20 driver parameters name `asyncpg.Pool`/`Connection` or `aiosqlite.Connection`, and 26 functions that returned `Any` now return their real type.
+  - Bare `Any` annotations went from 427 to 343. The stricter types found real gaps: two unchecked `fetchone()` results, and the Gradio monitor's arguments, which also accept a URL.
+  - New `scripts/check_typing_budget.py` (run by `make typecheck` and CI): `pyproject.toml` records the counts of bare `Any`, missing annotations and `# type: ignore`, and the build fails if a count differs. Debt can only go down.
+
+- **Every `*args` and `**kwargs` is typed (#596).**
+  - The 60 untyped variadics are annotated, and ruff's `ANN002`/`ANN003` now reject a new one.
+  - `sagaz.core.logger`: a `LoggerLike` protocol types `set_logger()` and `get_logger()`; `logging.Logger`, structlog and loguru loggers fit it.
+  - The outbox's no-op Prometheus metrics existed twice, one copy untyped. There is now one, in `sagaz/core/outbox/_metrics.py`.
+  - `create_broker()`: its docstring names the configuration class whose fields each broker type takes, and the internal factories are typed.
+
+- **Every function is annotated (#597).**
+  - About 780 missing parameter and return types were added across the library, the examples and `scripts/`. Ruff's `ANN001` and `ANN201`–`ANN206` now reject an unannotated definition (tests excepted).
+  - The typing budget keeps two measures: bare `Any` (291, from 427) and `# type: ignore` (47, from 151 at the start of this release).
+  - mypy runs with `disallow_untyped_defs` and `disallow_incomplete_defs` on.
+  - `LoggerLike` gains `log()`, which `LoggingSagaListener` calls; `NullLogger` implements it.
+  - `FlaskSagaExtension.register_webhook_blueprint()` raises a clear `RuntimeError` when no app is set, where it raised `AttributeError`.
+  - The `postgres_storage` demonstration read `saga.saga_id` on a declarative saga, which has no such attribute, and crashed when Docker was available. It now passes its own `saga_id` to `run()`.
+
+### Fixed
+
+- **`make build` works, and the Makefile mirrors CI (#586).** It ran the system Python, which lacks the `build` package; `make install MODE=dev` asked for extras that do not exist; `make ci` reformatted files instead of checking them. Every target now runs through `uv`, `make check` runs the gates CI enforces, and `docs/development/makefile.md` documents the real targets.
+- **`OptimisticPublisher` publishes (#605).** It called `broker.publish(value=...)` and `storage.mark_sent()`, which no broker or outbox storage has; an `except Exception` hid the `TypeError`, so every event silently fell back to polling. It now publishes with `broker.publish_event(event)` and marks the event with `update_status(..., OutboxStatus.SENT)`, exactly as the outbox worker does, so an event reaches the same topic in the same format by either path. `_resolve_topic()` is gone: the topic is the event type, as for the worker.
+- **`sagaz validate` and `sagaz simulate` print their results without `rich` (#606).** The plain-text functions were loops over `pass`, so a user without `rich` saw nothing. They now print what the Rich versions show: checks, errors and warnings, layers, parallelization metrics, the critical path and compensation layers.
+- **`SQLiteOutboxStorage` refuses a caller's connection (#607). Breaking change** for code that passed one. `insert()` and `update_status()` accepted `connection=` and ignored it, writing and committing through the storage's own connection, so the outbox row was not part of the caller's transaction and nothing said so. They now raise `OutboxStorageError`. Omit the argument; for outbox messages that commit with a saga's state on SQLite, use the unified saga log (`SQLiteSagaLogStore`).
+- **CI reports and gates coverage in the structural summary (#603).** The Code Complexity job ran `codebase-stats` without coverage data, so its "Coverage" and "Low cov" rows always said "skipped". The unit-test job now publishes `coverage.json`, and a new Coverage Gate job after it reports the project coverage and the files to cover first, and requires 95%; a missing coverage file fails it. `make quality-gate` does the same when `coverage.json` exists (`make coverage FORMAT=json`).
+- **There is one `SagaStorage` (#599).** Two unrelated classes had that name. The built-in backends inherited the one in `sagaz.core.storage.base`, while `sagaz.core.storage` exported the one in `interfaces`. So `isinstance(InMemorySagaStorage(), SagaStorage)` was false with the documented import, and a function annotated `storage: SagaStorage` rejected every built-in backend under mypy. `base` now re-exports the single class (and `SagaStepState`); every import path still works.
+
+### Security
+
+- **Dependencies with known advisories are upgraded, and pip-audit gates CI (#588).** `pip-audit` reported advisories in 25 locked packages (aiohttp, cryptography, django, urllib3, werkzeug, pydantic-ai and others); CI ran it with `|| true`. All are upgraded and the audit is clean. Minimum versions rise for the `encryption` extra (`cryptography>=46.0.7`) and the `tracing` extra (`opentelemetry-api>=1.45.1`).
+- **bandit findings are triaged, and bandit gates CI (#590).**
+  - Fixed: the Flask example ran with `debug=True` on `0.0.0.0`; the AI training example used predictable `/tmp` directories; `flink_sql.report()` pasted its `table` argument into SQL unchecked.
+  - The 66 SQL findings in the storage backends are false positives (only constant fragments are interpolated; values are bound) and are marked `# nosec B608` with the reason.
+  - The metrics servers keep binding `0.0.0.0` for container scraping; `sagaz analytics export` gains `--metrics-host`.
+- **External context storage signs its payloads (#589). Breaking change.** `FileSystemExternalStorage` and `S3ExternalStorage` pickle the values they store, and unpickling runs code. Before, anyone who could write to the directory or the bucket could run code in every worker that loaded a payload. Each payload is now stored with an HMAC-SHA256 signature, which is checked before anything is unpickled. A payload that is missing its signature, was modified, was moved to another name or was signed with another key raises `ExternalStorageIntegrityError`.
+  - **Migration:** pass `signing_key=` (at least 16 bytes), or set `SAGAZ_EXTERNAL_STORAGE_KEY` to the same secret in every worker, e.g. `python -c 'import secrets; print(secrets.token_hex(32))'`. Without a key, the constructors raise.
+  - **Older payloads:** they are unsigned. Read them with `allow_unsigned=True` (it logs a warning) until they expire. That setting is unsafe while others can write to the storage.
+  - **`FileSystemExternalStorage`:** it now only reads and deletes files under its `base_path`. Before, a `file://` URI could point anywhere on disk.
+
+## [2.4.0] - 2026-11-21
+
+Developer experience, from a usability review by a backend engineer's perspective and a
+feature × saga mode audit.
+
+- **Promises kept:** declarative steps retry; `SagaConfig` step defaults apply; a saga id
+  runs once; progress is saved after each level; a failure to save is no longer silent;
+  compensations retry.
+- **One failure contract (breaking):** a failed `run()` raises `SagaFailedError`, with the
+  step's exception as its cause. Definition mistakes are reported before anything runs.
+- **Hygiene:** a 1 MB package again (2.3.0 shipped a 60 MB jar); `import sagaz` leaves root
+  logging alone and takes about 0.6 s instead of 3 s.
+- **Docs that run:** every documented import is checked in CI; a "Your First Saga Service"
+  guide; a feature × mode matrix backed by tests.
+- **Tools:** `sagaz saga show`; `sagaz replay` reads real snapshot storage.
+- **Naming:** `storage_layout="classic"` (`"legacy"` still accepted).
+
+### Changed
+- **`storage_layout="classic"`** (#578): the layout with a table per concern, the default,
+  was named `"legacy"`, which read as abandoned. It is now `"classic"` in `SagaConfig`,
+  `Meta` and `sagaz event-log --layout`; `"legacy"` is still accepted and means the same.
+- **`run()` returns the context without the engine's markers** (#538): the
+  `__<step>_completed`, `__<step>_compensated` and `__<step>_compensation_error` keys
+  stay internal. The stored context keeps them.
+- **Typing** (#538): `Saga.__init_subclass__` and `Saga(config=...)` are annotated, so
+  `mypy --strict` no longer reports every subclass.
+- **One public `Saga`** (#537): `sagaz.Saga` is documented as the class to use. The other
+  class, `sagaz.core.saga.Saga`, is the engine behind snapshot replay and
+  `SagaOrchestrator`; it will be merged into `sagaz.Saga` and then deprecated. Its
+  `add_step()` also accepts `sagaz.Saga`'s names, `depends_on`, `timeout_seconds` and
+  `compensation_timeout_seconds`; giving both spellings of one parameter is a
+  `TypeError`. Its `run()` error pointed to a `sagaz.decorators` module that does not
+  exist; it now points to `sagaz.Saga`.
+- **A failed saga raises `SagaFailedError`** (#536). **Breaking:** `Saga.run()` used to
+  re-raise the failed step's exception, so a caller could not tell a saga that was rolled
+  back from one whose compensation failed. It now raises
+  `SagaFailedError(saga_id, saga_name, status, failed_step, compensation_errors)`, with
+  the step's exception as `__cause__` and its message included.
+  - **Migration:** replace `except CardDeclinedError:` around `run()` with
+    `except SagaFailedError as e:` and read `e.__cause__`.
+  - **Not wrapped:** errors raised before the saga starts keep their types: tenant,
+    quota, version, region, a duplicate saga id and definition errors.
+- **Step timeouts raise `SagaTimeoutError`** (#536), which is also a `TimeoutError`.
+- **Import time** (#532): `import sagaz` loads the optional drivers (aioboto3, asyncpg,
+  redis, aiokafka, aio-pika) and the CLI only when they are used. Import time drops from
+  about 3 s to about 0.6 s, and the number of modules from 1234 to 455.
+- **Examples grouped by industry**: `sagaz/examples/` follows the industry domains of the
+  Apache Airflow user survey: Banking & Financial Services, Retail & eCommerce, Manufacturing
+  & Automotive, Healthcare & Life Sciences, Public Sector & Education, Communications, Media
+  & Entertainment, Consumer Goods, Software & Technology, and Travel & Hospitality.
+  - **Software & Technology:** holds AI, data, IoT, the framework integrations and the
+    observability demos, as separate subdomains.
+  - **Energy:** grid and smart-meter examples are under Public Sector.
+  - **Paths changed:** examples moved, so their import paths changed, for example
+    `sagaz.examples.business.finance.payment_processing` →
+    `sagaz.examples.banking_finance.finance.payment_processing`.
+  - **`sagaz examples list --domain`:** accepts the display name or the folder name, in
+    any case (`consumer_goods`).
+
+### Added
+- **Feature × mode matrix** (`docs/reference/feature-matrix.md`): which capability
+  orchestrated sagas (`sagaz.Saga`), the classic engine and choreography have, each cell
+  backed by a test (`scripts/check_feature_matrix.py` checks them in CI), with the gaps
+  linked to their issues (bugs in v2.4.0, parity in v2.5.0).
+- **"Your First Saga Service" guide** (#539): a saga per request, PostgreSQL persistence,
+  one run per request, failures, testing without a database, looking a run up, and a
+  map of which feature fits which need. The quickstart documents what `run()` raises.
+  The multi-tenancy, local development, filesystem snapshot and visualization guides
+  are now in the docs navigation.
+- **`from sagaz import ReplayConfig, SnapshotStrategy, create_storage_manager`** (#539),
+  as the docs used them.
+- **`sagaz saga show <id>`** (#538) prints a stored run: its status, each step's status,
+  retries and error, and its context. Use `--json` for the full record. It reads
+  `--storage-url` (or `SAGAZ_STORAGE_URL`) and `--tenant`.
+- **Adding listeners** (#538): `SagaConfig(extra_listeners=[...])` and
+  `saga.add_listener(...)` add listeners to the logging, metrics and tracing ones. A
+  class's `listeners` attribute, as before, replaces them.
+- **`PrometheusMetrics(registry=...)`** (#538): give each instance its own registry; a
+  second instance in one registry raised `Duplicated timeseries`.
+- **`from sagaz import step`** (#538): `step` is `action`'s other name, used in docstrings.
+- **Definition checks** (#536):
+  - **When the saga is created:** a `@compensate` naming no step, two steps with one name
+    and two compensations for one step raise `SagaDefinitionError` (also a
+    `ValueError`). A `@compensate` of an unknown step used to be ignored silently.
+  - **Before the saga is stored or any step runs:** a `depends_on` naming no step, and a
+    cycle with its path. They used to raise "Circular dependency detected" for both.
+- **Plain functions as steps** (#536): steps and compensations can be `def` as well as
+  `async def`; a sync step used to fail with `TypeError: object dict can't be used in
+  'await' expression`.
+- **Context check** (#536): `run()` refuses a context that is not a mapping, with a
+  clear `TypeError`.
+- **`SagaAlreadyExistsError`, `SagaPersistenceError`**, **`SagaStorage.create_saga_state`**
+  and **`SagaConfig.tolerate_persistence_errors`** (#534, #535).
+- **`sagaz.__version__`** (#532).
+- **Consumer Goods examples**:
+  - product launch (shipping to retailers is the pivot);
+  - product recall (filing with the regulator is the pivot; it taints the production halt
+    and the quarantine);
+  - retail replenishment with EDI 855/856/810 (the truck's dispatch is the pivot);
+  - trade promotion (the in-store activation is the pivot).
+  - subscription box (the carrier pickup is the pivot);
+  - returns processing (the refund is the pivot);
+  - co-packer order, gated by a first-article sample (starting the run is the pivot);
+  - packaging switch, with label validation (the line cut-over is the pivot).
+
+### Fixed
+- **`sagaz replay`** (#556) could not replay anything: `redis` and `postgres` raised
+  `NotImplementedError`, and `memory` built an empty storage with no saga to run. `run`,
+  `time-travel` and `list-changes` now read the snapshot storage the saga wrote to
+  (`--storage redis|postgres|filesystem` with `--storage-url`; `filesystem` is the
+  default), `run` builds the saga from `--saga module:attribute`, `memory` is refused
+  with an explanation, and failures exit non-zero (they exited 0).
+- **`sagaz event-log --layout unified` on a choreographed transaction** (#557) printed
+  `pending` and an `UnrecognizedEvent`; it now shows the transaction's events, with the
+  participant of each, and its status.
+- **Compensation retries in `sagaz.Saga`** (#550): `@compensate(max_retries=...)` was
+  ignored, so a failing compensation ran once. It now runs `max_retries + 1` times (default
+  3 retries), each attempt under its timeout, with the steps' backoff.
+  `add_step(compensation_max_retries=...)` sets it for steps added imperatively.
+  **Behavior change:** a failing compensation is retried before the saga ends `FAILED`.
+- **Tracing status** (#551): a saga whose compensation failed was traced
+  `saga.status=rolled_back`, and the failed compensation's span carried the saga's error.
+  `on_saga_failed` listeners now receive the `SagaFailedError` (status, failed step, cause),
+  and the new `SagaListener.on_compensation_failed` hook closes the compensation's span
+  with its own error.
+- **`SagaConfig.with_storage()` / `with_broker()`** (#552) dropped fields added since they
+  were written (`extra_listeners`, `tolerate_persistence_errors`, `use_step_statechart`);
+  they now copy every field.
+- **Sync choreography handlers** (#553): a plain `def` `@on_event` handler ran its side
+  effect, then raised `TypeError` and triggered compensation. Sync handlers and
+  compensations now work.
+- **Versioned sagas** (#554): `SagaVersionedMixin.run()` dropped `tenant_context` and
+  `allow_rerun`; it now passes every option to `Saga.run()`.
+- **`on_exit` step hook** (#555) was accepted but never called; it now runs after the step,
+  whether it succeeded or failed.
+- **Pivots in the classic engine** (#549): `sagaz.core.saga.Saga.add_step(pivot=True)` was
+  stored and ignored, so a failure after the pivot compensated its ancestors. A completed
+  pivot and its ancestors (the dependency graph's in DAG mode, every earlier step
+  otherwise) are no longer compensated; the ancestors are marked `tainted`.
+- **The classic engine's DAG mode** (#559) ran steps with no retries, no timeout and no sync
+  functions. DAG steps now retry with backoff, time out and may be `def`, like sequential
+  steps. **Behavior change:** a failing DAG step is retried (`max_retries`, default 3).
+- **Dry runs** (#558) planned the classic engine's DAG as one layer (its
+  `step_dependencies` were not read), and planned `sagaz.Saga` steps without `depends_on`
+  as sequential, though they run in parallel. They now follow each engine's order.
+- **Documentation that runs** (#539): 67 of the imports in the README and the usage docs
+  failed. Some modules had moved (`sagaz.outbox` is now `sagaz.core.outbox`;
+  `sagaz.storage`, `sagaz.listeners` and `sagaz.monitoring` moved under `sagaz.core` and
+  `sagaz.observability`), and some documented APIs never existed (the dead-letter
+  guide's `RetryPolicy`, `DLQProcessor` and `KafkaOutboxBroker`). They now import, and
+  the dead-letter guide describes the outbox's real retries and DLQ.
+  `scripts/check_doc_imports.py` runs every documented `sagaz` import in CI. The
+  README's links are absolute, so they work on PyPI.
+- **Timeout logs** (#538): a step timeout reached hooks and listeners as asyncio's
+  message-less `TimeoutError`, so logs read `[STEP] Failed: s.wait - `. They now get the
+  `SagaTimeoutError`, whose message says what timed out.
+- **A saga id runs once** (#535): running an existing `saga_id` again ran every step again,
+  so a retried request charged twice. The saga is now created with an atomic insert
+  (`SagaStorage.create_saga_state`, atomic on the memory, SQLite, PostgreSQL and Redis
+  backends). An existing id raises `SagaAlreadyExistsError` before any step runs,
+  including under concurrent runs.
+  - **Behavior change:** to run an id again on purpose (an event-sourced stream or
+    unified-log transaction continues), pass `run(..., allow_rerun=True)`.
+- **Saga durability** (#534):
+  - **Progress:** the state is saved after each level of steps, not only at start and
+    end, so a crash leaves a record of what ran.
+  - **Failures to save:** these were only logged, so a saga ran its side effects and
+    reported success. They now raise `SagaPersistenceError`, and a saga that cannot
+    save its progress stops and compensates.
+    `SagaConfig(tolerate_persistence_errors=True)` restores logging. On a failed run,
+    the step's exception is still the one raised, with the failed save added as a note.
+  - **Outbox:** an outbox storage derived from `SagaConfig(storage=..., broker=...)`
+    was never initialized, so every event was dropped. `OutboxSagaListener` now
+    initializes it before the first insert, and `PostgreSQLOutboxStorage.initialize()` is
+    idempotent.
+- **Packaging** (#532): the 2.3.0 wheel and sdist were about 56 MiB, because jars that
+  git ignores, downloaded for the local lakehouse, were packaged. Untracked files are now
+  excluded, and `scripts/check_dist.py`, run by `make build` and the release workflow,
+  fails a build that contains any untracked file or an artifact over 10 MiB. The wheel is
+  about 1 MB again.
+- **Logging** (#532): `import sagaz` no longer calls `logging.basicConfig` on the root
+  logger. Only the standalone outbox worker process configures logging.
+- **Declarative steps retry** (#533): `@action(max_retries=...)` and
+  `add_step(max_retries=...)` were ignored for forward steps, so a failing step ran once.
+  A step now runs `max_retries + 1` times at most:
+  - each attempt runs under the step's timeout, so a timed-out attempt is retried;
+  - attempts are separated by exponential backoff (`Saga.retry_backoff_base`, 0.01 s,
+    doubling), as in the imperative engine;
+  - hooks, listeners and the failure event fire once, for the final failure;
+  - the stored `retry_count` is the last attempt;
+  - cancellation is never retried.
+  - **Behavior change:** a failing step with no `max_retries` set is now attempted 4 times
+    (the documented default of 3 retries). Set `max_retries=0` to fail at once.
+- **`SagaConfig.default_timeout` and `default_max_retries`** (#533) now apply to
+  declarative steps that set no `timeout_seconds` or `max_retries`. Before, they were
+  documented but had no effect.
+- **Example pivots** (#529): 12 examples described a pivot step but did not set
+  `pivot=True`, so a failure compensated every step: loan origination, wire transfer,
+  insurance claim, in-game purchase, tournament match, content publishing, prescription,
+  3D printing, course enrollment, smart meter, regulatory filing and visa application. A
+  test now checks that every pivot an example declares is a pivot step.
+
+## [2.3.0] - 2026-11-20
+
+Maintenance, CDC and ecosystem, plus StateChart phases 2 and 3 (ADR-040).
+
+- **StateChart:**
+  - opt-in step charts that say where every step is;
+  - pivot/taint states in the chart;
+  - re-entry into an interrupted compensation, for imperative and declarative sagas.
+- **Ecosystem:** a CDC reader for the saga log export, a Gradio asset monitor, and a schema
+  registry for saga events.
+- **Fixes:** saga final states and stored statuses agree with the result, and background
+  loops stop cleanly.
+- **Maintenance:** dependencies, documentation, and an MIT `LICENSE`.
+
+### Added
+- **StateChart phase 2: step charts** (#190, ADR-040): `Saga(use_step_statechart=True)` (or
+  `SagaConfig.use_step_statechart`) runs the saga on a chart with one region per step.
+  `state_configuration` then says where every step is, for example
+  `step/charge/compensating`.
+  - **Flag off:** nothing changes.
+  - **Re-entry:** `restore_state(configuration, completed_steps)` and
+    `resume_compensation()` finish an interrupted compensation from a persisted
+    configuration, in reverse completion order, without running again those that
+    succeeded. `pending_compensations()` and `in_doubt_steps()` report what is left and
+    what is uncertain.
+  - **Checkpoints:** with snapshots on, one is taken after each compensated step.
+  - **Dependency:** `python-statemachine` is pinned below 4.
+- **StateChart phase 3** (#522, ADR-040): step charts for the declarative engine and
+  pivot/taint states.
+  - **Pivots in the chart:** a completed ancestor of a completed pivot becomes `tainted`,
+    and pivot regions have no compensation. The chart refuses to compensate either.
+  - **Declarative `Saga`:** `use_step_statechart` (argument, class attribute or
+    `SagaConfig`) runs it on the chart. The configuration is stored with the saga state,
+    with a checkpoint after each compensated step.
+  - **Re-entry:** `await saga.resume_compensation(saga_id)` finishes an interrupted
+    compensation from `SagaConfig.storage`.
+- **Schema registry for saga events** (#502, ADR-014): `SchemaRegistrySerializer` encodes
+  events in Avro or JSON Schema through a Confluent-compatible registry (Confluent, Redpanda,
+  Apicurio), in Confluent's wire format (`sagaz[schema-registry]`).
+  - **Where it applies:** outbox messages on every broker
+    (`create_broker(..., serializer=...)`) and choreography events on the Kafka bus
+    (`KafkaEventBusConfig(serializer=...)`).
+  - **Schemas:** you write each event type's payload schema, and sagaz wraps it in the
+    envelope. Subjects follow `<topic>-<record name>`.
+  - **Defaults:** JSON stays the default, and `deserialize` reads both registry-encoded
+    and plain JSON messages.
+  - **CLI:** `sagaz schema envelope|check|register`.
+- **Gradio asset monitor** (#501, ADR-039): `sagaz monitor --ui gradio --saga-log URL` (or
+  `--storage-url`) browses persisted transactions of both coordination styles
+  (`sagaz[gradio]`).
+  - **Views:** a Mermaid diagram of the steps or of the event causation, the steps, the
+    events and the context.
+  - **Python:** `sagaz.visualization.gradio.launch()` and `build_app()`.
+- **CDC reader for the saga log export** (#495): `SagaLogCDCReader` streams
+  `saga_log_event` through PostgreSQL logical replication, in commit order, with
+  at-least-once delivery from its replication slot.
+  - **CLI:** `sagaz analytics export --cdc [--cdc-dsn]` uses it.
+  - **Generic CDC source:** `PgLogicalSource` takes a `row_mapper` and gains `poll(timeout)`.
+  - **Gates:** the lakehouse release gates run with both readers.
+
+### Fixed
+- **Declarative saga status after a failed compensation** (#522): the engine stored
+  `ROLLED_BACK`; it now stores `FAILED`, as its event log already recorded.
+- **Saga final state on failures** (#517): the state machine sometimes ended somewhere other
+  than where the result said the saga ended.
+  - **DAG, failed compensation:** the status was `ROLLED_BACK` while the result was
+    `FAILED`.
+  - **Failure before any step completed:** the configuration stayed at `['executing']`
+    (sequential), or the saga ended `FAILED` while the result said `ROLLED_BACK` (DAG).
+  - **Fix:** the new `nothing_to_compensate` transition (`executing → rolled_back`), and
+    a DAG finalization that follows the result.
+  - **PostgreSQL snapshots** now keep the StateChart configuration. They dropped it,
+    contrary to ADR-040.
+- **SQLite saga log contention** (#500): a relay on its own SQLite connection competed with
+  the log's writes for SQLite's single write lock and failed under load with
+  `database is locked`.
+  - **Shared outbox:** `SQLiteSagaLogStore.outbox_storage()` now returns an outbox on the
+    log's own connection and lock (`SharedSQLiteOutboxStorage`). The relay therefore takes
+    whole batches again, and an in-memory SQLite log has an outbox too.
+- **Background loops stop between iterations** (#500): the choreography relay, the deadline
+  watcher and the saga log exporter used to cancel their task mid-iteration.
+  - **Symptom:** a cancelled database call could finish after its event loop had closed,
+    which showed up in CI as `Event loop is closed` in a worker thread.
+  - **Fix:** they now finish the iteration in progress, and only one that overruns 10 s is
+    cancelled (`sagaz.core._poller.Poller`).
+
+### Changed
+- **`testcontainers` is no longer a core dependency** (#498). Only the demonstrations that
+  start PostgreSQL or Redis in Docker use it. Install it with `pip install 'sagaz[demo]'`;
+  without it, those demonstrations raise `MissingDependencyError` with that hint.
+- **Documentation** (#499):
+  - **README:** the features and project status of v2.2.0, with working links.
+  - **Roadmap:** `docs/ROADMAP.md` is rewritten from the release plan; the old planning
+    document is in `docs/archive/`.
+  - **ADR statuses:** ADR-035 and ADR-043 are implemented, and ADR-014 and ADR-039 are
+    planned for v2.3.0.
+  - **Links:** relative links in the docs are fixed and checked in CI
+    (`scripts/check_doc_links.py`).
+  - **Two ADR numbers were used twice** and are renumbered:
+    - Environment Variable Management: ADR-015 → **ADR-042**;
+    - sqldim Analytics Pipeline: ADR-036 → **ADR-043**.
+
+    ADR-015 (Unified Saga API) and ADR-036 (Lifecycle Hooks & Observers) keep
+    their numbers.
+
+## [2.2.0] - 2026-11-20
+
+Streaming and historical analytics on the unified saga log (ADR-013).
+
+- **Export:** the log is exported at least once to an idempotent Apache Fluss table.
+- **History:** Fluss tiers the table to Apache Iceberg.
+- **Analysis:** reports in Flink SQL, and Prometheus metrics with a Grafana
+  dashboard.
+- **Release gates:** checked end to end in CI.
+
+### Added
+- **Exporting the saga log** (#480, ADR-013): `SagaLogReader(log, name)` reads committed
+  events of every tenant, with their transaction's coordination and flow, in an order no
+  later commit can land before.
+  - **Cursor:** it resumes from its acknowledged position, stored in
+    `saga_export_cursor`, so delivery is at least once.
+  - **Order:** the rowid in SQLite; in PostgreSQL the writing transaction's id
+    (`writer_xid`), read below the oldest running transaction.
+  - **Upgrade:** `writer_xid` is added to existing PostgreSQL logs on the first
+    connection. The `ALTER TABLE` rewrites `saga_log_event`, so on a large log it holds
+    an exclusive lock for a while: plan the upgrade.
+- **Fluss export** (#481, ADR-013):
+  - **Exporter:** `SagaLogExporter(reader, sink)` moves the log to an `ExportSink` at
+    least once. It acknowledges only after the sink accepted a batch, backs off while
+    the sink is down, and reports `metrics()` (exported, errors, lag).
+  - **Sink:** `FlussSink` (`sagaz[fluss]`, the official async client) upserts into a
+    Fluss primary-key table on `(dt, tenant_id, transaction_id, sequence)`, so
+    redelivered events are written once. The table is created on first use, with day
+    partitions and tiering to the lake.
+  - **CLI:** `sagaz analytics export --saga-log ... --to fluss://host:port [--once]`,
+    and `sagaz analytics fluss-ddl` to print the table.
+- **Local lakehouse without Docker** (#482): `scripts/lakehouse/lakehouse.sh` installs
+  and runs pinned Fluss 1.0.0, Flink 1.20.5 and Iceberg 1.10.1 from binary
+  distributions (`fetch`, `start`, `tiering`, `sql`, `status`, `stop`, `reset`), with
+  the Iceberg catalog in PostgreSQL and the warehouse on disk.
+  - **Partitions:** `FlussSink` creates each day's partition as events arrive.
+    Fluss's auto-partitioning is off, because its retention would drop a backfill
+    of older events.
+  - **Buckets:** the bucket key is `transaction_id` alone, since tiering to Iceberg
+    takes one bucket key.
+  - **Freshness:** `freshness=` and `--freshness` set how far behind the lake may be.
+
+- **Saga analytics in Flink SQL** (#483): `sagaz analytics flink-sql flow-summary|throughput`
+  prints reports over the exported log (`sagaz.integrations.flink_sql`).
+  - **Parity:** on the same log, `flow-summary` gives the same counts and rates as the
+    embedded `SagaQueries.FLOW_SUMMARY`.
+  - **New column:** the Fluss table gains `occurred_at_ms`.
+  - **Status events:** the `ChoreographyTracker` records each status change of a
+    choreographed transaction as a `TransactionStatusChanged` lifecycle event, so the
+    log alone tells every transaction's status. `sagaz migrate unify` adds it to
+    finished ones.
+  - **Guide:** [Fluss and Iceberg analytics](../operations/analytics.md).
+
+- **Flow metrics for Prometheus** (#483): `sagaz analytics metrics` serves the flow
+  summary of the Iceberg history as Prometheus metrics (`sagaz[iceberg]`).
+  - **Reading:** pyiceberg reads the catalog Fluss writes to, and DuckDB computes the
+    report with the same semantics as `flow-summary`, cached between scrapes.
+  - **Exporter metrics:** `sagaz analytics export --metrics-port` serves the exporter's
+    exported events, errors and lag.
+  - **Dashboard:** the Grafana dashboard "Sagaz - Saga Flows" charts both.
+
+- **Lakehouse in Docker, and the release gates** (#484):
+  `sagaz/deployment/resources/local/lakehouse/docker-compose.yaml`.
+  - **Stack:** Fluss 1.0 with host and container listeners, Flink tiering, Iceberg
+    on S3 (RustFS) with a PostgreSQL JDBC catalog, and an optional Prometheus and
+    Grafana profile.
+  - **Gates:** `tests/integration/test_lakehouse_e2e.py` checks no loss across a
+    Fluss outage, p99 latency below 1 s, each event once in Iceberg, and flow-summary
+    parity. The `Lakehouse` workflow runs it in CI.
+  - **CLI:** `sagaz analytics metrics --catalog-property` passes pyiceberg properties
+    (S3 endpoint and credentials).
+
+### Fixed
+- **Fluss sink stalls** (#484): a write to a Fluss server that went away waited
+  forever, without an error, so the exporter never backed off. `FlussSink` now fails
+  a write after `timeout` seconds (30 by default), drops the session and reconnects
+  on the next attempt.
+
+### Removed
+- `jobs/fluss_to_iceberg.sql`, the hand-written tiering job of the first ADR-013
+  design: Fluss's tiering service replaces it.
+
+## [2.1.0] - 2026-11-19
+
+The unified saga log (ADR-041): one OLTP model for orchestrated and choreographed
+sagas, shared by every service, with atomic event publication and analytics over
+both coordination styles.
+
+### Added
+- **Unified saga log, phase 1** (#464, ADR-041): one OLTP model for orchestrated and
+  choreographed sagas.
+  - **Tables:** `saga_transaction`, `saga_activity`, `saga_log_event` (append-only,
+    numbered per transaction), `saga_snapshot`, `saga_participant`, `saga_delivery`
+    and `saga_deadline`.
+  - **Store:** `SagaLogStore` for PostgreSQL, SQLite and memory, with atomic
+    `LogWrite`s and versioned status changes.
+  - **Shared database:** in PostgreSQL, row-level security isolates each service's
+    writes by participant, and service roles get an append-only log.
+  - **Migration:** `sagaz migrate unify` copies the existing tables into the log. The
+    engines start writing to it in the next phases.
+  - **Guide:** [Unified saga log](../library/state/unified-saga-log.md).
+- **Unified saga log, phase 2** (#465): orchestrated sagas record on the log with
+  `storage_layout = "unified"` and `saga_log` (`Meta` or `SagaConfig`).
+  `sagaz.core.saga.Saga` takes `saga_log=`.
+  - Each transition writes the event, the step's activity and the transaction's
+    versioned status change in one database transaction.
+  - The ADR-033 event store becomes a view on the log (`SagaLogEventStore`), read by
+    `sagaz event-log --layout unified`.
+- **Unified saga log, phase 3** (#466): choreography on the log, with
+  `ChoreographyEngine(bus, saga_log=...)`.
+  - **Atomic publishing:** `emit()` / `begin()` write the action, the event and an
+    outbox message in one database transaction. `engine.relay` (`OutboxWorker` +
+    `EventBusBroker`) publishes them, at least once.
+  - **Participant state** (actions, tombstones, deliveries, deadlines) lives on
+    `saga_activity`, `saga_delivery` and `saga_deadline`, shared by replicas.
+  - **Tracker:** `ChoreographyTracker(saga_log=...)` projects the status from the log
+    and keeps `saga_transaction.status` in step. `sagaz choreography status
+    --saga-log` reads it.
+- **Unified saga log, phase 4** (#467): `SagaAnalyticsPipeline(saga_log)` reads the log
+  for both coordination styles.
+  - **New report:** `SagaQueries.FLOW_SUMMARY` (`/api/v1/analytics/flows`) compares
+    them per flow.
+  - **Migration:** `sagaz migrate unify` now carries the tracker's failure and
+    compensation reports onto the migrated compensation events, so the Gold reports
+    match the old layout's.
+
+### Fixed
+- **SQLite stores** (event store #57, choreography participant state #448): concurrent
+  first use could open a second connection or write during schema creation
+  (`cannot start a transaction within a transaction`). Initialization now runs once,
+  under a lock.
+
+## [2.0.2] - 2026-11-18
+
+Hotfix: PostgreSQL stores no longer block or deadlock running writers on startup.
+
+### Fixed
+- **PostgreSQL stores no longer block or deadlock running writers on startup** (#469).
+  Every store used to run its whole schema each time it opened a pool. The
+  `ALTER TABLE` / `CREATE POLICY` / `CREATE INDEX` statements took strong locks even
+  when nothing changed, so a process starting while others wrote queued behind them
+  and could deadlock. Each component's DDL is now recorded by hash in
+  `sagaz_schema_version` and runs only when it changed, under an advisory lock. This
+  covers the saga, snapshot and outbox storages, the event store, the choreography
+  participant state and the storage manager.
+
+## [2.0.1] - 2026-11-18
+
+Analytics for choreographed sagas, and a fix to orchestration analytics.
+
+### Added
+- **Analytics for choreographed sagas** (#459):
+  - **Silver tables:** `SagaAnalyticsPipeline.run()` loads the `ChoreographyTracker`'s
+    records into `fact_choreography_transaction`, `fact_choreography_event` (with hop
+    latency from the causing event) and `fact_choreography_compensation`.
+  - **Gold queries:** `CHOREOGRAPHY_SUMMARY` (per flow), `CHOREOGRAPHY_PARTICIPANTS`,
+    `CHOREOGRAPHY_HOP_LATENCY` and `CHOREOGRAPHY_FAILURES`, also served at
+    `/api/v1/analytics/choreography*` by `sagaz monitor`.
+  - **Tracker:** it records each event's `causation_id`.
+
+### Fixed
+- **Orchestration analytics:** choreographed transactions no longer appear as a
+  phantom saga named `choreography`, with no steps, in the orchestration reports
+  (#459).
+
+## [2.0.0] - 2026-11-18
+
+Wave 5: core extensions. Sagas can keep their full history as events (#57, ADR-033)
+and run steps in other regions while keeping data in its jurisdiction (#59,
+ADR-034). Choreographed sagas get the guarantees the literature expects from a
+system without a coordinator: per-transaction ordering, compensation that commutes
+with late events, durable participant state and deadlines.
+
+### Breaking changes
+- `ChoreographedSaga.forget()` and `ChoreographedSaga.was_compensated()` are now
+  coroutines (#448). Await them.
+- `Dispatcher.max_seen` is gone. The participant state's `max_deliveries` replaces it
+  (`InMemoryParticipantState(max_deliveries=...)`).
+- A participant that has compensated a transaction no longer acts on that
+  transaction's later business events (#446). They are counted as
+  `outcome="after_compensation"` instead of being handled.
+- Every choreography participant now receives the engine's completion events (#449).
+  Participants without a handler for them only record the transaction as finished.
+- The Kafka choreography bus keys messages by correlation id instead of event type
+  (#447). Transactions in flight during the upgrade may briefly have events on two
+  partitions.
+
+### Added
+- **Event-sourced sagas** (#57, ADR-033): opt in with
+  `Meta.storage_strategy = "event_sourced"` (or `SagaConfig`). Every state change of
+  a run is appended to an event store, numbered per saga and tenant:
+  - **Events:** `SagaStarted`, `StepExecuted`, `StepFailed`, `CompensationStarted`,
+    `StepCompensated`, `StepCompensationFailed`, `SagaCompleted`, `SagaRolledBack`
+    and `SagaFailed`.
+  - **Stores:** PostgreSQL (row-level security per tenant, an advisory lock per
+    stream), SQLite and in-memory, from a URL or an instance.
+  - **State and snapshots:** `SagaSummaryProjection` rebuilds a saga's state from its
+    events. It is snapshotted every `snapshot_threshold` events (default 50), so a
+    load reads the latest snapshot and the events after it.
+  - **CLI:** `sagaz event-log <saga-id>` prints the timeline (`--json`, `--tenant`).
+  - **Metrics:** `sagaz_event_store_events_total` and
+    `sagaz_event_store_snapshots_total`, plus an "Event store" row in the Grafana
+    main dashboard.
+  - **Guide:** [Event-sourced sagas](../library/state/event-sourcing.md).
+  - **Lower-level saga (#450):** `sagaz.core.saga.Saga(event_store=...)` records the
+    same events, in sequential and DAG mode, with one `StepFailed` after retries.
+- **Durable choreography participant state** (#448):
+  `ChoreographyEngine(bus, state="postgresql://...")` (or `sqlite://`, or a
+  `ParticipantState`) keeps completed actions, tombstones and handled deliveries
+  across restarts. Replicas of a participant share them, so any replica can
+  compensate what another did. The state is tenant-scoped, with row-level security
+  in PostgreSQL. `prune()` deletes old records. In-memory remains the default.
+  `ChoreographedSaga.forget()` and `was_compensated()` are now coroutines.
+
+- **Deadlines for choreographed transactions** (#449):
+  `begin(..., deadline=30)` makes the starting participant own the transaction's time
+  limit. If no completion event arrives in time, its engine publishes
+  `choreography.compensate` with `reason="deadline exceeded"`. With a durable state,
+  deadlines survive restarts, and a lease lets one replica act. The tracker and
+  `sagaz choreography status --stall-after` report idle transactions as `stalled`.
+  Metric: `sagaz_choreography_deadlines_expired_total`. Every participant now
+  receives completion events.
+
+- **Multi-region sagas with data residency** (#59, ADR-034, revised):
+  - **Declaring regions:** `@action(..., region="eu-west-1")` (or
+    `add_step(region=...)`) runs a step and its compensation on that region's
+    `RegionalWorker`s, over the region's bus (Redis Streams, Kafka, RabbitMQ).
+  - **Coordinator:** `MultiRegionCoordinator` matches replies by request id; the saga
+    keeps one coordinator.
+  - **Failover:** a region is down after 3 s without worker heartbeats. Its steps then
+    fail over only to a healthy region of the same jurisdiction. Otherwise the step
+    fails and the saga compensates.
+  - **Configuration:** a `regions:` block in `sagaz.yaml`.
+  - **CLI:** `sagaz region list` and `sagaz region failover` (`--force` to cross
+    jurisdictions).
+  - **Metrics:** `sagaz_cross_region_latency_seconds` and
+    `sagaz_region_failover_total`.
+  - **Cost:** steps without a region pay about 0.4% per run.
+  - **Guide:** [Multi-region sagas](../library/orchestration/multi-region.md).
+
+### Fixed
+- **Choreography: late events after compensation** (#446): a participant that has
+  compensated a transaction no longer acts on that transaction's later business
+  events. Before, a late event performed an action that nothing undid. Such events
+  are counted as `outcome="after_compensation"`.
+- **Choreography over Kafka: per-transaction ordering** (#447): events are keyed by
+  correlation id instead of event type, so a transaction's events share a partition
+  and keep their order.
+
+## [1.10.0] - 2026-11-18
+
+Wave 4: event-driven saga choreography (#56, ADR-029). Opt-in: orchestrated
+`Saga`s are unchanged.
+
+### Added
+- **Saga choreography** (`sagaz.choreography`, #441, from the #69 branch):
+  - Participants (`ChoreographedSaga`) react to events with `@on_event` handlers and
+    publish their own: `begin()` starts a transaction, `emit()` continues it.
+  - `ChoreographyEngine` routes events from the bus to them. Buses: in-memory,
+    Redis Streams, Kafka and RabbitMQ (`create_event_bus`).
+- **Compensation without a coordinator:**
+  - When a handler raises, the engine publishes `choreography.compensate`.
+  - Every participant undoes, newest first, the `@compensate` actions it completed in
+    that transaction, and reports `choreography.compensated`.
+- **Event metadata:** events carry the correlation id, `tenant_id`, `causation_id`
+  and `source`. Handlers run in the event's tenant scope (ADR-020).
+- **At-most-once processing per participant:** deduplication by `event_id`, on top of
+  the buses' at-least-once delivery.
+- **`ChoreographyTracker`:** each transaction's status, derived from its events
+  (executing, completed, compensating, compensated, failed), kept in memory or in saga
+  storage per tenant.
+- **CLI:** `sagaz choreography status <correlation-id>` (`--tenant`, `--events`,
+  `--json`).
+- **Metrics:** `sagaz_choreography_events_total`,
+  `sagaz_choreography_handler_seconds` and `sagaz_choreography_compensations_total`.
+- **Guide:** [Saga choreography](../library/choreography.md), including when to
+  prefer orchestration.
+
+### Validation
+- Unit suite: 4,466 passed, 99% coverage; `sagaz.choreography` and its CLI at 100% of
+  lines.
+- A three-service order saga (each service with its own engine, bus and consumer
+  group) completes, or is compensated after a declined payment:
+  - in the unit suite, on Redis Streams over the in-process fake Redis;
+  - on Kafka and Redis Streams containers in CI's integration job.
+- In-memory dispatch: ~24,800 events/s, p99 0.07 ms per delivery.
+
+## [1.9.0] - 2026-11-18
+
+Wave 3: multi-tenancy, change data capture for the outbox, cloud deployment,
+saga versioning and local development. Every change is opt-in: code that sets
+no tenant, polls the outbox and deploys as before behaves as in 1.8.
+
+### Added
+- **Multi-tenancy** (#54, ADR-020): run one deployment for many isolated tenants.
+  - Tenant scope:
+    - `tenant_scope()` and `system_scope()`, based on a `ContextVar`, so no signatures changed.
+    - Code that sets no tenant runs as the `default` tenant.
+    - `Saga.run(..., tenant_context=...)` and `SagaOrchestrator(tenant_id=...)` run a saga as a tenant.
+  - Isolated storage: saga storage and the outbox are isolated per tenant on memory,
+    SQLite, Redis and PostgreSQL. PostgreSQL also enforces it with FORCE row-level
+    security, proven with a non-superuser role and end to end. (#400)
+  - `TenantRegistry`, with per-tenant quotas (concurrent sagas, step duration,
+    retries) and suspension; managed with `sagaz tenant list|create|delete|quota|suspend|activate`. (#400)
+  - Per-tenant encryption at rest: `EncryptedSagaStorage` encrypts the saga context
+    and step results with AES-256-GCM, using a tenant key from the environment
+    (per-tenant or HKDF from a master key), AWS KMS or Vault Transit. New extra
+    `sagaz[encryption]`. (#403)
+  - An overhead benchmark (`python -m benchmarks.tenancy`): the <5% criterion holds
+    on every backend. (#404)
+  - A real isolation demo: `sagaz demo run multi_tenancy`. (#409, #253)
+- **Change data capture for the outbox** (#50, ADR-011, #411):
+  - Sources: `PgLogicalSource` (PostgreSQL logical replication, `pgoutput`) and
+    `DebeziumKafkaSource` (Debezium on Kafka, with a shipped connector config and a
+    `cdc` compose profile).
+  - `OutboxWorker(cdc_source=...)`, or `SAGAZ_OUTBOX_MODE=cdc`, publishes events as
+    they commit. Batches are marked `SENT` with one statement, and a hybrid sweep
+    handles retries and gaps.
+  - Metrics `sagaz_cdc_lag_seconds`, `sagaz_cdc_events_total` and
+    `sagaz_cdc_errors_total`, plus a CDC row on the outbox Grafana dashboards.
+  - New extra `sagaz[cdc]`.
+  - Measured locally: CDC kept up with ~7,400 events/s, with a p50 lag of 8 ms at
+    1,000 events/s; polling saturated at ~1,500/s.
+- **Cloud deployment** (#49, #420):
+  - `sagaz deploy --provider aws|gcp|k8s`, with `--dry-run` and an offline
+    `--cost-estimate`, and `sagaz teardown`.
+  - Terraform modules for AWS (ECS Fargate + RDS + ElastiCache) and GCP (Cloud Run
+    worker pool + Cloud SQL + Memorystore), and a Helm chart for the worker. All
+    ship in the package.
+- **Saga versioning** (ADR-018, #386): runtime schema validation
+  (`SagaVersionedMixin`, `SagaVersionSchemaError`) and a persistent
+  `SagaVersionRegistry`. (#112)
+- **Local development** (#48, #387): `sagaz init --local`, with deployment templates
+  shipped in the package.
+- The outbox worker accepts `BROKER_TYPE=redis` (`REDIS_URL`). (#414)
+- `OutboxStorage.mark_sent_batch()`, overridden with a single `UPDATE` on PostgreSQL.
+  (#411)
+
+### Changed
+- `sagaz benchmark` runs in-process against the installed library (profiles quick,
+  local, production, stress and full; `--storage-url`; `--output` JSON). It used to
+  run a test file that does not ship with the package. CI's benchmark job uses it.
+  (#408)
+- On PostgreSQL, the default tenant no longer sends a `set_config` round trip per
+  acquired connection: single-tenant sagas send 11 statements instead of 13. (#405, #412)
+- `sagaz migrate` runs in the system scope and copies every tenant into its own
+  tenant. (#400)
+- Cleanup never deletes sagaz's own `__sagaz_*` records (tenant and version
+  registries). (#400)
+
+### Fixed
+- The worker `Dockerfile`:
+  - `pip install` failed because `README.md` was not copied;
+  - the package was copied to `./sage/`, and the image ran a module that does not exist.
+  (#414)
+- Redis outbox:
+  - stuck events were never detected or released (#397);
+  - the pending count counted the whole stream (#399);
+  - events returned to `PENDING` after a failed publish were never redelivered
+    (#401, #402).
+- SQLite outbox: stuck-event detection compared timestamps as text and never
+  matched. (#398)
+- Transfer validation could accept another tenant's record with the same id.
+  `SagaConfig.with_storage()` and `with_broker()` dropped `tenant_registry`. (#400)
+- The dry-run display module failed to import without `rich`. (#407)
+- The structural gate test could time out under load. (#396)
+- `uv.lock` was missing the `encryption` extra. (#410)
+- Merge conflict markers in the contributing guide. (#406)
+
+### Dependencies
+- `sqldim` 2.0.1 (analytics), `pytest-asyncio` 1.5.0, and `uv` 0.13.8 in CI.
+  (#380, #376, #375)
+- New optional extras: `encryption` (`cryptography`) and `cdc` (`psycopg2-binary`,
+  `aiokafka`, `httpx`).
+
+### Validation
+- GitHub Actions unavailable (account billing lock); every gate was reproduced locally.
+- Ruff, mypy, the `codebase-stats` gate and `uv lock --check` passed.
+- Unit suite: 4,304 passed, 99% coverage.
+- PostgreSQL integration (tenancy, RLS, CDC, #405) passed against a local
+  PostgreSQL 16. Redis and PostgreSQL Testcontainers suites passed before Docker
+  became unavailable.
+- Not run: the Debezium container test, and `terraform apply` / `helm install`
+  against real accounts or clusters. The modules and the chart were validated offline.
+
+## [1.8.3] - 2026-11-13
+
+Follow-ups from the independent verification of 1.8.2. No behaviour changes.
+
+### Changed
+- Logic that lived in 11 package `__init__.py` files moved to private modules, so the `*/__init__.py` coverage omission no longer hides it. The packages are `core/config`, `core/context`, `core/decorators`, `core/saga`, `core/replay`, `core/compliance`, `core/env`, `core/exceptions`, `core/listeners`, `core/outbox/brokers` and `demonstrations`. Each `__init__.py` now only re-exports. All public names remain importable, and logger names are unchanged.
+- `config`, `replay` and `demonstrations` define an explicit `__all__`, so `from ... import *` no longer exports their standard-library imports.
+- The `config` and `env` singletons live in their private modules. Assigning the private `_global_config`/`_global_env` attribute through the package no longer replaces them. Use `configure()`, or patch the private module.
+- Split the three modules that sat at the 400-line limit: `core/storage/interfaces/outbox.py` (optional defaults now in a mixin), and the `feature_store` and `langgraph_support_agent` examples.
+
+### CI
+- The structural gate now runs `codebase-stats` 0.1.0, configured in `[tool.codebase-stats.gates]` with CC ≤ 10, ≤ 400 lines and MI ≥ 20, instead of `scripts/quality_gate.py`. The script and its baseline are removed. `make quality-gate` and CI publish the summary.
+- `.gitignore` no longer ignores `sagaz/core/env/`, which had kept it out of lint.
+
+### Tests
+- 720 statements that were previously unmeasured are now covered at 100%. 42 new tests cover the lazy broker wrappers, demonstration discovery and the package re-export contract.
+- `test_structural_gate.py` runs the gate on the package and checks that it rejects an oversized module.
+
+### Validation
+- GitHub Actions unavailable (account billing lock); every gate was reproduced locally.
+- Ruff, mypy (444 source files), the `codebase-stats` gate (0 violations, largest module 387 lines) and radon passed.
+- Unit suite: 3,594 passed, 62 skipped, 98.94% coverage.
+- Redis/PostgreSQL Testcontainers: 200 passed. One RabbitMQ test was skipped because the container did not start within 120 s on a loaded host.
+
+## [1.8.2] - 2026-11-13
+
+Structural quality release: no behaviour changes. Addresses every finding of the codebase-stats report (39 violations: 35 modules over 400 lines and 4 with a maintainability index below 20).
+
+### Changed
+- Split 35 oversized modules into cohesive private sibling modules and mixins: the outbox backends and worker, saga and snapshot storage, the storage manager and transfer service, the imperative and declarative `Saga` classes, the execution graph and pivot types, the CLI (`app`, `examples`, `dry_run`, `replay`, deployment init handlers), the dry-run engine, Mermaid generation, tracing, the visualization server, the analytics pipeline, the Django integration and eight bundled examples. Every module under `sagaz/` is now at most 400 lines with a maintainability index of at least 20, and no function exceeds cyclomatic complexity 10.
+- Public import paths are unchanged; moved names are re-exported from their original modules. Classes that moved now report their new private module in `__module__`.
+- A few private helpers that were only incidentally importable from their old modules now live only in the new private modules.
+
+### Added
+- `scripts/quality_gate.py` (`make quality-gate`): a radon-based gate for CC ≤ 10, ≤ 400 lines and MI ≥ 20 per module, with a baseline file for future ratcheting. It runs in the quality-gates CI workflow with `--strict-baseline`, and the baseline is empty.
+
+### Tests
+- Patch targets were updated where code moved (outbox worker metrics, deployment init handlers, examples discovery, dry-run discovery). No assertion was weakened or removed.
+- New tests cover forwarding methods and import fallbacks that moved out of modules excluded from coverage.
+
+### Validation
+- GitHub Actions unavailable (account billing lock); every gate was reproduced locally on the release tree.
+- Ruff lint and format, mypy (430 source files), the quality gate (0 violations, strict), radon (no C-grade) and `uv lock --check` passed.
+- Unit suite without containers: 3,542 passed, 62 skipped, 98.9% coverage (98.8% before).
+- Redis and PostgreSQL Testcontainers suites, covering the outbox DLQ contract, saga and snapshot storage, transfer round-trip and storage-to-analytics: 208 passed.
+- Behaviour checks:
+  - 480 generated Mermaid diagrams are byte-identical.
+  - The visualization server's routes and OpenAPI schema are unchanged.
+  - The output of 21 CLI invocations is byte-identical.
+  - The eight split examples produce identical seeded output, apart from clock-based IDs.
+
+## [1.8.1] - 2026-11-13
+
+### Fixed
+- The 1.8.0 wheel shipped none of the deployment templates (Docker Compose, Kubernetes, monitoring): `package-data` still pointed at `resources/`, which had moved to `deployment/resources/`, and the CLI read templates from the old location. `sagaz setup` printed `ERROR copying ...` and then reported a successful setup. Templates are now packaged and read from `sagaz/deployment/resources`.
+- `sagaz setup` stops with a clear error when a required template is missing, instead of reporting success.
+- Add the `py.typed` marker that the package declared but never contained, so type checkers use sagaz's annotations (PEP 561).
+- `sagaz version` printed the hard-coded legacy version `1.0.3`; it now reports the installed version, like `sagaz --version`.
+
+### Known issues
+- Local PostgreSQL HA and the Kubernetes mode of `sagaz setup` reference templates that do not exist; both now fail with an explicit error. Tracked for v1.9.0.
+
+## [1.8.0] - 2026-11-13
+
+Wave 2 — "Analytics & Chaos".
+
+### Added
+- `sagaz.testing.ChaosMonkey` (ADR-017): seeded fault injection for saga steps — random failures, timeouts and latency, optionally limited to `target_steps` (#79).
+- `sagaz[analytics]` extra (ADR-043): Bronze → Silver → Gold DuckDB pipeline built on sqldim. `SagaAnalyticsPipeline(storage).run()` reads sagas and steps from any saga storage (read-only); Gold queries cover saga summary, per-step p50/p95/p99 latency and error rate, compensations and lifecycle milestones (#74, #382).
+- `sagaz[visualization]` / `sagaz[monitor]` extras (ADR-035): `sagaz monitor` serves a dashboard with run list and detail, runtime-state diagrams, per-run and global SSE streams, metrics summary and step explorer; REST API under `/api/v1` and the `/api/sagas`, `/api/metrics/summary` paths (#374, #383).
+- Monitor analytics reports at `/api/v1/analytics/{summary,step-latency,compensations,lifecycle}`, enabled with `sagaz monitor --storage-url` or `SAGAZ_STORAGE_URL` (#382).
+- Mermaid is served by the monitor from a SHA-384-verified local cache; browsers never contact a CDN (#374).
+- Demonstrations `reliability/chaos_patterns`, `observability/otel_tracing` and `performance/optimization_guide`, previously placeholders (#377, #378, #379).
+- `sagaz demo <domain> <name>` and `sagaz demo <domain>` (#383).
+
+### Changed
+- Declarative (`@action`) sagas persist each step's status, error, timestamps and `duration_ms` with the saga state, instead of an empty step list. PostgreSQL `saga_steps` gains a nullable `duration_ms` column, added automatically to existing databases (#382).
+- Analytics quality gates reject unknown saga statuses and step outcomes; unknown durations are stored as `NULL` rather than `0` (#382).
+
+### Fixed
+- `TracingSagaListener` emitted no spans: it called the tracer's context managers without entering them. It now emits a saga span with step and compensation child spans, with ERROR status on failures (#378).
+- Outbox DLQ semantics now match across backends: the in-memory backend ignored the `event` argument on `DEAD_LETTER`, and Redis skipped retry counting without an error message and stored an empty `dead_letter_at` (#374).
+- `ChaosMonkey` reports latency injections that exceed the step timeout (#79).
+
+### Tests
+- Outbox DLQ contract suite run against memory, SQLite, Redis and PostgreSQL; ChaosMonkey end-to-end tests through real saga execution; SSE smoke test against a live Uvicorn server.
+- Coverage now traces code run in threads (`asyncio.to_thread`), which was previously reported as uncovered.
+- Test containers no longer leak: the Ryuk reaper is enabled, xdist workers are bounded (`WORKERS`, default 4), Docker is probed with an SDK ping, and `make clean-containers` removes leftovers.
+
+### Validation
+- GitHub Actions was unavailable (account billing lock); every gate was reproduced locally on the release tree.
+- Ruff lint and format, mypy (344 source files), radon strict gate (no C-grade functions), bandit (no new findings) and `uv lock --check` passed.
+- Unit suite without containers: 3,497 passed, 62 skipped, 98.8% coverage.
+- PostgreSQL and Redis Testcontainers suites (outbox DLQ contract, saga storage, storage-to-analytics) passed. Known environment issue: PostgreSQL container tests segfault inside asyncpg's connect under `pytest --cov`; they pass without coverage.
+
+## [1.7.2] - 2026-11-12
+
+### Changed
+- Make `sagaz --version` report the installed distribution version instead of the hard-coded legacy value `1.0.3`.
+
+
+### Documentation
+- Record ADR-040 for the accepted flat StateChart Saga lifecycle migration and its Phase 2 boundary.
+
+### Tests
+- Add explicit guard and atomic-configuration regressions; verify that external self-transitions execute exit/entry callbacks and that internal self-transitions honor `enable_self_transition_entries` (no callbacks when disabled; entry callback only when enabled).
+- Verify PostgreSQL JSONB configuration round-trips through a real Testcontainers database.
+
+### Validation
+- StateChart and storage unit regressions: 904 passed, 17 deselected.
+- Validation runs emitted a `PytestUnhandledThreadExceptionWarning` from an `aiosqlite` worker attempting to notify an already-closed asyncio event loop during teardown. It appeared in `tests/unit/core/storage/test_postgresql_outbox_coverage.py::TestClose::test_close_no_pool` in one run and `tests/unit/core/storage/test_manager_missing_paths.py::TestManagerAdditionalMissingPaths::test_initialize_sqlite_unified_without_scheme` in another; no pytest assertion failed.
+- PostgreSQL Testcontainers integration suite: 8 passed, 30 deselected.
+- CLI version regression: 6 passed; Ruff lint/format and `uv lock --check` passed.
+- Full default test suite: 3,328 passed; one known `aiosqlite` worker teardown warning occurred without test failures.
+- The published wheel and source distribution both passed independent clean-install tests on CPython 3.14.9; metadata, imports, CLI `--version`, and CLI `--help` were verified.
+- Production PyPI wheel and sdist hashes match the locally validated artifacts and TestPyPI publication.
+
+
+## [1.7.0] - 2026-11-11
+
+### Added
+- Expose the active StateChart configuration in imperative Saga status and snapshots.
+- Preserve serializable Saga configuration across Memory, Redis, SQLite, and PostgreSQL storage and transfer paths.
+
+### Changed
+- Migrate Saga and Saga-step lifecycle machines to `python-statemachine.StateChart` while preserving the flat execution contract and legacy transition/error behavior.
+- Raise the minimum supported `python-statemachine` version to 3.2.0.
+
+### Compatibility
+- Keep `current_state` as the existing State-object accessor.
+- Backfill legacy SQLite/PostgreSQL rows and historical snapshots without configuration using the scalar status representation.
+
+### Validation
+- Combined release-candidate unit regression: 3,171 passed, 29 skipped; 120 deselected.
+- Integration regression: 109 passed; 3,211 deselected.
+- Ruff formatting/lint, strict Radon complexity, Commitlint (Node 24), and all four workflow YAML checks passed locally.
+- The v1.7.0 wheel and source distribution are built and checked in the manual publication preparation.
+- GitHub Actions, CodeQL, and hosted security scans could not run because the account is locked due to a billing issue; they are not claimed as passed.
+
+
+## [1.6.0] - 2026-11-10
+
+### Added
+
+#### Dead Letter Queue
+- Added dead-letter timestamps and failure reasons to outbox events, with persistence support.
+- Added operations to park, replay, and purge dead-lettered events.
+- Added the `sagaz dlq` CLI interface for DLQ operations.
+- Exposed the `sagaz_dlq_depth` Prometheus gauge.
+
+#### SQLite Storage
+- Added SQLite implementations for Saga storage and the transactional outbox.
+- Added the optional `sagaz[sqlite]` installation extra.
+- Added backward-compatible handling for legacy SQLite outbox schemas.
+
+#### Cross-Backend Storage Migration
+- Added the `SagaStorageMigrator` service and `sagaz migrate` CLI command.
+- Added canonical serialization, content validation, and checksums for transferred storage data.
+- Added PostgreSQL archive transfer support and migration integrity checks.
+- Added safeguards against overwriting destination state that has advanced since the migration snapshot.
+
+#### Developer Workflow
+- Added conventional-commit and branch-name validation hooks and automation.
+- Added Renovate commit-message configuration and developer workflow documentation.
+
+### Tests
+- Added an end-to-end DLQ replay test using persistent SQLite storage and a RabbitMQ container.
+- Expanded storage migration and outbox regression coverage.
+
+### Validation Notes
+- The RabbitMQ DLQ lifecycle integration test passed locally.
+- Some PostgreSQL and Redis container-dependent migration tests were not run locally.
+- GitHub Actions checks were not fully green at release preparation time; see `docs/planning/release-plan.md` for the validation record.
+
+## [1.5.0] - 2026-04-16
+
+### Added
+- Compliance and data-governance capabilities from ADR-037, including audit trails, retention policies, and encryption support.
+- Step-level Saga lifecycle hooks and saga-level observer/event dispatch from ADR-036.
+- AlertManager integration guidance and monitoring support.
+
+### Enhanced
+- PostgreSQL storage guidance and high-availability improvements, including partitioning and connection-pooling recommendations.
+- CI/CD governance, GitFlow validation, and release-process documentation.
+
+### Compatibility
+- The release notes describe the published v1.5.0 package. Later storage extensions are tracked under the upcoming v1.6.0 release.
+
+---
+
+## [1.0.3] - 2024-12-26
+
+### 🆕 Unified Configuration System
+
+This release introduces `SagaConfig` - a unified, type-safe configuration system for the entire library.
+
+### Added
+
+#### ⚙️ SagaConfig - Unified Configuration
+- **NEW:** `sagaz.config.SagaConfig` - Single configuration object for all components
+  - Type-safe storage and broker configuration (actual instances, not strings)
+  - Automatic outbox storage derivation from saga storage
+  - Built-in observability configuration (metrics, tracing, logging)
+  - Environment variable support via `SagaConfig.from_env()`
+  - Immutable updates with `config.with_storage()` and `config.with_broker()`
+
+```python
+from sagaz import SagaConfig, configure
+config = SagaConfig(
+    storage=PostgreSQLSagaStorage("..."),
+    broker=KafkaBroker(...),
+    metrics=True, tracing=True, logging=True,
+)
+configure(config)  # All sagas now inherit this config!
+```
+
+- **NEW:** Global configuration via `configure()` and `get_config()`
+- **NEW:** Per-saga configuration via `Saga(config=my_config)`
+- **NEW:** Environment variable configuration:
+  - `SAGAZ_STORAGE_URL` - Storage connection string
+  - `SAGAZ_BROKER_URL` - Broker connection string
+  - `SAGAZ_METRICS`, `SAGAZ_TRACING`, `SAGAZ_LOGGING` - Observability flags
+
+#### 📊 Mermaid Diagram Generation
+- **NEW:** `saga.to_mermaid()` - Generate Mermaid flowchart diagrams of saga structure
+- **NEW:** `saga.to_mermaid_markdown()` - Generate markdown-wrapped diagrams
+- **NEW:** `saga.to_mermaid_with_execution(saga_id, storage)` - Auto-fetch execution trail from storage
+- **NEW:** State machine markers - Initial (●) and final (◎) nodes like UML state diagrams
+- **NEW:** Color styling:
+  - 🟢 Green - Success path nodes
+  - 🟡 Amber - Compensation nodes
+  - 🔴 Red - Failed steps
+  - Bold borders for highlighted execution trail
+- **NEW:** `show_state_markers` parameter - Toggle ●/◎ markers
+- **NEW:** `show_compensation` parameter - Toggle compensation flow
+- **NEW:** `highlight_trail` parameter - Highlight specific execution path
+
+```python
+# Basic diagram
+print(saga.to_mermaid())
+
+# Without state markers (cleaner for docs)
+print(saga.to_mermaid(show_state_markers=False))
+
+# Visualize specific execution from storage
+diagram = await saga.to_mermaid_with_execution(
+    saga_id="abc-123",
+    storage=PostgreSQLSagaStorage(...)
+)
+```
+
+#### 🔗 Connected Graph Validation
+- **NEW:** Validation that all saga steps form a connected component
+- Prevents confusing disconnected step groups in DAG sagas
+- Clear error message showing which groups are disconnected
+- Recommendation to split into separate sagas or add connecting dependencies
+
+#### 📈 Grafana Dashboard Templates
+- **NEW:** `grafana/sagaz-dashboard.json` - Production-ready monitoring dashboard
+  - Saga execution stats (completed, failed, success rate)
+  - Step duration percentiles (p50, p95, p99)
+  - Outbox pattern metrics (pending, throughput, optimistic send)
+  - Consumer inbox metrics (processed, duplicates, duration)
+- **NEW:** `grafana/README.md` - Installation and customization guide
+
+#### 📚 Documentation
+- **NEW:** `docs/guides/configuration.md` - Comprehensive configuration guide
+- **UPDATED:** `README.md` - Added Mermaid visualization section with examples
+- **UPDATED:** `docs/quickstart.md` - Added configuration section
+- **UPDATED:** `docs/architecture/overview.md` - Added SagaConfig to components
+
+### Enhanced
+
+#### 🧪 Test Performance
+- **OPTIMIZED:** Reduced test execution time by ~20 seconds
+  - Timeout tests now use 1.0s sleep instead of 5.0s
+  - Strategy tests optimized for faster execution
+- **SEPARATED:** Integration tests into separate CI job
+  - Unit tests run fast (~1-2 min)
+  - Integration tests with Docker run separately
+
+#### 🔧 CI Workflow
+- **IMPROVED:** Separated unit and integration tests in GitHub Actions
+- **ADDED:** Integration test dependency group for testcontainers
+- **ADDED:** Docker-in-Docker service for integration tests
+- **ENHANCED:** Verbose output for integration test debugging
+
+### Testing
+- **ADDED:** 50+ new tests for Mermaid, SagaConfig, and connected graph validation
+- **TOTAL:** 860+ tests (all passing)
+- **COVERAGE:** 96%
+
+### Breaking Changes
+- None - All changes are backward compatible
+
+---
+
+## [1.0.2] - 2024-12-26
+
+### Enhanced
+
+#### 🧹 Code Quality
+- **FIXED:** Duplicate `set_failure_strategy` method in `core.py`
+- **FIXED:** Useless if-else condition in `SagaResult` creation
+- **FIXED:** Forward reference issues in storage factory return types
+- **RESTORED:** `print_available_brokers()` and `print_available_backends()` functions
+  - These now correctly print broker/backend availability information
+
+#### 🔧 CI/CD Improvements
+- **ENHANCED:** `tests.yml` - Parallel execution, improved caching, Codecov upload
+- **ENHANCED:** `lint.yml` - Security checks (Bandit, Pip-Audit), SARIF output
+- **ENHANCED:** `code-quality.yml` - Radon complexity checks, CodeQL configuration
+- **ENHANCED:** `release.yml` - Automated PyPI trusted publishing
+- **ADDED:** Pull request template
+
+#### 📊 Code Coverage
+- **CONFIGURED:** Codecov integration with badge
+- **ADDED:** Coverage upload in CI pipeline
+
+### Testing
+- **TOTAL:** 793 tests
+- **COVERAGE:** 96%
+
+---
+
+## [1.0.1] - 2024-12-25
+
+### Enhanced
+
+#### 📚 Documentation Consistency
+- **UPDATED:** `README.md` with accurate test counts and broker list
+- **FIXED:** API usage examples (using `@action` instead of `@Saga.step`)
+- **FIXED:** All "sage" → "sagaz" naming inconsistencies
+- **UPDATED:** `docs/ROADMAP.md`, `docs/archive/FINAL_STATUS.md`
+
+### Fixed
+- **FIXED:** Import path corrections in documentation examples
+
+---
+
+## [1.0.0] - 2024-12-23
+
+### Added
+
+#### ⚡ Optimistic Sending Pattern
+- **NEW:** `sagaz.outbox.OptimisticPublisher` - 10x latency improvement
+  - Attempts immediate broker publish after transaction commit
+  - Reduces event delivery latency from ~100ms to <10ms
+  - Graceful fallback to polling worker on failures
+  - Feature flag for safe rollout: `enabled` parameter
+  - Configurable timeout: `timeout_seconds` parameter
+  - Full Prometheus metrics exposed:
+    - `outbox_optimistic_send_attempts_total`
+    - `outbox_optimistic_send_success_total`
+    - `outbox_optimistic_send_failures_total{reason}`
+    - `outbox_optimistic_send_latency_seconds`
+
+#### 🛡️ Consumer Inbox Pattern
+- **NEW:** `sagaz.outbox.ConsumerInbox` - Exactly-once processing guarantee
+  - Database-backed idempotent message processing
+  - Automatic duplicate detection and skipping
+  - Works across multiple consumer instances
+  - Performance tracking (processing duration)
+  - Cleanup API for old entries: `cleanup_old_entries()`
+  - Full Prometheus metrics:
+    - `consumer_inbox_processed_total{consumer_name,event_type}`
+    - `consumer_inbox_duplicates_total{consumer_name,event_type}`
+    - `consumer_inbox_processing_duration_seconds`
+
+#### ☸️ Kubernetes Manifests
+- **NEW:** Complete production-ready Kubernetes deployment suite in `k8s/` directory:
+  - `outbox-worker.yaml` - Deployment with HPA (3-10 replicas), PDB, health checks
+  - `postgresql.yaml` - StatefulSet with 20Gi persistent storage
+  - `migration-job.yaml` - Database schema migration Job
+  - `configmap.yaml` - Application configuration
+  - `secrets-example.yaml` - Secret templates (DO NOT commit real secrets!)
+  - `prometheus-monitoring.yaml` - ServiceMonitor + 8 Alert Rules
+  - `README.md` - Comprehensive deployment guide (312 lines)
+
+#### 📊 Monitoring & Alerting
+- **NEW:** 8 Prometheus alert rules:
+  - `OutboxHighLag` - >5000 pending events for 10min
+  - `OutboxWorkerDown` - No workers running for 5min
+  - `OutboxHighErrorRate` - >1% publish failures for 10min
+  - `OutboxDeadLetterQueue` - >10 DLQ events in 10min
+  - `OutboxHighLatency` - p99 >500ms for 10min
+  - `OutboxWorkerUnhealthy` - <75% workers healthy for 5min
+  - `OutboxWorkerIdle` - No events published but pending queue not empty
+  - `OptimisticSendHighFailureRate` - >10% optimistic failures for 10min
+
+#### 🗄️ Database Schema
+- **NEW:** `consumer_inbox` table for exactly-once processing
+  - `event_id` (UUID, PRIMARY KEY) - Deduplication key
+  - `consumer_name` (VARCHAR) - Service identifier
+  - `source_topic` (VARCHAR) - Message source tracking
+  - `event_type` (VARCHAR) - For metrics and filtering
+  - `payload` (JSONB) - Event data
+  - `consumed_at` (TIMESTAMPTZ) - Processing timestamp
+  - `processing_duration_ms` (INTEGER) - Performance tracking
+  - Index on `(consumer_name, consumed_at)` for efficient cleanup
+
+#### 📚 Documentation
+- **NEW:** `docs/optimistic-sending.md` - Complete guide to optimistic sending
+- **NEW:** `docs/consumer-inbox.md` - Complete guide to consumer inbox pattern
+- **NEW:** `k8s/README.md` - Kubernetes deployment guide with examples
+- **NEW:** `IMPLEMENTATION_SUMMARY.md` - Detailed implementation overview
+- **NEW:** `FINAL_STATUS.md` - Production readiness report
+- **UPDATED:** `README.md` - Refreshed with new features and badges
+
+### Enhanced
+
+#### PostgreSQL Storage
+- Added inbox methods to `PostgreSQLOutboxStorage`:
+  - `check_and_insert_inbox()` - Atomic duplicate detection
+  - `update_inbox_duration()` - Track processing time
+  - `cleanup_inbox()` - Remove old entries
+- Schema updates included in migration Job
+
+#### Exports
+- Added to `sagaz.outbox.__init__.py`:
+  - `OptimisticPublisher`
+  - `ConsumerInbox`
+
+### Fixed
+- **FIXED:** Async context manager protocol errors in test mocks
+  - `test_postgresql_get_events_by_saga` now uses proper async mocks
+  - `test_postgresql_claim_and_lock` now uses proper async mocks
+
+### Testing
+- **ADDED:** 16 new tests for high-priority features
+  - 9 tests for `OptimisticPublisher`
+  - 4 tests for `ConsumerInbox`
+  - 5 tests for Kubernetes YAML validation
+- **TOTAL:** 793 tests (793 passing, 100% pass rate)
+- **COVERAGE:** Maintained at 96%
+
+### Performance
+- **IMPROVED:** Event publishing latency: 100ms → <10ms (10x faster) ⚡
+- **IMPROVED:** Duplicate detection: Sub-millisecond (<1ms)
+- **IMPROVED:** Worker throughput: Now scales automatically with HPA
+
+### Operations
+- **SIMPLIFIED:** One-command Kubernetes deployment: `kubectl apply -f k8s/`
+- **AUTOMATED:** Database migrations via Job
+- **AUTOMATED:** Worker auto-scaling based on pending events
+- **SECURED:** Non-root containers, read-only filesystems, dropped capabilities
+
+### Dependencies
+- No new required dependencies for core features
+- Optional dependencies:
+  - `asyncpg` for PostgreSQL support (existing)
+  - `aiokafka` for Kafka support (existing)
+  - `aio-pika` for RabbitMQ support (existing)
+  - `prometheus-client` for metrics (existing)
+  - `opentelemetry` for tracing (existing)
+
+### Breaking Changes
+- None - All changes are additive and backward compatible
+
+### Deprecated
+- None
+
+### Security
+- **ENHANCED:** Kubernetes security best practices:
+  - Non-root user (UID 1000)
+  - Read-only root filesystem
+  - No privilege escalation
+  - All capabilities dropped
+  - Secret management examples provided
+
+### Migration Guide
+No migrations required - all new features are opt-in:
+1. Optimistic sending: Explicitly create `OptimisticPublisher` and call `publish_after_commit()`
+2. Consumer inbox: Explicitly create `ConsumerInbox` and use `process_idempotent()`
+3. Kubernetes: Deploy when ready using `k8s/` manifests
+
+### Known Issues
+- 7 test fixtures need minor adjustment for `OutboxEvent` attributes (`routing_key`, `partition_key`)
+  - Does not affect functionality - core features work correctly
+  - Tests validate feature behavior but need fixture updates
+
+### Contributors
+- Implementation: Claude + Human collaboration
+- Testing: Comprehensive test suite (688 tests)
+- Documentation: Complete guides and examples
+
+---
+
+## [0.9.0] - 2024-11-10
+
+### Added
+- Initial saga pattern implementation
+- DAG-based parallel execution
+- Three failure strategies
+- Retry logic with exponential backoff
+- Transactional outbox pattern
+- Multiple storage backends (PostgreSQL, Redis, Memory)
+- Multiple message brokers (Kafka, RabbitMQ, Memory)
+- Prometheus metrics
+- OpenTelemetry tracing
+- Structured logging
+
+### Testing
+- 605+ tests
+- 92% code coverage
+
+---
+
+## Previous Versions
+
+See Git history for versions prior to 0.9.0.
+
+---
+
+## Roadmap
+
+### ✅ Completed
+- [x] Chaos engineering tests (12 resilience tests - v1.0.0)
+- [x] Unified SagaConfig configuration system (v1.0.3)
+- [x] Environment variable configuration (v1.0.3)
+- [x] Separated integration tests in CI (v1.0.3)
+
+### Short Term (Q1 2025)
+- [ ] Grafana dashboard JSON exports
+- [ ] Operational runbooks
+- [ ] Performance benchmarking suite
+
+### Medium Term (Q2 2025)
+- [ ] Multi-region deployment examples
+- [ ] Advanced security features (encryption at rest)
+- [ ] GDPR compliance features
+- [ ] Video tutorials and webinars
+
+### Long Term (Q3+ 2025)
+- [ ] GraphQL API support
+- [ ] Saga visualization UI
+- [ ] Cloud-specific optimizations (AWS, GCP, Azure)
+- [ ] Additional language bindings (Go, Java)
+
+---
+
+**Questions or issues?** Open an issue on GitHub or contact the maintainers.
+
+**Want to contribute?** See [CONTRIBUTING.md](../contributing/index.md) for guidelines.

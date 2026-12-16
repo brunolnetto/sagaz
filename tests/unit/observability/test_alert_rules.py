@@ -27,9 +27,9 @@ from tests.unit.observability.alert_files import (
 )
 
 RULE_FILES = rule_files()
-ALERTING_GUIDE = ROOT / "docs" / "monitoring" / "alerting.md"
-SIGNALS_DOC = ROOT / "docs" / "monitoring" / "observability-signals.md"
-RUNBOOKS = "https://sagaz.readthedocs.io/en/latest/monitoring/alerting/#"
+ALERTING_GUIDE = ROOT / "docs" / "operations" / "alerting.md"
+SIGNALS_DOC = ROOT / "docs" / "reference" / "observability-signals.md"
+RUNBOOKS = "https://sagaz.readthedocs.io/en/latest/operations/alerting/#"
 
 #: The keys Prometheus accepts (it refuses a rules file with any other).
 GROUP_KEYS = {"name", "interval", "limit", "query_offset", "labels", "rules"}
@@ -49,7 +49,7 @@ def test_every_rules_file_is_found():
     assert {_ids(path) for path in RULE_FILES} == {
         "sagaz/deployment/resources/k8s/monitoring/alertmanager-rules.yml",
         "sagaz/deployment/resources/k8s/monitoring/alerts/postgres-alerts.yaml",
-        "docs/monitoring/alertmanager-rules.yml",
+        "docs/operations/alertmanager-rules.yml",
     }
 
 
@@ -72,7 +72,7 @@ def test_every_alert_has_a_severity_and_the_annotations(path: Path):
 
 
 def test_the_docs_copy_has_the_shipped_rules():
-    """``docs/monitoring/alertmanager-rules.yml`` is a copy of the Kubernetes rule groups."""
+    """``docs/operations/alertmanager-rules.yml`` is a copy of the Kubernetes rule groups."""
     assert list(rule_documents(DOCS_RULES)) == list(rule_documents(K8S_RULES))
 
 

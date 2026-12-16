@@ -120,7 +120,7 @@ ones, how to run it and what its end-to-end check asserts. They are not copied b
 | [`local/multi_region/`](local/multi_region/README.md) | regional workers on a shared Redis Streams bus |
 | [`local/observability/`](local/observability/README.md) | metrics, alerts, logs and traces, with the rules and dashboards of `k8s/monitoring/` |
 
-[Deployment topologies](../../../docs/reference/deployment-topologies.md) lists, for every
+[Deployment topologies](../../../docs/infrastructure/topologies.md) lists, for every
 topology, the necessary and sufficient services, the template and the tests that cover it.
 
 `.github/workflows/deployment-templates.yml` brings each one up with
@@ -167,6 +167,6 @@ the CLI and the docs exists here.
 
 - **Architecture:** [docs/architecture/README.md](../../../docs/architecture/README.md)
 - **HA PostgreSQL guide:** [local/postgres/README.md](local/postgres/README.md)
-- **Kubernetes guide:** [docs/guides/kubernetes.md](../../../docs/guides/kubernetes.md)
-- **Deployment topologies:** [docs/reference/deployment-topologies.md](../../../docs/reference/deployment-topologies.md)
-- **Cloud deployment (`sagaz deploy`):** [docs/guides/cloud-deployment.md](../../../docs/guides/cloud-deployment.md)
+- **Kubernetes guide:** [docs/infrastructure/deployment/kubernetes.md](../../../docs/infrastructure/deployment/kubernetes.md)
+- **Deployment topologies:** [docs/infrastructure/topologies.md](../../../docs/infrastructure/topologies.md)
+- **Cloud deployment (`sagaz deploy`):** [docs/infrastructure/deployment/cloud.md](../../../docs/infrastructure/deployment/cloud.md)

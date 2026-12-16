@@ -365,7 +365,7 @@ docker volume rm local-postgres_postgres_primary_data
 ---
 
 **Documentation:**
-- [HA PostgreSQL quick reference](../../../../../docs/guides/ha-postgres-quickref.md): partitioning, pooling and replication
-- [Kubernetes guide](../../../../../docs/guides/kubernetes.md): the same topology on Kubernetes
+- [HA PostgreSQL quick reference](../../../../../docs/infrastructure/deployment/ha-postgres.md): partitioning, pooling and replication
+- [Kubernetes guide](../../../../../docs/infrastructure/deployment/kubernetes.md): the same topology on Kubernetes
 
 **Support:** https://github.com/brunolnetto/sagaz/issues

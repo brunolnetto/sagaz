@@ -2,12 +2,12 @@
 Unit tests for AlertManager rules template — issue #45.
 
 Acceptance Criteria (from issue #45):
-- docs/monitoring/alertmanager-rules.yml exists and is valid YAML
+- docs/operations/alertmanager-rules.yml exists and is valid YAML
 - Required alert rules present: compensation rate, DLQ depth, outbox backlog,
   latency and failure rate. Since #737 the file is a copy of the shipped
   Kubernetes rules, so these are their names (``Sagaz*`` before #737).
 - Each rule has summary, description, and runbook_url annotations
-- docs/monitoring/alerting.md guide exists
+- docs/operations/alerting.md guide exists
 - Grafana dashboard JSON in sagaz/resources has alert panels
 """
 
@@ -19,8 +19,8 @@ import pytest
 import yaml
 
 REPO_ROOT = Path(__file__).parents[3]
-ALERTMANAGER_RULES_PATH = REPO_ROOT / "docs" / "monitoring" / "alertmanager-rules.yml"
-ALERTING_GUIDE_PATH = REPO_ROOT / "docs" / "monitoring" / "alerting.md"
+ALERTMANAGER_RULES_PATH = REPO_ROOT / "docs" / "operations" / "alertmanager-rules.yml"
+ALERTING_GUIDE_PATH = REPO_ROOT / "docs" / "operations" / "alerting.md"
 REQUIRED_ALERT_NAMES = {
     "HighCompensationRate",  # was SagazCompensationRateHigh
     "DLQMessagesPresent",  # was SagazDLQDepthHigh
@@ -128,7 +128,7 @@ class TestAlertManagerRulesFile:
 
 
 class TestAlertingGuide:
-    """docs/monitoring/alerting.md must exist and contain loading instructions."""
+    """docs/operations/alerting.md must exist and contain loading instructions."""
 
     def test_file_exists(self):
         assert ALERTING_GUIDE_PATH.exists(), f"{ALERTING_GUIDE_PATH} does not exist"

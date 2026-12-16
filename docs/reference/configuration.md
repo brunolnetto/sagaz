@@ -266,6 +266,6 @@ Exposed at `/metrics`:
 
 ## Related
 
-- [Kubernetes Deployment](../guides/kubernetes.md)
-- [Benchmarking Guide](../guides/benchmarking.md)
+- [Kubernetes Deployment](../infrastructure/deployment/kubernetes.md)
+- [Benchmarking Guide](../operations/performance/benchmarking.md)
 - [Architecture Overview](../architecture/overview.md)

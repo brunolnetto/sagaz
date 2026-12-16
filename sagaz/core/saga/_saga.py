@@ -72,7 +72,7 @@ class Saga(
     ) -> None:
         warnings.warn(
             "sagaz.core.saga.Saga is deprecated and will be removed in 3.0: use sagaz.Saga, "
-            "which has everything it had (see docs/guides/migrating-from-the-classic-saga.md)",
+            "which has everything it had (see docs/releases/migrating-from-the-classic-saga.md)",
             DeprecationWarning,
             stacklevel=2,
         )

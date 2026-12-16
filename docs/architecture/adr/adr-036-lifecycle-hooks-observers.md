@@ -146,4 +146,4 @@ available while providing saga-wide convenience.
 
 - [ADR-012: Synchronous Orchestration Model](adr-012-synchronous-orchestration-model.md)
 - [ADR-025: Event-Driven Triggers](adr-025-event-driven-triggers.md)
-- [Hooks Guide](../../guides/)
+- [Listeners](../../library/tour/listeners.md)

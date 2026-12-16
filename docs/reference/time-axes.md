@@ -110,7 +110,7 @@ saga log:
   grace at least as long as `allowed_lateness` plus `late_completion_hold`, so the
   compensation that answers a late completion is folded. On the unified log and in a
   saga storage the status is read back, so the grace only costs a re-read. See
-  [the tracker](../patterns/choreography.md#status-of-a-transaction).
+  [the tracker](../library/choreography.md#status-of-a-transaction).
 
 ## Deadlines and allowed lateness
 

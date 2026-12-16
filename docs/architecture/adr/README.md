@@ -121,6 +121,6 @@ Examples:
 
 ## See Also
 
-- [Roadmap](../../ROADMAP.md) - Development timeline
+- [Roadmap](../../releases/roadmap.md) - Development timeline
 - [Architecture Overview](../overview.md) - System design
 - [Architecture Decisions Summary](../decisions.md) - High-level decision log

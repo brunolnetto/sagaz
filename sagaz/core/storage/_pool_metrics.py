@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Protocol, cast
 if TYPE_CHECKING:
     from prometheus_client.core import GaugeMetricFamily
 
-#: The ``pool`` label values (docs/monitoring/observability-signals.md).
+#: The ``pool`` label values (docs/reference/observability-signals.md).
 POOLS = ("saga", "outbox", "snapshot", "event_store", "saga_log", "shared")
 BACKEND = "postgresql"
 

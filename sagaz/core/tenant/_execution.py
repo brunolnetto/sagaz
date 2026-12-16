@@ -60,7 +60,7 @@ class _TenantExecution:
 
     A plain class rather than nested generator-based context managers: it runs
     once per tenant saga, and the generator machinery cost more than the
-    bookkeeping itself (see ``docs/benchmarks/tenancy-overhead.md``).
+    bookkeeping itself (see ``docs/operations/performance/tenancy-overhead.md``).
     """
 
     __slots__ = ("_tenant", "_tokens")

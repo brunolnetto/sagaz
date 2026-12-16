@@ -23,7 +23,7 @@ mounted from there: copy that file along if you copy this directory.
 **Optional:** another broker for the published events (the worker's `BROKER_TYPE`),
 a schema registry, the [observability template](../observability/README.md). Without
 Kafka Connect, the worker can read PostgreSQL's logical replication directly
-(`SAGAZ_CDC_SOURCE=pg_logical`, see `docs/integrations/cdc.md`): then `connect` and
+(`SAGAZ_CDC_SOURCE=pg_logical`, see `docs/library/integrations/cdc.md`): then `connect` and
 `register-connector` are not needed.
 
 ## Run it

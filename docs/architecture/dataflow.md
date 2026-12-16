@@ -187,4 +187,4 @@ sequenceDiagram
 ## Next Steps
 
 - [Architecture Decisions](decisions.md) - Why we made these choices
-- [Benchmarking Guide](../guides/benchmarking.md) - How to measure performance
+- [Benchmarking Guide](../operations/performance/benchmarking.md) - How to measure performance

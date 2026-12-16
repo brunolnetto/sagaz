@@ -115,7 +115,7 @@ logical replication on RDS. For least privilege, create a dedicated role
 (`CREATE ROLE sagaz_cdc LOGIN PASSWORD '…'; GRANT rds_replication TO sagaz_cdc;`)
 and set `SAGAZ_CDC_DSN` through `worker_environment`, or better through a secret.
 A replication slot retains WAL until the worker acknowledges it, so monitor
-`pg_replication_slots` and the storage use (see `docs/integrations/cdc.md`).
+`pg_replication_slots` and the storage use (see `docs/library/integrations/cdc.md`).
 
 ## Teardown
 

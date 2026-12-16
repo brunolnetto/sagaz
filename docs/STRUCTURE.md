@@ -103,10 +103,10 @@ Referenced in: `docs/guides/filesystem-snapshot-storage.md`
 
 | I am a... | Start Here | Then Read |
 |-----------|-----------|-----------|
-| **New User** | [Quickstart](quickstart.md) | [Configuration](guides/configuration.md) |
-| **Developer** | [Architecture](architecture/overview.md) | [Patterns](patterns/) |
-| **Operator** | [Kubernetes Guide](guides/kubernetes.md) | [Monitoring](monitoring/) |
-| **Architect** | [ADR Index](architecture/adr/README.md) | [Roadmap](ROADMAP.md) |
+| **New User** | [Quickstart](library/quickstart.md) | [Configuration](library/configuration.md) |
+| **Developer** | [Architecture](architecture/overview.md) | [Messaging](library/messaging/consumer-inbox.md) |
+| **Operator** | [Kubernetes Guide](infrastructure/deployment/kubernetes.md) | [Alerting](operations/alerting.md) |
+| **Architect** | [ADR Index](architecture/adr/README.md) | [Roadmap](releases/roadmap.md) |
 
 ---
 
@@ -199,5 +199,5 @@ Use relative paths:
 ## See Also
 
 - [ADR Index](architecture/adr/README.md) - Architecture decisions
-- [Roadmap](ROADMAP.md) - Development timeline
+- [Roadmap](releases/roadmap.md) - Development timeline
 - [Archive](https://github.com/brunolnetto/sagaz/blob/develop/project/archive/legacy-docs/README.md) - Historical documentation

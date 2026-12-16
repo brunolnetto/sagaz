@@ -43,7 +43,7 @@ EXTERNAL = {
     "container_spec_memory_limit_bytes": "cAdvisor, through the kubelet",
 }
 
-SIGNALS_DOC = ROOT / "docs" / "monitoring" / "observability-signals.md"
+SIGNALS_DOC = ROOT / "docs" / "reference" / "observability-signals.md"
 #: Docs whose PromQL examples are checked. ADRs, plans and the archive describe designs,
 #: some never built, and are left out.
 DOC_PAGES = sorted(
@@ -201,7 +201,7 @@ def test_the_rules_and_dashboards_are_all_checked():
     assert found >= {
         "sagaz/deployment/resources/k8s/monitoring/alerts/postgres-alerts.yaml",
         "sagaz/deployment/resources/k8s/monitoring/alertmanager-rules.yml",
-        "docs/monitoring/alertmanager-rules.yml",
+        "docs/operations/alertmanager-rules.yml",
         "sagaz/deployment/resources/k8s/monitoring/dashboards/main-dashboard.json",
         "sagaz/deployment/resources/k8s/monitoring/dashboards/outbox-dashboard.json",
     }

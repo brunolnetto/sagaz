@@ -434,7 +434,7 @@ completed pivot or an ancestor of one; everything else that ran is undone. Becau
 outcome for parallel pivots depends on the order they complete in, a saga that has two
 pivots where neither depends on the other raises a `ParallelPivotsWarning` when its
 execution order is first computed (#679). The guide
-[Pivots and forward recovery](../../guides/pivots-and-forward-recovery.md#several-pivots)
+[Pivots and forward recovery](../../library/orchestration/pivots-and-forward-recovery.md#several-pivots)
 has the rule and the arrangements that were probed. Options 2 and 3 below were not built.
 
 **Proposed Approach (as first written):**

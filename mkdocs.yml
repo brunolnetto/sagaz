@@ -5,7 +5,7 @@ site_url: https://sagaz.readthedocs.io
 
 repo_name: brunolnetto/sagaz
 repo_url: https://github.com/brunolnetto/sagaz
-edit_uri: edit/main/docs/
+edit_uri: edit/develop/docs/
 
 # Theme configuration
 theme:
@@ -58,97 +58,82 @@ markdown_extensions:
   - toc:
       permalink: true
 
-# Navigation: learn (tour), see (examples), do (guides), operate, look up, understand.
+# Navigation by what the reader wants to do: use the library, understand it, deploy it,
+# operate it, see how it is built, look something up, contribute, follow releases.
 nav:
   - Home: README.md
 
-  - Tour:
-    - Overview: tour/index.md
-    - Orchestrated sagas:
-      - Your first saga: tour/first-saga.md
-      - Parallel steps: tour/parallel-steps.md
-      - Retries, timeouts and deadlines: tour/retries-timeouts-deadlines.md
-      - Running once: tour/run-once.md
-      - Points of no return: tour/pivots.md
-      - Listeners: tour/listeners.md
-      - Storage: tour/storage.md
-    - Choreographed sagas:
-      - Your first choreography: tour/choreography.md
-      - Pivots and diagrams: tour/choreography-pivots-and-diagrams.md
-
-  - Examples:
-    - Overview: examples/index.md
-    - Order fulfilment (choreography): examples/order-fulfilment.md
-    - Cross-border wire transfer: examples/wire-transfer.md
-    - Shipped examples: examples/shipped.md
-
-  - Guides:
-    - Getting started:
-      - Quickstart: quickstart.md
-      - Your First Saga Service: guides/first-saga-service.md
-      - Configuration: guides/configuration.md
-      - Local Development: guides/local-development.md
-      - Migrating from the classic Saga: guides/migrating-from-the-classic-saga.md
-    - Sagas in depth:
-      - Pivots and Forward Recovery: guides/pivots-and-forward-recovery.md
-      - Step Charts: guides/step-statechart.md
-      - Multi-tenancy: guides/multi-tenancy.md
-      - Multi-Region Sagas: guides/multi-region.md
-      - Mermaid Diagrams: guides/mermaid.md
-    - Choreography and messaging:
-      - Saga Choreography: patterns/choreography.md
-      - Consumer Inbox: patterns/consumer-inbox.md
-      - Dead Letter Queue: patterns/dead-letter-queue.md
-      - Multi-Sink Fanout: patterns/multi-sink-fanout.md
-      - Optimistic Sending: patterns/optimistic-sending.md
-    - State, events and replay:
-      - Unified Saga Log: guides/unified-saga-log.md
-      - Event-Sourced Sagas: guides/event-sourcing.md
-      - Saga Replay: guides/saga-replay.md
-      - Replay Storage Backends: guides/replay-storage-backends.md
-      - Filesystem Snapshot Storage: guides/filesystem-snapshot-storage.md
+  - Library:
+    - Get started:
+      - Quickstart: library/quickstart.md
+      - Tour:
+        - Overview: library/tour/index.md
+        - Your first saga: library/tour/first-saga.md
+        - Parallel steps: library/tour/parallel-steps.md
+        - Retries, timeouts and deadlines: library/tour/retries-timeouts-deadlines.md
+        - Running once: library/tour/run-once.md
+        - Points of no return: library/tour/pivots.md
+        - Listeners: library/tour/listeners.md
+        - Storage: library/tour/storage.md
+        - Your first choreography: library/tour/choreography.md
+        - Choreography pivots and diagrams: library/tour/choreography-pivots-and-diagrams.md
+      - Your first saga service: library/first-saga-service.md
+      - Configuration: library/configuration.md
+      - Local development: library/local-development.md
+    - Examples:
+      - Overview: library/examples/index.md
+      - Order fulfilment (choreography): library/examples/order-fulfilment.md
+      - Cross-border wire transfer: library/examples/wire-transfer.md
+      - Shipped examples: library/examples/shipped.md
+    - Orchestration:
+      - Pivots and forward recovery: library/orchestration/pivots-and-forward-recovery.md
+      - Step charts: library/orchestration/step-statechart.md
+      - Multi-tenancy: library/orchestration/multi-tenancy.md
+      - Multi-region sagas: library/orchestration/multi-region.md
+      - Diagrams: library/diagrams.md
+    - Choreography: library/choreography.md
+    - Messaging:
+      - Consumer inbox: library/messaging/consumer-inbox.md
+      - Dead letter queue: library/messaging/dead-letter-queue.md
+      - Optimistic sending: library/messaging/optimistic-sending.md
+      - Multi-sink fan-out: library/messaging/multi-sink-fanout.md
+    - State and history:
+      - Unified saga log: library/state/unified-saga-log.md
+      - Event-sourced sagas: library/state/event-sourcing.md
+      - Saga replay: library/state/saga-replay.md
+      - Replay storage backends: library/state/replay-storage-backends.md
+      - Filesystem snapshot storage: library/state/filesystem-snapshot-storage.md
     - Integrations:
-      - Webhook Status Tracking: integrations/webhook-status-tracking.md
-      - Change Data Capture: integrations/cdc.md
-      - CDC with Debezium: integrations/cdc-debezium.md
-      - Schema Registry: integrations/schema-registry.md
+      - Webhook status tracking: library/integrations/webhook-status-tracking.md
+      - Change data capture: library/integrations/cdc.md
+      - CDC with Debezium: library/integrations/cdc-debezium.md
+      - Schema registry: library/integrations/schema-registry.md
+
+  - Infrastructure:
+    - Deployment topologies: infrastructure/topologies.md
+    - Kubernetes topology: infrastructure/k8s-topology.md
+    - Deploy:
+      - Kubernetes: infrastructure/deployment/kubernetes.md
+      - Cloud (sagaz deploy): infrastructure/deployment/cloud.md
+      - High-availability PostgreSQL: infrastructure/deployment/ha-postgres.md
 
   - Operations:
-    - Deployment:
-      - Kubernetes Deployment: guides/kubernetes.md
-      - Cloud Deployment (sagaz deploy): guides/cloud-deployment.md
-      - HA PostgreSQL Quick Reference: guides/ha-postgres-quickref.md
-    - Monitoring:
-      - Alerting: monitoring/alerting.md
-      - Observability Reference: monitoring/OBSERVABILITY_REFERENCE.md
-      - Metrics Compatibility: monitoring/METRICS_COMPATIBILITY.md
-      - Observability Signals Contract: monitoring/observability-signals.md
-      - Visualization UI: guides/visualization-ui.md
-      - Visualization UI (monitoring): monitoring/visualization-ui.md
-      - Fluss and Iceberg Analytics: monitoring/fluss-iceberg-analytics.md
-      - Tracing (demonstration): demonstrations/observability.md
+    - Alerting: operations/alerting.md
+    - Observability: operations/observability.md
+    - Tracing: operations/tracing.md
+    - Visualization UI: operations/visualization-ui.md
+    - Visualization UI access: operations/visualization-ui-access.md
+    - Fluss and Iceberg analytics: operations/analytics.md
     - Performance:
-      - Benchmarking: guides/benchmarking.md
-      - Multi-tenancy Overhead: benchmarks/tenancy-overhead.md
-      - CDC outbox throughput and lag: benchmarks/cdc-outbox.md
-
-  - Reference:
-    - Feature × Mode Matrix: reference/feature-matrix.md
-    - Execution Guarantees: reference/execution-guarantees.md
-    - Deployment Topologies: reference/deployment-topologies.md
-    - Time Axes in Choreography: reference/time-axes.md
-    - Choreography Protocol: reference/choreography-protocol.md
-    - Saga Lifecycle After a Pivot: reference/saga-lifecycle.md
-    - Configuration API: reference/configuration.md
-    - Changelog: development/changelog.md
-    - Roadmap: ROADMAP.md
+      - Benchmarking: operations/performance/benchmarking.md
+      - Multi-tenancy overhead: operations/performance/tenancy-overhead.md
+      - CDC outbox throughput and lag: operations/performance/cdc-outbox.md
 
   - Architecture:
     - Overview: architecture/overview.md
     - Components: architecture/components.md
-    - Data Flow: architecture/dataflow.md
+    - Data flow: architecture/dataflow.md
     - Foundational decisions: architecture/decisions.md
-    - Idempotency Webhook: architecture/idempotency-webhook-behavior.md
     - Architecture Decision Records:
       - Index: architecture/adr/README.md
       - "ADR-011 CDC (Change Data Capture) Support": architecture/adr/adr-011-cdc-support.md
@@ -187,24 +172,108 @@ nav:
       - "ADR-044 Choreography blueprint and role scripts (the Choreographer)": architecture/adr/adr-044-choreography-blueprint-and-role-scripts.md
       - "ADR-045 Forward recovery in a choreography": architecture/adr/adr-045-choreography-forward-recovery.md
     - Diagrams:
-      - Outbox Flow: architecture/diagrams/outbox-flow.md
-      - K8s Topology: architecture/diagrams/k8s-topology.md
-      - Saga State Machine: architecture/diagrams/saga-state-machine.md
+      - Outbox flow: architecture/diagrams/outbox-flow.md
+      - Saga state machine: architecture/diagrams/saga-state-machine.md
 
-  - Development:
-    - Contributing: development/contributing.md
-    - Engineering Policies: development/engineering-policies.md
-    - Branch Naming: development/branch-naming.md
-    - Commit Validation: development/commit-validation.md
-    - Demonstration Modules: development/demo-module-template.md
-    - Testing Guide: development/testing.md
-    - Makefile Reference: development/makefile.md
-    - MkDocs Setup: development/mkdocs.md
+  - Reference:
+    - Execution guarantees: reference/execution-guarantees.md
+    - Feature × mode matrix: reference/feature-matrix.md
+    - Configuration: reference/configuration.md
+    - Saga lifecycle after a pivot: reference/saga-lifecycle.md
+    - Choreography protocol: reference/choreography-protocol.md
+    - Time axes in choreography: reference/time-axes.md
+    - Observability signals: reference/observability-signals.md
+    - Metrics compatibility: reference/metrics-compatibility.md
+    - Webhook idempotency: reference/webhook-idempotency.md
+
+  - Contributing:
+    - Contributing guide: contributing/index.md
+    - Branch naming: contributing/branch-naming.md
+    - Commit validation: contributing/commit-validation.md
+    - Testing: contributing/testing.md
+    - Makefile: contributing/makefile.md
+    - Engineering policies: contributing/engineering-policies.md
+    - Documentation: contributing/documentation.md
+    - Demonstration modules: contributing/demonstrations.md
+
+  - Releases:
+    - Changelog: releases/changelog.md
+    - Roadmap: releases/roadmap.md
+    - Migrating from the classic Saga: releases/migrating-from-the-classic-saga.md
 
 # Plugins
 plugins:
   - search
   - autorefs
+  # Pages moved by the reorganization (#926) keep their published URLs, anchors included:
+  # alert rules already deployed link to /monitoring/alerting/#<runbook>.
+  - redirects:
+      redirect_maps:
+        tour/choreography-pivots-and-diagrams.md: library/tour/choreography-pivots-and-diagrams.md
+        tour/choreography.md: library/tour/choreography.md
+        tour/first-saga.md: library/tour/first-saga.md
+        tour/index.md: library/tour/index.md
+        tour/listeners.md: library/tour/listeners.md
+        tour/parallel-steps.md: library/tour/parallel-steps.md
+        tour/pivots.md: library/tour/pivots.md
+        tour/retries-timeouts-deadlines.md: library/tour/retries-timeouts-deadlines.md
+        tour/run-once.md: library/tour/run-once.md
+        tour/storage.md: library/tour/storage.md
+        examples/index.md: library/examples/index.md
+        examples/order-fulfilment.md: library/examples/order-fulfilment.md
+        examples/shipped.md: library/examples/shipped.md
+        examples/wire-transfer.md: library/examples/wire-transfer.md
+        quickstart.md: library/quickstart.md
+        guides/first-saga-service.md: library/first-saga-service.md
+        guides/configuration.md: library/configuration.md
+        guides/local-development.md: library/local-development.md
+        guides/mermaid.md: library/diagrams.md
+        guides/pivots-and-forward-recovery.md: library/orchestration/pivots-and-forward-recovery.md
+        guides/step-statechart.md: library/orchestration/step-statechart.md
+        guides/multi-tenancy.md: library/orchestration/multi-tenancy.md
+        guides/multi-region.md: library/orchestration/multi-region.md
+        patterns/choreography.md: library/choreography.md
+        patterns/consumer-inbox.md: library/messaging/consumer-inbox.md
+        patterns/dead-letter-queue.md: library/messaging/dead-letter-queue.md
+        patterns/optimistic-sending.md: library/messaging/optimistic-sending.md
+        patterns/multi-sink-fanout.md: library/messaging/multi-sink-fanout.md
+        guides/unified-saga-log.md: library/state/unified-saga-log.md
+        guides/event-sourcing.md: library/state/event-sourcing.md
+        guides/saga-replay.md: library/state/saga-replay.md
+        guides/replay-storage-backends.md: library/state/replay-storage-backends.md
+        guides/filesystem-snapshot-storage.md: library/state/filesystem-snapshot-storage.md
+        integrations/webhook-status-tracking.md: library/integrations/webhook-status-tracking.md
+        integrations/cdc.md: library/integrations/cdc.md
+        integrations/cdc-debezium.md: library/integrations/cdc-debezium.md
+        integrations/schema-registry.md: library/integrations/schema-registry.md
+        reference/deployment-topologies.md: infrastructure/topologies.md
+        architecture/diagrams/k8s-topology.md: infrastructure/k8s-topology.md
+        guides/kubernetes.md: infrastructure/deployment/kubernetes.md
+        guides/cloud-deployment.md: infrastructure/deployment/cloud.md
+        guides/ha-postgres-quickref.md: infrastructure/deployment/ha-postgres.md
+        monitoring/alerting.md: operations/alerting.md
+        monitoring/OBSERVABILITY_REFERENCE.md: operations/observability.md
+        monitoring/visualization-ui.md: operations/visualization-ui.md
+        guides/visualization-ui.md: operations/visualization-ui-access.md
+        monitoring/fluss-iceberg-analytics.md: operations/analytics.md
+        demonstrations/observability.md: operations/tracing.md
+        guides/benchmarking.md: operations/performance/benchmarking.md
+        benchmarks/cdc-outbox.md: operations/performance/cdc-outbox.md
+        benchmarks/tenancy-overhead.md: operations/performance/tenancy-overhead.md
+        monitoring/METRICS_COMPATIBILITY.md: reference/metrics-compatibility.md
+        monitoring/observability-signals.md: reference/observability-signals.md
+        architecture/idempotency-webhook-behavior.md: reference/webhook-idempotency.md
+        development/contributing.md: contributing/index.md
+        development/branch-naming.md: contributing/branch-naming.md
+        development/commit-validation.md: contributing/commit-validation.md
+        development/testing.md: contributing/testing.md
+        development/makefile.md: contributing/makefile.md
+        development/engineering-policies.md: contributing/engineering-policies.md
+        development/mkdocs.md: contributing/documentation.md
+        development/demo-module-template.md: contributing/demonstrations.md
+        development/changelog.md: releases/changelog.md
+        ROADMAP.md: releases/roadmap.md
+        guides/migrating-from-the-classic-saga.md: releases/migrating-from-the-classic-saga.md
 
 # Extra configuration
 extra:

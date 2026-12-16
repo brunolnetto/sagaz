@@ -1,7 +1,7 @@
 """Check that the release-facing documents agree with the project's version (#642).
 
 Three documents say which version is released and what comes next:
-``docs/reference/feature-matrix.md``, ``docs/ROADMAP.md`` and
+``docs/reference/feature-matrix.md``, ``docs/releases/roadmap.md`` and
 ``project/planning/release-plan.md``. They drifted apart before: the roadmap named a release
 four versions old. This fails when
 
@@ -92,13 +92,13 @@ def check(root: Path) -> list[str]:
     docs = root / "docs"
     problems = _matrix((docs / "reference/feature-matrix.md").read_text("utf-8"), released)
     plans = []
-    for path in (docs / "ROADMAP.md", root / "project/planning/release-plan.md"):
+    for path in (docs / "releases/roadmap.md", root / "project/planning/release-plan.md"):
         found, plan = _sequence(path.name, path.read_text("utf-8"), released)
         problems += found
         plans.append(plan)
     if None not in plans and plans[0] != plans[1]:
         problems.append(
-            f"ROADMAP.md plans {plans[0]} and release-plan.md plans {plans[1]}: "
+            f"roadmap.md plans {plans[0]} and release-plan.md plans {plans[1]}: "
             "they must name the same versions in development and next"
         )
     return problems

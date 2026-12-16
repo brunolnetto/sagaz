@@ -33,7 +33,7 @@ def test_the_tag_must_match_the_version_main_and_the_changelog() -> None:
     assert "pyproject.toml" in commands
     assert "merge-base --is-ancestor" in commands
     assert "origin/main" in commands
-    assert "docs/development/changelog.md" in commands
+    assert "docs/releases/changelog.md" in commands
 
 
 def test_publishing_waits_for_the_tests_and_the_build() -> None:

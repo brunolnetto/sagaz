@@ -67,7 +67,7 @@ Additional implementation details, constraints, or considerations.
 ## Related Documents
 
 - docs/architecture/overview.md
-- docs/development/contributing.md
+- docs/contributing/index.md
 
 ## Related Issue
 

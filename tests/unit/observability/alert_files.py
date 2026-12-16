@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[3]
 SEARCHED = (ROOT / "sagaz" / "deployment", ROOT / "docs")
 K8S_MONITORING = ROOT / "sagaz" / "deployment" / "resources" / "k8s" / "monitoring"
 K8S_RULES = K8S_MONITORING / "alertmanager-rules.yml"
-DOCS_RULES = ROOT / "docs" / "monitoring" / "alertmanager-rules.yml"
+DOCS_RULES = ROOT / "docs" / "operations" / "alertmanager-rules.yml"
 
 
 def rule_files() -> list[Path]:
