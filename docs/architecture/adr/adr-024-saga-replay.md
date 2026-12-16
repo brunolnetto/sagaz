@@ -172,7 +172,8 @@ config = SagaConfig(
         enable_snapshots=True,
         snapshot_strategy="before_each_step",  # or "on_failure", "manual"
         retention_days=2555,  # 7 years for compliance
-        compression="zstd",   # Compress context/state
+        # Compression is set on the snapshot storage (enable_compression=); the
+        # compression= this ADR first proposed here is deprecated and ignored (#955).
     )
 )
 ```

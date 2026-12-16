@@ -144,11 +144,11 @@ spec:
           - "performance"
           - "--tb=short"
         env:
-        - name: POSTGRES_URL
+        - name: DATABASE_URL
           valueFrom:
             secretKeyRef:
-              name: sagaz-secrets
-              key: postgres-url
+              name: sagaz-db-credentials
+              key: connection-string
         - name: REDIS_URL
           valueFrom:
             secretKeyRef:

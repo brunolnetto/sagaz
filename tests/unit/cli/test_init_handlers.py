@@ -469,7 +469,7 @@ class TestInitSelfhost:
                 mock_click.echo = _noop
                 _init_selfhost("redis", with_observability=False, separate_outbox=True)
             env = (tmp_path / "selfhost" / "sagaz.env").read_text()
-            assert "OUTBOX_URL" in env
+            assert "DATABASE_URL=postgresql://sagaz:sagaz@localhost:5432/sagaz_outbox" in env
         finally:
             os.chdir(old_cwd)
 

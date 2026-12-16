@@ -166,6 +166,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The worker `sagaz deploy` generates for selfhost and hybrid starts (#954).** Their files
+  set `POSTGRES_URL`, which the outbox worker never read, so it exited asking for
+  `DATABASE_URL`. They now set `DATABASE_URL` to the database holding the outbox table: the
+  separate outbox database when one is chosen (the hybrid compose file then runs it as
+  `outbox-postgres`), the saga database otherwise. The k8s benchmark job reads
+  `DATABASE_URL` from `sagaz-db-credentials`, the Secret `k8s/base` ships. The worker still
+  reads `POSTGRES_URL` with a `DeprecationWarning` until 3.0; `DATABASE_URL` wins when both
+  are set. The selfhost file no longer sets `SAGAZ_TRACING_ENDPOINT`, and `.env.template`
+  names the outbox worker's variables as the worker reads them (`OUTBOX_BATCH_SIZE`, not
+  `SAGAZ_OUTBOX_BATCH_SIZE`); nothing read the old names. A test renders every generated
+  file and fails on a variable nothing reads.
+
 - **Webhook status tracking reads the status from saga storage (#946).** The FastAPI, Flask
   and Django integrations kept each correlation ID's status in an in-process dictionary
   that was lost on restart, not shared between replicas and never evicted. With saga
@@ -236,6 +248,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is POSIX `sh` (husky runs it with `sh -e`) and is tested against a scratch repository.
 
 ### Changed
+
+- **`ReplayConfig.compression` is deprecated (#955).** It was validated and then ignored:
+  the snapshot storage compresses, from its own `enable_compression=` (gzip for
+  `FilesystemSnapshotStorage`, zstd for `RedisSnapshotStorage` and `S3SnapshotStorage`).
+  Setting it now raises a `DeprecationWarning`; it goes in 3.0. A test fails on a field of a
+  `sagaz.core.config` or `ReplayConfig` dataclass that nothing reads.
 
 - **`ComplianceManager.encrypt_context()` encrypts with AES-256-GCM (#947).** It was XOR
   obfuscation. Each sensitive value becomes `{"_encrypted": True, "_value": <envelope>}`,

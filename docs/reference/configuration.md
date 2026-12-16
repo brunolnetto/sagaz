@@ -134,6 +134,12 @@ configure(global_config)
 |----------|-------------|---------|---------|
 | `DATABASE_URL` | PostgreSQL connection string | **Required** | `postgresql://user:pass@host:5432/db` |
 
+`DATABASE_URL` is the database holding the outbox table: the separate outbox database when
+you use one, the saga database otherwise. `pg_logical` CDC reads it too unless
+`SAGAZ_CDC_DSN` is set. `POSTGRES_URL`, which earlier `sagaz deploy` selfhost and hybrid
+files set, still works with a deprecation warning until 3.0; `DATABASE_URL` wins when both
+are set.
+
 ### Broker
 
 | Variable | Description | Default | Example |
