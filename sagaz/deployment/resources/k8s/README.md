@@ -430,7 +430,7 @@ kubectl delete -k k8s/base
 
 ## 📚 Additional Resources
 
-- **Architecture Guide:** [docs/architecture/README.md](../../../../docs/architecture/README.md)
+- **Architecture Guide:** [docs/architecture/index.md](../../../../docs/architecture/index.md)
 - **HA PostgreSQL Deep Dive:** [docs/infrastructure/deployment/ha-postgres.md](../../../../docs/infrastructure/deployment/ha-postgres.md)
 - **Monitoring Setup:** [k8s/monitoring/README.md](monitoring/README.md)
 

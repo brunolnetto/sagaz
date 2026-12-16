@@ -165,7 +165,7 @@ the CLI and the docs exists here.
 
 ## Documentation
 
-- **Architecture:** [docs/architecture/README.md](../../../docs/architecture/README.md)
+- **Architecture:** [docs/architecture/index.md](../../../docs/architecture/index.md)
 - **HA PostgreSQL guide:** [local/postgres/README.md](local/postgres/README.md)
 - **Kubernetes guide:** [docs/infrastructure/deployment/kubernetes.md](../../../docs/infrastructure/deployment/kubernetes.md)
 - **Deployment topologies:** [docs/infrastructure/topologies.md](../../../docs/infrastructure/topologies.md)
