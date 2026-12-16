@@ -42,10 +42,9 @@ spec:
           averageUtilization: 70
 ```
 
-The `Pods` metric needs a custom metrics adapter (such as prometheus-adapter) and a
-worker that serves its metrics; the stock worker serves none (see
-[#929](https://github.com/brunolnetto/sagaz/issues/929)), so without them the HPA scales
-up on CPU only, and Kubernetes skips a scale-down while a metric cannot be fetched.
+The `Pods` metric needs a custom metrics adapter (such as prometheus-adapter) that reads
+the worker's `/metrics` (port 8000); without one, the HPA scales up on CPU only, and
+Kubernetes skips a scale-down while a metric cannot be fetched.
 
 ---
 
@@ -68,9 +67,13 @@ kubectl port-forward -n sagaz svc/outbox-worker-metrics 8000:8000
 curl http://localhost:8000/metrics
 ```
 
-This answers only when the worker's command starts a metrics server
-(`start_metrics_server`): the stock entry point does not (see
-[#929](https://github.com/brunolnetto/sagaz/issues/929)).
+The worker serves `/metrics` on `METRICS_PORT` (8000), with its probes:
+
+```bash
+kubectl port-forward -n sagaz deploy/outbox-worker 8000:8000
+curl -i http://localhost:8000/health/live    # 200 while the event loop answers
+curl -i http://localhost:8000/health/ready   # 503 with the reason until it runs with a connected broker
+```
 
 ---
 

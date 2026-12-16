@@ -41,6 +41,7 @@
       "type": "string",
       "enum": ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL", "debug", "info", "warning", "error", "critical"]
     },
+    "logFormat": {"type": "string", "enum": ["text", "json"]},
     "database": {
       "type": "object",
       "additionalProperties": false,

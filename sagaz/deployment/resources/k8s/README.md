@@ -174,14 +174,16 @@ stringData:
 
 ### ConfigMap
 
-Edit `k8s/base/configmap.yaml` for application settings:
+Edit `k8s/base/configmap.yaml` for the worker's settings (every variable is in
+`docs/reference/configuration.md`):
 
 ```yaml
 data:
-  SAGAZ_LOG_LEVEL: "INFO"
-  SAGAZ_METRICS_ENABLED: "true"
-  SAGAZ_OUTBOX_BATCH_SIZE: "100"
-  SAGAZ_OUTBOX_POLL_INTERVAL: "1000"  # milliseconds
+  LOG_LEVEL: "INFO"
+  LOG_FORMAT: "json"
+  METRICS_PORT: "8000"          # /metrics, /health/live, /health/ready
+  OUTBOX_BATCH_SIZE: "100"
+  OUTBOX_POLL_INTERVAL: "1.0"   # seconds
 ```
 
 ---

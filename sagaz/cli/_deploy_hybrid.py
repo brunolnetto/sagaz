@@ -81,7 +81,7 @@ services:
       POSTGRES_URL: postgresql://sagaz:sagaz@postgres:5432/sagaz
       BROKER_TYPE: {broker}
       BROKER_URL: ${{BROKER_URL}}  # Set from environment
-      SAGAZ_METRICS_PORT: 8000
+      METRICS_PORT: 8000  # /metrics, /health/live, /health/ready
     depends_on:
       - postgres
     ports:
