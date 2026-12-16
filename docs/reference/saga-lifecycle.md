@@ -244,7 +244,7 @@ Where the two styles differ:
 | | Orchestrated | Choreographed |
 |---|---|---|
 | Partially committed is recorded by | `SagaPartiallyCommitted` | `TransactionStatusChanged` to `partially_committed` |
-| `forward_recovery` | yes | not yet (#906) |
+| `forward_recovery` | yes | no (#665) |
 | Leaving `forward_recovery` | `SagaResumed`, `SagaResolved` | `choreography.resumed`, `choreography.resolved` ([not implemented yet](#choreographed-forward-recovery-planned), #907) |
 | What stays done | the pivots and their ancestors, by step | the actions in the pivot notice's lineage, by participant |
 | Status source | the event that ended the run | the facts the tracker has seen |
@@ -586,7 +586,7 @@ read the events: they map `SagaResumed` to `executing` and `SagaResolved` to its
 `resolution`, and count either only after `SagaStoppedForRecovery`, as the projection does
 (#873). Before that release they kept a resumed or resolved saga in `forward_recovery`.
 
-## Choreographed forward recovery (partly implemented) {#choreographed-forward-recovery-planned}
+## Choreographed forward recovery (planned)
 
 Designed in [ADR-045](../architecture/adr/adr-045-choreography-forward-recovery.md) for
 #665. The recovery handlers (#905) and the participant state's stops (#904) are
