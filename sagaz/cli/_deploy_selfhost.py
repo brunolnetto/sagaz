@@ -35,17 +35,7 @@ def _init_selfhost(
     env_content = f"""# Sagaz Environment Configuration
 # Copy to /etc/sagaz/sagaz.env
 
-# OLTP Database
-POSTGRES_URL=postgresql://sagaz:sagaz@localhost:5432/sagaz
-
-# Outbox Database {"(separate)" if separate_outbox else "(same as OLTP)"}
-{
-        (
-            "OUTBOX_URL=postgresql://sagaz:sagaz@localhost:5432/sagaz_outbox"
-            if separate_outbox
-            else "# OUTBOX_URL=$POSTGRES_URL"
-        )
-    }
+{_database_lines(separate_outbox and outbox_storage != "in-memory")}
 
 # Broker ({broker})
 BROKER_TYPE={broker}
@@ -63,9 +53,6 @@ METRICS_PORT=8000
 LOG_LEVEL=INFO
 LOG_FORMAT=json
 """
-
-    if with_observability:
-        env_content += "SAGAZ_TRACING_ENDPOINT=http://localhost:14268/api/traces\n"
 
     Path("selfhost/sagaz.env").write_text(env_content, encoding="utf-8")
     click.echo("  CREATE selfhost/sagaz.env")
@@ -109,6 +96,18 @@ echo "Start with: sudo systemctl start sagaz-worker"
         console.print("Next steps:")
         console.print("  1. Edit [bold cyan]selfhost/sagaz.env[/bold cyan]")
         console.print("  2. Run [bold cyan]cd selfhost && ./install.sh[/bold cyan]")
+
+
+def _database_lines(separate_outbox: bool) -> str:
+    """``DATABASE_URL``: the database holding the outbox table, which the worker reads (#954)."""
+    saga_db = "postgresql://sagaz:sagaz@localhost:5432/sagaz"
+    if not separate_outbox:
+        return f"# Database of the sagas and of the outbox table\nDATABASE_URL={saga_db}"
+    return (
+        f"# Saga database (your application's): {saga_db}\n"
+        "# Outbox database (separate): the worker publishes the outbox table it holds\n"
+        "DATABASE_URL=postgresql://sagaz:sagaz@localhost:5432/sagaz_outbox"
+    )
 
 
 def _create_systemd_service(name: str, description: str, exec_start: str) -> None:

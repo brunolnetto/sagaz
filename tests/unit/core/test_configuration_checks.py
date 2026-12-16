@@ -100,8 +100,19 @@ class TestReplayConfig:
             ReplayConfig(**settings)
 
     def test_valid_settings_are_accepted(self):
-        ReplayConfig(retention_days=1, compression="zstd", max_snapshots_per_saga=1)
-        ReplayConfig(compression="gzip", max_snapshots_per_saga=None)
+        ReplayConfig(retention_days=1, max_snapshots_per_saga=1)
+        ReplayConfig(max_snapshots_per_saga=None)
+
+    @pytest.mark.parametrize("compression", ["zstd", "gzip"])
+    def test_compression_is_deprecated_because_nothing_reads_it(self, compression):
+        """The snapshot storage compresses, from its own arguments (#955)."""
+        with pytest.warns(DeprecationWarning, match="enable_compression"):
+            config = ReplayConfig(compression=compression)
+        assert config.compression == compression
+
+    def test_no_compression_does_not_warn(self, recwarn):
+        ReplayConfig(compression=None)
+        assert not [w for w in recwarn if issubclass(w.category, DeprecationWarning)]
 
 
 class TestOutboxConfig:

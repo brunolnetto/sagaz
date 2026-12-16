@@ -10,7 +10,7 @@ import sys
 from typing import TYPE_CHECKING
 
 from sagaz.core.outbox._worker_logging import logger
-from sagaz.core.outbox.types import OutboxConfig
+from sagaz.core.outbox.types import OutboxConfig, _env
 
 if TYPE_CHECKING:
     from sagaz.core.outbox.brokers.base import BaseBroker
@@ -21,17 +21,27 @@ if TYPE_CHECKING:
     from sagaz.integrations.cdc import CDCSource
 
 
-def get_storage() -> "PostgreSQLOutboxStorage":
-    """Create storage backend from environment."""
-    database_url = os.getenv("DATABASE_URL")
+def database_url() -> str | None:
+    """``DATABASE_URL``, the database holding the outbox table.
 
-    if not database_url:
+    ``POSTGRES_URL``, which earlier ``sagaz deploy`` releases wrote, is read
+    with a ``DeprecationWarning`` until 3.0; ``DATABASE_URL`` wins when both are set (#954).
+    """
+    found = _env("DATABASE_URL", old="POSTGRES_URL")
+    return found[1] if found and found[1] else None
+
+
+def get_storage() -> "PostgreSQLOutboxStorage":
+    """Create storage backend from environment (``DATABASE_URL``)."""
+    url = database_url()
+
+    if not url:
         logger.error("DATABASE_URL environment variable is required")
         sys.exit(1)
 
     from sagaz.core.storage.backends.postgresql.outbox import PostgreSQLOutboxStorage
 
-    return PostgreSQLOutboxStorage(connection_string=database_url)
+    return PostgreSQLOutboxStorage(connection_string=url)
 
 
 _BROKER_URL_VARS = {
@@ -124,7 +134,7 @@ def get_cdc_source() -> "CDCSource | None":
     if kind == "pg_logical":
         from sagaz.integrations.cdc.pg_logical import PgLogicalSource
 
-        dsn = os.getenv("SAGAZ_CDC_DSN") or os.getenv("DATABASE_URL")
+        dsn = os.getenv("SAGAZ_CDC_DSN") or database_url()
         if not dsn:
             logger.error("SAGAZ_CDC_DSN or DATABASE_URL is required for pg_logical CDC")
             sys.exit(1)

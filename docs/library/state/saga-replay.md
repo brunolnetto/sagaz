@@ -54,6 +54,11 @@ The strategy says when one is taken:
 | `ON_FAILURE` (default) | When a step fails, before compensation |
 | `ON_COMPLETION` | When the saga completes |
 
+The snapshot storage compresses, from its own `enable_compression=`: gzip files for
+`FilesystemSnapshotStorage`, zstd for `RedisSnapshotStorage` and `S3SnapshotStorage`
+(see [Snapshot storage](snapshot-storage.md)). `ReplayConfig.compression` is
+deprecated: it is ignored, warns, and goes in 3.0.
+
 A snapshot that cannot be saved is logged, and the run goes on. Snapshot storage
 identifies a saga by a UUID: a saga id that is not one (`"order-123"`) gets a stable
 UUID, and `SagaReplay` and `SagaTimeTravel` take either form.
