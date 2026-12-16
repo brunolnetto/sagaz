@@ -503,3 +503,5 @@ WHERE ctid IN (
 - Monitor duplicate detection rates
 - Set up cleanup cron job
 - Add alerting for high duplicate rates
+
+See also: [Idempotency and at-least-once delivery](../../concepts/idempotency.md) in Concepts.
