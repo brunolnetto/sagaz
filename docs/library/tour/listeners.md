@@ -17,8 +17,9 @@ What to notice:
 
 - **Override only the hooks you need.** There is one for the saga starting, completing
   and failing, and one for each step and each compensation.
-- **A listener cannot break a saga.** One that raises is logged and skipped; a slow one
-  is cut off after 5 seconds.
+- **A listener cannot break a saga.** One that raises is logged and skipped; a slow
+  async one is cancelled after 5 seconds (`SagaConfig(listener_timeout=)`). A synchronous
+  listener cannot be interrupted, so the saga waits for it.
 - **sagaz ships listeners** for logging (`LoggingSagaListener`), Prometheus metrics
   (`MetricsSagaListener`), tracing (`TracingSagaListener`) and the transactional outbox
   (`OutboxSagaListener`).

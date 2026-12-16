@@ -11,7 +11,7 @@ What it guarantees depends on where the handler's writes go (#686):
 | Method | The handler's database writes | A handler that fails | A redelivery after the commit |
 |---|---|---|---|
 | `process_in_transaction` | In the inbox's transaction: committed with the claim, or not at all | Leaves no claim: the redelivery runs it again | Skipped; its writes exist once |
-| `process_idempotent` | Outside it (the handler gets the payload only) | Leaves no claim: the redelivery runs it again | Skipped. A crash between the handler's own commit and the claim's runs it again: at least once |
+| `process_idempotent` | Outside it (the handler gets the payload only) | Leaves no claim: the redelivery runs it again (with `PostgreSQLOutboxStorage`; see below for other storages) | Skipped. A crash between the handler's own commit and the claim's runs it again: at least once |
 
 Neither method makes effects outside the database exactly once: an HTTP call, an email
 or a message to another broker cannot join the transaction, and needs its own
@@ -272,18 +272,18 @@ event_id = str(uuid.uuid4())  # Different on redelivery!
 
 ```python
 # Handler exceptions propagate automatically
-async def risky_handler(payload):
+async def risky_handler(payload, conn):
     if payload['amount'] < 0:
         raise ValueError("Negative amount")
-    return await process_payment(payload)
+    return await process_payment(payload, conn)
 
 try:
-    result = await inbox.process_idempotent(
+    result = await inbox.process_in_transaction(
         event_id, topic, type, payload, risky_handler
     )
 except ValueError as e:
     logger.error(f"Invalid payload: {e}")
-    # Don't ack message - let it retry with backoff
+    # The claim rolled back: don't ack the message, let it be redelivered
 ```
 
 ### 4. Multiple Consumers, Same Service
@@ -311,7 +311,8 @@ from sagaz.core.outbox import ConsumerInbox
 consumer = AIOKafkaConsumer(
     'orders',
     bootstrap_servers='localhost:9092',
-    group_id='order-service'
+    group_id='order-service',
+    enable_auto_commit=False,  # commit after the inbox's transaction
 )
 
 inbox = ConsumerInbox(storage, "order-service")
@@ -320,14 +321,14 @@ async def consume_messages():
     await consumer.start()
     try:
         async for msg in consumer:
-            event_id = msg.headers.get('message_id')
-            
-            result = await inbox.process_idempotent(
+            event_id = dict(msg.headers)["message_id"].decode()
+
+            result = await inbox.process_in_transaction(
                 event_id=event_id,
                 source_topic=msg.topic,
                 event_type="OrderCreated",
                 payload=json.loads(msg.value),
-                handler=process_order
+                handler=process_order,  # async def process_order(payload, conn)
             )
             
             await consumer.commit()
@@ -348,12 +349,12 @@ async def on_message(message):
         event_id = message.message_id
         payload = json.loads(message.body)
         
-        result = await inbox.process_idempotent(
+        result = await inbox.process_in_transaction(
             event_id=event_id,
             source_topic=message.routing_key,
             event_type="OrderCreated",
             payload=payload,
-            handler=process_order
+            handler=process_order,  # async def process_order(payload, conn)
         )
 
 connection = await connect_robust("amqp://localhost/")
@@ -368,23 +369,23 @@ await queue.consume(on_message)
 
 ```python
 # First delivery
-result = await inbox.process_idempotent(...)
+result = await inbox.process_in_transaction(...)
 # result = {"order_id": "123"}  (processed)
 
 # Second delivery (duplicate)
-result = await inbox.process_idempotent(...)
+result = await inbox.process_in_transaction(...)
 # result = None  (skipped)
 ```
 
 ### Handler Failures
 
 ```python
-async def failing_handler(payload):
+async def failing_handler(payload, conn):
     raise ValueError("Something went wrong")
 
-# Exception propagates to your code
+# Exception propagates to your code; the claim and the handler's writes roll back
 try:
-    await inbox.process_idempotent(..., handler=failing_handler)
+    await inbox.process_in_transaction(..., handler=failing_handler)
 except ValueError:
     # Handle error (retry, DLQ, alert, etc.)
     pass
@@ -395,7 +396,7 @@ except ValueError:
 ```python
 # Database connection lost during processing
 try:
-    await inbox.process_idempotent(...)
+    await inbox.process_in_transaction(...)
 except DatabaseError:
     # Transaction rolled back (including inbox insert)
     # Message not acked → will be redelivered
@@ -441,37 +442,46 @@ await inbox.cleanup_old_entries(older_than_days=3)  # Instead of 7
 
 ### Processing Stuck
 
+On PostgreSQL the claim, the handler's writes and `processing_duration_ms` commit in one
+transaction, so an event still being processed has no visible row in `consumer_inbox`. A
+redelivery of it waits on that row's lock until the first transaction ends. Look for
+long-running transactions instead:
+
 ```sql
--- Check for events stuck in processing
-SELECT event_id, consumer_name, consumed_at, processing_duration_ms
-FROM consumer_inbox
-WHERE processing_duration_ms IS NULL
-  AND consumed_at < NOW() - INTERVAL '5 minutes';
+-- Transactions open for more than 5 minutes
+SELECT pid, NOW() - xact_start AS open_for, state, query
+FROM pg_stat_activity
+WHERE xact_start < NOW() - INTERVAL '5 minutes'
+ORDER BY xact_start;
 ```
 
 ## Performance Considerations
 
 ### Inbox Check Performance
 
-The inbox check is very fast (<1ms) because:
-- Uses primary key lookup (UUID)
-- Unique constraint for immediate duplicate detection
-- Minimal overhead
+The inbox check is one `INSERT ... ON CONFLICT DO NOTHING` on the primary key
+`(tenant_id, consumer_name, event_id)`: no separate lookup, and a duplicate is detected by
+the key itself.
 
 ### Cleanup Performance
 
 ```sql
--- Cleanup with batching to avoid long locks
+-- Cleanup with batching to avoid long locks (PostgreSQL has no DELETE ... LIMIT)
 DELETE FROM consumer_inbox
-WHERE consumer_name = 'order-service'
-  AND consumed_at < NOW() - INTERVAL '7 days'
-LIMIT 10000;  -- Batch delete
+WHERE ctid IN (
+    SELECT ctid FROM consumer_inbox
+    WHERE consumer_name = 'order-service'
+      AND consumed_at < NOW() - INTERVAL '7 days'
+    LIMIT 10000  -- Batch delete; repeat until it deletes 0 rows
+);
 ```
+
+`inbox.cleanup_old_entries()` deletes in one statement, without batching.
 
 ## Summary
 
 **Key Points:**
-- ✅ A failed handler leaves no claim; a processed event is skipped (claim and writes commit together with `process_in_transaction`)
+- ✅ On `PostgreSQLOutboxStorage`, a failed handler leaves no claim and a processed event is skipped; with `process_in_transaction` the handler's writes commit together with the claim. On a storage without `inbox_transaction()`, the claim commits before the handler runs, so a failed event is skipped on redelivery
 - ✅ Automatic duplicate detection
 - ✅ Database-backed idempotency
 - ✅ Works across consumer instances

@@ -17,9 +17,11 @@ What to notice:
 
 - **A saga id runs once.** Give `run()` a `saga_id` that identifies the business request
   (the checkout, the order): a second run with it is refused before any step runs.
-- **A step key does its effect once, across sagas.** `idempotency_key="charge-{order_id}"`
-  is filled from the context. Another saga that reaches the same key skips the step and
-  gets the result the first one stored.
+- **A step key invokes the step at most once, across sagas.** `idempotency_key="charge-{order_id}"`
+  is filled from the context. Another saga that reaches a completed key skips the step and
+  gets the result the first one stored. A key whose step did not finish (a crash, a
+  cancellation) stays held, in doubt: the step fails with `StepInDoubtError` until you
+  check the effect and free the key.
 - **Both need a storage shared by your processes** to protect you in production. In this
   script the default in-memory storage is enough. See [Storage](storage.md).
 

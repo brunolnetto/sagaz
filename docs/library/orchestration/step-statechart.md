@@ -1,8 +1,8 @@
 # Step charts: where every step is, and resuming compensation
 
 By default a saga's state machine tracks the saga only: `executing`, `compensating`,
-`rolled_back` and so on. With **step charts** (StateChart phase 2,
-[ADR-040](../../architecture/adr/adr-040-statechart-saga-lifecycle.md)), each step has a
+`rolled_back` and so on. With **step charts**
+([ADR-040](../../architecture/adr/adr-040-statechart-saga-lifecycle.md)), each step has a
 region of its own. The configuration the saga reports and persists then says where every
 step is, and an interrupted compensation can be finished by another process.
 
@@ -40,7 +40,7 @@ While the saga runs, `saga.state_configuration` holds the lifecycle and each ste
 
 - **Step states:** `pending`, `executing`, `completed`, `failed`, `compensating`,
   `compensated`, `compensation_failed` and `tainted`.
-- **Pivots** (`@step(..., pivot=True)`, declarative sagas):
+- **Pivots** (`@action(..., pivot=True)`, or its alias `@step`, in declarative sagas):
   - once a pivot completes, the completed steps it depends on become `tainted`;
   - a pivot's region has no compensation states;
   - the chart refuses to compensate a tainted or pivot step.

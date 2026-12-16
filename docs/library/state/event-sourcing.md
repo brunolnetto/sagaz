@@ -78,6 +78,10 @@ one, so tools that read it keep working. The event stream is the full history.
 | `SagaCompleted` | Every step succeeded | `duration_ms` |
 | `SagaRolledBack` | A step failed and the compensations succeeded | `duration_ms` |
 | `SagaFailed` | A compensation failed, so effects remain | `error_message`, `duration_ms` |
+| `SagaPartiallyCommitted` | A step failed after a pivot and every compensation that ran succeeded; the pivots and their ancestors stay done | `failed_step`, `error_type`, `error_message`, `pivot_steps`, `kept_steps`, `duration_ms` |
+| `SagaStoppedForRecovery` | A step failed after a pivot and its forward recovery stopped; nothing was compensated, the saga waits (not terminal) | `failed_step`, `error_type`, `error_message`, `pivot_steps`, `reason`, `attempts`, `duration_ms` |
+| `SagaResumed` | An operator resumed a saga stopped for forward recovery | `failed_step`, `resumed_by`, `skipped_steps`, `context_update`, `note` |
+| `SagaResolved` | An operator settled a stopped saga without running it (terminal) | `resolution` (`completed` or `partially_committed`), `resolved_by`, `note`, `replayed_as` |
 
 Every event also has an `event_id`, its `occurred_at` time (UTC), its `sequence` in the
 saga's stream (1, 2, 3, ...), the `saga_name`, the `tenant_id` and an `event_version`.

@@ -49,6 +49,21 @@ Webhook events progress through these statuses:
    - **`completed_with_failures`** - Some sagas succeeded, some failed
    - **`failed`** - All sagas failed or webhook processing error
 
+### Where the status is kept
+
+The tracking is **in process**: each integration keeps it in a module-level dictionary
+(`_webhook_tracking` in `sagaz/integrations/fastapi.py`, `flask.py` and
+`_django_webhooks.py`). So:
+
+- it is lost when the process restarts;
+- it is not shared between replicas or worker processes: a status request answered by
+  another process than the one that received the webhook does not find the correlation ID;
+- entries are never removed, so it grows with every webhook the process receives.
+
+The saga's own state is in the saga storage you configured; query that for anything that
+must survive a restart. Whether this should change is tracked in
+[#929](https://github.com/brunolnetto/sagaz/issues/929).
+
 ## API Usage
 
 ### Trigger Webhook
