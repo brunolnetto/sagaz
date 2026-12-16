@@ -739,7 +739,7 @@ participants' `allowed_lateness` plus their engines' `late_completion_hold`, or 
 store. On the log and in a store, `on_saga_start` is still announced once per transaction
 for the last 10 000 transactions announced, eviction or not.
 `sagaz_choreography_tracker_transactions` is the number of transactions held, summed
-over the trackers of the process ([observability signals](../reference/observability-signals.md)).
+over the trackers of the process ([metrics reference](../reference/metrics.md#the-choreography-trackers-memory)).
 
 `sagaz choreography list --status <status>` lists the transactions in a status, with the
 participant whose failure started the compensation and when the transaction ended:

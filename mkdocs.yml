@@ -123,7 +123,6 @@ nav:
     - Observability: operations/observability.md
     - Tracing: operations/tracing.md
     - Visualization UI: operations/visualization-ui.md
-    - Visualization UI access: operations/visualization-ui-access.md
     - Fluss and Iceberg analytics: operations/analytics.md
     - Choreography: operations/choreography.md
     - Saga log maintenance: operations/saga-log-maintenance.md
@@ -190,8 +189,8 @@ nav:
     - Choreography protocol: reference/choreography-protocol.md
     - Saga log: reference/saga-log.md
     - Time axes in choreography: reference/time-axes.md
-    - Observability signals: reference/observability-signals.md
-    - Metrics compatibility: reference/metrics-compatibility.md
+    - Metrics: reference/metrics.md
+    - Alert rules: reference/alerts.md
     - Webhook idempotency: reference/webhook-idempotency.md
 
   - Contributing:
@@ -207,6 +206,7 @@ nav:
     - Changelog: releases/changelog.md
     - Roadmap: releases/roadmap.md
     - Migrating from the classic Saga: releases/migrating-from-the-classic-saga.md
+    - Metric renames in 2.6: releases/metrics-renames-2.6.md
 
 # Plugins
 plugins:
@@ -261,14 +261,14 @@ plugins:
         monitoring/alerting.md: operations/alerting.md
         monitoring/OBSERVABILITY_REFERENCE.md: operations/observability.md
         monitoring/visualization-ui.md: operations/visualization-ui.md
-        guides/visualization-ui.md: operations/visualization-ui-access.md
+        guides/visualization-ui.md: operations/visualization-ui.md
         monitoring/fluss-iceberg-analytics.md: operations/analytics.md
         demonstrations/observability.md: operations/tracing.md
         guides/benchmarking.md: operations/performance/benchmarking.md
         benchmarks/cdc-outbox.md: operations/performance/cdc-outbox.md
         benchmarks/tenancy-overhead.md: operations/performance/tenancy-overhead.md
-        monitoring/METRICS_COMPATIBILITY.md: reference/metrics-compatibility.md
-        monitoring/observability-signals.md: reference/observability-signals.md
+        monitoring/METRICS_COMPATIBILITY.md: reference/metrics.md
+        monitoring/observability-signals.md: reference/metrics.md
         architecture/idempotency-webhook-behavior.md: reference/webhook-idempotency.md
         development/contributing.md: contributing/index.md
         development/branch-naming.md: contributing/branches-and-commits.md
@@ -282,6 +282,9 @@ plugins:
         development/demo-module-template.md: contributing/demonstrations.md
         development/changelog.md: releases/changelog.md
         ROADMAP.md: releases/roadmap.md
+        operations/visualization-ui-access.md: operations/visualization-ui.md
+        reference/metrics-compatibility.md: reference/metrics.md
+        reference/observability-signals.md: reference/metrics.md
         guides/migrating-from-the-classic-saga.md: releases/migrating-from-the-classic-saga.md
 
 # Extra configuration
