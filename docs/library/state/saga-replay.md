@@ -175,33 +175,8 @@ sagaz replay list-changes abc-123 \
 
 ## Storage Backends
 
-### In-Memory (Development)
-
-```python
-from sagaz.core.storage.backends.memory_snapshot import InMemorySnapshotStorage
-
-storage = InMemorySnapshotStorage()
-```
-
-**Pros:** No setup, fast  
-**Cons:** Data lost on restart, not distributed
-
-### Redis (Production)
-
-```python
-from sagaz.core.storage.backends.redis import RedisSnapshotStorage
-
-storage = RedisSnapshotStorage(
-    redis_url="redis://localhost:6379",
-    default_ttl=2592000,  # 30 days
-    enable_compression=True
-)
-```
-
-**Pros:** Distributed, automatic TTL, compression  
-**Cons:** Requires Redis server
-
-See [Storage Backends Guide](replay-storage-backends.md) for more options.
+Snapshots can be kept in memory, on the local filesystem, in Redis, PostgreSQL or S3.
+See [Snapshot Storage](snapshot-storage.md) for the comparison table and each backend's options.
 
 ## Common Patterns
 
@@ -408,7 +383,7 @@ result = await replay.from_checkpoint(...)
 
 ## Next Steps
 
-- [Storage Backends Guide](replay-storage-backends.md) - Choose the right backend
+- [Snapshot Storage](snapshot-storage.md) - Choose the right backend
 - CLI Reference - Full CLI documentation
 - Time-Travel Queries - Advanced historical queries
 - [ADR-024](../../architecture/adr/adr-024-saga-replay.md) - Design decisions

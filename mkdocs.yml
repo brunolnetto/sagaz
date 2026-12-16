@@ -64,6 +64,7 @@ nav:
   - Home: README.md
 
   - Library:
+    - Which feature do I need?: library/index.md
     - Get started:
       - Quickstart: library/quickstart.md
       - Tour:
@@ -101,8 +102,7 @@ nav:
       - Unified saga log: library/state/unified-saga-log.md
       - Event-sourced sagas: library/state/event-sourcing.md
       - Saga replay: library/state/saga-replay.md
-      - Replay storage backends: library/state/replay-storage-backends.md
-      - Filesystem snapshot storage: library/state/filesystem-snapshot-storage.md
+      - Snapshot storage: library/state/snapshot-storage.md
     - Integrations:
       - Webhook status tracking: library/integrations/webhook-status-tracking.md
       - Change data capture: library/integrations/cdc.md
@@ -185,6 +185,7 @@ nav:
     - Execution guarantees: reference/execution-guarantees.md
     - Feature × mode matrix: reference/feature-matrix.md
     - Configuration: reference/configuration.md
+    - Errors: reference/errors.md
     - Saga lifecycle after a pivot: reference/saga-lifecycle.md
     - Choreography protocol: reference/choreography-protocol.md
     - Saga log: reference/saga-log.md
@@ -247,8 +248,10 @@ plugins:
         guides/unified-saga-log.md: library/state/unified-saga-log.md
         guides/event-sourcing.md: library/state/event-sourcing.md
         guides/saga-replay.md: library/state/saga-replay.md
-        guides/replay-storage-backends.md: library/state/replay-storage-backends.md
-        guides/filesystem-snapshot-storage.md: library/state/filesystem-snapshot-storage.md
+        guides/replay-storage-backends.md: library/state/snapshot-storage.md
+        guides/filesystem-snapshot-storage.md: library/state/snapshot-storage.md
+        library/state/replay-storage-backends.md: library/state/snapshot-storage.md
+        library/state/filesystem-snapshot-storage.md: library/state/snapshot-storage.md
         integrations/webhook-status-tracking.md: library/integrations/webhook-status-tracking.md
         integrations/cdc.md: library/integrations/cdc.md
         integrations/cdc-debezium.md: library/integrations/cdc-debezium.md

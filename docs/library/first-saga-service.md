@@ -91,13 +91,10 @@ async def charge(self, ctx):
     return {"charge_id": await self.payments.charge(ctx["order_id"], ctx["amount"])}
 ```
 
-A key runs once per tenant, across sagas of any class:
-
-| The key | What the step does |
-|---|---|
-| Is new | Runs, and stores its result with the key |
-| Already completed | Does not run: the stored result goes into the context, and the saga goes on. If this saga fails later, the step is compensated |
-| Is held by a run that did not finish the step | Fails with `StepInDoubtError`, without running |
+A key runs once per tenant, across sagas of any class: a completed key's stored result is
+reused, and a key held by a run that did not finish the step fails it with
+`StepInDoubtError`. The [execution guarantees](../reference/execution-guarantees.md#step-idempotency-keys)
+list what the step does in each state of its key.
 
 - **In doubt:** a key is left held when a process dies inside the step, the step is
   cancelled, or another saga is running it right now. The effect may or may not have
@@ -124,6 +121,9 @@ except SagaFailedError as e:
         page_on_call(e.saga_id, e.compensation_errors)
     raise HTTPException(409, "order could not be completed") from e
 ```
+
+The [errors reference](../reference/errors.md) lists every exception a run can raise and
+what each one carries.
 
 For steps that cannot be undone (a payment captured, a parcel shipped), mark the step
 `pivot=True`: once it completes, its ancestors are not compensated, and the saga only
@@ -225,20 +225,7 @@ tenant (`--tenant`) or every tenant (`--all-tenants`), a page at a time (`--limi
 `--offset`); `--json` prints a list for scripts, and `--saga-log-url` reads the [unified
 saga log](state/unified-saga-log.md) instead of the storage.
 
-## 7. Which feature do I need?
+## Next
 
-Most services need sections 1–6 and nothing else. Reach for the rest when the need
-comes up:
-
-| You need to… | Use | Guide |
-|---|---|---|
-| Publish events reliably when a saga's steps run | Transactional outbox and its worker | [Optimistic sending](messaging/optimistic-sending.md) |
-| Stream the outbox from the database log instead of polling | CDC (PostgreSQL logical replication, Debezium) | [CDC](integrations/cdc.md) |
-| Coordinate services by events, with no orchestrator | Choreography | [Choreography](choreography.md) |
-| Keep an audit trail of every event of a run | Event-sourced sagas | [Event sourcing](state/event-sourcing.md) |
-| One log for orchestrated and choreographed sagas, for analytics | Unified saga log | [Unified saga log](state/unified-saga-log.md) |
-| Isolate customers' sagas and data | Multi-tenancy | [Multi-tenancy](orchestration/multi-tenancy.md) |
-| Run steps in a specific region (data residency) | Multi-region | [Multi-region](orchestration/multi-region.md) |
-| Resume an interrupted compensation, see where each step is | Step charts | [Step charts](orchestration/step-statechart.md) |
-| Re-run a saga from a past point, for debugging | Snapshots and replay | [Saga replay](state/saga-replay.md) |
-| Analytics over months of runs | Fluss and Iceberg lakehouse | [Lakehouse analytics](../operations/analytics.md) |
+Most services need sections 1–6 and nothing else. When another need comes up, see
+[which feature do I need?](index.md)

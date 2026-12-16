@@ -122,6 +122,20 @@ store. No configuration makes an effect outside the database happen exactly once
 | A choreographed handler that completes after its participant compensated is undone | ✅ ([#676]) the participant undoes the action at once and reports it in a second `choreography.compensated`, on every participant state `tests/unit/test_choreography_inflight.py::TestInFlightHandler::test_its_effect_is_undone_when_it_completes`, once per action: the check and the claim are one atomic step `tests/unit/test_choreography_inflight.py::TestLateUndoClaim::test_a_record_racing_the_compensation_is_undone_exactly_once`. A compensation that still raises is reported `failed` `tests/unit/test_choreography_inflight.py::TestInFlightHandler::test_a_compensation_that_fails_is_retried_reported_and_counted`. ⚠️ A pivot's action is kept, logged and counted `tests/unit/test_choreography_inflight.py::TestInFlightHandler::test_a_pivot_cannot_be_undone_it_is_logged_and_counted` |
 | A consumer processes an event once | ✅ `(tenant, consumer, event_id)` in `consumer_inbox`. With `process_in_transaction` the handler's database writes commit with the claim `tests/integration/test_consumer_inbox_postgresql.py::test_a_failing_handler_rolls_back_its_row_and_the_claim`. See [the consumer inbox](../library/messaging/consumer-inbox.md) |
 
+### Step idempotency keys
+
+For a step declared with `@action(..., idempotency_key=...)`, a key runs once per tenant,
+across sagas of any class:
+
+| The key | What the step does |
+|---|---|
+| Is new | Runs, and stores its result with the key |
+| Already completed | Does not run: the stored result goes into the context, and the saga goes on. If this saga fails later, the step is compensated |
+| Is held by a run that did not finish the step | Fails with `StepInDoubtError`, without running |
+
+See [one effect, one run](../library/first-saga-service.md#one-effect-one-run) for freeing a
+key left in doubt.
+
 ## Crash recovery
 
 | Situation | What happens |
