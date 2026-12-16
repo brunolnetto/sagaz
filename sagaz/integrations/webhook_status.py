@@ -18,17 +18,19 @@ records the outcome of the sagas this process runs.
 
 from __future__ import annotations
 
-import asyncio
 import threading
 from collections import OrderedDict
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable
 from contextlib import AbstractContextManager
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from sagaz.core.listeners import SagaListener
 from sagaz.core.logger import get_logger
 from sagaz.core.storage._reserved import RESERVED_SAGA_PREFIX
 from sagaz.core.types import SagaStatus
+from sagaz.integrations._base import SagaContextManager
+from sagaz.integrations._webhook_responses import build_status_response, not_found_response
 
 if TYPE_CHECKING:
     from sagaz.core.storage.interfaces import SagaStorage
@@ -37,8 +39,10 @@ logger = get_logger(__name__)
 
 __all__ = [
     "DEFAULT_MAX_TRACKED_WEBHOOKS",
+    "DEFAULT_WEBHOOK_RETENTION",
     "WEBHOOK_RECORD_SAGA_NAME",
     "build_status_response",
+    "cleanup_webhook_status",
     "configure_webhook_status",
     "get_webhook_status",
     "load_webhook_status",
@@ -52,6 +56,9 @@ WEBHOOK_RECORD_SAGA_NAME = f"{RESERVED_SAGA_PREFIX}webhooks__"
 
 #: Correlation ids the in-process fallback keeps before evicting the oldest.
 DEFAULT_MAX_TRACKED_WEBHOOKS = 10_000
+
+#: Default age past which :func:`cleanup_webhook_status` deletes finished records.
+DEFAULT_WEBHOOK_RETENTION = timedelta(days=7)
 
 #: Fields of a webhook record saved to storage (saga outcomes are read live instead).
 _DURABLE_FIELDS = ("status", "saga_ids", "source", "error")
@@ -300,89 +307,33 @@ async def process_webhook(correlation_id: str, source: str, payload: object) -> 
     from sagaz.core.triggers import fire_event
 
     await _update(correlation_id, source, status="processing")
+    # The sagas started here inherit this scope: their steps and listeners read the id
+    # with SagaContextManager.get("correlation_id").
+    scope = {**SagaContextManager.get_all(), "correlation_id": correlation_id}
     try:
-        saga_ids = list(await fire_event(source, payload))
+        with SagaContextManager.scope(**scope):
+            saga_ids = list(await fire_event(source, payload))
     except Exception as e:
         await _update(correlation_id, source, status="failed", error=str(e))
-        logger.error(f"Webhook {source} processing error: {e}")
+        logger.error(f"Webhook {source} ({correlation_id}) processing error: {e}")
         return
     for saga_id in saga_ids:
         _saga_to_webhook[saga_id] = correlation_id
     await _update(correlation_id, source, status="triggered", saga_ids=saga_ids)
-    logger.info(f"Webhook {source} triggered sagas: {saga_ids}")
+    logger.info(f"Webhook {source} ({correlation_id}) triggered sagas: {saga_ids}")
 
 
-def run_sync(coro: Coroutine[Any, Any, T]) -> T:
-    """Run ``coro`` to completion on a new event loop (for the sync frameworks)."""
-    loop = asyncio.new_event_loop()
-    try:
-        return loop.run_until_complete(coro)
-    finally:
-        loop.close()
+async def cleanup_webhook_status(
+    storage: SagaStorage | None = None,
+    older_than: datetime | timedelta = DEFAULT_WEBHOOK_RETENTION,
+) -> int:
+    """Delete the finished webhook records of saga storage last updated before a cutoff.
 
+    ``older_than`` is the cutoff, or an age before now. A record is finished when firing
+    the event failed, it triggered no saga, or each saga it triggered is finished
+    (completed, failed, rolled back or partially committed) or gone. ``storage`` defaults
+    to the configured one. Returns how many records were deleted.
+    """
+    from sagaz.integrations._webhook_retention import cleanup
 
-# ---------------------------------------------------------------------------
-# Responses
-# ---------------------------------------------------------------------------
-
-
-def not_found_response(correlation_id: str, source: str) -> dict[str, Any]:
-    """Body of the 404 answer for an unknown correlation id."""
-    return {
-        "correlation_id": correlation_id,
-        "source": source,
-        "status": "not_found",
-        "message": "No webhook event found with this correlation ID",
-    }
-
-
-def _overall_status(record: dict[str, Any]) -> str:
-    saga_statuses = record.get("saga_statuses") or {}
-    saga_ids = record.get("saga_ids") or []
-    status = str(record["status"])
-    finished = [s for s in saga_statuses.values() if s in ("completed", "failed")]
-    if status != "triggered" or not saga_ids or len(finished) < len(saga_ids):
-        return status
-    failed = finished.count("failed")
-    if failed == len(saga_ids):
-        return "failed"
-    return "completed_with_failures" if failed else "completed"
-
-
-def _status_message(status: str, saga_ids: list[str], saga_statuses: dict[str, str]) -> str:
-    count = len(saga_ids)
-    failed = sum(1 for s in saga_statuses.values() if s == "failed")
-    messages = {
-        "queued": "Event is queued for processing",
-        "processing": "Event is currently being processed",
-        "triggered": f"Event triggered {count} saga(s), waiting for completion",
-        "completed": f"All {count} saga(s) completed successfully",
-        "completed_with_failures": f"{failed} of {count} saga(s) failed",
-        "failed": "Saga execution failed" if count == 1 else f"All {count} saga(s) failed",
-    }
-    return messages.get(status, "")
-
-
-def build_status_response(
-    record: dict[str, Any], correlation_id: str, source: str
-) -> dict[str, Any]:
-    """Body of the 200 answer of the status endpoint, from a webhook record."""
-    overall = _overall_status(record)
-    saga_ids = record.get("saga_ids") or []
-    saga_statuses = record.get("saga_statuses") or {}
-    body: dict[str, Any] = {
-        "correlation_id": correlation_id,
-        "source": source,
-        "status": overall,
-        "saga_ids": saga_ids,
-    }
-    if saga_statuses:
-        body["saga_statuses"] = saga_statuses
-    if "saga_errors" in record:
-        body["saga_errors"] = record["saga_errors"]
-    if "error" in record:
-        body["error"] = record["error"]
-    message = _status_message(overall, saga_ids, saga_statuses)
-    if message:
-        body["message"] = message
-    return body
+    return await cleanup(storage or _storage(), older_than)
