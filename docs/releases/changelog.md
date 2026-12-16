@@ -156,6 +156,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Webhook status tracking reads the status from saga storage (#946).** The FastAPI, Flask
+  and Django integrations kept each correlation ID's status in an in-process dictionary
+  that was lost on restart, not shared between replicas and never evicted. With saga
+  storage configured, a webhook's record (status, source, triggered saga IDs, error) is now
+  saved in it as a reserved `__sagaz_webhooks__` record and each saga's status is read live
+  from it, so any process sharing the storage answers the status endpoint. Without storage,
+  the in-process fallback keeps the 10 000 most recent correlation IDs
+  (`configure_webhook_status(max_entries=...)`). The three integrations share one module,
+  `sagaz.integrations.webhook_status`; their endpoints and responses are unchanged. See
+  [Where the status is kept](../library/integrations/webhook-status-tracking.md#where-the-status-is-kept).
 - **The `late` report of a choreography compensation keeps its flag through a schema
   registry (#945).** The `choreography.compensated` a participant publishes when an action
   completes after it compensated carries `"late": true`, but the control schema had no such

@@ -32,8 +32,8 @@ All Sagaz web framework integrations (FastAPI, Flask, Django) provide automatic 
 ┌──────────────────────────────────────────────────┐
 │  Saga Execution:                                  │
 │  • Sagas run asynchronously in background         │
-│  • Listeners track outcomes (complete/fail)       │
-│  • Status updates stored in webhook tracking      │
+│  • Their state is saved in the saga storage       │
+│  • The status endpoint reads it from there        │
 └───────────────────────────────────────────────────┘
 ```
 
@@ -51,18 +51,44 @@ Webhook events progress through these statuses:
 
 ### Where the status is kept
 
-The tracking is **in process**: each integration keeps it in a module-level dictionary
-(`_webhook_tracking` in `sagaz/integrations/fastapi.py`, `flask.py` and
-`_django_webhooks.py`). So:
+For each correlation ID, the integration records the webhook's status, its source, the
+IDs of the sagas it triggered and, if firing the event failed, the error. It does not copy
+the sagas' outcomes: the status endpoint reads each saga's state when it is called.
 
-- it is lost when the process restarts;
-- it is not shared between replicas or worker processes: a status request answered by
-  another process than the one that received the webhook does not find the correlation ID;
-- entries are never removed, so it grows with every webhook the process receives.
+**With saga storage configured** (`SagaConfig(storage=...)`, the same storage the sagas
+use), the record is saved in that storage, under the reserved saga name
+`__sagaz_webhooks__` (saga ID `__sagaz_webhooks__:<correlation_id>`), and each triggered
+saga's status is read live from the storage. So the status survives a restart, and any
+process or replica using the same storage answers it, whichever one received the webhook.
+This works with every saga storage backend (memory, SQLite, PostgreSQL, Redis), since it
+only saves and loads saga records. Like sagaz's other reserved records, these are not
+removed by `cleanup_completed_sagas`; delete old ones with
+`storage.delete_saga_state("__sagaz_webhooks__:<correlation_id>")` if you need to.
 
-The saga's own state is in the saga storage you configured; query that for anything that
-must survive a restart. Whether this should change is tracked in
-[#929](https://github.com/brunolnetto/sagaz/issues/929).
+A saga counts as `completed` when its stored status is `completed`, and as `failed` when it
+is `failed`, `rolled_back` or `partially_committed`; its error is the first step error
+stored with it. Any other status (still running, waiting) leaves the webhook `triggered`.
+
+**Without storage**, the record is kept in the memory of the process that received the
+webhook, and a listener records the outcome of the sagas that process runs. That fallback
+is per process: it is lost on restart and not shared between replicas or worker
+processes. It is bounded: it keeps the 10 000 most recently updated correlation IDs and
+evicts the oldest (a status request for an evicted ID answers 404). Change the bound per
+process:
+
+```python
+from sagaz.integrations.webhook_status import configure_webhook_status
+
+configure_webhook_status(max_entries=50_000)
+```
+
+If the storage cannot be written or read, the integration logs a warning and answers from
+this process's record.
+
+`get_webhook_status(correlation_id)` (in each integration module) returns this process's
+record only; `await load_webhook_status(correlation_id)` (in
+`sagaz.integrations.webhook_status`) returns what the status endpoint uses, storage
+included.
 
 ## API Usage
 
