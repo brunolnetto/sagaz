@@ -112,7 +112,7 @@ config = SagaConfig(
 ### Redis Streams
 
 ```python
-from sagaz.core.outbox.brokers import RedisBroker, RedisBrokerConfig
+from sagaz.core.outbox.brokers.redis import RedisBroker, RedisBrokerConfig
 
 config = SagaConfig(
     storage=storage,

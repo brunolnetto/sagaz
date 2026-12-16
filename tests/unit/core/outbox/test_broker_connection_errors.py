@@ -54,7 +54,7 @@ class TestKafka:
     def broker(self):
         from sagaz.core.outbox.brokers.kafka import KafkaBroker, KafkaBrokerConfig
 
-        return KafkaBroker(KafkaBrokerConfig(bootstrap_servers="kafka:9092"))
+        return KafkaBroker(KafkaBrokerConfig(bootstrap_servers="kafka:9092", retry_count=0))
 
     async def test_a_failed_connect(self, broker):
         from aiokafka.errors import KafkaConnectionError
@@ -88,7 +88,7 @@ class TestRabbitMQ:
     def broker(self):
         from sagaz.core.outbox.brokers.rabbitmq import RabbitMQBroker, RabbitMQBrokerConfig
 
-        return RabbitMQBroker(RabbitMQBrokerConfig(url="amqp://rabbit/"))
+        return RabbitMQBroker(RabbitMQBrokerConfig(url="amqp://rabbit/", retry_count=0))
 
     async def test_a_failed_connect(self, broker):
         connect = AsyncMock(side_effect=ConnectionError("refused"))
@@ -125,7 +125,7 @@ class TestRedis:
     def broker(self):
         from sagaz.core.outbox.brokers.redis import RedisBroker, RedisBrokerConfig
 
-        return RedisBroker(RedisBrokerConfig(url="redis://redis:6379"))
+        return RedisBroker(RedisBrokerConfig(url="redis://redis:6379", retry_count=0))
 
     async def test_a_failed_connect(self, broker):
         client = MagicMock(ping=AsyncMock(side_effect=ConnectionError("refused")))
