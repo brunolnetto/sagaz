@@ -9,7 +9,14 @@ from __future__ import annotations
 
 import pytest
 
+from tests.unit.consistency._doc_env import (
+    documented_doc_env_vars,
+    prose_names,
+    shell_block_names,
+    yaml_block_names,
+)
 from tests.unit.consistency._inventory import (
+    ROOT,
     documented_env_vars,
     env_reads,
     manifest_env_vars,
@@ -47,3 +54,59 @@ def test_every_variable_a_manifest_sets_is_read(manifest: str) -> None:
     names = manifest_env_vars()[manifest]
     unread = sorted(v for v in names if not reads.reads(v) and v not in EXTERNAL)
     assert unread == [], f"{manifest} sets variables nothing reads"
+
+
+# --- variables in the operations and infrastructure docs (#956) ---------------------
+
+#: Variables the docs give to a component other than sagaz, by component: a file of the
+#: repository that reads them (checked below), or an image. Each with the reason.
+DOC_COMPONENTS: dict[str, tuple[frozenset[str], str]] = {
+    "scripts/lakehouse/lakehouse.sh": (
+        frozenset({"ICEBERG_JDBC_URL"}),
+        "the local lakehouse script's Iceberg catalog database (docs/operations/analytics.md)",
+    ),
+    "sagaz/deployment/resources/k8s/jobs/benchmark-job.yaml": (
+        frozenset({"NUM_EVENTS", "NUM_WORKERS"}),
+        "read by the benchmark script embedded in the Job (performance/benchmarking.md)",
+    ),
+}
+DOC_EXTERNAL = frozenset().union(*(names for names, _ in DOC_COMPONENTS.values()))
+
+
+def test_the_doc_reader_finds_what_it_looks_for() -> None:
+    assert yaml_block_names("env:\n  - name: SAGAZ_A\n    value: x\n") == {"SAGAZ_A"}
+    assert yaml_block_names("extraEnv:\n  - name: SAGAZ_B\n...\n  - {") == {"SAGAZ_B"}
+    assert yaml_block_names("services:\n  w:\n    environment:\n      SAGAZ_C: x\n") == {"SAGAZ_C"}
+    assert shell_block_names("export SAGAZ_D=1\nSAGAZ_E=2 sagaz x\n$ docker run -e SAGAZ_F=3") == {
+        "SAGAZ_D",
+        "SAGAZ_E",
+        "SAGAZ_F",
+    }
+    assert prose_names("| Tracing | `SAGAZ_G` in the chart's `extraEnv` |\n`SAGAZ_H`\n") == {
+        "SAGAZ_G"
+    }
+    names = {v.name for v in documented_doc_env_vars()}
+    assert {"SAGAZ_VISUALIZATION_URL", "BATCH_SIZE", "ICEBERG_JDBC_URL"} <= names
+
+
+@pytest.mark.parametrize("component", sorted(DOC_COMPONENTS))
+def test_an_allow_listed_component_reads_its_variables(component: str) -> None:
+    path = ROOT / component
+    if not path.exists():
+        pytest.skip(f"{component} is an image, not a file of the repository")
+    text = path.read_text(encoding="utf-8")
+    names, _ = DOC_COMPONENTS[component]
+    assert sorted(n for n in names if n not in text) == [], f"{component} does not read them"
+
+
+def test_every_variable_the_docs_set_is_read() -> None:
+    reads = env_reads()
+    unread = sorted(
+        f"{v.page} ({v.where}): {v.name}"
+        for v in documented_doc_env_vars()
+        if not reads.reads(v.name) and v.name not in DOC_EXTERNAL | EXTERNAL.keys()
+    )
+    assert unread == [], (
+        "the docs set variables nothing reads: read them in sagaz, remove them from the "
+        "page, or add the component that reads them to DOC_COMPONENTS"
+    )
