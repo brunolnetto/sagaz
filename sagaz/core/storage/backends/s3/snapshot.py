@@ -22,6 +22,7 @@ from sagaz.core.replay import SagaSnapshot
 from sagaz.core.storage.backends.s3._snapshot_index import _S3SagaIndexMixin
 from sagaz.core.storage.backends.s3._snapshot_replay import _S3ReplayLogMixin
 from sagaz.core.storage.interfaces.snapshot import SnapshotStorage
+from sagaz.core.storage.snapshot_encryption import SnapshotEncryption
 
 try:
     import aioboto3
@@ -68,6 +69,7 @@ class S3SnapshotStorage(_S3SagaIndexMixin, _S3ReplayLogMixin, SnapshotStorage):
         compression_level: int = 3,  # zstd compression level (1-22)
         enable_encryption: bool = True,  # Server-side encryption (SSE-S3)
         storage_class: str = "STANDARD",  # or "STANDARD_IA", "GLACIER", etc.
+        encryption: SnapshotEncryption | None = None,  # client-side, at rest (#947)
         **s3_kwargs: Any,
     ) -> None:
         if not AIOBOTO3_AVAILABLE:
@@ -88,6 +90,8 @@ class S3SnapshotStorage(_S3SagaIndexMixin, _S3ReplayLogMixin, SnapshotStorage):
         self.enable_encryption = enable_encryption
         self.storage_class = storage_class
         self.s3_kwargs = s3_kwargs
+        if encryption is not None:
+            self.encryption = encryption
         self._session: Any = None
         self._s3_client: Any = None
         self._lock = asyncio.Lock()

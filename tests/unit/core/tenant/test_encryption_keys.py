@@ -93,6 +93,24 @@ class TestCipher:
         cipher = TenantCipher(EnvKeyProvider({}))
         assert await cipher.decrypt("acme", value, AAD) == value
 
+    async def test_an_envelope_in_the_stored_format_still_decrypts(self):
+        """The format written before the envelope was shared with snapshots (#947)."""
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+        nonce = bytes(12)
+        ct = AESGCM(base64.b64decode(_key())).encrypt(nonce, b'{"x": 1}', AAD)
+        stored = {
+            ENVELOPE_FIELD: {
+                "v": 1,
+                "alg": "A256GCM",
+                "key": "env:1",
+                "nonce": base64.b64encode(nonce).decode(),
+                "ct": base64.b64encode(ct).decode(),
+            }
+        }
+        cipher = TenantCipher(EnvKeyProvider({"SAGAZ_TENANT_KEY_ACME": _key()}))
+        assert await cipher.decrypt("acme", stored, AAD) == {"x": 1}
+
     async def test_values_must_be_json(self):
         cipher = TenantCipher(EnvKeyProvider({"SAGAZ_TENANT_KEY_ACME": _key()}))
         with pytest.raises(TypeError):

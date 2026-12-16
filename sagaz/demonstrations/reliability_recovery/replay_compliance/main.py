@@ -3,8 +3,8 @@
 Replay Compliance Demo — encryption, access control, and GDPR features
 
 Demonstrates financial-grade compliance capabilities:
-1. Execute a wire-transfer saga with sensitive PII data
-2. Encrypt context fields (SSN, credit-card numbers)
+1. Execute a wire-transfer saga, its snapshots encrypted at rest (AES-256-GCM)
+2. Encrypt context fields (SSN, credit-card numbers) with AES-256-GCM
 3. Verify role-based access control for replay operations
 4. Apply GDPR anonymisation (right to be forgotten)
 
@@ -14,7 +14,9 @@ Usage:
 """
 
 import asyncio
+import base64
 import logging
+import os
 from datetime import datetime
 from typing import Any
 
@@ -25,7 +27,9 @@ from sagaz.core.compliance import (
     ComplianceManager,
 )
 from sagaz.core.decorators._snapshots import snapshot_saga_id
+from sagaz.core.exceptions import MissingDependencyError
 from sagaz.core.storage.backends.memory_snapshot import InMemorySnapshotStorage
+from sagaz.core.storage.snapshot_encryption import SnapshotEncryption
 
 logging.basicConfig(
     level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
@@ -114,11 +118,21 @@ async def _run() -> None:
     print("SAGA REPLAY COMPLIANCE DEMO - Financial Transaction Protection")
     print("=" * 70 + "\n")
 
-    snapshot_storage = InMemorySnapshotStorage()
+    # A real deployment reads its keys from a secret store; the demo makes fresh ones.
+    # Snapshot keys can also come from SAGAZ_SNAPSHOT_ENCRYPTION_KEYS.
+    try:
+        snapshot_encryption: SnapshotEncryption | None = SnapshotEncryption(
+            {"demo-2026": os.urandom(32)}
+        )
+        compliance_key: str | None = "demo-2026:" + base64.b64encode(os.urandom(32)).decode()
+    except MissingDependencyError:
+        print("(i) Encryption needs: pip install 'sagaz[encryption]'; running without it")
+        snapshot_encryption, compliance_key = None, None
+    snapshot_storage = InMemorySnapshotStorage(encryption=snapshot_encryption)
 
     compliance_config = ComplianceConfig(
-        enable_encryption=True,
-        encryption_key="demo-secret-key-123",
+        enable_encryption=compliance_key is not None,
+        encryption_key=compliance_key,
         enable_gdpr=True,
         enable_access_control=True,
         enable_audit_trail=True,
@@ -161,41 +175,14 @@ async def _run() -> None:
     print(f"  Saga ID:       {saga_id}")
     print(f"  Transfer ID:   {transfer_context['transfer_id']}")
     print(f"  Amount:        ${transfer_context['amount']:,.2f} {transfer_context['currency']}")
+    await _show_snapshot_at_rest(snapshot_storage, saga_id)
     print()
 
     # PHASE 2: Encrypt sensitive fields
-    print("🔐 PHASE 2: Context Encryption (PII Protection)")
+    print("🔐 PHASE 2: Context Encryption (PII Protection, AES-256-GCM)")
     print("-" * 70)
-
-    sensitive_fields = {
-        "sender_ssn": "123-45-6789",
-        "credit_card": "4532-1234-5678-9010",
-        "routing_number": "021000021",
-    }
-
-    print("Original sensitive data:")
-    for field, value in sensitive_fields.items():
-        print(f"   {field}: {value}")
-
-    print("\nEncrypted data:")
-    encrypted_data = {}
-    for field, value in sensitive_fields.items():
-        encrypted = compliance_mgr.encrypt_context({field: value})[field]
-        if isinstance(encrypted, dict) and encrypted.get("_encrypted"):
-            encrypted_str = encrypted["_value"]
-        else:
-            encrypted_str = str(encrypted)
-        encrypted_data[field] = encrypted_str
-        preview = encrypted_str[:32] + "..." if len(encrypted_str) > 32 else encrypted_str
-        print(f"   {field}: {preview}")
-
-    print("\nDecrypted data (authorized access):")
-    for field, encrypted_str in encrypted_data.items():
-        decrypted_context = compliance_mgr.decrypt_context(
-            {field: {"_encrypted": True, "_value": encrypted_str}}
-        )
-        print(f"   {field}: {decrypted_context[field]}")
-
+    if compliance_key is not None:
+        _show_field_encryption(compliance_mgr)
     print()
 
     # PHASE 3: Access control
@@ -240,11 +227,46 @@ async def _run() -> None:
     print("=" * 70)
     print("SUMMARY")
     print("=" * 70)
-    print("✓ Demonstrated context encryption for PII protection")
+    print("✓ Encrypted snapshots at rest and sensitive fields with AES-256-GCM")
     print("✓ Implemented access control for replay operations")
     print("✓ Showed GDPR-compliant data anonymization")
     print("✓ Created audit trail for all compliance operations")
     print("=" * 70 + "\n")
+
+
+async def _show_snapshot_at_rest(storage: InMemorySnapshotStorage, saga_id: str) -> None:
+    """What the storage keeps of a snapshot, and what a read returns."""
+    snapshots = await storage.list_snapshots(snapshot_saga_id(saga_id), limit=1)
+    if not snapshots:
+        return
+    stored = storage._snapshots[snapshots[0].snapshot_id].context  # as kept at rest
+    print(f"  Snapshot at rest:  {sorted(stored)}")
+    print(f"  Snapshot read:     amount={snapshots[0].context.get('amount')}")
+
+
+def _show_field_encryption(compliance_mgr: ComplianceManager) -> None:
+    """Encrypt and decrypt a few sensitive fields."""
+    sensitive_fields = {
+        "sender_ssn": "123-45-6789",
+        "credit_card": "4532-1234-5678-9010",
+        "routing_number": "021000021",
+    }
+    print("Original sensitive data:")
+    for field in sensitive_fields:
+        print(f"   {field}: [{len(sensitive_fields[field])} characters]")
+
+    encrypted = compliance_mgr.encrypt_context(sensitive_fields)
+    print("\nEncrypted data (key id, ciphertext):")
+    for field, value in encrypted.items():
+        if isinstance(value, dict) and value.get("_encrypted"):
+            envelope = value["_value"]
+            print(f"   {field}: key={envelope['key']} ct={envelope['ct'][:24]}...")
+        else:
+            print(f"   {field}: not a sensitive key, stored as is")
+
+    decrypted = compliance_mgr.decrypt_context(encrypted)
+    matches = decrypted == sensitive_fields
+    print(f"\nDecrypted (authorized access): {'✓ matches' if matches else '✗ differs'}")
 
 
 def main() -> None:

@@ -2,6 +2,8 @@
 Tests for compliance features.
 """
 
+import base64
+import os
 from uuid import uuid4
 
 import pytest
@@ -11,6 +13,11 @@ from sagaz.core.compliance import (
     ComplianceConfig,
     ComplianceManager,
 )
+
+pytest.importorskip("cryptography")
+
+#: A ComplianceConfig.encryption_key: "<key-id>:<base64 32-byte key>".
+KEY = "k1:" + base64.b64encode(os.urandom(32)).decode()
 
 
 class TestComplianceConfig:
@@ -28,13 +35,13 @@ class TestComplianceConfig:
     def test_custom_config(self):
         config = ComplianceConfig(
             enable_encryption=True,
-            encryption_key="test-key",
+            encryption_key=KEY,
             enable_gdpr=True,
             retention_days=365,
         )
 
         assert config.enable_encryption is True
-        assert config.encryption_key == "test-key"
+        assert config.encryption_key == KEY
         assert config.enable_gdpr is True
         assert config.retention_days == 365
 
@@ -43,7 +50,7 @@ class TestEncryption:
     """Test context encryption"""
 
     def test_encrypt_sensitive_fields(self):
-        config = ComplianceConfig(enable_encryption=True, encryption_key="secret-key-123")
+        config = ComplianceConfig(enable_encryption=True, encryption_key=KEY)
         manager = ComplianceManager(config)
 
         context = {
@@ -63,7 +70,7 @@ class TestEncryption:
         assert encrypted["payment_token"]["_encrypted"] is True
 
     def test_decrypt_context(self):
-        config = ComplianceConfig(enable_encryption=True, encryption_key="secret-key-123")
+        config = ComplianceConfig(enable_encryption=True, encryption_key=KEY)
         manager = ComplianceManager(config)
 
         original = {
@@ -209,7 +216,7 @@ class TestComplianceIntegration:
 
     def test_encrypt_decrypt_round_trip(self):
         """Test full encryption/decryption cycle"""
-        config = ComplianceConfig(enable_encryption=True, encryption_key="production-key-123")
+        config = ComplianceConfig(enable_encryption=True, encryption_key=KEY)
         manager = ComplianceManager(config)
 
         # Simulate context from a saga
@@ -286,32 +293,25 @@ class TestComplianceMissingBranches:
         assert result == context
 
     def test_simple_encrypt_no_key_returns_plaintext(self):
-        """Line 148: _simple_encrypt returns text unchanged when no encryption_key."""
-        from sagaz.core.compliance import ComplianceConfig, ComplianceManager
+        """The deprecated XOR helper returns text unchanged without a key."""
+        from sagaz.core.compliance import simple_encrypt
 
-        config = ComplianceConfig(enable_encryption=True, encryption_key="")
-        manager = ComplianceManager(config)
-        result = manager._simple_encrypt("hello")
-        assert result == "hello"
+        with pytest.warns(DeprecationWarning, match="not encryption"):
+            assert simple_encrypt("hello", "") == "hello"
 
     def test_simple_decrypt_no_key_returns_input(self):
-        """Line 162: _simple_decrypt returns input unchanged when no encryption_key."""
-        from sagaz.core.compliance import ComplianceConfig, ComplianceManager
+        """The deprecated XOR helper returns its input unchanged without a key."""
+        from sagaz.core.compliance import simple_decrypt
 
-        config = ComplianceConfig(enable_encryption=True, encryption_key="")
-        manager = ComplianceManager(config)
-        result = manager._simple_decrypt("abc123")
-        assert result == "abc123"
+        with pytest.warns(DeprecationWarning, match="not encryption"):
+            assert simple_decrypt("abc123", "") == "abc123"
 
     def test_simple_decrypt_invalid_hex_returns_input(self):
-        """Lines 172-174: _simple_decrypt exception path returns encrypted_hex."""
-        from sagaz.core.compliance import ComplianceConfig, ComplianceManager
+        """The deprecated XOR helper returns input that is not hex unchanged."""
+        from sagaz.core.compliance import simple_decrypt
 
-        config = ComplianceConfig(enable_encryption=True, encryption_key="mykey")
-        manager = ComplianceManager(config)
-        # "notvalidhex!" can't be decoded from hex, triggers the except block
-        result = manager._simple_decrypt("notvalidhex!")
-        assert result == "notvalidhex!"
+        with pytest.warns(DeprecationWarning, match="not encryption"):
+            assert simple_decrypt("notvalidhex!", "mykey") == "notvalidhex!"
 
     def test_create_audit_log_when_log_all_disabled(self):
         """Lines 251->254: create_audit_log skips logger.info when log_all_operations=False."""
@@ -325,21 +325,15 @@ class TestComplianceMissingBranches:
         assert log_entry["operation"] == "view"
 
     def test_encrypt_context_no_key_returns_unchanged(self):
-        """Line 71: encrypt_context returns context unchanged when encryption_key is falsy."""
-        from sagaz.core.compliance import ComplianceConfig, ComplianceManager
+        """encrypt_context returns context unchanged when encryption_key is falsy."""
+        from sagaz.core.compliance import encrypt_context
 
-        config = ComplianceConfig(enable_encryption=True, encryption_key=None)
-        manager = ComplianceManager(config)
         context = {"user_id": "u1", "sensitive": "data"}
-        result = manager.encrypt_context(context)
-        assert result == context
+        assert encrypt_context(context, None) == context
 
     def test_decrypt_context_no_key_returns_unchanged(self):
-        """Line 91: decrypt_context returns context unchanged when encryption_key is falsy."""
-        from sagaz.core.compliance import ComplianceConfig, ComplianceManager
+        """decrypt_context returns context unchanged when encryption_key is falsy."""
+        from sagaz.core.compliance import decrypt_context
 
-        config = ComplianceConfig(enable_encryption=True, encryption_key=None)
-        manager = ComplianceManager(config)
         context = {"user_id": "u1", "data": "value"}
-        result = manager.decrypt_context(context)
-        assert result == context
+        assert decrypt_context(context, None) == context

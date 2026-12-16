@@ -92,34 +92,32 @@ class TestEncryptContextEdgeCases:
     """Cover compliance encrypt/decrypt edge cases."""
 
     def test_encrypt_context_enabled_but_no_key(self):
-        """Lines 98-99: warning when enable_encryption=True but encryption_key=None."""
-        from sagaz.core.compliance import ComplianceConfig, ComplianceManager
+        """enable_encryption=True without a key is refused, not a silent no-op (#947)."""
+        from sagaz.core.compliance import ComplianceConfig
 
-        config = ComplianceConfig(enable_encryption=True, encryption_key=None)
-        manager = ComplianceManager(config)
-
-        context = {"payment_token": "tok_secret", "user_id": "123"}
-        # Should log warning and return context unchanged
-        result = manager.encrypt_context(context)
-        assert result == context  # returned unchanged
+        with pytest.raises(ValueError, match="encryption_key is required"):
+            ComplianceConfig(enable_encryption=True, encryption_key=None)
 
     def test_decrypt_context_non_encrypted_field(self):
-        """Line 118: else branch for non-encrypted field in decrypt_context."""
+        """A plain field passes through decrypt_context; a legacy XOR value still reads."""
+        import base64
+        import os
+
         from sagaz.core.compliance import ComplianceConfig, ComplianceManager
 
-        config = ComplianceConfig(enable_encryption=True, encryption_key="test-key")
-        manager = ComplianceManager(config)
+        key = "k1:" + base64.b64encode(os.urandom(32)).decode()
+        manager = ComplianceManager(ComplianceConfig(enable_encryption=True, encryption_key=key))
 
         # Mix of encrypted and plain fields
+        with pytest.warns(DeprecationWarning, match="XOR"):
+            legacy = manager._simple_encrypt("tok_secret")
         context = {
             "user_id": "123",  # non-sensitive, not encrypted
-            "payment_token": {
-                "_encrypted": True,
-                "_value": manager._simple_encrypt("tok_secret"),
-            },
+            "payment_token": {"_encrypted": True, "_value": legacy},
         }
-        decrypted = manager.decrypt_context(context)
-        assert decrypted["user_id"] == "123"  # covers the else branch (line 118)
+        with pytest.warns(DeprecationWarning, match="XOR"):
+            decrypted = manager.decrypt_context(context)
+        assert decrypted["user_id"] == "123"
         assert decrypted["payment_token"] == "tok_secret"
 
 
