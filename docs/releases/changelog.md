@@ -170,6 +170,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the CLI prints it. A decided stop is never taken over. A claim written before leases
   reads as the first generation. See
   [One operator wins](../reference/saga-lifecycle.md#one-operator-wins).
+- **The PostgreSQL deployment templates no longer create sagaz tables with another schema
+  (#939, #944).** The HA template's partitioning SQL created `saga_outbox`, `saga_steps`
+  and `consumer_inbox` with its own columns, kept by the storage backends
+  (`CREATE TABLE IF NOT EXISTS`), so the outbox failed on its first insert; it also
+  created `saga_executions` and `saga_audit_log`, which nothing uses, and did not apply on
+  PostgreSQL at all. The template now creates no table (the local stack only enables
+  `pg_stat_statements`), and the Kubernetes migration Job runs the backends' own DDL with
+  the worker image instead of a schema of its own. The tables are not partitioned: their
+  keys hold no time column. Tests reject a template that creates a sagaz table and run the
+  backends on a database the template prepared. See
+  [Tables and retention](../infrastructure/deployment/ha-postgres.md#tables-and-retention).
+- **One CDC compose stack, with its worker (#944).** The root `docker-compose.yaml`'s
+  `cdc` profile ran Debezium with no outbox worker. It is removed:
+  `sagaz/deployment/resources/local/cdc/` is the Debezium stack, with the worker in CDC
+  mode. See [Debezium CDC](../library/integrations/cdc-debezium.md#local-stack-docker-compose).
+- **The pre-push hook stops a push with an empty commit message (#940).** It reported the
+  commit, then let the push go on: its `exit 1` ran in a piped loop, a subshell. The hook
+  is POSIX `sh` (husky runs it with `sh -e`) and is tested against a scratch repository.
 
 ### Changed
 

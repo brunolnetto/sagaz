@@ -143,20 +143,6 @@ def test_the_monitoring_kustomization_ships_the_rules_and_dashboards():
     assert rules | dashboards <= refs
 
 
-def test_the_ha_partitioning_scripts_match_the_local_ones():
-    """``database/ha/partitioning`` is a copy of the Docker Compose migrations.
-
-    Kustomize reads generator files only inside the kustomization root, so the HA
-    ConfigMap needs its own copy.
-    """
-    local = DEPLOYMENT / "resources" / "local" / "postgres" / "partitioning"
-    ha = K8S / "database" / "ha" / "partitioning"
-    names = sorted(path.name for path in local.glob("*.sql"))
-    assert names == sorted(path.name for path in ha.glob("*.sql"))
-    for name in names:
-        assert (ha / name).read_bytes() == (local / name).read_bytes(), name
-
-
 def _build(directory: Path) -> subprocess.CompletedProcess[str]:
     cmd = [KUSTOMIZE, "build"] if KUSTOMIZE else [str(KUBECTL), "kustomize"]
     return subprocess.run(

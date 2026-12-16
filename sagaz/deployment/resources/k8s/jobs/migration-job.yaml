@@ -24,109 +24,47 @@ spec:
       
       containers:
         - name: migration
-          image: postgres:16-alpine
-          imagePullPolicy: IfNotPresent
-          
-          command: ["/bin/sh", "-c"]
+          # The worker's image (outbox-worker.yaml): it has sagaz with PostgreSQL support.
+          image: sagaz-outbox-worker:latest
+          imagePullPolicy: Never
+
+          # Creates the tables with the DDL the storage backends run themselves on
+          # initialize() (idempotent, versioned in sagaz_schema_version), so the
+          # schema is always the one this sagaz version uses. The worker would create
+          # the outbox tables on start anyway; this Job creates them, and the saga
+          # storage's, before any pod writes.
+          command: ["python", "-c"]
           args:
             - |
-              set -e
-              echo "Starting database migration..."
-              
-              # Wait for PostgreSQL to be ready
-              until psql "$DATABASE_URL" -c '\l'; do
-                echo "Waiting for PostgreSQL..."
-                sleep 2
-              done
-              
-              echo "PostgreSQL is ready, applying migrations..."
-              
-              # Apply migrations
-              psql "$DATABASE_URL" <<'EOF'
-              -- Create UUID extension
-              CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
-              
-              -- Create outbox table
-              CREATE TABLE IF NOT EXISTS saga_outbox (
-                  event_id        UUID PRIMARY KEY,
-                  saga_id         VARCHAR(255) NOT NULL,
-                  aggregate_type  VARCHAR(255) NOT NULL DEFAULT 'saga',
-                  aggregate_id    VARCHAR(255) NOT NULL,
-                  event_type      VARCHAR(255) NOT NULL,
-                  payload         JSONB NOT NULL,
-                  headers         JSONB NOT NULL DEFAULT '{}',
-                  status          VARCHAR(50) NOT NULL DEFAULT 'pending',
-                  created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                  claimed_at      TIMESTAMPTZ,
-                  sent_at         TIMESTAMPTZ,
-                  retry_count     INTEGER NOT NULL DEFAULT 0,
-                  last_error      TEXT,
-                  worker_id       VARCHAR(255),
-                  
-                  CONSTRAINT valid_status CHECK (
-                      status IN ('pending', 'claimed', 'sent', 'failed', 'dead_letter')
-                  )
-              );
-              
-              -- Indexes for outbox
-              CREATE INDEX IF NOT EXISTS idx_outbox_pending 
-                  ON saga_outbox (created_at) 
-                  WHERE status = 'pending';
-              
-              CREATE INDEX IF NOT EXISTS idx_outbox_claimed_at 
-                  ON saga_outbox (claimed_at) 
-                  WHERE status = 'claimed';
-              
-              CREATE INDEX IF NOT EXISTS idx_outbox_saga_id 
-                  ON saga_outbox (saga_id);
-              
-              -- Archive table
-              CREATE TABLE IF NOT EXISTS saga_outbox_archive (
-                  LIKE saga_outbox INCLUDING ALL
-              );
-              
-              -- Consumer inbox table for idempotency
-              CREATE TABLE IF NOT EXISTS consumer_inbox (
-                  event_id            UUID PRIMARY KEY,
-                  consumer_name       VARCHAR(255) NOT NULL,
-                  source_topic        VARCHAR(255) NOT NULL,
-                  event_type          VARCHAR(255) NOT NULL,
-                  payload             JSONB NOT NULL,
-                  consumed_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                  processing_duration_ms INTEGER
-              );
-              
-              CREATE INDEX IF NOT EXISTS idx_consumer_inbox_cleanup
-                  ON consumer_inbox (consumer_name, consumed_at);
-              
-              -- Saga instance table (optional - depends on your saga storage)
-              CREATE TABLE IF NOT EXISTS saga_instance (
-                  id              UUID PRIMARY KEY,
-                  saga_type       VARCHAR(255) NOT NULL,
-                  status          VARCHAR(50) NOT NULL,
-                  state           JSONB NOT NULL DEFAULT '{}',
-                  created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                  updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                  completed_at    TIMESTAMPTZ,
-                  
-                  CONSTRAINT valid_saga_status CHECK (
-                      status IN ('running', 'completed', 'failed', 'compensating')
-                  )
-              );
-              
-              CREATE INDEX IF NOT EXISTS idx_saga_status 
-                  ON saga_instance (status, created_at);
-              
-              CREATE INDEX IF NOT EXISTS idx_saga_type 
-                  ON saga_instance (saga_type, created_at);
-              
-              EOF
-              
-              echo "Migration completed successfully!"
-              
-              # Verify tables were created
-              psql "$DATABASE_URL" -c "\dt"
-          
+              import asyncio
+              import os
+
+              import asyncpg
+
+              from sagaz.core.storage.backends.postgresql.outbox import PostgreSQLOutboxStorage
+              from sagaz.core.storage.backends.postgresql.saga import PostgreSQLSagaStorage
+
+
+              async def main() -> None:
+                  url = os.environ["DATABASE_URL"]
+                  for _ in range(30):
+                      try:
+                          outbox = PostgreSQLOutboxStorage(url, pool_min_size=1, pool_max_size=1)
+                          await outbox.initialize()
+                          break
+                      except (OSError, asyncpg.CannotConnectNowError):
+                          print("Waiting for PostgreSQL...", flush=True)
+                          await asyncio.sleep(2)
+                  else:
+                      raise SystemExit("PostgreSQL is not reachable")
+                  await outbox.close()
+                  async with PostgreSQLSagaStorage(url, pool_min_size=1, pool_max_size=1):
+                      pass  # entering creates the saga tables
+                  print("Migration completed successfully!")
+
+
+              asyncio.run(main())
+
           env:
             - name: DATABASE_URL
               valueFrom:
