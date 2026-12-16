@@ -89,8 +89,10 @@ await worker.start()
 ```
 
 For steps added with `add_step()`, use `worker.register("checkout", "charge", action,
-compensation)`. Replicas of a worker share the consumer group (`group`), so each
-request runs once. A worker publishes a heartbeat every second.
+compensation)`. Replicas of a worker share the consumer group (`group`), so a request
+goes to one replica at a time. Delivery is still at least once, and `RegionalWorker` does
+not deduplicate requests: a redelivered request runs the step again, so make region steps
+idempotent. A worker publishes a heartbeat every second.
 
 Steps receive a **copy** of the saga context and return their result, which joins the
 context in the coordinator. Both cross the network, and the result is stored with the

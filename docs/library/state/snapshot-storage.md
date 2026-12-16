@@ -31,22 +31,26 @@ Sagaz provides multiple storage backends for saga snapshots and replay logs. Cho
 Use Redis for recent snapshots (hot data) and S3 for archival (cold data):
 
 ```python
-from datetime import datetime, timedelta
-
-# Hot data: Redis (last 7 days)
+# Hot data: Redis, which expires each snapshot after 7 days
 redis_storage = RedisSnapshotStorage(default_ttl=604800)
 
 # Cold data: S3 (archive)
 s3_storage = S3SnapshotStorage(
+    bucket_name="snapshots-archive",
     storage_class="GLACIER",
     prefix="archive/snapshots/"
 )
 
-# Save to both
-await redis_storage.save_snapshot(snapshot)
-if snapshot.created_at < datetime.now() - timedelta(days=7):
+# Sagas write to Redis: SagaConfig(snapshot_storage=redis_storage, ...).
+# A scheduled job copies the snapshots to S3 before Redis expires them
+# (saga_uuid: the snapshot storage's UUID for the saga):
+for snapshot in await redis_storage.list_snapshots(saga_uuid):
     await s3_storage.save_snapshot(snapshot)
 ```
+
+The snapshot is copied, not moved: S3 keeps it after Redis expires it. Objects in the
+`GLACIER` class must be restored before they can be read, so a replay from the archive
+needs that restore first.
 
 ---
 
@@ -199,12 +203,12 @@ storage = FilesystemSnapshotStorage(
 
 # All sagas in development use it
 saga = MySaga(
-    snapshot_storage=storage,
     config=SagaConfig(
         replay_config=ReplayConfig(
             enable_snapshots=True,
             snapshot_strategy=SnapshotStrategy.ON_FAILURE
-        )
+        ),
+        snapshot_storage=storage,
     )
 )
 ```
@@ -252,13 +256,13 @@ debug_storage = FilesystemSnapshotStorage(
 )
 
 saga = ProblematicSaga(
-    snapshot_storage=debug_storage,
     config=SagaConfig(
         replay_config=ReplayConfig(
             enable_snapshots=True,
             snapshot_strategy=SnapshotStrategy.BEFORE_EACH_STEP,  # Every step
             retention_days=7  # Clean up after debugging
-        )
+        ),
+        snapshot_storage=debug_storage,
     )
 )
 ```
@@ -678,7 +682,9 @@ zstd level 22:       2,048 bytes  (50% slower save)
 
 ## Migration Between Backends
 
-Use the storage transfer service to migrate snapshots:
+The storage transfer service (`sagaz.core.storage.transfer`) moves saga and outbox data,
+not snapshots. Copy snapshots with the snapshot storage API, one saga at a time
+(`saga_id`: the snapshot storage's UUID for the saga):
 
 ```python
 from sagaz.core.storage.backends.redis import RedisSnapshotStorage
@@ -701,16 +707,16 @@ async with redis_storage, s3_storage:
 
 ## Monitoring & Metrics
 
-All backends expose metrics for monitoring:
+Snapshot storages have no health check and expose no metrics of their own. Inspect them
+with backend-specific calls:
 
 ```python
-# Get storage health
-health = await storage.health_check()
-print(f"Status: {health.status}")
-print(f"Snapshots: {health.snapshot_count}")
-print(f"Size: {health.total_size_bytes}")
+# Filesystem: counts and size on disk
+if isinstance(storage, FilesystemSnapshotStorage):
+    info = storage.get_storage_info()
+    print(f"Snapshots: {info['total_snapshots']}, size: {info['total_size_bytes']}")
 
-# Backend-specific metrics
+# Redis: the server's memory use
 if isinstance(storage, RedisSnapshotStorage):
     info = await storage._get_redis().info("memory")
     print(f"Redis memory used: {info['used_memory_human']}")
@@ -733,12 +739,13 @@ if isinstance(storage, RedisSnapshotStorage):
 
 3. **Enable compression** for Redis and S3 to reduce costs:
    ```python
-   storage = S3SnapshotStorage(enable_compression=True)
+   storage = S3SnapshotStorage(bucket_name="snapshots", enable_compression=True)
    ```
 
 4. **Use connection pooling** for PostgreSQL:
    ```python
    storage = PostgreSQLSnapshotStorage(
+       "postgresql://user:pass@localhost/db",
        pool_min_size=10,
        pool_max_size=50
    )
@@ -766,8 +773,9 @@ except MissingDependencyError as e:
 
 ### PostgreSQL Schema Issues
 ```python
-# Manually create tables if needed
-async with storage._get_pool().acquire() as conn:
+# The schema is created on first use; to create the tables by hand:
+pool = await storage._get_pool()
+async with pool.acquire() as conn:
     await conn.execute(PostgreSQLSnapshotStorage.CREATE_TABLES_SQL)
 ```
 

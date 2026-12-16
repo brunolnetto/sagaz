@@ -87,8 +87,8 @@ reference](../reference/errors.md) lists every exception and what it carries.
 
 ## With Transactional Outbox
 
-For reliable event delivery, an `OutboxWorker` publishes the events stored in the outbox
-to the broker. The PostgreSQL outbox storage creates its schema when it is initialized;
+An `OutboxWorker` publishes the events stored in the outbox to the broker, at least once:
+a crash after publishing and before marking the row sent publishes it again. The PostgreSQL outbox storage creates its schema when it is initialized;
 there is no DDL to run.
 
 ```python
@@ -109,6 +109,7 @@ config = OutboxConfig(
 )
 
 await storage.initialize()  # Creates the outbox tables if they do not exist
+await broker.connect()  # The worker does not connect the broker for you
 worker = OutboxWorker(storage, broker, config)
 await worker.start()  # Runs until stopped
 ```

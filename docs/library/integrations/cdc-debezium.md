@@ -52,6 +52,18 @@ sagaz side.
 
 ### Local stack (docker compose)
 
+Two compose stacks run Debezium locally:
+
+- **The root `docker-compose.yaml`, profile `cdc`** (below): adds Kafka, Kafka Connect
+  and the connector registration to the repository's development stack. It runs no
+  outbox worker: run one yourself in CDC mode.
+- **The CDC template,
+  [`sagaz/deployment/resources/local/cdc/`](https://github.com/brunolnetto/sagaz/blob/develop/sagaz/deployment/resources/local/cdc/README.md)**:
+  a self-contained stack with its own PostgreSQL (host port 5433), Kafka, Kafka Connect,
+  the connector registration and an outbox worker in CDC mode
+  (`docker compose up -d --wait` in that directory). See
+  [Deployment topologies](../../infrastructure/topologies.md).
+
 The root `docker-compose.yaml` has an optional `cdc` profile:
 
 ```bash
@@ -99,8 +111,11 @@ The configuration ships with sagaz at
 | `database.initial.statements` | `SELECT set_config('app.tenant_id', '*', false)` | Lets snapshot queries see every tenant under row-level security (see [Multi-tenancy](#multi-tenancy)) |
 
 With `snapshot.mode=no_data`, rows committed before the slot existed are not
-captured: switch the worker to CDC only after the connector is running, and
-let the polling worker drain what is already pending. If you choose
+captured: switch the worker to CDC only after the connector is running. The CDC
+worker's [sweep](cdc.md#hybrid-recovery-the-sweep) publishes what is already pending
+(events older than `SAGAZ_CDC_SWEEP_MIN_AGE`), so no separate drain is needed; with the
+sweep disabled (`SAGAZ_CDC_SWEEP_INTERVAL=0`), let a polling worker drain the pending
+events before switching. If you choose
 `snapshot.mode=initial` instead, snapshot reads (`op = r`) of rows whose status
 is no longer `pending` are skipped by the source, so already published events
 are not sent again.
@@ -279,7 +294,7 @@ PostgreSQL will eventually run out of disk. Mitigations:
 
 - Set `max_slot_wal_keep_size` (PostgreSQL 13+) so an abandoned slot is
   invalidated instead of filling the disk; the connector must then be
-  re-created (and pending rows drained by polling).
+  re-created (the worker's sweep publishes the rows still pending).
 - Drop the slot when CDC is retired:
   `SELECT pg_drop_replication_slot('sagaz_outbox');`.
 - Keep `heartbeat.interval.ms` on. If the database has much more traffic in
@@ -307,7 +322,8 @@ PostgreSQL will eventually run out of disk. Mitigations:
 **Failover.** A logical slot lives on the primary. Before PostgreSQL 17 it is
 not carried over to a promoted standby; on 17+ use failover slots
 (`failover = true` and `sync_replication_slots`). After a failover without the
-slot, re-create the connector and let the polling worker cover the gap.
+slot, re-create the connector; the worker's sweep publishes the rows still pending
+from the gap.
 
 ## Running the CDC worker
 
