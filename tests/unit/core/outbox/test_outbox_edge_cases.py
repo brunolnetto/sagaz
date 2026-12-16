@@ -35,6 +35,10 @@ class AsyncContextManagerMock:
 class TestWorkerMain:
     """Test the worker main() entry point."""
 
+    @pytest.fixture(autouse=True)
+    def _no_http_server(self, monkeypatch):
+        monkeypatch.setenv("METRICS_PORT", "0")  # do not bind port 8000 here
+
     @pytest.mark.asyncio
     async def test_main_starts_and_stops_worker(self):
         """Test that main() starts the worker and handles shutdown."""
