@@ -15,7 +15,8 @@ services:
     ports:
       - "5433:5432" # Use 5433 to avoid conflicts with local PostgreSQL
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      # PostgreSQL 18+ keeps its data under /var/lib/postgresql/<major>/docker.
+      - postgres_data:/var/lib/postgresql
     healthcheck:
       test: [ "CMD-SHELL", "pg_isready -U postgres -d sagaz" ]
       interval: 5s
