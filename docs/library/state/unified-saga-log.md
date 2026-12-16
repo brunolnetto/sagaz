@@ -28,12 +28,16 @@ The classic `sagaz.core.saga.Saga` (deprecated since 2.6.0) takes `saga_log=` an
 
 Each lifecycle transition is **one** atomic write: the event (`SagaStarted`,
 `StepExecuted`, `StepFailed`, `CompensationStarted`, `StepCompensated`,
-`StepCompensationFailed`, `SagaCompleted`, `SagaRolledBack`, `SagaFailed`), the step's
-activity (status, attempt, region, result, error, duration) and the transaction's status
-change (`executing` → `compensating` → `completed` / `rolled_back` / `failed`, checked
-against its `version`). The current state and the log cannot diverge. When the saga
-ends, its accumulated context (the initial context plus step results) is stored on the
-transaction.
+`StepCompensationFailed`, `SagaCompleted`, `SagaRolledBack`, `SagaFailed`,
+`SagaPartiallyCommitted`, `SagaStoppedForRecovery`, `SagaResumed`, `SagaResolved`), the
+step's activity (status, attempt, region, result, error, duration) and the transaction's
+status change, checked against its `version`: `executing` → `compensating` →
+`completed` / `rolled_back` / `partially_committed` / `failed`, or `executing` →
+`forward_recovery` after a [pivot](../orchestration/pivots-and-forward-recovery.md), then
+back to `executing` (`SagaResumed`) or to `completed` / `partially_committed`
+(`SagaResolved`). The current state and the log cannot diverge. When the saga ends, or
+stops in `forward_recovery`, its accumulated context (the initial context plus step
+results) is stored on the transaction.
 
 The unified layout includes event sourcing: there is no separate event store. The
 ADR-033 view reads the log, so projections, snapshots and `sagaz event-log --layout

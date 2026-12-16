@@ -2,29 +2,29 @@
 
 ## Overview
 
-Optimistic sending is a performance optimization that attempts to publish events immediately after a transaction commits, rather than waiting for the polling worker. This reduces latency from ~100ms to <10ms in the happy path.
+Optimistic sending is a performance optimization that attempts to publish events immediately after a transaction commits, rather than waiting for the polling worker. In the happy path the event's latency is one broker publish, instead of the wait for the worker's next poll (`OutboxConfig.poll_interval_seconds`, 1.0 s by default).
 
 ## How It Works
 
 ```
-Traditional Flow (100ms):
-1. Transaction commits (saga state + outbox event)
-2. Wait for polling worker (~100ms)
+Traditional Flow:
+1. Transaction commits (your write + outbox event)
+2. Wait for the polling worker's next poll (up to poll_interval_seconds, 1.0 s by default)
 3. Worker claims event
 4. Worker publishes to broker
 5. Event delivered
 
-Optimistic Flow (<10ms):
-1. Transaction commits (saga state + outbox event)
+Optimistic Flow:
+1. Transaction commits (your write + outbox event)
 2. ⚡ Immediately attempt publish to broker
-3. If SUCCESS: Mark as sent, done! (<10ms)
+3. If SUCCESS: Mark as sent, done
 4. If FAILURE: Leave for polling worker (safety net)
 ```
 
 ## Key Benefits
 
-- **10x faster** - <10ms vs ~100ms latency
-- **Zero risk** - Failures gracefully fallback to polling worker
+- **Lower latency** - one broker publish instead of waiting for the next poll
+- **Failures fall back** - a failed or timed-out attempt leaves the row pending for the polling worker
 - **Feature flag** - Can enable/disable easily
 - **Full metrics** - Track success/failure rates
 
@@ -84,9 +84,9 @@ async with pool.acquire() as conn, conn.transaction():
 success = await publisher.publish_after_commit(event)
 
 if success:
-    logger.info("Published immediately! (<10ms)")
+    logger.info("Published immediately")
 else:
-    logger.info("Will be picked up by polling worker (~100ms)")
+    logger.info("Will be picked up by the polling worker on its next poll")
 ```
 
 ## Configuration
@@ -203,16 +203,22 @@ If optimistic publish fails for ANY reason:
 - Event remains in "pending" status
 - Polling worker will pick it up
 - No manual intervention needed
-- No data loss possible
+
+The event is not lost, but it can be **published twice**. `publish_after_commit()`
+publishes without claiming the row, so a worker that claims the still-pending row at the
+same moment publishes it too, and a crash (or a failed status update) after the broker
+accepted the event leaves the row pending for the worker. A timeout can also fire after
+the broker accepted the event. Delivery is at least once: consumers deduplicate on
+`event_id`, for example with the [consumer inbox](consumer-inbox.md).
 
 ### Common Failure Scenarios
 
 ```python
 # 1. Broker timeout
-# → Event picked up by worker in ~100ms
+# → Event picked up by worker on its next poll (it may have reached the broker anyway)
 
 # 2. Broker connection error
-# → Event picked up by worker in ~100ms
+# → Event picked up by worker on its next poll
 
 # 3. Network partition
 # → Event picked up by worker when network recovers
@@ -225,18 +231,16 @@ If optimistic publish fails for ANY reason:
 
 ### Baseline Performance
 
-| Metric | Value |
+| Path | Latency after commit |
 |--------|-------|
-| Traditional (polling) | ~100ms |
-| Optimistic (success) | <10ms |
-| Optimistic (failure) | ~100ms (fallback) |
+| Traditional (polling) | up to one poll interval (1.0 s by default) while the worker keeps up |
+| Optimistic (success) | one broker publish, bounded by `timeout_seconds` |
+| Optimistic (failure) | `timeout_seconds` at most, then up to one poll interval (fallback) |
 
-### Expected Success Rate
-
-With healthy infrastructure:
-- **95-99%** success rate expected
-- **1-5%** timeouts/failures (normal)
-- All failures handled by polling worker
+There is no benchmark of optimistic sending; the measured polling lag (median about half
+the poll interval at 1,000 events/s) is in
+[CDC and the outbox](../../operations/performance/cdc-outbox.md). Measure the success rate
+in your environment with the metrics above.
 
 ### When to Disable
 
@@ -291,6 +295,10 @@ data:
   # Timeout for optimistic attempts
   OPTIMISTIC_SEND_TIMEOUT_SECONDS: "0.5"
 ```
+
+Nothing in sagaz reads these keys (nor `OUTBOX_OPTIMISTIC`; see
+[#929](https://github.com/brunolnetto/sagaz/issues/929)): pass their values to
+`OptimisticPublisher(enabled=..., timeout_seconds=...)` in your own code.
 
 ## Example: Complete Flow
 
@@ -347,11 +355,11 @@ async def process_order(order_id: str, amount: float):
 ## Summary
 
 **Key Points:**
-- ✅ 10x latency improvement in happy path
-- ✅ Zero risk - failures handled automatically
+- ✅ Lower latency in the happy path: no wait for the next poll
+- ✅ Failures fall back to the polling worker automatically
+- ⚠️ An event can be published twice: consumers must deduplicate on `event_id`
 - ✅ Feature flag for safe rollout
 - ✅ Full metrics and monitoring
-- ✅ Production-tested pattern
 
 **When to Use:**
 - ✅ Latency-sensitive applications

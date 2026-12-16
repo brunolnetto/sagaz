@@ -18,8 +18,11 @@ choreography event's `data`. Sagaz wraps it in the envelope it publishes.
 - **Outbox envelope:** `event_id`, `saga_id`, `aggregate_type`, `aggregate_id`,
   `event_type`, `tenant_id`, `payload` and `timestamp`.
 - **Choreography envelope:** `event_type`, `data`, `event_id`, `saga_id`, `created_at`,
-  `tenant_id`, `causation_id` and `source`. The engine's own events have schemas
-  already: see [Control events](#control-events).
+  `tenant_id`, `causation_id`, `source`, and the optional (nullable) `trace_context`
+  (the W3C trace context of the publishing span), `lineage` (the `[event_id,
+  participant]` hops the event descends from), `deadline` (the transaction's event-time
+  deadline) and `choreography` (the publisher's protocol stamp, `<name>@<version>`). The
+  engine's own events have schemas already: see [Control events](#control-events).
 
 ```python
 ORDER_CREATED = {

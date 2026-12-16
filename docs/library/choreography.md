@@ -847,10 +847,15 @@ one role, and a script for an undeclared role. A script carries no routing betwe
 participants, no local policy (retries, timeouts, state, listeners) and no business logic:
 each service owns its implementation.
 
-Engines do not read the definition yet: enforcing it at `register()` and `emit()` is
-[#757], checking the graph (every event reachable, every transaction able to complete) is
-[#756], and versioning is [#758]. The types, the checks, the serialized form and what is
-protocol versus local policy are in
+An engine built with `ChoreographyEngine(bus, choreography=checkout)` enforces each role
+at `register()` and `emit()` ([#757],
+[Enforcing the roles](../reference/choreography-protocol.md#enforcing-the-roles)).
+`checkout.check_graph()` and `checkout.validate()` check the graph on demand: every
+handled event produced, every transaction able to complete ([#756],
+[Checking the graph](../reference/choreography-protocol.md#checking-the-graph)). Two
+releases are compared with `release_diff()` and `check_release()`, and the engine stamps
+the events it publishes ([#758], [Versioning](../reference/choreography-protocol.md#versioning)).
+The types, the checks, the serialized form and what is protocol versus local policy are in
 [The protocol of a choreography](../reference/choreography-protocol.md).
 
 ## Invalid input is refused

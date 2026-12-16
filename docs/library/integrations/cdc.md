@@ -2,8 +2,9 @@
 
 By default the outbox worker **polls** `saga_outbox` for pending events. In **CDC
 mode** it instead receives each inserted row from PostgreSQL's write-ahead log as the
-transaction commits, and publishes it right away. Saga code does not change: sagas
-keep writing to the outbox in the same transaction as their state. Design:
+transaction commits, and publishes it right away. Saga code does not change: what
+writes to the outbox keeps writing to it (in the same transaction as the saga's state
+only with the [unified saga log](../state/unified-saga-log.md) and a `Publication`). Design:
 [ADR-011](../../architecture/adr/adr-011-cdc-support.md); issue #50.
 
 ## Choosing a source
@@ -86,7 +87,7 @@ Exported with the worker's other Prometheus metrics (`prometheus-client` install
 |---|---|---|---|
 | `sagaz_cdc_lag_seconds` | histogram | `source` | From the commit of the outbox insert to the end of its processing |
 | `sagaz_cdc_events_total` | counter | `source` | Events received from the source and processed |
-| `sagaz_cdc_errors_total` | counter | `source`, `kind` | `kind="event"`: an event's processing raised; `kind="stream"`: the source failed and the worker stopped |
+| `sagaz_cdc_errors_total` | counter | `source`, `kind` | `kind="event"`: an event's processing raised; `kind="mark_sent"`: a batch was published but could not be marked `SENT`, so it stays pending and the sweep publishes it again; `kind="stream"`: the source failed and the worker stopped |
 | `sagaz_cdc_connector_status` | gauge | `source`, `connector` | 1 while the source runs, 0 otherwise. `pg_logical` (`connector` is the slot): 1 while the worker consumes the replication stream, 0 once it fails. `debezium` (`connector` is `SAGAZ_CDC_CONNECTOR`): polled from Kafka Connect every `OUTBOX_METRICS_INTERVAL` seconds; 0 when the connector or a task is not `RUNNING` or Kafka Connect cannot be reached |
 
 Publish failures themselves are counted by the existing
