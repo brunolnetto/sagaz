@@ -28,7 +28,7 @@ def repository(tmp_path: Path, **changes: str) -> Path:
             "> **Latest release**: v2.6.0 (2026-11-26) | **In development**: v2.6.1, Fixes"
             " | **Next**: v2.7.0, Protocol\n\n| v2.6.0 | 11 | Mode parity | x |\n"
         ),
-        "docs/planning/release-plan.md": (
+        "project/planning/release-plan.md": (
             "> **Latest release**: v2.6.0 (2026-11-26) | **In development**: v2.6.1"
             " | **Next**: v2.7.0\n\n| v2.6.0  | 11   | Mode Parity | Released 2026-11-26 |\n"
         ),
@@ -100,7 +100,7 @@ def test_versions_out_of_order_and_a_missing_line_are_reported(tmp_path):
                 "> **Latest release**: v2.6.0 | **In development**: v2.5.0 | **Next**: v2.7.0\n"
                 "| v2.6.0 | x |\n"
             ),
-            "docs__planning__release-plan.md": "> **Current version**: 1.8.0\n",
+            "project__planning__release-plan.md": "> **Current version**: 1.8.0\n",
         },
     )
     problems = check_release_docs.check(root)

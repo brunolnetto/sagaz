@@ -14,7 +14,7 @@ Welcome to the Sagaz architecture documentation. This directory contains all arc
 | [**components.md**](components.md) | Detailed component descriptions and responsibilities |
 | [**dataflow.md**](dataflow.md) | Event and data flow patterns through the system |
 | [**decisions.md**](decisions.md) | Architecture decision summary with links to full ADRs |
-| [**adr-roadmap-dependencies.md**](adr-roadmap-dependencies.md) | ⭐ **ADR implementation roadmap and dependency matrix** |
+| [**adr-roadmap-dependencies.md**](https://github.com/brunolnetto/sagaz/blob/develop/project/archive/adr-planning/adr-roadmap-dependencies.md) | ⭐ **ADR implementation roadmap and dependency matrix** |
 
 ---
 
@@ -51,12 +51,12 @@ Detailed implementation plans for approved architectural decisions.
 
 | Plan | Related ADR | Status |
 |------|-------------|--------|
-| [Unified Storage](implementation-plans/unified-storage-implementation-plan.md) | ADR-016 | Planned |
-| [Scalable Deployment](implementation-plans/scalable-deployment-plan.md) | - | Reference |
-| [HA PostgreSQL](implementation-plans/ha-postgres-implementation.md) | - | Implemented |
-| [Industry Examples](implementation-plans/industry-examples-implementation-plan.md) | ADR-026 | Proposed |
+| [Unified Storage](https://github.com/brunolnetto/sagaz/blob/develop/project/archive/implementation-plans/unified-storage-implementation-plan.md) | ADR-016 | Planned |
+| [Scalable Deployment](https://github.com/brunolnetto/sagaz/blob/develop/project/archive/implementation-plans/scalable-deployment-plan.md) | - | Reference |
+| [HA PostgreSQL](https://github.com/brunolnetto/sagaz/blob/develop/project/archive/implementation-plans/ha-postgres-implementation.md) | - | Implemented |
+| [Industry Examples](https://github.com/brunolnetto/sagaz/blob/develop/project/archive/implementation-plans/industry-examples-implementation-plan.md) | ADR-026 | Proposed |
 
-➡️ See [implementation-plans/README.md](implementation-plans/README.md) for plan format.
+➡️ See [implementation-plans/README.md](https://github.com/brunolnetto/sagaz/blob/develop/project/archive/implementation-plans/README.md) for plan format.
 
 ---
 
@@ -66,7 +66,7 @@ In-depth technical explorations of complex topics.
 
 | Document | Description |
 |----------|-------------|
-| [Compensation Graph](deep-dives/compensation-graph-deep-dive.md) | Deep-dive into DAG-based compensation ordering |
+| [Compensation Graph](https://github.com/brunolnetto/sagaz/blob/develop/project/archive/reports/compensation-graph-deep-dive.md) | Deep-dive into DAG-based compensation ordering |
 
 ---
 
@@ -76,8 +76,8 @@ Proposed designs for future versions and features.
 
 | Document | Target Version | Description |
 |----------|----------------|-------------|
-| [Distributed Saga Support](future/design-distributed-saga-support.md) | v2.0 | Multi-service saga orchestration via message broker |
-| [Fluss Analytics](future/fluss-analytics.md) | v2.0 | Real-time analytics with Apache Fluss + Iceberg |
+| [Distributed Saga Support](https://github.com/brunolnetto/sagaz/blob/develop/project/archive/future/design-distributed-saga-support.md) | v2.0 | Multi-service saga orchestration via message broker |
+| [Fluss Analytics](https://github.com/brunolnetto/sagaz/blob/develop/project/archive/future/fluss-analytics.md) | v2.0 | Real-time analytics with Apache Fluss + Iceberg |
 
 ---
 
@@ -97,7 +97,7 @@ Historical documents for reference.
 
 | Document | Description |
 |----------|-------------|
-| [Resources Reorganization](../archive/resources-reorganization-summary.md) | v1.1.0 resource folder migration notes |
+| [Resources Reorganization](https://github.com/brunolnetto/sagaz/blob/develop/project/archive/legacy-docs/resources-reorganization-summary.md) | v1.1.0 resource folder migration notes |
 
 ---
 
@@ -110,10 +110,10 @@ Historical documents for reference.
 
 **Implementing a feature?** Check:
 1. Relevant ADR in [adr/](adr/)
-2. Implementation plan in [implementation-plans/](implementation-plans/)
+2. Implementation plan in [implementation-plans/](https://github.com/brunolnetto/sagaz/tree/develop/project/archive/implementation-plans/)
 
 **Deep technical questions?** See:
-1. [deep-dives/](deep-dives/) for detailed explorations
+1. [deep-dives/](https://github.com/brunolnetto/sagaz/tree/develop/project/archive/reports/) for detailed explorations
 
 ---
 

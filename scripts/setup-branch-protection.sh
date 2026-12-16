@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Apply the branch protection of docs/development/github-branch-protection.md (#894).
+# Apply the branch protection of project/engineering/branch-protection.md (#894).
 #
 # Usage: scripts/setup-branch-protection.sh [--dry-run]
 # Needs `gh` authenticated as a repository admin. --dry-run prints the payloads only.

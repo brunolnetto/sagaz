@@ -434,7 +434,7 @@ See [ADR-017](https://github.com/brunolnetto/sagaz/blob/main/docs/architecture/a
 |-------|------|
 | **Documentation Home** | [docs/README.md](https://github.com/brunolnetto/sagaz/blob/main/docs/README.md) |
 | **Configuration Guide** | [docs/guides/configuration.md](https://github.com/brunolnetto/sagaz/blob/main/docs/guides/configuration.md) |
-| **DAG Pattern** | [docs/architecture/deep-dives/compensation-graph-deep-dive.md](https://github.com/brunolnetto/sagaz/blob/main/docs/architecture/deep-dives/compensation-graph-deep-dive.md) |
+| **DAG Pattern** | [project/archive/reports/compensation-graph-deep-dive.md](https://github.com/brunolnetto/sagaz/blob/develop/project/archive/reports/compensation-graph-deep-dive.md) |
 | **Optimistic Sending** | [docs/patterns/optimistic-sending.md](https://github.com/brunolnetto/sagaz/blob/main/docs/patterns/optimistic-sending.md) |
 | **Consumer Inbox** | [docs/patterns/consumer-inbox.md](https://github.com/brunolnetto/sagaz/blob/main/docs/patterns/consumer-inbox.md) |
 | **Unified Saga Log** | [docs/guides/unified-saga-log.md](https://github.com/brunolnetto/sagaz/blob/main/docs/guides/unified-saga-log.md) |

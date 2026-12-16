@@ -2,13 +2,14 @@
 
 This project uses **MkDocs with Material theme** for ReadTheDocs documentation.
 
-## 🔒 Privacy & Exclusions
+## 🔒 What is published
 
-The `archive/` folder and internal documentation are **explicitly excluded** from the public docs through:
+Only `docs/` is published. Internal engineering material (plans, policies, investigations, the
+archive) lives in the root `project/` directory, outside `docs_dir`, so MkDocs never sees it.
 
-1. **mkdocs.yml**: `exclude_docs` section
-2. **mkdocs.yml**: `nav` section only lists public pages
-3. **.readthedocs.yml**: Post-build validation
+Every page under `docs/` is either in the `nav` of `mkdocs.yml` or listed in its `not_in_nav`.
+`validation.nav.omitted_files: warn` makes the strict build fail on any other page, so an
+internal page added under `docs/` by mistake fails CI instead of being published.
 
 ## 📦 Local Development
 
@@ -121,20 +122,17 @@ docs/
 ├── README.md              # Documentation home
 ├── quickstart.md          # Getting started
 ├── ROADMAP.md            # Project roadmap
+├── tour/, examples/      # Feature tour and walkthroughs, with tested code
 ├── guides/               # How-to guides
-├── architecture/         # System design
+├── architecture/         # System design and ADRs
 ├── patterns/             # Implementation patterns
 ├── monitoring/           # Observability
-├── reference/            # API reference
-├── development/          # Developer guides
-├── integrations/         # Framework integrations
-└── archive/              # ⚠️ EXCLUDED from public docs
+├── reference/            # Normative reference
+├── development/          # Contributor guides
+└── integrations/         # Framework integrations
 ```
 
-## ✅ What's Excluded
+## ✅ What's excluded
 
-- `docs/archive/` - Historical documentation
-- `docs/STRUCTURE.md` - Internal doc structure guide
-- `docs/REPLAY_IMPLEMENTATION_COMPLETE.md` - Internal status doc
-
-These exclusions are configured in `mkdocs.yml` and not accessible in the built site.
+- `project/` (repository root) - internal engineering material, outside `docs_dir`
+- `docs/STRUCTURE.md` - listed in `exclude_docs`

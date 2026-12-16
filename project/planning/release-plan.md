@@ -166,7 +166,7 @@ Wave 11 ─── v2.6.0 ─────── Mode parity                    (o
 > - cloud deployment: #414, #420 (#49);
 > - fixes #396–#399, #402 (#401), #406–#408 and #410.
 >
-> See the [changelog](../development/changelog.md#190---2026-11-18).
+> See the [changelog](../../docs/development/changelog.md#190---2026-11-18).
 
 **Target**: June / July 2026
 **Risk**: Medium — CDC requires Docker/Kafka in integration tests; tenancy extends executor layer
@@ -193,7 +193,7 @@ Wave 11 ─── v2.6.0 ─────── Mode parity                    (o
 > #441 brought #69 onto develop (closing it) and added compensation, transaction
 > tracking, `sagaz choreography status`, correlation and tenant propagation, idempotent
 > delivery, metrics and the guide. Closes #56. See the
-> [changelog](../development/changelog.md#1100---2026-11-18).
+> [changelog](../../docs/development/changelog.md#1100---2026-11-18).
 
 **Target**: August / September 2026
 **Risk**: Medium — new execution model but fully isolated from `Saga` class
@@ -216,7 +216,7 @@ Wave 11 ─── v2.6.0 ─────── Mode parity                    (o
 > **Released 2026-11-18.** The planned wiring issues (#102, #104) had been closed
 > without code, and #70 and #72 were unwired or in-process stubs. Both features were
 > implemented on develop instead, and #70 and #72 were closed as superseded. See the
-> [changelog](../development/changelog.md#200---2026-11-18).
+> [changelog](../../docs/development/changelog.md#200---2026-11-18).
 
 | PR | Feature | Issue |
 |----|---------|-------|
@@ -232,7 +232,7 @@ Wave 11 ─── v2.6.0 ─────── Mode parity                    (o
 
 ## Wave 6 — v2.1.0 "Unified Saga Log"
 
-**Design**: [ADR-041](../architecture/adr/adr-041-unified-saga-log.md) — milestone "v2.1.0: Unified Saga Log"
+**Design**: [ADR-041](../../docs/architecture/adr/adr-041-unified-saga-log.md) — milestone "v2.1.0: Unified Saga Log"
 **Risk**: High — new storage layout written by both engines; additive until v3.0.0
 **Why before Fluss**: the analytics stream should read one typed saga log, not three
 models and a JSON blob (the stopgap in v2.0.1, #459).
@@ -249,7 +249,7 @@ models and a JSON blob (the stopgap in v2.0.1, #459).
 ## Wave 7 — v2.2.0 "Streaming & Historical Analytics"
 
 **GitHub milestone**: [#18](https://github.com/brunolnetto/sagaz/milestone/18)
-**Design**: [ADR-013](../architecture/adr/adr-013-fluss-iceberg-analytics.md), revised on 2026-11-19 on the unified saga log (ADR-041)
+**Design**: [ADR-013](../../docs/architecture/adr/adr-013-fluss-iceberg-analytics.md), revised on 2026-11-19 on the unified saga log (ADR-041)
 **Target**: after v2.1.0 (released 2026-11-19); no calendar date committed
 **Risk**: High. Streaming delivery, recovery and tiering need end-to-end evidence against a real cluster
 **Scope**: epic #51. The log is read durably and exported at least once to an idempotent Fluss primary-key table, and Fluss tiers it to Iceberg. PR #67 (in-process listener) is superseded.
@@ -455,6 +455,6 @@ ADR-041 unified saga log ──────────────────�
 
 ## Related Documents
 
-- [docs/planning/release-review-next.md](release-review-next.md) — CI/ADR compliance report for all 17 PRs
-- [docs/ROADMAP.md](../ROADMAP.md) — Strategic timeline and feature backlog
-- [docs/architecture/adr/README.md](../architecture/adr/README.md) — ADR index
+- [release-review-next.md](../archive/reports/release-review-next.md) — CI/ADR compliance report for all 17 PRs
+- [docs/ROADMAP.md](../../docs/ROADMAP.md) — Strategic timeline and feature backlog
+- [docs/architecture/adr/README.md](../../docs/architecture/adr/README.md) — ADR index

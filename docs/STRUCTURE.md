@@ -200,4 +200,4 @@ Use relative paths:
 
 - [ADR Index](architecture/adr/README.md) - Architecture decisions
 - [Roadmap](ROADMAP.md) - Development timeline
-- [Archive](archive/README.md) - Historical documentation
+- [Archive](https://github.com/brunolnetto/sagaz/blob/develop/project/archive/legacy-docs/README.md) - Historical documentation

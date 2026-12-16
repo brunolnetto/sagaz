@@ -312,5 +312,5 @@ This approach:
 ## Related Documentation
 
 - SagaListener API
-- [Fluss Analytics](../architecture/future/fluss-analytics.md)
+- [Fluss Analytics](https://github.com/brunolnetto/sagaz/blob/develop/project/archive/future/fluss-analytics.md)
 - [Dead Letter Queue](dead-letter-queue.md)

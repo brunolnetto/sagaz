@@ -177,7 +177,7 @@ when a cited test file, class or function no longer exists, and runs in CI.
    still true, and does the cited test still show it? Run the cited tests.
 2. Update the header: the date, the released version (`project.version` in
    `pyproject.toml`) and the revision you read, as `git rev-parse HEAD` gives it.
-3. Update the [roadmap](../ROADMAP.md) and the [release plan](../planning/release-plan.md)
+3. Update the [roadmap](../ROADMAP.md) and the [release plan](https://github.com/brunolnetto/sagaz/blob/develop/project/planning/release-plan.md)
    in the same pull request: the latest release, what is in development, what comes next.
 4. Run `python scripts/check_release_docs.py`. It checks that the three documents name
    the same released version as `pyproject.toml` and that the header's revision is a full

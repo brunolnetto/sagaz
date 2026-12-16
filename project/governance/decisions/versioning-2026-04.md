@@ -1,6 +1,6 @@
 # Versioning Strategy Decision Document
 
-> **Release execution status — 2026-11-10:** The repository has been promoted to v1.6.0 on `main` (merge commit `9ffb07d082bc9ded427edafc37de71153e4a70d7`); the `v1.6.0` GitHub Release and both PyPI artifacts (wheel and sdist) are confirmed published on 2026-11-10. The next planned release is v1.7.0, StateChart Phase 1 under ADR-040. The authoritative execution order is `docs/planning/release-plan.md`; older milestone maps below are historical context.
+> **Release execution status — 2026-11-10:** The repository has been promoted to v1.6.0 on `main` (merge commit `9ffb07d082bc9ded427edafc37de71153e4a70d7`); the `v1.6.0` GitHub Release and both PyPI artifacts (wheel and sdist) are confirmed published on 2026-11-10. The next planned release is v1.7.0, StateChart Phase 1 under ADR-040. The authoritative execution order is `project/planning/release-plan.md`; older milestone maps below are historical context.
 
 
 **Date**: April 11, 2026  
@@ -31,7 +31,7 @@ All three are published as GitHub Releases at https://github.com/brunolnetto/sag
 
 The table below records the earlier SemVer proposal before the dependency-ordered
 StateChart release was added. Its version mapping is superseded by the **Final
-Version Plan** later in this document and by `docs/planning/release-plan.md`.
+Version Plan** later in this document and by `project/planning/release-plan.md`.
 Do not use this historical table to close milestones or trigger releases.
 
 | Old Name | Earlier Proposed Name | Milestone # | PRs |
@@ -91,7 +91,7 @@ v1.9.0  (planned)      — CLI v2, CDC, tenancy & versioning [PRs #64-66, #68, #
 v1.10.0 (planned)      — Event-driven choreography [PR #115 prerequisite, PR #69]
 v2.0.0  (planned)      — Core extensions / breaking API work [PRs #70, #72; blockers #102, #104]
 
-The canonical dependency order is maintained in `docs/planning/release-plan.md`.
+The canonical dependency order is maintained in `project/planning/release-plan.md`.
 StateChart Phase 2 (issue #190; historical PR #191) remains deferred. It is explicitly excluded from v1.7.0; select its target only after recovery, compensation, and migration semantics are reviewed against ADR-040 and the release plan.
 
 v2.0.0 remains reserved for actual breaking API changes.

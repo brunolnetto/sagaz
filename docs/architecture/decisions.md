@@ -295,7 +295,7 @@ Sagaz v1.0 uses **synchronous orchestration**:
 
 **Accepted** - See [ADR-012: Synchronous Orchestration Model](adr/adr-012-synchronous-orchestration-model.md) for details.
 
-For distributed saga support (steps as separate services), see [Design Doc: Distributed Saga Support](future/design-distributed-saga-support.md).
+For distributed saga support (steps as separate services), see [Design Doc: Distributed Saga Support](https://github.com/brunolnetto/sagaz/blob/develop/project/archive/future/design-distributed-saga-support.md).
 
 ---
 
@@ -325,7 +325,7 @@ Unify the storage layer with:
 
 **Accepted** - See [ADR-016: Unified Storage Layer](adr/adr-016-unified-storage-layer.md) for details.
 
-Implementation plan: [Unified Storage Implementation Plan](implementation-plans/unified-storage-implementation-plan.md)
+Implementation plan: [Unified Storage Implementation Plan](https://github.com/brunolnetto/sagaz/blob/develop/project/archive/implementation-plans/unified-storage-implementation-plan.md)
 
 ---
 
