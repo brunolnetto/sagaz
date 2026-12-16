@@ -23,6 +23,43 @@ What to notice:
   (`MetricsSagaListener`), tracing (`TracingSagaListener`) and the transactional outbox
   (`OutboxSagaListener`).
 
+## Step hooks
+
+A listener sees every saga. To act on one step only, give that step callbacks:
+
+```python
+from sagaz import Saga, action, compensate
+
+async def log_step_start(ctx, step_name):
+    print(f"Starting step: {step_name}")
+
+async def publish_order_created(ctx, step_name, result):
+    await event_bus.publish("order.created", result)
+
+async def alert_on_failure(ctx, step_name, error):
+    await pagerduty.alert(f"Step {step_name} failed: {error}")
+
+class OrderSaga(Saga):
+    @action(
+        "create_order",
+        on_enter=log_step_start,
+        on_success=publish_order_created,
+        on_failure=alert_on_failure,
+    )
+    async def create_order(self, ctx):
+        return {"order_id": "ORD-123"}
+```
+
+### Available hooks
+
+| Hook | Signature | When Called |
+|------|-----------|-------------|
+| `on_enter` | `(ctx, step_name)` | Before step executes |
+| `on_success` | `(ctx, step_name, result)` | After successful completion |
+| `on_failure` | `(ctx, step_name, error)` | When step raises exception |
+| `on_compensate` | `(ctx, step_name)` | When compensation runs (an argument of `@compensate`) |
+| `on_exit` | `(ctx, step_name)` | After the step, whether it succeeded or failed |
+
 ## Next
 
 - [Storage](storage.md).

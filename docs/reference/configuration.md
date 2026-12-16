@@ -1,6 +1,130 @@
 # Configuration Reference
 
-Complete reference of all configuration options for Sagaz.
+Complete reference of all configuration options for Sagaz: `SagaConfig`, then the
+outbox worker's environment variables and configuration classes.
+
+## SagaConfig
+
+`SagaConfig` holds the settings every saga inherits: storage, broker, observability and
+execution defaults. How to set it up: [the configuration guide](../library/configuration.md).
+
+### SagaConfig options
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `storage` | `SagaStorage` | `InMemorySagaStorage()` | Saga state persistence backend |
+| `outbox_storage` | `OutboxStorage` | Auto-derived | Outbox event storage (derived from saga storage if not set) |
+| `broker` | `BaseBroker` | `None` | Message broker for outbox pattern |
+| `metrics` | `bool \| MetricsSagaListener` | `True` | Enable Prometheus metrics |
+| `tracing` | `bool \| TracingSagaListener` | `False` | Enable OpenTelemetry tracing |
+| `logging` | `bool \| LoggingSagaListener` | `True` | Enable structured logging |
+| `default_timeout` | `float` | `60.0` | Default step timeout in seconds |
+| `default_max_retries` | `int` | `3` | Default retry count for failed steps |
+| `failure_strategy` | `str` | `"FAIL_FAST_WITH_GRACE"` | What the other steps of a parallel level do when one fails: see [Parallel failure strategies](#parallel-failure-strategies) |
+| `failure_grace_period` | `float` | `2.0` | Seconds `FAIL_FAST_WITH_GRACE` gives the steps still running to finish |
+| `extra_listeners` | `list` | `[]` | Listeners added to the logging, metrics, tracing and outbox ones (a saga class's `listeners` attribute replaces them all instead; `saga.add_listener()` adds to one saga) |
+| `listener_timeout` | `float \| None` | `5.0` | Seconds an async listener call may take before it is cancelled, logged and skipped; `None` waits as long as it takes |
+| `recovery_claim_lease` | `float` | `60.0` | Seconds a claim on a resume or resolve decision holds on the classic storage before another request may take it over: see [One operator wins](saga-lifecycle.md#one-operator-wins) |
+| `tolerate_persistence_errors` | `bool` | `False` | `False`: a failure to save the saga state, or to record a transition on the unified saga log, raises `SagaPersistenceError` (the saga stops and compensates what ran). `True`: log it and go on |
+| `storage_manager` | `StorageManager` | `None` | Alternative to `storage` + `outbox_storage`: both are taken from the manager |
+| `tenant_registry` | `TenantRegistry` | `None` | Resolves the tenant ids given to `Saga.run(tenant_context=...)`: see [multi-tenancy](../library/orchestration/multi-tenancy.md) |
+| `storage_strategy` | `str` | `"snapshot"` | `"snapshot"` or `"event_sourced"` (records every state change in `event_store`), for sagas whose `Meta` does not set it: see [event sourcing](../library/state/event-sourcing.md) |
+| `event_store` | `SagaEventStore \| str` | `None` | The event store of `"event_sourced"` sagas, or its URL |
+| `snapshot_threshold` | `int` | `50` | Default `snapshot_threshold` of event-sourced sagas |
+| `storage_layout` | `str` | `"classic"` | `"classic"` (a table per concern; `"legacy"` is accepted) or `"unified"` (every saga on `saga_log`): see [unified saga log](../library/state/unified-saga-log.md) |
+| `saga_log` | `SagaLogStore \| str` | `None` | The unified saga log, or its URL |
+| `participant` | `str` | `None` | The service name recorded on the unified saga log |
+| `publish` | `Publication` | `None` | Events queued with the log write |
+| `regions` | `MultiRegionCoordinator` | `None` | Runs steps declared with `region=` on that region's workers: see [multi-region](../library/orchestration/multi-region.md) |
+| `replay_config` | `ReplayConfig` | `None` | Snapshots for replay and time travel: see [saga replay](../library/state/saga-replay.md) |
+| `snapshot_storage` | `SnapshotStorage` | `None` | Where `replay_config`'s snapshots go: see [snapshot storage](../library/state/snapshot-storage.md) |
+| `use_step_statechart` | `bool` | `False` | Run imperative sagas on a step chart: see [step charts](../library/orchestration/step-statechart.md) |
+
+### Parallel failure strategies
+
+Steps with no dependency between them run at the same time. When one of them fails, the
+saga is going to compensate; `failure_strategy` decides what happens first to the others
+that are still running:
+
+| Strategy | The steps still running | Use it when |
+|---|---|---|
+| `WAIT_ALL` | Run to their end | A step must never be interrupted halfway |
+| `FAIL_FAST` | Are cancelled at once | Steps are safe to interrupt and failing quickly matters |
+| `FAIL_FAST_WITH_GRACE` (default) | Get `failure_grace_period` seconds (2 by default) to finish; those still running after it are cancelled | You want a bounded wait |
+
+```python
+configure(SagaConfig(failure_strategy="WAIT_ALL"))
+```
+
+In every case the saga then fails with the error of the first step of the level that
+failed, and compensates the steps that completed.
+
+!!! warning "A cancelled step is not compensated"
+    A cancelled step did not complete, so its compensation does not run. If the step was
+    interrupted after an external effect (a charge sent, a message published), that effect
+    stays. Choose `WAIT_ALL` for sagas with such steps, or make the step safe to interrupt.
+
+Before 2.6.0, `sagaz.Saga` always waited for every step (`WAIT_ALL`) and ignored this
+setting. Set `failure_strategy="WAIT_ALL"` to keep that behaviour.
+
+### SagaConfig environment variables
+
+`SagaConfig.from_env()` reads:
+
+| Variable | Example | Description |
+|----------|---------|-------------|
+| `SAGAZ_STORAGE_URL` | `postgresql://localhost/db` | Storage connection string |
+| `SAGAZ_BROKER_URL` | `kafka://localhost:9092` | Broker connection string |
+| `SAGAZ_METRICS` (or `SAGAZ_METRICS_ENABLED`) | `true` / `false` | Enable metrics |
+| `SAGAZ_TRACING` (or `SAGAZ_TRACING_ENABLED`) | `true` / `false` | Enable tracing |
+| `SAGAZ_LOGGING` (or `SAGAZ_LOGGING_ENABLED`) | `true` / `false` | Enable logging |
+| `SAGAZ_STORAGE_TYPE` | `postgresql` / `redis` / `memory` | Storage, when no URL is set |
+| `SAGAZ_BROKER_TYPE` | `kafka` / `rabbitmq` / `redis` / `memory` | Broker, when no URL is set |
+| `SAGAZ_DEFAULT_TIMEOUT` | `60` | Default step timeout (seconds, > 0) |
+| `SAGAZ_DEFAULT_MAX_RETRIES` | `3` | Default retry count (integer, >= 0) |
+| `SAGAZ_FAILURE_STRATEGY` | `FAIL_FAST_WITH_GRACE` | `WAIT_ALL`, `FAIL_FAST` or `FAIL_FAST_WITH_GRACE` |
+| `SAGAZ_FAILURE_GRACE_PERIOD` | `2` | Grace period of `FAIL_FAST_WITH_GRACE` (seconds, >= 0) |
+| `SAGAZ_LISTENER_TIMEOUT` | `5` | Seconds an async listener call may take (> 0) |
+| `SAGAZ_RECOVERY_CLAIM_LEASE` | `60` | Seconds a recovery claim holds on the classic storage (> 0) |
+
+Booleans are `true`/`false`, `1`/`0`, `yes`/`no` or `on`/`off`. A value that cannot be
+read, such as `SAGAZ_METRICS=maybe` or `SAGAZ_DEFAULT_TIMEOUT=abc`, raises `ValueError`
+naming the variable instead of falling back to the default (#730).
+
+### URL schemes
+
+| Scheme | Storage/Broker |
+|--------|----------------|
+| `postgresql://`, `postgres://` | PostgreSQLSagaStorage |
+| `redis://` | RedisSagaStorage / RedisBroker |
+| `kafka://` | KafkaBroker |
+| `amqp://`, `rabbitmq://` | RabbitMQBroker |
+| `memory://` | InMemorySagaStorage / InMemoryBroker |
+
+### Configuration hierarchy
+
+Configuration is resolved in this order (first wins):
+
+1. **Explicit `config=` parameter** passed to Saga constructor
+2. **Class-level `listeners`** attribute on Saga subclass
+3. **Global configuration** set via `configure(config)`
+4. **Default SagaConfig** (in-memory, metrics + logging enabled)
+
+```python
+# Priority 1: Explicit config
+saga = MySaga(config=explicit_config)
+
+# Priority 2: Class listeners
+class MySaga(Saga):
+    listeners = [MyCustomListener()]  # These override global config
+
+# Priority 3: Global config
+configure(global_config)
+
+# Priority 4: Defaults (automatic)
+```
+
+---
 
 ## Environment Variables
 
