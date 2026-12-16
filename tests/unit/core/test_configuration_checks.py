@@ -141,12 +141,21 @@ class TestOutboxConfig:
             batch_size=1,
             poll_interval_seconds=0.01,
             max_retries=0,
-            archive_after_days=0,
             cdc_sweep_interval_seconds=None,
             cdc_sweep_min_age_seconds=0,
             metrics_poll_interval_seconds=None,
         )
         assert config.max_retries == 0
+
+    def test_archive_after_days_is_deprecated_because_nothing_reads_it(self):
+        """Archiving is a storage call with its own cutoff (#962)."""
+        with pytest.warns(DeprecationWarning, match="archive_sent_events"):
+            config = OutboxConfig(archive_after_days=30)
+        assert config.archive_after_days == 30
+
+    def test_no_archive_after_days_does_not_warn(self, recwarn):
+        assert OutboxConfig().archive_after_days is None
+        assert not [w for w in recwarn if issubclass(w.category, DeprecationWarning)]
 
 
 class TestBrokerConfigs:

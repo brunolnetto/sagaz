@@ -5,6 +5,7 @@ Provides abstract connection pooling and lifecycle management
 that can be implemented by each backend (PostgreSQL, Redis, etc.).
 """
 
+import asyncio
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -23,13 +24,18 @@ class ConnectionConfig:
     """
     Common configuration for connections.
 
+    ``SingleConnectionManager`` reads ``url``, ``retry_attempts`` and
+    ``retry_delay_seconds``. ``min_size``, ``max_size``, ``timeout_seconds`` and
+    ``options`` are for the subclass that creates the connection or pool: sagaz ships
+    no pooled manager, and its storage backends size their own pools.
+
     Attributes:
         url: Connection URL (e.g., postgresql://..., redis://...)
         min_size: Minimum pool size
         max_size: Maximum pool size
         timeout_seconds: Connection timeout
-        retry_attempts: Number of retry attempts
-        retry_delay_seconds: Delay between retries
+        retry_attempts: Further attempts after a failed first connect
+        retry_delay_seconds: Delay between attempts
     """
 
     url: str
@@ -220,14 +226,18 @@ class SingleConnectionManager(ConnectionManager[T]):
         if self._initialized:
             return
 
-        try:
-            self._connection = await self._create_connection()
-            self._initialized = True
-        except Exception as e:
-            raise ConnectionError(
-                message=f"Failed to create connection: {e}",
-                url=self.config.url,
-            ) from e
+        for retries_left in range(self.config.retry_attempts, -1, -1):
+            try:
+                self._connection = await self._create_connection()
+                self._initialized = True
+                return
+            except Exception as e:
+                if not retries_left:
+                    raise ConnectionError(
+                        message=f"Failed to create connection: {e}",
+                        url=self.config.url,
+                    ) from e
+            await asyncio.sleep(self.config.retry_delay_seconds)
 
     async def close(self) -> None:
         if self._connection is not None:

@@ -164,7 +164,7 @@ There is no Kafka topic setting: each event goes to the topic (Kafka) or routing
 | `OUTBOX_POLL_INTERVAL` | Seconds between polls | `1.0` | `0.5` |
 | `OUTBOX_MAX_RETRIES` | Publish attempts before an event is dead-lettered | `10` | `5` |
 | `OUTBOX_CLAIM_TIMEOUT` | Seconds before a claimed event is considered stuck | `300` | `120` |
-| `OUTBOX_ARCHIVE_DAYS` | Days to keep sent events | `7` | `30` |
+| `OUTBOX_ARCHIVE_DAYS` | Deprecated (#962), ignored: pass `older_than_days=` to `archive_sent_events()` | unset | |
 | `SAGAZ_CDC_SWEEP_INTERVAL` / `SAGAZ_CDC_SWEEP_MIN_AGE` | CDC mode sweep (seconds; interval `0` disables it) | `30` / `30` | `60` / `120` |
 | `OUTBOX_METRICS_INTERVAL` | Seconds between the health poll's reads of the backlog (outbox lag, DLQ age and depth); `0` disables it | `30` | `15` |
 
@@ -282,6 +282,21 @@ config = KafkaBrokerConfig(
 # The topic is not part of the config: each publish names its topic.
 ```
 
+### Settings every broker shares
+
+`KafkaBrokerConfig`, `RabbitMQBrokerConfig` and `RedisBrokerConfig` extend `BrokerConfig`:
+
+| Setting | Default | Effect |
+|---------|---------|--------|
+| `connection_timeout_seconds` | `30.0` | Timeout of one connection attempt (RabbitMQ: `connection_timeout`) |
+| `publish_timeout_seconds` | `10.0` | Longest one publish may take; a slower one raises `BrokerPublishError`, and the outbox worker retries the event |
+| `retry_count` | `3` | Further attempts after a failed `connect()` |
+| `retry_backoff_seconds` | `1.0` | Wait before the first retry, doubled before each next one |
+
+`RedisBrokerConfig(ssl=True)` connects with TLS (a `rediss://` URL does too), and
+`ssl_cert_reqs` (`required`, `optional`, `none`) says whether the server certificate is
+verified.
+
 ### RabbitMQBrokerConfig
 
 ```python
@@ -320,13 +335,14 @@ OutboxConfig(batch_size=0)
 | `SagaConfig.storage_layout` / `storage_strategy` | `classic`, `unified` / `snapshot`, `event_sourced` |
 | `SagaConfig.replay_config` | a `ReplayConfig`; enabling snapshots needs `snapshot_storage` |
 | `OutboxConfig.batch_size`, `poll_interval_seconds`, `claim_timeout_seconds` | > 0 |
-| `OutboxConfig.max_retries`, `archive_after_days`, `cdc_sweep_min_age_seconds` | >= 0 |
+| `OutboxConfig.max_retries`, `cdc_sweep_min_age_seconds` | >= 0 |
 | `OutboxConfig.metrics_poll_interval_seconds` | > 0, or `None` (no health poll) |
 | `BrokerConfig.retry_count`, `retry_backoff_seconds` | >= 0; the timeouts > 0 |
 | `KafkaBrokerConfig.linger_ms` | an integer >= 0 |
 | `RabbitMQBrokerConfig.prefetch_count`, `heartbeat` | an integer >= 0 (0: no limit, no heartbeat) |
 | `RedisBrokerConfig.max_stream_length`, `block_timeout_ms` | an integer > 0 |
-| `ReplayConfig.retention_days` / `compression` | an integer > 0 / `None`, `zstd`, `gzip` |
+| `ReplayConfig.retention_days` / `max_snapshots_per_saga` / `compression` | an integer > 0 / an integer > 0 or `None` / `None`, `zstd`, `gzip` (deprecated) |
+| `RedisBrokerConfig.ssl_cert_reqs` | `required`, `optional`, `none` |
 | `list_sagas(limit=, offset=)` | integers >= 0 |
 
 `SagaConfig.from_file()` refuses a key `sagaz.yaml` does not know, with a hint

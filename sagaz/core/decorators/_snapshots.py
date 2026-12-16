@@ -104,8 +104,26 @@ class Snapshots:
                 configuration=list(configuration),
             )
             await storage.save_snapshot(snapshot)
+            if replay.max_snapshots_per_saga is not None:
+                await _prune(storage, snapshot, replay.max_snapshots_per_saga)
         except Exception as error:
             logger.error(f"Failed to capture snapshot: {error}", exc_info=True)
+
+
+async def _prune(storage: SnapshotStorage, saved: SagaSnapshot, keep: int) -> None:
+    """Delete the saga's oldest snapshots, leaving the *keep* newest with *saved* (#962)."""
+    found = await storage.list_snapshots(saved.saga_id, limit=keep + _PRUNE_BATCH)
+    older = sorted(
+        (s for s in found if s.snapshot_id != saved.snapshot_id),
+        key=lambda s: s.created_at,
+        reverse=True,
+    )
+    for snapshot in older[keep - 1 :]:
+        await storage.delete_snapshot(snapshot.snapshot_id)
+
+
+#: How many snapshots past the cap one save prunes at most (one, unless the cap shrank).
+_PRUNE_BATCH = 100
 
 
 #: The strategy that asks for a snapshot at each moment.

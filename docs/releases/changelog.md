@@ -166,6 +166,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Broker, Redis TLS, snapshot cap and connection retry settings take effect (#962).** They
+  were validated and then ignored. Every broker (Kafka, RabbitMQ, Redis) now bounds each
+  publish by `publish_timeout_seconds` (a slower one raises `BrokerPublishError`, and the
+  outbox worker retries the event) and retries a failed `connect()` `retry_count` times,
+  waiting `retry_backoff_seconds`, doubled before each next retry. `RedisBrokerConfig(ssl=True)`
+  connects with TLS and `ssl_cert_reqs` decides whether the certificate is verified (also for
+  a `rediss://` URL); before, `ssl=True` connected in plain text. `ReplayConfig.max_snapshots_per_saga`
+  keeps that many snapshots per saga, deleting the oldest on each save.
+  `SingleConnectionManager` retries its connect `ConnectionConfig.retry_attempts` times,
+  `retry_delay_seconds` apart. A test now fails on a field of any `*Config` or `*Settings`
+  dataclass in `sagaz` that nothing reads. See
+  [configuration](../reference/configuration.md#settings-every-broker-shares).
+
 - **The worker `sagaz deploy` generates for selfhost and hybrid starts (#954).** Their files
   set `POSTGRES_URL`, which the outbox worker never read, so it exited asking for
   `DATABASE_URL`. They now set `DATABASE_URL` to the database holding the outbox table: the
@@ -275,6 +288,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is POSIX `sh` (husky runs it with `sh -e`) and is tested against a scratch repository.
 
 ### Changed
+
+- **`OutboxConfig.archive_after_days` and `OUTBOX_ARCHIVE_DAYS` are deprecated (#962).**
+  Nothing archives on a schedule, so the setting was ignored: archiving is a storage call
+  with its own cutoff, `PostgreSQLOutboxStorage.archive_sent_events(older_than_days=)`. The
+  field now defaults to `None`; setting it raises a `DeprecationWarning`, and it goes in 3.0.
 
 - **`ReplayConfig.compression` is deprecated (#955).** It was validated and then ignored:
   the snapshot storage compresses, from its own `enable_compression=` (gzip for

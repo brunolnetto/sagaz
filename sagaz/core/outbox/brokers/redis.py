@@ -63,6 +63,8 @@ class RedisBrokerConfig(BrokerConfig):
         consumer_name: Consumer name within the group
         block_timeout_ms: Blocking timeout for XREAD
         connection_timeout_seconds: Connection timeout
+        ssl: Connect with TLS (a ``rediss://`` URL does too)
+        ssl_cert_reqs: Verify the server certificate: "required", "optional" or "none"
     """
 
     url: str = "redis://localhost:6379/0"
@@ -118,26 +120,11 @@ class RedisBroker(BaseBroker):
         - Low latency (~1ms publish)
         - Built-in persistence (RDB/AOF)
 
-    Example:
-        >>> config = RedisBrokerConfig(url="redis://localhost:6379/0")
-        >>> broker = RedisBroker(config)
-        >>> await broker.connect()
-        >>>
-        >>> await broker.publish("events", b'{"type": "order.created"}')
-        >>>
-        >>> await broker.close()
+    Usage: see the module docstring.
     """
 
     def __init__(self, config: RedisBrokerConfig | None = None) -> None:
-        """
-        Initialize Redis broker.
-
-        Args:
-            config: Redis configuration
-
-        Raises:
-            MissingDependencyError: If redis-py is not installed
-        """
+        """Initialize the broker; ``MissingDependencyError`` without redis-py."""
         if not REDIS_AVAILABLE:
             msg = "redis"
             raise MissingDependencyError(
@@ -158,9 +145,15 @@ class RedisBroker(BaseBroker):
         """
         Establish connection to Redis.
 
+        Retries as ``retry_count`` says. With ``ssl`` (or a ``rediss://`` URL) the
+        connection is TLS, verifying the server certificate as ``ssl_cert_reqs`` says.
+
         Raises:
             BrokerConnectionError: If connection fails
         """
+        await self._connect_with_retries(self._connect_once)
+
+    async def _connect_once(self) -> None:
         try:
             logger.info(f"Connecting to Redis: {self._safe_url()}")
 
@@ -169,6 +162,7 @@ class RedisBroker(BaseBroker):
                 socket_timeout=self.config.connection_timeout_seconds,
                 socket_connect_timeout=self.config.connection_timeout_seconds,
                 decode_responses=False,  # Work with bytes
+                **self._tls_options(),
             )
 
             # Verify connection
@@ -182,6 +176,16 @@ class RedisBroker(BaseBroker):
             msg = f"Failed to connect to Redis: {e}"
             record_connection_error("redis", "connect")
             raise BrokerConnectionError(msg) from e
+
+    def _tls_options(self) -> dict[str, Any]:
+        """The redis client's TLS arguments: none for a plain connection (#962)."""
+        options: dict[str, Any] = {}
+        if self.config.ssl:
+            # A rediss:// URL picks SSLConnection itself; ssl=True upgrades redis:// too.
+            options["connection_class"] = redis.SSLConnection
+        if self.config.ssl or self.config.url.startswith("rediss://"):
+            options["ssl_cert_reqs"] = self.config.ssl_cert_reqs
+        return options
 
     async def publish(
         self,
@@ -212,11 +216,13 @@ class RedisBroker(BaseBroker):
 
         try:
             fields = self._build_stream_fields(topic, message, headers, key)
-            message_id = await self._client.xadd(
-                self.config.stream_name,
-                fields,
-                maxlen=self.config.max_stream_length,
-                approximate=True,
+            message_id = await self._bounded_publish(
+                self._client.xadd(
+                    self.config.stream_name,
+                    fields,
+                    maxlen=self.config.max_stream_length,
+                    approximate=True,
+                )
             )
             logger.debug(f"Published message to stream {self.config.stream_name}: {message_id}")
 

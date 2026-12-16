@@ -212,7 +212,8 @@ class OutboxConfig:
         max_retries: Maximum retry attempts before moving to dead letter
         optimistic_publish: Whether to attempt immediate publish after commit
         optimistic_timeout_ms: Timeout for optimistic publish in milliseconds
-        archive_after_days: Days to keep sent events before archiving
+        archive_after_days: Deprecated (#962) and ignored, removed in 3.0: archiving is
+            a storage call with its own cutoff, ``archive_sent_events(older_than_days=)``
         metrics_poll_interval_seconds: Seconds between the worker's reads of the
             backlog for its lag and DLQ gauges (None disables the poll)
     """
@@ -223,7 +224,7 @@ class OutboxConfig:
     max_retries: int = 10
     optimistic_publish: bool = True
     optimistic_timeout_ms: int = 500
-    archive_after_days: int = 7
+    archive_after_days: int | None = None
     # CDC mode (ADR-011): sweep events pending longer than the min age (None disables)
     cdc_sweep_interval_seconds: float | None = 30.0
     cdc_sweep_min_age_seconds: float = 30.0
@@ -238,8 +239,22 @@ class OutboxConfig:
         _checks.number("OutboxConfig.max_retries", self.max_retries, inclusive=True, integer=True)
         _checks.number("OutboxConfig.optimistic_timeout_ms", self.optimistic_timeout_ms)
         _checks.number(
-            "OutboxConfig.archive_after_days", self.archive_after_days, inclusive=True, integer=True
+            "OutboxConfig.archive_after_days",
+            self.archive_after_days,
+            inclusive=True,
+            integer=True,
+            optional=True,
         )
+        if self.archive_after_days is not None:
+            import warnings
+
+            warnings.warn(
+                "OutboxConfig.archive_after_days is deprecated, ignored, and will be removed in "
+                "3.0: nothing archives on a schedule, so pass the cutoff to the storage call "
+                "(PostgreSQLOutboxStorage.archive_sent_events(older_than_days=))",
+                DeprecationWarning,
+                stacklevel=3,
+            )
         _checks.number(
             "OutboxConfig.cdc_sweep_interval_seconds",
             self.cdc_sweep_interval_seconds,
@@ -269,7 +284,7 @@ class OutboxConfig:
         ``OUTBOX_MAX_RETRIES``            ``max_retries``                    10
         ``OUTBOX_OPTIMISTIC``             ``optimistic_publish``             true
         ``OUTBOX_OPTIMISTIC_TIMEOUT_MS``  ``optimistic_timeout_ms``          500
-        ``OUTBOX_ARCHIVE_DAYS``           ``archive_after_days``             7
+        ``OUTBOX_ARCHIVE_DAYS``           ``archive_after_days``             (deprecated)
         ``SAGAZ_CDC_SWEEP_INTERVAL``      ``cdc_sweep_interval_seconds``     30 (0 off)
         ``SAGAZ_CDC_SWEEP_MIN_AGE``       ``cdc_sweep_min_age_seconds``      30
         ``OUTBOX_METRICS_INTERVAL``       ``metrics_poll_interval_seconds``  30 (0 off)
@@ -287,7 +302,7 @@ class OutboxConfig:
             max_retries=_integer("OUTBOX_MAX_RETRIES", 10, old="MAX_RETRIES"),
             optimistic_publish=_flag("OUTBOX_OPTIMISTIC", default=True),
             optimistic_timeout_ms=_integer("OUTBOX_OPTIMISTIC_TIMEOUT_MS", 500),
-            archive_after_days=_integer("OUTBOX_ARCHIVE_DAYS", 7),
+            archive_after_days=_optional_integer("OUTBOX_ARCHIVE_DAYS"),
             cdc_sweep_interval_seconds=sweep_interval or None,
             cdc_sweep_min_age_seconds=_number("SAGAZ_CDC_SWEEP_MIN_AGE", 30.0),
             metrics_poll_interval_seconds=_number("OUTBOX_METRICS_INTERVAL", 30.0) or None,
@@ -319,6 +334,11 @@ def _env(name: str, *, old: str | None = None) -> tuple[str, str] | None:
 def _integer(name: str, default: int, *, old: str | None = None) -> int:
     found = _env(name, old=old)
     return default if found is None else cast("int", _checks.convert(*found, int))
+
+
+def _optional_integer(name: str) -> int | None:
+    found = _env(name)
+    return None if found is None else cast("int", _checks.convert(*found, int))
 
 
 def _number(name: str, default: float, *, old: str | None = None) -> float:

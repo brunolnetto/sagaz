@@ -99,7 +99,7 @@ class TestRedisBrokerConnection:
         ):
             mock_redis.from_url.side_effect = Exception("Connection refused")
 
-            config = RedisBrokerConfig()
+            config = RedisBrokerConfig(retry_count=0)
             broker = RedisBroker(config)
 
             with pytest.raises(BrokerConnectionError):

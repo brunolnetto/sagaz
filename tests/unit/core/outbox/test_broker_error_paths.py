@@ -204,9 +204,9 @@ class TestRabbitMQBrokerConnect:
     async def test_connect_failure_raises_broker_connection_error(self):
         """Lines 161-163: Connection failure wraps in BrokerConnectionError."""
         from sagaz.core.outbox.brokers.base import BrokerConnectionError
-        from sagaz.core.outbox.brokers.rabbitmq import RabbitMQBroker
+        from sagaz.core.outbox.brokers.rabbitmq import RabbitMQBroker, RabbitMQBrokerConfig
 
-        broker = RabbitMQBroker()
+        broker = RabbitMQBroker(RabbitMQBrokerConfig(retry_count=0))
 
         with patch(
             "sagaz.core.outbox.brokers.rabbitmq.aio_pika.connect_robust",
@@ -358,7 +358,7 @@ class TestKafkaConnectError:
         import sagaz.core.outbox.brokers.kafka as kafka_mod
         from sagaz.core.outbox.brokers.base import BrokerConnectionError
 
-        broker = kafka_mod.KafkaBroker()
+        broker = kafka_mod.KafkaBroker(kafka_mod.KafkaBrokerConfig(retry_count=0))
         mock_producer = AsyncMock()
         mock_producer.start = AsyncMock(side_effect=kafka_mod.KafkaError("refused"))
 

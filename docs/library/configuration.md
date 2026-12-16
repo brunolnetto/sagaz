@@ -112,13 +112,16 @@ config = SagaConfig(
 ### Redis Streams
 
 ```python
-from sagaz.core.outbox.brokers import RedisBroker
+from sagaz.core.outbox.brokers.redis import RedisBroker, RedisBrokerConfig
 
 config = SagaConfig(
     storage=storage,
-    broker=RedisBroker(redis_url="redis://localhost:6379/0"),
+    broker=RedisBroker(RedisBrokerConfig(url="redis://localhost:6379/0")),
 )
 ```
+
+For TLS, set `ssl=True` (or use a `rediss://` URL); `ssl_cert_reqs` (`required`, the
+default, `optional` or `none`) says whether the server certificate is verified.
 
 ---
 

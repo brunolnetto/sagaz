@@ -99,12 +99,12 @@ class TestRedisBrokerMocked:
             patch("sagaz.core.outbox.brokers.redis.REDIS_AVAILABLE", True),
             patch("sagaz.core.outbox.brokers.redis.redis") as mock_redis,
         ):
-            from sagaz.core.outbox.brokers.redis import RedisBroker
+            from sagaz.core.outbox.brokers.redis import RedisBroker, RedisBrokerConfig
 
             mock_redis_client.ping.side_effect = Exception("Connection refused")
             mock_redis.from_url.return_value = mock_redis_client
 
-            broker = RedisBroker()
+            broker = RedisBroker(RedisBrokerConfig(retry_count=0))
 
             with pytest.raises(BrokerConnectionError):
                 await broker.connect()

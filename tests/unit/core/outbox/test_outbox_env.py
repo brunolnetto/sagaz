@@ -51,7 +51,6 @@ def test_every_field_has_one_name(monkeypatch):
         "OUTBOX_MAX_RETRIES": "4",
         "OUTBOX_OPTIMISTIC": "false",
         "OUTBOX_OPTIMISTIC_TIMEOUT_MS": "200",
-        "OUTBOX_ARCHIVE_DAYS": "30",
         "SAGAZ_CDC_SWEEP_INTERVAL": "60",
         "SAGAZ_CDC_SWEEP_MIN_AGE": "90",
         "OUTBOX_METRICS_INTERVAL": "15",
@@ -64,11 +63,17 @@ def test_every_field_has_one_name(monkeypatch):
         max_retries=4,
         optimistic_publish=False,
         optimistic_timeout_ms=200,
-        archive_after_days=30,
         cdc_sweep_interval_seconds=60.0,
         cdc_sweep_min_age_seconds=90.0,
         metrics_poll_interval_seconds=15.0,
     )
+
+
+def test_the_archive_days_name_is_deprecated(monkeypatch):
+    """``OutboxConfig.archive_after_days`` is ignored (#962): its variable warns."""
+    monkeypatch.setenv("OUTBOX_ARCHIVE_DAYS", "30")
+    with pytest.warns(DeprecationWarning, match="archive_after_days is deprecated"):
+        assert OutboxConfig.from_env().archive_after_days == 30
 
 
 def test_a_zero_metrics_interval_disables_the_health_poll(monkeypatch):
