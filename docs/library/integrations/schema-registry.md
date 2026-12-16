@@ -135,11 +135,12 @@ strict for your business event types only.
 | Event type | Published when | `data` fields |
 |---|---|---|
 | `choreography.compensate` | a handler fails, a deadline expires, or an event arrives late | `participant`; optional `reason`, `failed_event_type`, `failed_event_id`, `deadline`, `deadline_axis`, `allowed_lateness_until`, `late_event_id`, `late_event_type`, `event_time`, `recorded_at` |
-| `choreography.compensated` | a participant has run its compensations | `participant`; optional lists `undone`, `failed`, `kept` |
+| `choreography.compensated` | a participant has run its compensations | `participant`; optional lists `undone`, `failed`, `kept`; optional boolean `late` (true on the second report of an action that completed after its participant compensated) |
 | `choreography.pivoted` | a pivot handler completed | `participant`; optional `pivot_event_type`, `pivot_event_id` |
 | `choreography.participant` | an engine with `service=` starts | optional `engine`, `service`, list `names` |
 
-All the fields are strings or lists of strings (timestamps in ISO 8601). Both the Avro
+The fields are strings or lists of strings (timestamps in ISO 8601), except `late`, a
+boolean that is true or absent. Both the Avro
 and the JSON Schema form are generated from one table,
 `sagaz.integrations._control_schemas.CONTROL_FIELDS`; `control_payload_schema(event_type,
 format)` returns either one.
@@ -161,8 +162,11 @@ format)` returns either one.
   choreography bus.
 
 The round trip of every control event the engine produces (a failure after a pivot,
-expired deadlines, a late event, an announcement) is tested in both formats, and an
-integration test publishes them through a Kafka bus on Redpanda with its registry.
+expired deadlines, a late event, a handler that completes after its participant
+compensated, an announcement) is tested in both formats. The same test requires every
+field the engine sends to be in its type's schema, every schema field to be produced, and
+every control event type of `sagaz.choreography.protocol.CONTROL_EVENTS` to have a schema.
+An integration test publishes them through a Kafka bus on Redpanda with its registry.
 
 ## CLI
 
