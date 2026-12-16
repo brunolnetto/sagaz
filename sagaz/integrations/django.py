@@ -18,14 +18,15 @@ from sagaz.integrations._base import (
     SagaContextManager,
     generate_correlation_id,
 )
-from sagaz.integrations._django_webhooks import (
-    _build_webhook_status_response,
-    _check_existing_saga_status,
-    _ensure_listener_registered,
-    _saga_to_webhook,
-    _webhook_status_not_found_response,
-    _webhook_tracking,
+from sagaz.integrations.webhook_status import (
+    build_status_response,
+    ensure_listener_registered,
     get_webhook_status,
+    load_webhook_status,
+    not_found_response,
+    process_webhook,
+    run_sync,
+    webhook_accepted,
 )
 
 if TYPE_CHECKING:
@@ -157,7 +158,7 @@ def sagaz_webhook_view(request: "HttpRequest", source: str) -> "HttpResponse":
         msg = "Django is required. Install with: pip install django"
         raise ImportError(msg) from exc
 
-    _ensure_listener_registered()
+    ensure_listener_registered()
 
     if request.method != "POST":
         return JsonResponse({"error": "Method not allowed"}, status=405)
@@ -173,31 +174,10 @@ def sagaz_webhook_view(request: "HttpRequest", source: str) -> "HttpResponse":
     if not is_valid:
         return error_response
 
-    _webhook_tracking[correlation_id] = {"status": "queued", "saga_ids": [], "source": source}
+    run_sync(webhook_accepted(correlation_id, source))
 
     def process_in_thread() -> None:
-        from sagaz.core.triggers import fire_event
-
-        loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(loop)
-        try:
-            _webhook_tracking[correlation_id]["status"] = "processing"
-            saga_ids = loop.run_until_complete(fire_event(source, payload))
-            _webhook_tracking[correlation_id]["saga_ids"] = saga_ids
-
-            for saga_id in saga_ids:
-                _saga_to_webhook[saga_id] = correlation_id
-
-            _check_existing_saga_status(loop, saga_ids, correlation_id)
-
-            _webhook_tracking[correlation_id]["status"] = "triggered"
-            logger.info(f"Webhook {source} triggered sagas: {saga_ids}")
-        except Exception as e:
-            _webhook_tracking[correlation_id]["status"] = "failed"
-            _webhook_tracking[correlation_id]["error"] = str(e)
-            logger.error(f"Webhook {source} processing error: {e}")
-        finally:
-            loop.close()
+        run_sync(process_webhook(correlation_id, source, payload))
 
     thread = threading.Thread(target=process_in_thread, daemon=True)
     thread.start()
@@ -273,10 +253,7 @@ def sagaz_webhook_status_view(
     if request.method != "GET":
         return JsonResponse({"error": "Method not allowed"}, status=405)
 
-    status = get_webhook_status(correlation_id)
-
-    if not status:
-        return _webhook_status_not_found_response(correlation_id, source)
-
-    response_data = _build_webhook_status_response(status, correlation_id, source)
-    return JsonResponse(response_data)
+    record = run_sync(load_webhook_status(correlation_id))
+    if record is None:
+        return JsonResponse(not_found_response(correlation_id, source), status=404)
+    return JsonResponse(build_status_response(record, correlation_id, source))

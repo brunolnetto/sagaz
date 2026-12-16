@@ -166,6 +166,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Webhook status tracking reads the status from saga storage (#946).** The FastAPI, Flask
+  and Django integrations kept each correlation ID's status in an in-process dictionary
+  that was lost on restart, not shared between replicas and never evicted. With saga
+  storage configured, a webhook's record (status, source, triggered saga IDs, error) is now
+  saved in it as a reserved `__sagaz_webhooks__` record and each saga's status is read live
+  from it, so any process sharing the storage answers the status endpoint. Without storage,
+  the in-process fallback keeps the 10 000 most recent correlation IDs
+  (`configure_webhook_status(max_entries=...)`). The three integrations share one module,
+  `sagaz.integrations.webhook_status`; their endpoints and responses are unchanged. See
+  [Where the status is kept](../library/integrations/webhook-status-tracking.md#where-the-status-is-kept).
 - **The outbox worker does what its configuration reference says (#943).**
   `python -m sagaz.core.outbox.worker` now serves `/metrics`, `/health/live` and
   `/health/ready` on `METRICS_PORT` (8000; `0` for none), and reads `LOG_LEVEL` (checked)

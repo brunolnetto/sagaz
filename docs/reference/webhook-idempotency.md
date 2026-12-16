@@ -100,15 +100,9 @@ async def webhook_handler(source: str, request: Request, background_tasks: Backg
             },
         )
     
-    # ✅ Validation passed - accept and process in background
-    _webhook_tracking[correlation_id] = {"status": "queued", "saga_ids": [], "source": source}
-    
-    async def process_event():
-        saga_ids = await fire_event(source, payload)
-        _webhook_tracking[correlation_id]["saga_ids"] = saga_ids
-        _webhook_tracking[correlation_id]["status"] = "triggered"
-    
-    background_tasks.add_task(process_event)
+    # ✅ Validation passed - record it as queued, then fire the event in background
+    await webhook_accepted(correlation_id, source)
+    background_tasks.add_task(process_webhook, correlation_id, source, payload)
     
     return JSONResponse(
         status_code=202,
