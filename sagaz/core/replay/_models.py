@@ -39,7 +39,8 @@ class ReplayConfig:
     retention_days: int = 30  # Default 30 days retention
     # Deprecated (#955), ignored: the snapshot storage compresses, from its own arguments.
     compression: str | None = None
-    max_snapshots_per_saga: int | None = None  # Limit snapshots
+    # Keep at most this many snapshots of a saga: saving one deletes the oldest (#962).
+    max_snapshots_per_saga: int | None = None
 
     def __post_init__(self) -> None:
         """Refuse an invalid setting, naming the field (#730).

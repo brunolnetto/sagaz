@@ -5,13 +5,17 @@ This module defines the protocol that all message broker implementations
 must follow, enabling support for Kafka, RabbitMQ, NATS, and others.
 """
 
+import asyncio
 from abc import ABC, abstractmethod
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Protocol, runtime_checkable
+from typing import Protocol, TypeVar, runtime_checkable
 
 import sagaz.core._checks as _checks
 from sagaz.core.outbox.serialization import EventSerializer, JsonEventSerializer
 from sagaz.core.outbox.types import OutboxEvent
+
+_T = TypeVar("_T")
 
 
 @runtime_checkable
@@ -87,6 +91,13 @@ class BrokerConfig:
     Base configuration for message brokers.
 
     Subclass for broker-specific config.
+
+    Attributes:
+        connection_timeout_seconds: Timeout of one connection attempt
+        publish_timeout_seconds: Longest one publish may take; a slower one raises
+            ``BrokerPublishError``, and the outbox worker retries the event
+        retry_count: Further connection attempts after a failed ``connect()``
+        retry_backoff_seconds: Wait before the first retry, doubled before each next one
     """
 
     # Common settings
@@ -143,6 +154,32 @@ class BaseBroker(ABC):
     async def health_check(self) -> bool:
         """Check broker health."""
         ...
+
+    async def _connect_with_retries(self, attempt: Callable[[], Awaitable[None]]) -> None:
+        """Run *attempt* until it connects: ``retry_count`` more times, backing off (#962).
+
+        Only a ``BrokerConnectionError`` is retried. The waits are ``retry_backoff_seconds``,
+        then twice that, and so on.
+        """
+        delay = self.config.retry_backoff_seconds
+        for retries_left in range(self.config.retry_count, -1, -1):
+            try:
+                await attempt()
+                return
+            except BrokerConnectionError:
+                if not retries_left:
+                    raise
+            await asyncio.sleep(delay)
+            delay *= 2
+
+    async def _bounded_publish(self, publishing: Awaitable[_T]) -> _T:
+        """Await *publishing* for at most ``publish_timeout_seconds`` (#962)."""
+        timeout = self.config.publish_timeout_seconds
+        try:
+            return await asyncio.wait_for(publishing, timeout)
+        except TimeoutError as e:
+            msg = f"Publish did not complete within publish_timeout_seconds={timeout}"
+            raise BrokerPublishError(msg) from e
 
     @property
     def is_connected(self) -> bool:

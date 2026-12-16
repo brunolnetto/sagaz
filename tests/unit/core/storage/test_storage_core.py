@@ -461,11 +461,45 @@ class TestConnectionBranches:
 
         from sagaz.core.storage.core.connection import ConnectionConfig
 
-        config = ConnectionConfig(url="fail://localhost")
+        config = ConnectionConfig(url="fail://localhost", retry_attempts=0)
         pool = FailConn(config=config)
 
         with pytest.raises((ConnectionError, Exception)):
             await pool.initialize()
+
+    async def test_initialize_retries_retry_attempts_times(self, monkeypatch):
+        """retry_attempts more connects, retry_delay_seconds apart (#962)."""
+        from unittest.mock import AsyncMock
+
+        from sagaz.core.storage.core import connection as module
+
+        sleep = AsyncMock()
+        monkeypatch.setattr(module.asyncio, "sleep", sleep)
+        attempts = []
+
+        class Flaky(module.SingleConnectionManager):
+            async def _create_connection(self):
+                attempts.append(1)
+                if len(attempts) < 3:
+                    msg = "not yet"
+                    raise OSError(msg)
+                return MagicMock()
+
+            async def _close_connection(self, conn):
+                pass
+
+            async def _is_connection_valid(self, conn):
+                return True
+
+        config = ConnectionConfig(url="x://h", retry_attempts=2, retry_delay_seconds=0.5)
+        await Flaky(config=config).initialize()
+        assert len(attempts) == 3
+        assert [call.args[0] for call in sleep.await_args_list] == [0.5, 0.5]
+
+        attempts.clear()
+        with pytest.raises(ConnectionError, match="not yet"):
+            await Flaky(config=ConnectionConfig(url="x://h", retry_attempts=1)).initialize()
+        assert len(attempts) == 2
 
     async def test_close_when_no_connection(self):
         """233->236: _connection is None → skip close_connection."""

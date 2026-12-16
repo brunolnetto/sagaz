@@ -147,10 +147,12 @@ class KafkaBroker(BaseBroker):
         return cls(config)
 
     async def connect(self) -> None:
-        """Establish connection to Kafka."""
+        """Establish connection to Kafka, retrying as ``retry_count`` says."""
         if self._connected:
             return
+        await self._connect_with_retries(self._connect_once)
 
+    async def _connect_once(self) -> None:
         try:  # (RUN_INTEGRATION=1 with Docker)
             producer_kwargs = {
                 "bootstrap_servers": self.config.bootstrap_servers,
@@ -197,11 +199,13 @@ class KafkaBroker(BaseBroker):
             raise BrokerConnectionError(msg)
 
         try:  # (RUN_INTEGRATION=1 with Docker)
-            await self._producer.send_and_wait(
-                topic=topic,
-                value=message,
-                key=self._encode_key(key),
-                headers=self._convert_headers(headers),
+            await self._bounded_publish(
+                self._producer.send_and_wait(
+                    topic=topic,
+                    value=message,
+                    key=self._encode_key(key),
+                    headers=self._convert_headers(headers),
+                )
             )
             logger.debug(f"Published message to Kafka topic {topic}")
 

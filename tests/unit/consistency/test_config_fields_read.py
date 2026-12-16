@@ -1,4 +1,4 @@
-"""Every setting of a configuration dataclass is read by something (#955).
+"""Every setting of a configuration dataclass is read by something (#955, #962).
 
 A field counts as read when ``.field`` is loaded, or ``getattr(x, "field")`` called,
 somewhere in the package outside the ``__post_init__`` of its own class (which only validates it). A field nothing reads is a
@@ -12,14 +12,19 @@ from pathlib import Path
 
 from tests.unit.consistency._inventory import PACKAGE, _tree, python_files
 
-#: The packages whose ``*Config`` and ``*Settings`` dataclasses are checked.
-SCOPE = (PACKAGE / "core" / "config", PACKAGE / "core" / "replay")
+#: The packages whose ``*Config`` and ``*Settings`` dataclasses are checked: all of sagaz.
+SCOPE = (PACKAGE,)
 
 #: ``Class.field`` nothing reads, with the reason.
 UNREAD = {
     "SagaConfig.saga_log": "read by name: setting('saga_log') in storage/event_store/recorder.py",
     "ReplayConfig.compression": "deprecated and ignored until its removal in 3.0 (#955)",
-    "ReplayConfig.max_snapshots_per_saga": "not enforced yet: see the PR of #955",
+    "OutboxConfig.archive_after_days": "deprecated and ignored until its removal in 3.0 (#962)",
+    # ConnectionConfig configures the abstract ConnectionManager, an extension point:
+    # the subclass that opens the connection or pool reads these; sagaz ships none.
+    "ConnectionConfig.min_size": "read by a pooled ConnectionManager subclass (#962)",
+    "ConnectionConfig.max_size": "read by a pooled ConnectionManager subclass (#962)",
+    "ConnectionConfig.options": "read by a ConnectionManager subclass's _create_connection (#962)",
 }
 
 
@@ -89,7 +94,8 @@ def _validation_nodes(classes: dict[str, tuple[Path, ast.ClassDef, list[str]]]) 
 
 def test_the_scan_finds_the_config_classes() -> None:
     classes = _settings()
-    assert {"SagaConfig", "ReplayConfig"} <= set(classes)
+    assert {"SagaConfig", "ReplayConfig", "OutboxConfig", "RedisBrokerConfig"} <= set(classes)
+    assert {"KafkaEventBusConfig", "TransferConfig", "WorkerProcessSettings"} <= set(classes)
     assert "compression" in classes["ReplayConfig"][2]
 
 

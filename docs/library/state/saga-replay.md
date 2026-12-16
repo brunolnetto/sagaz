@@ -59,6 +59,10 @@ The snapshot storage compresses, from its own `enable_compression=`: gzip files 
 (see [Snapshot storage](snapshot-storage.md)). `ReplayConfig.compression` is
 deprecated: it is ignored, warns, and goes in 3.0.
 
+`ReplayConfig.max_snapshots_per_saga` caps the snapshots kept per saga: each save
+deletes that saga's oldest snapshots beyond the cap (#962). `None`, the default, keeps
+them all until `retention_days` expires them.
+
 A snapshot that cannot be saved is logged, and the run goes on. Snapshot storage
 identifies a saga by a UUID: a saga id that is not one (`"order-123"`) gets a stable
 UUID, and `SagaReplay` and `SagaTimeTravel` take either form.
