@@ -296,4 +296,4 @@ kind delete cluster --name sagaz
 - [Architecture Overview](../architecture/overview.md)
 - [Benchmarking Guide](benchmarking.md)
 - [K8s Topology Diagram](../architecture/diagrams/k8s-topology.md)
-- [Manifest reference](../../sagaz/deployment/resources/k8s/README.md)
+- [Manifest reference](https://github.com/brunolnetto/sagaz/blob/main/sagaz/deployment/resources/k8s/README.md)

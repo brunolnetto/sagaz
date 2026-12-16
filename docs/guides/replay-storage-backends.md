@@ -425,5 +425,5 @@ Ensure your AWS credentials have these permissions:
 ## See Also
 
 - [ADR-024: Saga Replay & Time-Travel](../architecture/adr/adr-024-saga-replay.md)
-- [Snapshot Storage Interface](../../sagaz/core/storage/interfaces/snapshot.py)
-- [Replay CLI Commands](../../sagaz/cli/replay.py)
+- [Snapshot Storage Interface](https://github.com/brunolnetto/sagaz/blob/main/sagaz/core/storage/interfaces/snapshot.py)
+- [Replay CLI Commands](https://github.com/brunolnetto/sagaz/blob/main/sagaz/cli/replay.py)

@@ -57,7 +57,7 @@ context = await saga.run({"amount": 100.0, "currency": "USD"})
 
 ### 📚 Live Example
 
-See a complete, runnable example in [examples/monitoring_and_observability/filesystem_snapshot_demo.py](../../examples/monitoring_and_observability/filesystem_snapshot_demo.py).
+See a complete, runnable example in [examples/monitoring_and_observability/filesystem_snapshot_demo.py](https://github.com/brunolnetto/sagaz/blob/main/examples/monitoring_and_observability/filesystem_snapshot_demo.py).
 
 Run it with:
 

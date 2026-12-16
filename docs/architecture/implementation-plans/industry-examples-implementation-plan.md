@@ -802,4 +802,4 @@ jobs:
 - [ADR-026: Industry Examples Expansion Strategy](../adr/adr-026-industry-examples-expansion.md)
 - [ADR-023: Pivot/Irreversible Steps](../adr/adr-023-pivot-irreversible-steps.md)
 - [ADR-022: Compensation Result Passing](../adr/adr-022-compensation-result-passing.md)
-- [Examples README](../../../sagaz/examples/README.md)
+- [Examples README](https://github.com/brunolnetto/sagaz/blob/main/sagaz/examples/README.md)
