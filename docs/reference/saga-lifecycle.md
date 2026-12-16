@@ -10,12 +10,12 @@ contract that closed the gap.
 The issues that implement it are #720 (events, recorder and unified log), #721
 (projections and status reporting), #722 (analytics: DuckDB, Flink SQL, Iceberg) and the
 tests of #723 (transitions, migration and parity). All four have shipped, so this page
-describes what sagaz does, except two deferred parts: writing the `pivot` kind (one minor
-release after #720, see [Upgrading](#upgrading)) and writing `SagaResumed` /
-`SagaResolved`. #715 defines those two events and the
+describes what sagaz does, except one deferred part: writing the `pivot` kind (one minor
+release after #720, see [Upgrading](#upgrading)). #715 defines `SagaResumed` and
+`SagaResolved` and the
 [forward recovery model](#forward-recovery-resume-and-resolve): the stores, the projection
-and `migrate` read them, and the unified log enforces their transitions. What records them
-is the epic #675: `resume_forward` (#716, #717) and the operator API and CLI (#717, #835).
+and `migrate` read them, and the unified log enforces their transitions. The epic #675
+records them: `resume_forward` (#716, #717) and the operator API and CLI (#717, #835).
 
 - #720: the events, the recorder, the unified log's statuses, the `pivot` kind with its
   read rule and migration, and `migrate`.
@@ -42,7 +42,7 @@ they and the waiting gauge have shipped.
 | `rolled_back` | yes | A step failed and every completed step was undone |
 | `partially_committed` | yes | A step failed after a pivot completed. What could be undone was; the pivot and its ancestors stay done |
 | `failed` | yes | A compensation failed too: some effects remain that should not |
-| `forward_recovery` | **no** | A step failed after a pivot, and its forward recovery stopped. Nothing was undone. The saga waits for a person, who resumes or resolves it (orchestrated sagas only; a choreography [is planned](#choreographed-forward-recovery-planned)) |
+| `forward_recovery` | **no** | A step failed after a pivot, and its forward recovery stopped. Nothing was undone. The saga waits for a person, who resumes or resolves it (orchestrated sagas only; for a choreography the status [is not implemented yet](#choreographed-forward-recovery-planned)) |
 
 - **Ended** means the saga does not leave the status on its own. The unified log sets
   `ended_at` and writes the accumulated `context`; reports count it as finished.
@@ -213,8 +213,9 @@ internal and not part of this contract.
 
 ## Transitions: choreographed transactions
 
-A choreography has no forward recovery yet (#665), so it has no `forward_recovery`
-status and no `SagaStoppedForRecovery`. Its status is not driven by lifecycle events:
+A choreographed handler that fails after a pivot can stop for forward recovery (#905),
+but nothing publishes the stop notice yet (#906), so the tracker has no `forward_recovery`
+status and there is no `SagaStoppedForRecovery`. Its status is not driven by lifecycle events:
 the tracker derives it from the facts it has seen (`TransactionStatus._derive`), and on
 the unified log records each change as a `TransactionStatusChanged` lifecycle entry,
 payload `{"status": ..., "previous": ...}`. Choreographed transactions do not record
@@ -243,8 +244,8 @@ Where the two styles differ:
 | | Orchestrated | Choreographed |
 |---|---|---|
 | Partially committed is recorded by | `SagaPartiallyCommitted` | `TransactionStatusChanged` to `partially_committed` |
-| `forward_recovery` | yes | no (#665) |
-| Leaving `forward_recovery` | `SagaResumed`, `SagaResolved` | #665: `choreography.resumed`, `choreography.resolved` ([planned](#choreographed-forward-recovery-planned)) |
+| `forward_recovery` | yes | not yet (#906) |
+| Leaving `forward_recovery` | `SagaResumed`, `SagaResolved` | `choreography.resumed`, `choreography.resolved` ([not implemented yet](#choreographed-forward-recovery-planned), #907) |
 | What stays done | the pivots and their ancestors, by step | the actions in the pivot notice's lineage, by participant |
 | Status source | the event that ended the run | the facts the tracker has seen |
 
@@ -540,7 +541,9 @@ A resume runs a step again, so it relies on what protects a step that ran before
 
 ### The same decisions in both styles
 
-Issue #665 gives a choreography forward recovery with the same answers. A participant
+Issue #665 gives a choreography forward recovery with the same answers; the recovery
+handlers and their decisions are implemented (#905), the stop notice, resuming and
+resolving are not yet (#906, #907). A participant
 sees only its own handler, so its recovery handler decides for that handler; the meanings
 are the same:
 
@@ -556,7 +559,7 @@ are the same:
 
 The choreographed side is designed in
 [ADR-045](../architecture/adr/adr-045-choreography-forward-recovery.md), and its transitions
-are in [Choreographed forward recovery (planned)](#choreographed-forward-recovery-planned).
+are in [Choreographed forward recovery](#choreographed-forward-recovery-planned).
 One operator wins there too, but by a claim in the stopped participant's state, not by the
 tracker's record: the classic tracker record has no version. Until #665 is implemented,
 the summaries' choreographed `forward_recovery` stays 0.
@@ -583,10 +586,13 @@ read the events: they map `SagaResumed` to `executing` and `SagaResolved` to its
 `resolution`, and count either only after `SagaStoppedForRecovery`, as the projection does
 (#873). Before that release they kept a resumed or resolved saga in `forward_recovery`.
 
-## Choreographed forward recovery (planned)
+## Choreographed forward recovery (partly implemented) {#choreographed-forward-recovery-planned}
 
 Designed in [ADR-045](../architecture/adr/adr-045-choreography-forward-recovery.md) for
-#665, and **not implemented**. These rows are kept out of
+#665. The recovery handlers (#905) and the participant state's stops (#904) are
+implemented (the last two items of the list below); the transitions in this table are
+**not**, because nothing publishes the stop notice or the resume and resolve facts yet
+(#906, #907). These rows are kept out of
 [Transitions: choreographed transactions](#transitions-choreographed-transactions), whose
 tests must pass, until the implementation moves them there. Tests generated from this
 table (`tests/unit/test_choreography_forward_recovery_contract.py`) are expected to fail

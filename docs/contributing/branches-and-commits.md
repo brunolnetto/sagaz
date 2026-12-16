@@ -52,7 +52,8 @@ All commits must follow this format:
 
 - **Type**: One of `feat`, `fix`, `docs`, `refactor`, `test`, `perf`, `build`, `ci`, `chore`, `revert`
 - **Scope**: One of the approved scopes (see `commitlint.config.cjs`)
-- **Subject**: Lowercase, no period, maximum 72 characters, imperative mood
+- **Subject**: Lowercase, no period, imperative mood; keep it under 72 characters
+  (commitlint rejects a header over 100)
 - **Empty messages**: NOT allowed and will be rejected
 
 #### Approved Scopes
@@ -73,6 +74,8 @@ All commits must follow this format:
 - `ci` - CI/CD workflows
 - `deps` - dependency updates
 - `tests` - test suite
+- `release` - release preparation and versioning
+- `changelog` - changelog entries
 
 #### Examples
 
@@ -185,39 +188,32 @@ every pull request:
   (`^(feature|fix|docs|refactor|test|chore|ci)/[a-z0-9][a-z0-9-]*$`).
 - **Validate Commit Messages** runs commitlint (type, scope, subject format) on the
   pull request's commits and rejects empty commit messages.
+- **Validate PR Title Format** checks the title against the conventional commit format.
+- **Validate PR Description** requires the `## Changes`, `## Motivation` and `## Impact`
+  sections, and **Require Issue Reference** an issue reference where the pull request's
+  type needs one.
+
+Bot pull requests (Dependabot, Renovate) skip these checks.
 
 If validation fails, the workflow will fail and block merging until issues are fixed.
 
 ## GitHub Branch Protection Rules
 
-To enforce these rules at the GitHub level, configure:
+`develop` and `main` are protected so that a pull request merges only when its required
+checks pass. The rules are applied by
+[`scripts/setup-branch-protection.sh`](https://github.com/brunolnetto/sagaz/blob/develop/scripts/setup-branch-protection.sh),
+the source of truth, and explained in
+[branch-protection.md](https://github.com/brunolnetto/sagaz/blob/develop/project/engineering/branch-protection.md):
 
-### Settings → Branches → Develop Branch Rules
-
-Create a branch protection rule for `develop` with:
-
-- ✅ **Require pull request reviews before merging**
-  - Dismiss stale pull request approvals when new commits are pushed
-  
-- ✅ **Require status checks to pass before merging**
-  - Required checks:
-    - `Validate Commit Messages` (commitlint)
-    - `Validate Branch Name` (branch naming)
-    - Any other required test/lint checks
-  - Require branches to be up to date before merging
-  
-- ✅ **Require code reviews from code owners** (if CODEOWNERS file present)
-
-- ✅ **Require conversation resolution before merging**
-
-- ✅ **Do not allow bypassing the above settings**
-
-### Enforce for All Branches
-
-For all feature branches, create a fallback rule:
-
-- Pattern: `*/[a-z0-9]*/[a-z0-9-]*` (matches `feature/`*, `fix/*`, etc.)
-- Require status checks: `Validate Commit Messages`, `Validate Branch Name`
+- **Required status checks** on both branches: `Unit Tests`,
+  `Coverage Gate (codebase-stats)`, `Integration Tests`, `Lint & Format (Python 3.13)`,
+  `Security Checks`, `CodeQL Analysis`, `Code Complexity`, `Validate Commit Messages`,
+  `Validate Branch Name`, `Validate PR Title Format`, `Validate PR Description` and
+  `Require Issue Reference`.
+- **Branch up to date before merging:** required on `develop`, not on `main` (a
+  promotion from `develop` is never up to date with `main`).
+- **Pull request reviews:** not required. **Force pushes and deletion:** blocked.
+- **Administrators:** not bound by the rules (`gh pr merge --admin`).
 
 ## Troubleshooting
 
@@ -243,7 +239,7 @@ Check the error message. Common issues:
 1. **Empty message** - Add a message with type and scope
 2. **Invalid type** - Use one from: feat, fix, docs, refactor, test, perf, build, ci, chore, revert
 3. **Invalid scope** - Check the approved scopes list above
-4. **Invalid subject** - Keep lowercase, no trailing period, max 72 chars
+4. **Invalid subject** - Keep lowercase, no trailing period, header at most 100 chars
 
 ### "Pre-push hook rejects my branch"
 

@@ -6,17 +6,21 @@ answers the acceptance criterion of [#54](https://github.com/brunolnetto/sagaz/i
 with a scaled-down configuration measured on a laptop, and the command to run the full
 size yourself.
 
-**Result:** running sagas as many tenants adds no storage work on any backend (on
-PostgreSQL: exactly the same 13 statements per saga) and 2.6–4.4 µs of client CPU per
-saga, which is 0.02–0.41% of a saga's time on the measured backends. The end-to-end
-medians are within the run-to-run noise of this shared machine (about ±15%), so they
-neither show nor rule out a difference that small; the two load-independent measurements
-are what establish the < 5% bound. The cost of tenancy *support* on PostgreSQL, paid by
-single-tenant deployments too, is one `set_config` round trip per acquired connection
-(2 of 13 statements per saga, about 16% of saga latency when the database round trip
-dominates); row-level security itself costs nothing measurable. **Since #405, the
-default tenant no longer pays it:** single-tenant sagas send 11 statements, the same
-as with no tenant SQL at all (see [After #405](#after-405-the-default-tenant-skips-set_config)).
+**Result, as of the latest measurement ([After #405](#after-405-the-default-tenant-skips-set_config)):**
+on PostgreSQL a single-tenant saga (the default tenant) sends 11 statements, the same
+as with no tenant SQL at all, and a multi-tenant saga 13: the 2 more are one
+`set_config` round trip per acquired connection, about 2 ms of a 12 ms saga (16%) when
+the database round trip dominates, and a smaller share with synchronous commit.
+Row-level security itself costs nothing measurable. On the in-memory, SQLite and Redis
+backends running sagas as many tenants adds no storage work. The tenancy machinery adds
+2.6–4.4 µs of client CPU per saga, 0.02–0.41% of a saga's time on the measured
+backends.
+
+The tables below were measured before #405, when every PostgreSQL saga, single-tenant
+included, sent 13 statements, so multi-tenant and single-tenant sagas did the same
+storage work. The end-to-end medians are within the run-to-run noise of this shared
+machine (about ±15%), so they neither show nor rule out a difference that small; the two
+load-independent measurements are what established the < 5% bound then.
 
 ## What is measured
 
@@ -166,11 +170,14 @@ measure here.
 |---|---|---:|---:|---:|
 | in-memory | none (partition lookup by tenant) | 4.4 µs | 0.41% | +15.6% / −5.7% |
 | SQLite | none (same statements, other tenant value) | 4.4 µs | 0.20% | +9.4% / +14.5% |
-| PostgreSQL | none (13 = 13 statements; RLS not measurable) | 4.4 µs | 0.08% | −8.6% / +2.8% |
+| PostgreSQL | none before #405 (13 = 13 statements; RLS not measurable); since #405, 2 `set_config` statements more than the default tenant (13 versus 11) | 4.4 µs | 0.08% | −8.6% / +2.8% |
 | Redis | none (same commands, tenant key prefix) | 4.4 µs | 0.28% | +0.7% / −2.6% |
 
-Yes, on every backend, by the measurements that can resolve it: multi-tenant sagas do
-no extra storage work, and the extra client work is well under 1% of a saga. The
+Before #405, yes, on every backend, by the measurements that can resolve it:
+multi-tenant sagas did no extra storage work, and the extra client work is well under 1%
+of a saga. Since #405 this still holds on the in-memory, SQLite and Redis backends; on
+PostgreSQL the default tenant became cheaper, so a multi-tenant saga now does 2 more
+statements than a single-tenant one. The
 end-to-end medians cannot resolve 5% on this machine. Note that `multi` and
 `multi-registry` do the same work (the registry adds a dictionary lookup), yet their
 medians differ by 21 points on the in-memory backend: that difference is the noise

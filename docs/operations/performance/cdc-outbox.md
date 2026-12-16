@@ -1,13 +1,13 @@
 # CDC outbox: throughput and lag
 
 How quickly outbox events reach the broker with the worker in CDC mode
-(`PgLogicalSource`, PostgreSQL logical replication) compared with polling, for issue #50
+(`PgLogicalSource`, PostgreSQL logical replication) compared with polling
 ([ADR-011](../../architecture/adr/adr-011-cdc-support.md), guide:
 [Change Data Capture](../../library/integrations/cdc.md)).
 
-The issue targets 50,000 events/s sustained with a p99 lag under 10 ms. As agreed for
-#50, this is a scaled-down run on a laptop, with the numbers measured here and the
-harness to repeat it anywhere.
+The design target is 50,000 events/s sustained with a p99 lag under 10 ms. This is a
+scaled-down run on a laptop, with the numbers measured here and the harness to repeat it
+anywhere.
 
 ## What is measured
 
@@ -76,7 +76,7 @@ default), and `PgLogicalSource` defaults (5 ms batching wait). The raw data is i
   ±40–50% between repetitions (from 2,700 to 6,800 events/s in one series). The
   pattern above, CDC keeping up and polling saturating, held in every repetition.
 
-## Against the issue's target
+## Against the design target
 
 | Target | Here | Status |
 |---|---|---|

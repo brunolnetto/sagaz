@@ -51,9 +51,9 @@ A choreography declared once and visible as a whole
 
 | Theme | Issues |
 |-------|--------|
-| The protocol and its map | Declared once and shared ([#626](https://github.com/brunolnetto/sagaz/issues/626)); the map across services, and acyclicity ([#627](https://github.com/brunolnetto/sagaz/issues/627)); a join ([#629](https://github.com/brunolnetto/sagaz/issues/629)); signed events ([#672](https://github.com/brunolnetto/sagaz/issues/672)) |
-| After a point of no return | Forward recovery for a choreography ([#665](https://github.com/brunolnetto/sagaz/issues/665)); resuming a stopped saga ([#675](https://github.com/brunolnetto/sagaz/issues/675)) |
-| Composition | A saga as a node of a choreography or of another saga ([#677](https://github.com/brunolnetto/sagaz/issues/677)); a handler still running when its transaction is compensated ([#676](https://github.com/brunolnetto/sagaz/issues/676)) |
+| The protocol and its map | Declared once and shared, with role enforcement and versioning ([#626](https://github.com/brunolnetto/sagaz/issues/626), on `develop`); the map across services, and acyclicity ([#627](https://github.com/brunolnetto/sagaz/issues/627)); a join ([#629](https://github.com/brunolnetto/sagaz/issues/629)); signed events ([#672](https://github.com/brunolnetto/sagaz/issues/672)) |
+| After a point of no return | Resuming or resolving a stopped orchestrated saga ([#675](https://github.com/brunolnetto/sagaz/issues/675), on `develop`); forward recovery for a choreography ([#665](https://github.com/brunolnetto/sagaz/issues/665)): its recovery handlers are on `develop`, the stop notice and resuming or resolving a stopped choreography are not yet |
+| Composition | A saga as a node of a choreography or of another saga ([#677](https://github.com/brunolnetto/sagaz/issues/677)) |
 
 ## Next: v2.8.0, 3.0 Preparation
 

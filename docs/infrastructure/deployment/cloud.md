@@ -19,8 +19,8 @@ ship with sagaz, under `sagaz/deployment/resources/infra/{aws,gcp}` and
    the target can pull from:
 
    ```bash
-   docker build -t ghcr.io/acme/sagaz-worker:1.9.0 .
-   docker push ghcr.io/acme/sagaz-worker:1.9.0
+   docker build -t ghcr.io/acme/sagaz-worker:2.6.2 .
+   docker push ghcr.io/acme/sagaz-worker:2.6.2
    ```
 
 2. **Install the tool for your target**: [Terraform](https://developer.hashicorp.com/terraform/install)
@@ -33,14 +33,14 @@ ship with sagaz, under `sagaz/deployment/resources/infra/{aws,gcp}` and
 
 ```bash
 # AWS: ECS + RDS + ElastiCache, region us-east-1 by default
-sagaz deploy --provider aws --image ghcr.io/acme/sagaz-worker:1.9.0 --cost-estimate
+sagaz deploy --provider aws --image ghcr.io/acme/sagaz-worker:2.6.2 --cost-estimate
 
 # GCP: Cloud Run + Cloud SQL + Memorystore
 sagaz deploy --provider gcp --project-id acme-prod \
-    --image us-docker.pkg.dev/acme-prod/sagaz/worker:1.9.0 --region us-central1
+    --image us-docker.pkg.dev/acme-prod/sagaz/worker:2.6.2 --region us-central1
 
 # Kubernetes: the Helm chart in the current kube context
-sagaz deploy --provider k8s --namespace sagaz --image ghcr.io/acme/sagaz-worker:1.9.0 \
+sagaz deploy --provider k8s --namespace sagaz --image ghcr.io/acme/sagaz-worker:2.6.2 \
     --values my-values.yaml
 ```
 
@@ -139,7 +139,7 @@ creates) or from secrets you manage:
 ```yaml
 image:
   repository: ghcr.io/acme/sagaz-worker
-  tag: "1.9.0"
+  tag: ""                           # default: the chart's appVersion, the sagaz release
 database:
   existingSecret: sagaz-db          # key: database-url
 broker:
@@ -153,10 +153,18 @@ autoscaling:
 ```
 
 The chart runs the worker as a non-root user with a read-only root filesystem. The
-worker serves no HTTP endpoint, so there are no probes or metrics port by default. See
-the chart's `README.md` for every value. The chart bundles neither PostgreSQL nor Redis:
-use managed services, existing charts, or the raw manifests in
-`sagaz/deployment/resources/k8s` for local clusters.
+stock worker entry point serves no HTTP endpoint, so the chart sets no probes and no
+metrics port by default; `metrics.enabled: true` adds a metrics Service on port 8000 for
+an image whose command calls `start_metrics_server`. See the chart's `README.md` for
+every value. The chart bundles neither PostgreSQL nor Redis: use managed services,
+existing charts, or the raw manifests in `sagaz/deployment/resources/k8s` for local
+clusters.
+
+The raw manifests differ: their worker Deployment declares a `metrics` port 8000 with
+Prometheus scrape annotations and a metrics Service, and exec probes that only import
+`sagaz`. The stock worker serves nothing on that port, so the scrape finds no target
+until the command starts a metrics server (see
+[#929](https://github.com/brunolnetto/sagaz/issues/929)).
 
 ## Notes
 

@@ -66,9 +66,9 @@ their transitions; this is what holds for each.
 | | `partially_committed` (ended) | `forward_recovery` (open: waits for a person) |
 |---|---|---|
 | Orchestrated, recorded | ✅ `SagaPartiallyCommitted`, once, where `SagaRolledBack` was; the log row gets `ended_at` and the context, on memory, SQLite `tests/unit/core/test_pivot_lifecycle_transitions.py::TestRecordedTransitions::test_the_row_and_the_projection_reach_its_status` and PostgreSQL `tests/integration/test_pivot_lifecycle_upgrade_postgresql.py::TestTransitions::test_every_orchestrated_transition` | ✅ `SagaStoppedForRecovery`, with no `CompensationStarted` before it; the log row keeps the context and no `ended_at` `tests/unit/core/test_pivot_lifecycle_recording.py::TestStoppedForRecovery::test_recorded_open_with_no_compensation_started` |
-| Choreographed, recorded | ✅ the tracker's status, from the facts in any order, as a `TransactionStatusChanged` entry `tests/unit/test_choreography_lifecycle_transitions.py::TestTransitions::test_a_late_pivot_notice_moves_rolled_back_to_partially_committed`, on PostgreSQL too `tests/integration/test_pivot_lifecycle_upgrade_postgresql.py::TestTransitions::test_every_choreographed_transition` | — no forward recovery in a choreography ([#665]) |
+| Choreographed, recorded | ✅ the tracker's status, from the facts in any order, as a `TransactionStatusChanged` entry `tests/unit/test_choreography_lifecycle_transitions.py::TestTransitions::test_a_late_pivot_notice_moves_rolled_back_to_partially_committed`, on PostgreSQL too `tests/integration/test_pivot_lifecycle_upgrade_postgresql.py::TestTransitions::test_every_choreographed_transition` | ❌ a handler that stops after a pivot is kept in the participant state, but the tracker has no `forward_recovery` status yet ([#906]) |
 | Reports | ✅ counted under its own name; the embedded summary equals the Iceberg and Flink SQL ones `tests/unit/analytics/test_pivot_lifecycle_parity.py::TestAnUpgradedLog::test_every_engine_gives_the_same_summary`, through a real lakehouse in the release gate `tests/integration/test_lakehouse_e2e.py::test_the_pivot_outcomes_reach_the_parity_gate` | ✅ counted under its own name, and left out of `compensation_rate_pct` `tests/unit/analytics/test_pivot_outcomes_analytics.py::TestEmbedded::test_the_flow_summary_counts_each_outcome` |
-| Resumed or resolved by a person | — ended | ✅ `resume_forward` continues the same run `tests/unit/core/test_operator_recovery_api.py::TestResumeForward::test_runs_the_pending_steps_with_the_context_given`, `resolve` ends it `completed` or `partially_committed` `tests/unit/core/test_operator_recovery_api.py::TestResolve::test_ends_the_saga_in_the_resolution`; a saga not in `forward_recovery` is refused `tests/unit/core/test_operator_recovery_api.py::TestResolve::test_refuses_a_saga_that_is_not_stopped`, and of two operators one wins, on the unified log `tests/unit/core/test_forward_resume_engine.py::TestOneOperatorWins::test_two_resumes_at_once_on_the_unified_log` and the classic storage `tests/unit/core/test_operator_recovery_api.py::TestOneOperatorWins::test_a_resume_and_a_resolution_at_once`; there a claim left by an operator that died before recording is taken over once its lease expired `tests/unit/core/test_operator_recovery_api.py::TestStaleClaim::test_a_dead_holders_claim_is_taken_over_after_its_lease`, by one of two requests at once `tests/unit/core/test_operator_recovery_api.py::TestStaleClaim::test_two_takeovers_at_once_exactly_one_wins`, and two processes at once, on SQLite and PostgreSQL `tests/unit/core/test_forward_resume_processes.py::TestConcurrentOperators::test_of_two_processes_resuming_at_once_exactly_one_wins`. Choreographed: not yet ([#665]) |
+| Resumed or resolved by a person | — ended | ✅ `resume_forward` continues the same run `tests/unit/core/test_operator_recovery_api.py::TestResumeForward::test_runs_the_pending_steps_with_the_context_given`, `resolve` ends it `completed` or `partially_committed` `tests/unit/core/test_operator_recovery_api.py::TestResolve::test_ends_the_saga_in_the_resolution`; a saga not in `forward_recovery` is refused `tests/unit/core/test_operator_recovery_api.py::TestResolve::test_refuses_a_saga_that_is_not_stopped`, and of two operators one wins, on the unified log `tests/unit/core/test_forward_resume_engine.py::TestOneOperatorWins::test_two_resumes_at_once_on_the_unified_log` and the classic storage `tests/unit/core/test_operator_recovery_api.py::TestOneOperatorWins::test_a_resume_and_a_resolution_at_once`; there a claim left by an operator that died before recording is taken over once its lease expired `tests/unit/core/test_operator_recovery_api.py::TestStaleClaim::test_a_dead_holders_claim_is_taken_over_after_its_lease`, by one of two requests at once `tests/unit/core/test_operator_recovery_api.py::TestStaleClaim::test_two_takeovers_at_once_exactly_one_wins`, and two processes at once, on SQLite and PostgreSQL `tests/unit/core/test_forward_resume_processes.py::TestConcurrentOperators::test_of_two_processes_resuming_at_once_exactly_one_wins`. Choreographed: not yet ([#907], [#908]) |
 | Rows written before #720 | ⚠️ read as written, never reclassified: `SagaRolledBack` / `rolled_back` `tests/unit/core/test_pivot_lifecycle_old_rows.py::TestOldStreams::test_an_old_stream_keeps_its_status`. A saga `migrate` copied from a classic record and an old stream is the one report that differs: the embedded summary says `partially_committed`, the lakehouse `rolled_back` `tests/unit/analytics/test_pivot_lifecycle_parity.py::TestMigratedRows::test_the_migrate_exception` | ⚠️ read as written: `SagaFailed` / `failed` `tests/unit/core/test_pivot_lifecycle_old_rows.py::TestOldStreams::test_an_old_stream_keeps_its_status`. Copied by `migrate` from a classic record: the embedded summary says `forward_recovery`, the lakehouse `failed` `tests/unit/analytics/test_pivot_lifecycle_parity.py::TestMigratedRows::test_the_migrate_exception` |
 | The upgrade | ✅ the PostgreSQL `CHECK` takes the `pivot` kind without a scan, old rows read and new writers follow `tests/integration/test_pivot_lifecycle_upgrade_postgresql.py::TestUpgrade::test_old_rows_read_and_new_writers_follow`; a SQLite log file of 2.6.0 opens and takes the new rows `tests/unit/core/test_pivot_lifecycle_old_rows.py::TestASqliteFileFrom260::test_it_opens_reads_its_old_rows_and_takes_new_ones` | ✅ the same upgrade `tests/integration/test_pivot_lifecycle_upgrade_postgresql.py::TestUpgrade::test_old_rows_read_and_new_writers_follow` |
 
@@ -184,13 +184,14 @@ look late ⚠️ `tests/unit/test_choreography_time_axes.py::TestLatenessEndToEn
 
 ## Ordering per choreography bus
 
-Within one transaction, the buses deliver events in the order they were published:
+Within one transaction, the buses deliver events in the order they were published, under
+these conditions:
 
 | Bus | Ordering |
 |---|---|
 | Kafka | Per transaction. Events are keyed by correlation id, so a transaction's events share a partition. Events without one are keyed by type. |
 | Redis Streams | Per stream: the whole topic is one ordered stream. |
-| RabbitMQ | Per queue, with a single consumer per queue. |
+| RabbitMQ | Delivered in queue order, but handled in that order only with one consumer per queue and `prefetch_count=1` (`SAGAZ_BUS_RABBITMQ_PREFETCH=1`). With the default prefetch of 100, up to 100 unacknowledged messages are handled concurrently, so a later event can finish before an earlier one. |
 | In-memory | Nested and depth-first: an event published by a handler is delivered before the handler returns. |
 
 There is no ordering between different transactions. Participants still handle a
@@ -219,25 +220,26 @@ or weakens it in a documented way:
 | Signal | Coverage |
 |---|---|
 | Logs | every component |
-| Metrics | saga, outbox, inbox, DLQ and export metrics, with every metric an alert queries registered ✅ `tests/unit/observability/test_alert_metrics.py::test_every_queried_metric_is_registered`; gaps (stalled sagas, storage errors) are [#637] |
+| Metrics | saga, outbox, inbox, DLQ and export metrics, with every metric an alert queries registered ✅ `tests/unit/observability/test_alert_metrics.py::test_every_queried_metric_is_registered`; stalled sagas (`sagaz_saga_stalled`, polled from storage) ✅ `tests/unit/observability/test_saga_stall.py::TestMonitor::test_a_poll_sets_both_gauges_per_name_and_status` and storage errors (`sagaz_storage_errors_total`) are in the [metrics reference](metrics.md) |
 | Durable history | the unified log, or the ADR-033 event store (best effort) |
 
 ## Keeping this current
 
 Change this page in the pull request that changes a guarantee, and cite the test that
 proves the new behavior. Issues expected to change it: [#544], [#569], [#628], [#632],
-[#637], [#687].
+[#687], [#906], [#907], [#908].
 
 [#544]: https://github.com/brunolnetto/sagaz/issues/544
 [#569]: https://github.com/brunolnetto/sagaz/issues/569
 [#628]: https://github.com/brunolnetto/sagaz/issues/628
 [#632]: https://github.com/brunolnetto/sagaz/issues/632
-[#665]: https://github.com/brunolnetto/sagaz/issues/665
-[#637]: https://github.com/brunolnetto/sagaz/issues/637
 [#673]: https://github.com/brunolnetto/sagaz/issues/673
 [#676]: https://github.com/brunolnetto/sagaz/issues/676
 [#687]: https://github.com/brunolnetto/sagaz/issues/687
 [#749]: https://github.com/brunolnetto/sagaz/issues/749
+[#906]: https://github.com/brunolnetto/sagaz/issues/906
+[#907]: https://github.com/brunolnetto/sagaz/issues/907
+[#908]: https://github.com/brunolnetto/sagaz/issues/908
 [#816]: https://github.com/brunolnetto/sagaz/issues/816
 [#817]: https://github.com/brunolnetto/sagaz/issues/817
 [#818]: https://github.com/brunolnetto/sagaz/issues/818

@@ -1,8 +1,5 @@
 # Sagaz High-Availability PostgreSQL - Quick Reference
 
-**Version:** 1.1.2  
-**Last Updated:** 2026-04-08
-
 ---
 
 ## 🚀 Quick Start
@@ -97,6 +94,17 @@ kubectl get pods -n sagaz -w
 ## 🗂️ Table Partitioning
 
 ### Partitioned Tables
+
+!!! warning "A pattern of the template, not the tables sagaz uses"
+    The partitioning SQL (`partitioning/001_create_partitioned_tables.sql`) is an example
+    of how to partition saga tables. No sagaz code reads or writes `saga_executions`,
+    `saga_audit_log` or `partition_metadata`. Its `saga_outbox`, `saga_steps` and
+    `consumer_inbox` have other columns than the ones the sagaz storage backends create
+    (the outbox has no `aggregate_id`, `event_type` or `claimed_at`, and upper-case
+    statuses), and the backends do not recreate a table that already exists. The local
+    compose runs this SQL on the `sagaz` database at start (`postgres-init`), so point the
+    sagaz storage at a database the SQL did not touch, or adapt the SQL to the schema the
+    backends create on first use (`sagas`, `saga_steps`, `saga_outbox`, `consumer_inbox`).
 
 | Table | Partition Interval | Retention | Purpose |
 |-------|-------------------|-----------|---------|
