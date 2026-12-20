@@ -13,6 +13,8 @@ from sagaz.core.events import StepCompensated, StepCompensationFailed
 from sagaz.core.logger import get_logger
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from sagaz.core.decorators import Saga
     from sagaz.core.decorators._idempotency import StepKeys
     from sagaz.core.decorators._step_ledger import StepLedger
@@ -125,7 +127,7 @@ class _EngineCompensationMixin:
             )
 
 
-def _raise_interruption(results: list[object]) -> None:
+def _raise_interruption(results: Sequence[object]) -> None:
     """Raise the first result that is a ``BaseException`` but not an ``Exception``."""
     for result in results:
         if isinstance(result, BaseException) and not isinstance(result, Exception):
