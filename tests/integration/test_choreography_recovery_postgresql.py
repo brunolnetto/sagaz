@@ -49,17 +49,8 @@ def shop(answer: Any) -> Shop:
 
 
 def on(backend: dict[str, Any], shop: Shop) -> Run:
-    """A run whose relay publishes one message at a time, in the order written.
-
-    The relay publishes a batch concurrently: the pivot notice and the event after it
-    could then be handled at once, and a failure that comes before the notice is
-    recorded compensates (ADR-045, section 1). One at a time keeps a transaction's order,
-    as a broker partition does.
-    """
-    run = Run(shop, **backend)
-    if run.engine.relay is not None:
-        run.engine.relay.worker.config.batch_size = 1
-    return run
+    """A run whose relay publishes whole batches: it keeps a transaction's order (#920)."""
+    return Run(shop, **backend)
 
 
 class TestStopOnPostgreSQL:

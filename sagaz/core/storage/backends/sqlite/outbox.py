@@ -219,7 +219,7 @@ class SQLiteOutboxStorage(
         batch_size: int = 100,
         older_than_seconds: float = 0.0,
     ) -> list[OutboxEvent]:
-        """Claim a batch of pending events."""
+        """Claim a batch of pending events, oldest first."""
         conn = await self._get_connection()
         now = datetime.now(UTC)
 
@@ -228,12 +228,12 @@ class SQLiteOutboxStorage(
             f"""
             SELECT event_id FROM outbox_events
             WHERE status = 'pending' AND {TENANT_FILTER}
+            ORDER BY rowid
             LIMIT ?
             """,  # nosec B608 - only constant SQL fragments are interpolated; values are bound parameters
             (*tenant_params(), batch_size),
         )
         rows = await cursor.fetchall()
-
         if not rows:
             return []
 
@@ -252,7 +252,7 @@ class SQLiteOutboxStorage(
         await conn.commit()
 
         cursor = await conn.execute(
-            f"SELECT * FROM outbox_events WHERE event_id IN ({placeholders})",  # nosec B608 - only constant SQL fragments are interpolated; values are bound parameters
+            f"SELECT * FROM outbox_events WHERE event_id IN ({placeholders}) ORDER BY rowid",  # nosec B608 - only constant SQL fragments are interpolated; values are bound parameters
             event_ids,
         )
         rows = await cursor.fetchall()

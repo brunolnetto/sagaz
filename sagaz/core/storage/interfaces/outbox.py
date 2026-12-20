@@ -147,7 +147,8 @@ class OutboxStorage(_OutboxStorageDefaults, InstrumentedStorage, ABC, store="out
         Claim a batch of pending events for processing.
 
         Uses FOR UPDATE SKIP LOCKED (or equivalent) to prevent
-        concurrent claims.
+        concurrent claims. The oldest events are claimed first, and returned in
+        the order they were written: the worker publishes a saga's in that order.
 
         Args:
             worker_id: ID of the claiming worker
