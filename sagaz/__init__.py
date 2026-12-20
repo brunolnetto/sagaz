@@ -213,6 +213,7 @@ __all__ = [
     # =========================================================================
     "Saga",
     "SagaAlreadyExistsError",
+    "SagaCancelledError",
     "SagaCompensationContext",
     "SagaCompensationError",
     "SagaConfig",
@@ -243,7 +244,6 @@ __all__ = [
     "SagaStepDefinition",
     "SagaStepError",
     "SagaStepStatus",
-    "SagaCancelledError",
     "SagaTimeoutError",
     "SagaVersion",
     "SagaVersionError",
