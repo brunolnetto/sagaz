@@ -507,7 +507,8 @@ the late-event policy (#628).
 `ChoreographyEngine(bus, saga_log="postgresql://...")` keeps participant state on the
 unified saga log (ADR-041). Each published event is then written to the log and to an
 outbox in the same database transaction as the state change, and `engine.relay`
-publishes the outbox. A crash can no longer lose the state change or the event. See
+publishes the outbox, a transaction's events in the order they were written (#920). A crash
+can no longer lose the state change or the event. See
 [Unified saga log](state/unified-saga-log.md#choreography-on-the-log).
 
 ## Durable participant state

@@ -212,13 +212,15 @@ class PostgreSQLOutboxStorage(
                 ORDER BY created_at
                 LIMIT $2
                 FOR UPDATE SKIP LOCKED
-            )
+            ), updated AS (
             UPDATE saga_outbox
             SET status = 'claimed',
             worker_id = $3,
             claimed_at = NOW()
             WHERE event_id IN (SELECT event_id FROM claimed)
             RETURNING *
+            )
+            SELECT * FROM updated ORDER BY created_at
         """  # nosec B608 - only constant SQL fragments are interpolated; values are bound parameters
 
         async with scoped_connection(self._pool) as conn:

@@ -114,8 +114,8 @@ of the transaction whose last lineage hop, `(pivot_event_id, pivot participant)`
 failed event's `lineage`. Otherwise the failure asks for compensation, as today; that is
 the orchestrated rule (`_after_completed_pivot`) read on the lineage. The pivot notice is
 published before the pivot's result (`announce_pivot` runs before `emit` publishes), and
-the buses deliver one transaction's events in order, so the notice is normally recorded
-first. When it is not (a consumer that handles a transaction's events concurrently, or an
+the buses deliver one transaction's events in order, as does the unified log's relay (#920),
+so the notice is normally recorded first. When it is not (a consumer that handles a transaction's events concurrently, or an
 event whose producer lost the lineage, which `lost_lineage` already counts), the failure
 compensates: the pivot is still kept, and the transaction ends `partially_committed`.
 

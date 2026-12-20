@@ -38,8 +38,9 @@ from sagaz.core.outbox._worker_health import OutboxWorkerHealthMixin
 from sagaz.core.outbox._worker_http import start_worker_http
 from sagaz.core.outbox._worker_logging import configure_worker_logging, logger
 from sagaz.core.outbox._worker_logging import log_level as log_level
+from sagaz.core.outbox._worker_order import OutboxWorkerOrderMixin
 from sagaz.core.outbox._worker_settings import WorkerProcessSettings
-from sagaz.core.outbox.brokers.base import BrokerError, MessageBroker
+from sagaz.core.outbox.brokers.base import MessageBroker
 from sagaz.core.outbox.state_machine import OutboxStateMachine
 from sagaz.core.outbox.types import OutboxConfig, OutboxEvent, OutboxStatus
 from sagaz.core.storage.interfaces.outbox import OutboxStorage
@@ -64,13 +65,15 @@ if TYPE_CHECKING:
     from sagaz.integrations.cdc import CDCSource
 
 
-class OutboxWorker(OutboxWorkerCDCMixin, OutboxWorkerFailureMixin, OutboxWorkerHealthMixin):
+class OutboxWorker(
+    OutboxWorkerCDCMixin, OutboxWorkerOrderMixin, OutboxWorkerFailureMixin, OutboxWorkerHealthMixin
+):
     """
     Background worker that processes outbox events.
 
     Features:
         - Batch processing for efficiency
-        - Parallel publish within batches
+        - Parallel publish within batches, each saga's events in order (#920)
         - Exponential backoff on failures
         - Graceful shutdown on SIGTERM/SIGINT
         - Stuck event recovery
@@ -88,7 +91,7 @@ class OutboxWorker(OutboxWorkerCDCMixin, OutboxWorkerFailureMixin, OutboxWorkerH
 
     Lifecycle:
         1. Claim batch of PENDING events (with SKIP LOCKED)
-        2. Publish each event to broker in parallel
+        2. Publish to the broker: sagas in parallel, the events of one in order
         3. Mark successful events as SENT
         4. Mark failed events as FAILED (retry later)
         5. Move exceeded-retry events to DEAD_LETTER
@@ -214,20 +217,6 @@ class OutboxWorker(OutboxWorkerCDCMixin, OutboxWorkerFailureMixin, OutboxWorkerH
         # Store reference to prevent garbage collection
         self._shutdown_task = asyncio.create_task(self.stop())
 
-    def _count_batch_results(
-        self,
-        events: list[OutboxEvent],
-        results: list[None | BaseException],
-    ) -> int:
-        """Log failed events and return the number of successful events."""
-        processed = 0
-        for event, result in zip(events, results, strict=False):
-            if isinstance(result, Exception):
-                logger.error(f"Failed to process event {event.event_id}: {result}")
-            else:
-                processed += 1
-        return processed
-
     async def process_batch(self, older_than_seconds: float = 0.0) -> int:
         """
         Process a single batch of events (only those older than ``older_than_seconds``).
@@ -248,25 +237,25 @@ class OutboxWorker(OutboxWorkerCDCMixin, OutboxWorkerFailureMixin, OutboxWorkerH
         logger.debug(f"Worker {self.worker_id} claimed {batch_size} events")
         self._record_batch_started(batch_size)
 
-        tasks = [self._process_event(event) for event in events]
-        results = await asyncio.gather(*tasks, return_exceptions=True)
-
-        processed = self._count_batch_results(events, results)
+        processed = await self._process_claimed(events)
         self._record_batch_completed()
         return processed
 
-    async def _process_event(self, event: OutboxEvent) -> None:
+    async def _process_event(self, event: OutboxEvent) -> bool:
         """
         Process a single event inside the scope of the tenant that owns it.
 
         Args:
             event: The event to process
+
+        Returns:
+            True once it is settled (sent, or dead-lettered); False if it will be retried
         """
         with tenant_scope(event.tenant_id):
-            await self._publish_and_record(event)
+            return await self._publish_and_record(event)
 
-    async def _publish_and_record(self, event: OutboxEvent) -> None:
-        """Publish ``event`` and record the outcome in storage."""
+    async def _publish_and_record(self, event: OutboxEvent) -> bool:
+        """Publish ``event`` and record the outcome in storage; True once it is settled."""
         start_time = time.time()
         event_type = event.event_type or "unknown"
 
@@ -288,11 +277,10 @@ class OutboxWorker(OutboxWorkerCDCMixin, OutboxWorkerFailureMixin, OutboxWorkerH
                 await self._on_event_published(event)
 
             logger.debug(f"Event {event.event_id} published successfully")
+            return True
 
-        except BrokerError as e:
-            await self._handle_publish_failure(event, e)
-        except Exception as e:
-            await self._handle_publish_failure(event, e)
+        except Exception as e:  # a BrokerError, or anything else
+            return await self._handle_publish_failure(event, e)
 
     async def recover_stuck_events(self) -> int:
         """

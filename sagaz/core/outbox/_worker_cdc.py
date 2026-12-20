@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any
 
 from sagaz.core.outbox._worker_failures import OutboxWorkerFailureMixin
 from sagaz.core.outbox._worker_logging import logger
+from sagaz.core.outbox._worker_order import by_saga
 from sagaz.core.tenant import system_scope, tenant_scope
 
 if TYPE_CHECKING:
@@ -138,23 +139,42 @@ class OutboxWorkerCDCMixin(OutboxWorkerFailureMixin):
     async def process_changes(self, changes: list[CDCChange], source: str = "cdc") -> int:
         """Publish a batch of captured inserts; return how many were published.
 
-        Events are published concurrently, each in its tenant's scope; the ones
-        published are marked SENT with a single storage call, and failures take
-        the usual retry/DLQ path (and are swept back later).
+        Sagas are published concurrently, the events of one in order (#920), each in its
+        tenant's scope; the ones published are marked SENT with a single storage call,
+        and failures take the usual retry/DLQ path (and are swept back later). The events
+        of a saga after a failed one stay PENDING and are swept back with it.
         """
         started = time.time()
-        outcomes = await asyncio.gather(
-            *(self._publish_change(change.event) for change in changes), return_exceptions=True
+        outcomes: dict[str, bool | Exception] = {}
+        await asyncio.gather(
+            *(
+                self._publish_saga(saga, outcomes)
+                for saga in by_saga(change.event for change in changes)
+            )
         )
-        sent = [change.event for change, ok in zip(changes, outcomes, strict=True) if ok is True]
+        sent = [c.event for c in changes if outcomes.get(c.event.event_id) is True]
         if sent:
             await self._mark_sent(sent, source, started)
         now = datetime.now(UTC)
-        for change, outcome in zip(changes, outcomes, strict=True):
-            if isinstance(outcome, BaseException):
+        for change in changes:
+            outcome = outcomes.get(change.event.event_id)
+            if isinstance(outcome, Exception):
                 logger.error(f"CDC event {change.event.event_id} failed: {outcome}")
-            _record_change(source, change, now, failed=isinstance(outcome, BaseException))
+            _record_change(source, change, now, failed=isinstance(outcome, Exception))
         return len(sent)
+
+    async def _publish_saga(
+        self, events: list[OutboxEvent], outcomes: dict[str, bool | Exception]
+    ) -> None:
+        """Publish one saga's captured *events* in order, up to the first that fails."""
+        for event in events:
+            try:
+                outcome: bool | Exception = await self._publish_change(event)
+            except Exception as error:
+                outcome = error
+            outcomes[event.event_id] = outcome
+            if outcome is not True:
+                return
 
     async def run_cdc(self, source: CDCSource) -> None:
         """Consume ``source`` until :meth:`stop`; sweep stale pending events meanwhile."""

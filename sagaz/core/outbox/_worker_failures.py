@@ -30,9 +30,9 @@ class OutboxWorkerFailureMixin(OutboxWorkerMetricsMixin):
         self,
         event: OutboxEvent,
         error: Exception,
-    ) -> None:
+    ) -> bool:
         """
-        Handle a publish failure.
+        Handle a publish failure; return True if the event was dead-lettered.
 
         Args:
             event: The event that failed
@@ -70,13 +70,14 @@ class OutboxWorkerFailureMixin(OutboxWorkerMetricsMixin):
         # Check if should move to dead letter
         if event.retry_count >= self.config.max_retries:
             await self._move_to_dead_letter(event)
-        else:
-            # Reset to pending for retry
-            await self.storage.update_status(
-                event.event_id,
-                OutboxStatus.PENDING,
-                event=event,
-            )
+            return True
+        # Reset to pending for retry
+        await self.storage.update_status(
+            event.event_id,
+            OutboxStatus.PENDING,
+            event=event,
+        )
+        return False
 
     async def _move_to_dead_letter(self, event: OutboxEvent) -> None:
         """

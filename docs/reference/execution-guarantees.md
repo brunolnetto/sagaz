@@ -182,6 +182,16 @@ an event-time deadline trusts the publishers' clocks, so one ahead makes an on-t
 look late ⚠️ `tests/unit/test_choreography_time_axes.py::TestLatenessEndToEnd::test_a_publisher_clock_ahead_makes_an_on_time_event_look_late`
 ([clock skew](time-axes.md#clock-skew)).
 
+One outbox worker, or one relay, publishes a saga's (or choreographed
+transaction's) events in the order they were written, and different sagas concurrently
+`tests/unit/core/outbox/test_worker_order.py::test_a_saga_in_order_and_sagas_concurrently`,
+`tests/integration/test_outbox_order_postgresql.py::test_a_batch_is_claimed_and_published_in_the_order_written`.
+An event that fails and will be retried holds the saga's later events of its batch
+`tests/unit/core/outbox/test_worker_order.py::test_a_failed_event_holds_the_later_ones_of_its_saga`;
+a dead-lettered one does not. ⚠️ Nothing orders two workers on one outbox, such as the
+relays of several engines on one saga log: each claims events on its own, possibly of the
+same transaction.
+
 ## Ordering per choreography bus
 
 Within one transaction, the buses deliver events in the order they were published, under

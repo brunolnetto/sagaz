@@ -171,6 +171,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **One saga's events leave the outbox in the order they were written (#920).** The outbox
+  worker published a batch concurrently, and SQLite and PostgreSQL returned a claimed batch
+  in no particular order, so a choreography's `choreography.pivoted` notice and the event
+  after it could be handled together: a handler that then failed compensated instead of
+  recovering forward. The worker now publishes a saga's (or transaction's) events one after
+  the other, and different sagas concurrently, when polling and from CDC. If an event fails
+  and will be retried, the saga's later events of the batch wait behind it without spending
+  a retry; a dead-lettered one does not hold them. This is the order of one worker: several
+  workers on one outbox still claim events of one saga independently. See
+  [execution guarantees](../reference/execution-guarantees.md#ordering).
+
 - **Broker, Redis TLS, snapshot cap and connection retry settings take effect (#962).** They
   were validated and then ignored. Every broker (Kafka, RabbitMQ, Redis) now bounds each
   publish by `publish_timeout_seconds` (a slower one raises `BrokerPublishError`, and the
