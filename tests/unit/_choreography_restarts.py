@@ -51,10 +51,47 @@ class Database:
         await close()
 
 
+async def until(holds: Callable[[], Awaitable[bool]], *processes: Process) -> None:
+    """Relay every process until *holds*.
+
+    Replicas on one log each relay it: an event may go out on any of their buses, so a
+    scenario waits for what must happen, not for one process to relay.
+    """
+    async with asyncio.timeout(10):
+        while not await holds():
+            for process in processes:
+                await process.relayed()
+            await asyncio.sleep(0.01)
+
+
 class Process(Desk):
+    async def stops(self) -> list[str]:
+        return [s.stop_id for s in await self.state.stops("shipping", "t-1") if s.open]
+
     async def open_stop(self) -> str:
-        (stop,) = [s for s in await self.state.stops("shipping", "t-1") if s.open]
-        return stop.stop_id
+        (stop,) = await self.stops()
+        return stop
+
+    async def suspended(self, *others: Process) -> None:
+        """Until the deadline's owner suspended it: the stop notice reached it."""
+
+        async def held() -> bool:
+            deadline = await self.state.deadline("orders", "t-1")
+            return deadline is not None and deadline.suspended_at is not None
+
+        await until(held, self, *others)
+
+    async def stopped(self, *others: Process) -> None:
+        async def stopped() -> bool:
+            return bool(await self.stops())
+
+        await until(stopped, self, *others)
+
+    async def reaches(self, status: str, *others: Process) -> None:
+        async def reached() -> bool:
+            return await self.status() == status
+
+        await until(reached, self, *others)
 
     async def operate(self, **asked: Any) -> Event:
         request = await self.engine.resume("t-1", await self.open_stop(), resumed_by="ana", **asked)
@@ -72,6 +109,8 @@ async def stopped(database: Database, **begin: Any) -> None:
     async with database.process(shop()) as first:
         await first.begin(**begin)
         assert await first.status() == "forward_recovery"
+        if begin.get("deadline"):
+            await first.suspended()
 
 
 class RestartScenarios:
@@ -149,14 +188,17 @@ class ReplicaScenarios:
         ours, theirs = shop(), shop()
         async with database.process(ours) as one, database.process(theirs) as other:
             await one.begin()
+            await one.stopped(other)
             await other.operate(data_update={"carrier": "backup"})
-            assert await other.status() == "completed"
-            assert (len(ours.shipped), len(theirs.shipped)) == (1, 1)
+            await other.reaches("completed", one)
+            # The failure and the rerun, each once, on whichever replica's bus carried it.
+            assert len(ours.shipped) + len(theirs.shipped) == 2
 
     async def test_of_two_requests_on_two_replicas_one_wins(self, database):
         ours, theirs = shop(), shop()
         async with database.process(ours) as one, database.process(theirs) as other:
             await one.begin()
+            await one.stopped(other)
             stop = await one.open_stop()
             await asyncio.gather(
                 *(
@@ -166,15 +208,25 @@ class ReplicaScenarios:
                     for replica, by in ((one, "ana"), (other, "bob"))
                 )
             )
-            for _ in range(2):
-                await one.relayed()
-                await other.relayed()
-            facts = [e for desk in (one, other) for e in desk.of(RESUMED)]
-            refused = [e.data["reason"] for d in (one, other) for e in d.of(RECOVERY_REFUSED)]
+
+            def answers() -> list[Event]:
+                kinds = (RESUMED, RECOVERY_REFUSED)
+                return [e for d in (one, other) for kind in kinds for e in d.of(kind)]
+
+            async def both_answered() -> bool:
+                return len({e.event_id for e in answers()}) >= 2
+
+            await until(both_answered, one, other)
+            await other.reaches("completed", one)
+            facts = {e.event_id for e in answers() if e.event_type == RESUMED}
+            refused = {e.event_id: e.data["reason"] for e in answers() if e.event_type != RESUMED}
+            refused = sorted(refused.values())
             assert (len(facts), refused) == (1, ["already_answered"])
             assert len(ours.shipped) + len(theirs.shipped) == 2  # the failure and one rerun
 
     async def test_no_replica_expires_the_deadline_of_a_stop(self, database):
         async with database.process(shop()) as one, database.process(shop()) as other:
             await one.begin(deadline=60.0)
+            await one.stopped(other)
+            await one.suspended(other)
             assert (await one.expired(), await other.expired()) == (0, 0)

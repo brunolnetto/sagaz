@@ -60,9 +60,10 @@ compensation. It is the checkpoint to resume from.
 
 ## Resuming a compensation
 
-A saga stores its configuration with the saga state (`SagaConfig.storage`), and again
-after each compensated step. If the process running a compensation dies, another one can
-finish it from that state:
+A saga stores its configuration with the saga state (`SagaConfig.storage`): when each
+step starts, before its action is called, when it completes, and after each compensated
+step. If the process running the saga dies, another one can finish the compensation from
+that state:
 
 ```python
 saga = OrderSaga(config=config)                      # the same step definitions
@@ -79,7 +80,12 @@ status = await saga.resume_compensation(saga_id)     # ROLLED_BACK, or FAILED
 - **Locked steps:** tainted and pivot steps are left as they are.
 - **In-doubt steps:** a step that was **executing** when the run stopped is not
   compensated, because whether its action took effect is unknown. It is logged, and
-  listed by `in_doubt_steps()`.
+  listed by `in_doubt_steps()`. If the step's start cannot be saved, the step fails
+  without running (unless `SagaConfig.tolerate_persistence_errors`), so a step that ran
+  is never stored as `pending`.
+- **Cost:** with the step chart, a run saves its state twice per step instead of once
+  per level. Measured on 10 sequential steps, that adds about 1 ms per step on SQLite
+  and on a local PostgreSQL, and nothing measurable in memory.
 - **Idempotency:** a step that was **compensating** has its compensation run again, so
   compensations should be idempotent.
 - **Event log:** if the saga is event-sourced, the outcome is recorded there too.

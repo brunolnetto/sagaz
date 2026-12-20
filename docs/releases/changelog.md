@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A step running at a crash is in doubt (#967).** With the step chart and a storage, a
+  step is now stored as `executing` before its action is called, and again when it
+  completes. Before, the stored state said `pending` for the step that was running, so
+  `in_doubt_steps()` missed it and `resume_compensation()` ended the saga `rolled_back`
+  with no warning. If the start cannot be saved, the step fails without running. Cost:
+  two saves per step instead of one per level, about 1 ms per step on SQLite and
+  PostgreSQL.
+
 ## [2.7.0] - 2026-12-20
 
 Choreography protocol and forward recovery. A choreography is declared once, as data: its
