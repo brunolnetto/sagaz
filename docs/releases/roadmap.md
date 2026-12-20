@@ -55,10 +55,29 @@ A choreography declared once and visible as a whole
 | After a point of no return | Resuming or resolving a stopped orchestrated saga ([#675](https://github.com/brunolnetto/sagaz/issues/675), on `develop`); forward recovery for a choreography ([#665](https://github.com/brunolnetto/sagaz/issues/665)): its recovery handlers are on `develop`, the stop notice and resuming or resolving a stopped choreography are not yet |
 | Composition | A saga as a node of a choreography or of another saga ([#677](https://github.com/brunolnetto/sagaz/issues/677)) |
 
+## Patch: v2.7.1, Saga Reliability Fixes
+
+Two fixes to orchestrated sagas, after v2.7.0
+([milestone](https://github.com/brunolnetto/sagaz/milestone/31)): a step that was
+running at a crash is stored as such, so that it is reported as in doubt
+([#967](https://github.com/brunolnetto/sagaz/issues/967)), and cancelling `run()` no longer
+skips or interrupts the compensation ([#969](https://github.com/brunolnetto/sagaz/issues/969)).
+
 ## Next: v2.8.0, 3.0 Preparation
 
 What must land before 3.0 removes the deprecated APIs
 ([milestone](https://github.com/brunolnetto/sagaz/milestone/29)).
+
+## Planned: v2.9.0, Orchestration Resilience
+
+Orchestrated sagas that recover without a person where they can, and wait for one where
+they cannot ([milestone](https://github.com/brunolnetto/sagaz/milestone/32)).
+
+| Theme | Issues |
+|-------|--------|
+| Retries | A retry policy for steps ([#973](https://github.com/brunolnetto/sagaz/issues/973)), whose first part is a longer, capped backoff for compensations ([#970](https://github.com/brunolnetto/sagaz/issues/970)) |
+| Failures and crashes | Compensating a step that started but did not complete ([#968](https://github.com/brunolnetto/sagaz/issues/968)); a worker that resumes interrupted sagas ([#971](https://github.com/brunolnetto/sagaz/issues/971)); waiting for a person before a pivot ([#974](https://github.com/brunolnetto/sagaz/issues/974)) |
+| Triggers | A rate limit shared by all replicas ([#972](https://github.com/brunolnetto/sagaz/issues/972)); a concurrency limit that holds under a burst ([#976](https://github.com/brunolnetto/sagaz/issues/976)) |
 
 ## Later: v3.0.0, Removals
 
