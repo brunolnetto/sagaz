@@ -87,7 +87,7 @@ CONTROL_FIELDS: dict[str, tuple[tuple[str, Kind, bool], ...]] = {
     ),
     # An operator asks to run a stopped handler again, or to skip it (#907).
     RESUME: (
-        ("participant", "string", _REQUIRED),
+        ("participant", "string", _OPTIONAL),
         ("stop_id", "string", _OPTIONAL),
         ("resumed_by", "string", _OPTIONAL),
         ("note", "string", _OPTIONAL),

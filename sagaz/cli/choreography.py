@@ -1,7 +1,8 @@
-"""``sagaz choreography``: inspect choreographed transactions (ADR-029, #56).
+"""``sagaz choreography``: inspect and answer choreographed transactions (ADR-029, #56).
 
 Reads what a :class:`~sagaz.choreography.ChoreographyTracker` saved in the saga
-storage given by ``--storage-url`` (or ``SAGAZ_STORAGE_URL``).
+storage given by ``--storage-url`` (or ``SAGAZ_STORAGE_URL``). ``resume`` and ``resolve``
+(:mod:`sagaz.cli._choreography_recovery_cmds`) answer one that stopped.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ import click
 from sagaz.choreography._status import COMPENSATING, ENDED, EXECUTING, FORWARD_RECOVERY
 from sagaz.choreography._stops_fold import error, open_stops
 from sagaz.choreography.tracker import TransactionStatus, load_status, stalled_view
-from sagaz.cli import _listing
+from sagaz.cli import _choreography_recovery_cmds, _listing
 from sagaz.cli._url_option import RenamedOption
 from sagaz.core.tenant import DEFAULT_TENANT, TenantError, tenant_scope
 
@@ -69,7 +70,11 @@ def _describe(status: TransactionStatus) -> list[str]:
 
 @click.group("choreography")
 def choreography_cli() -> None:
-    """Inspect choreographed (event-driven) transactions."""
+    """Inspect choreographed (event-driven) transactions, and answer those that stopped."""
+
+
+choreography_cli.add_command(_choreography_recovery_cmds.resume_cmd)
+choreography_cli.add_command(_choreography_recovery_cmds.resolve_cmd)
 
 
 @choreography_cli.command("status")

@@ -305,7 +305,7 @@ tracker moves the transaction to `forward_recovery`, where it waits for a person
 another branch completes it, and the participant that owns the transaction's
 [deadline](#deadlines) suspends it. `sagaz choreography list --status forward_recovery`
 lists these transactions. The participant that stopped carries out a person's
-[resume or resolution](../reference/saga-lifecycle.md#choreographed-forward-recovery).
+[answer](#answering-a-stop).
 
 - **Recovery is local policy.** A `Role` does not declare it. What the recovery handler
   emits follows the failed handler's rules: its `emits=`, and with `choreography=` its
@@ -316,6 +316,48 @@ lists these transactions. The participant that stopped carries out a person's
 - **The delivery's lease covers the recovery retries.** A crash during them leaves the
   reservation to expire, and the redelivery starts again with a full budget. A redelivery
   of an event whose stop is open does not run the handler again.
+
+#### Answering a stop
+
+`sagaz choreography status <id>` shows the open stops of a transaction, each with its
+error and its id. There are two answers:
+
+```python
+# Fix the cause, then run the stopped handler again, on the same event.
+await engine.resume("order-1", stop_id, data_update={"carrier": "backup"},
+                    resumed_by="ana", note="primary carrier down", wait=30)
+
+# The work was done outside: do not run it, and emit what it would have emitted.
+await engine.resume("order-1", stop_id, skip=True, emit=[("order.shipped", {})],
+                    resumed_by="ana", wait=30)
+
+# Or end the transaction, running nothing: "completed" or "partially_committed".
+await engine.resolve("order-1", resolution="partially_committed", resolved_by="ana", wait=30)
+```
+
+The same from a shell, with the bus in the `SAGAZ_BUS_*` variables:
+
+```bash
+sagaz choreography resume order-1 <stop-id> --data '{"carrier": "backup"}' --by ana --bus redis
+sagaz choreography resume order-1 <stop-id> --skip --emit order.shipped --by ana --bus redis
+sagaz choreography resolve order-1 --resolution partially_committed --by ana --bus redis
+```
+
+- **It is a request.** The participant that stopped decides, wherever it runs, so it must
+  be up. With `wait=`, the call returns its `choreography.resumed` or
+  `choreography.resolved`, raises `NotAwaitingRecoveryError` if it refused (the stop was
+  answered already, or the transaction was compensated), and `TimeoutError` if nothing
+  came: the request stays on the bus and may still be carried out. Without `wait=`, the
+  call returns the request once published.
+- **The answer is not the outcome.** `choreography.resumed` says that the handler runs
+  again. If it fails again, the recovery handler is asked again, and it may stop again,
+  with a new stop id.
+- **A resume answers one stop, a resolution every open one.**
+- **Ask from a bus of your own.** An answer reaches one member of a consumer group, and a
+  process that joins a service's group takes events from it. A process that only operates
+  uses `create_event_bus("redis", observer=True)`, as the CLI does.
+
+Who answered, and the note, are in the fact, and in the unified saga log if there is one.
 
 ## Delivery guarantees
 

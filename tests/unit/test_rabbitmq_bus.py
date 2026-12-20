@@ -7,6 +7,7 @@ aio-pika is fully mocked — no real RabbitMQ broker required.
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -390,3 +391,17 @@ def test_rabbitmq_import_error_sets_unavailable_flag() -> None:
         else:
             sys.modules.pop("aio_pika", None)
         importlib.reload(rmod)  # Restore module to working state
+
+
+@pytest.mark.asyncio
+async def test_an_observer_has_a_queue_of_its_own() -> None:
+    """``observer=True`` (#908) takes nothing from the service's queue."""
+    channel = AsyncMock()
+    connection = AsyncMock()
+    connection.channel = AsyncMock(return_value=channel)
+    bus = _make_bus(replace(_make_config(), observer=True))
+    with patch(
+        "sagaz.choreography.buses.rabbitmq.aio_pika.connect_robust", return_value=connection
+    ):
+        await bus.start()
+    channel.declare_queue.assert_awaited_once_with(exclusive=True, auto_delete=True)

@@ -59,10 +59,10 @@ async def resume(saga: ChoreographedSaga, request: Event, publish: Publish, reru
 
     *rerun* runs the handler again, with its recovery handler, on the event it is given.
     """
-    if request.data.get("participant") not in names(saga):
-        return  # another participant's stop
     stop_id = _text(request, "stop_id")
     found = [s for s in await _stops(saga, request.saga_id) if s.stop_id == stop_id]
+    if not _is_for(saga, request, has_stop=bool(found)):
+        return  # another participant's stop
     asked = _asked(saga, found[0], request) if found else None
     if asked is None:
         await _refuse(saga, request, stop_id, INVALID if found else UNKNOWN, publish)
@@ -85,6 +85,12 @@ async def resume(saga: ChoreographedSaga, request: Event, publish: Publish, reru
         await _emit(saga, event, asked.emit)
     else:
         await rerun(event)
+
+
+def _is_for(saga: ChoreographedSaga, request: Event, *, has_stop: bool) -> bool:
+    """Whether *saga* answers *request*: it is named, or, if none is, it has the stop."""
+    named = request.data.get("participant")
+    return has_stop if named is None else named in names(saga)
 
 
 async def resolve(saga: ChoreographedSaga, request: Event, publish: Publish) -> None:

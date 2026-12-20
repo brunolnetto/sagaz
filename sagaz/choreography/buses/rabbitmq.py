@@ -100,6 +100,9 @@ class RabbitMQEventBusConfig:
         ``EventSerializer`` such as ``SchemaRegistrySerializer(envelope="choreography")``,
         which encodes the whole event (``event.to_dict()``) under the exchange name as
         topic. JSON bodies are still read, so a bus can switch with messages in flight.
+    observer:
+        Consume from a queue of its own, deleted with the connection, instead of
+        *queue_name* (#908): ``create_event_bus(observer=True)``.
     """
 
     url: str = "amqp://guest:guest@localhost/"
@@ -110,6 +113,7 @@ class RabbitMQEventBusConfig:
     prefetch_count: int = 100
     heartbeat: int = 60
     serializer: Any = None
+    observer: bool = False
 
     @classmethod
     def from_env(cls) -> RabbitMQEventBusConfig:
@@ -179,10 +183,13 @@ class RabbitMQEventBus(AbstractEventBus):
             ExchangeType.TOPIC,
             durable=self._config.exchange_durable,
         )
-        self._queue = await self._channel.declare_queue(
-            self._config.queue_name,
-            durable=self._config.queue_durable,
-        )
+        if self._config.observer:
+            self._queue = await self._channel.declare_queue(exclusive=True, auto_delete=True)
+        else:
+            self._queue = await self._channel.declare_queue(
+                self._config.queue_name,
+                durable=self._config.queue_durable,
+            )
         # Bind to all routing keys — in-process handler routing done locally.
         await self._queue.bind(self._exchange, routing_key="#")
         self._consumer_tag = await self._queue.consume(self._on_message)

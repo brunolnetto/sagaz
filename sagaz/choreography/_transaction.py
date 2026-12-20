@@ -28,7 +28,7 @@ from sagaz.choreography._status import (
     transaction_status,
 )
 from sagaz.choreography._stops_fold import RECOVERY, derived, fold
-from sagaz.choreography.events import COMPENSATE, COMPENSATED, PIVOTED, Event
+from sagaz.choreography.events import ASKED, COMPENSATE, COMPENSATED, PIVOTED, Event
 from sagaz.core.storage.saga_log._model import Transaction, ended_at
 
 if TYPE_CHECKING:
@@ -114,7 +114,7 @@ class TransactionStatus:
         found: list[str] = []
         for seen in self.events:
             source = seen.get("source")
-            first = seen.get("causation_id") is None and seen["event_type"] != COMPENSATE
+            first = seen.get("causation_id") is None and seen["event_type"] not in ASKED
             if first and source and source not in found:
                 found.append(source)
         return found

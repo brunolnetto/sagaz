@@ -97,6 +97,9 @@ class KafkaEventBusConfig:
         SASL username; used only when ``sasl_mechanism`` is set.
     sasl_password:
         SASL password; used only when ``sasl_mechanism`` is set.
+    observer:
+        Read every partition from now on, in no consumer group, instead of sharing
+        *consumer_group*'s (#908): ``create_event_bus(observer=True)``.
     """
 
     bootstrap_servers: str = "localhost:9092"
@@ -112,6 +115,7 @@ class KafkaEventBusConfig:
     sasl_mechanism: str | None = None
     sasl_username: str | None = None
     sasl_password: str | None = None
+    observer: bool = False
 
     @classmethod
     def from_env(cls) -> KafkaEventBusConfig:
@@ -191,7 +195,7 @@ class KafkaEventBus(AbstractEventBus):
         }
         consumer_kwargs: dict[str, Any] = {
             "bootstrap_servers": self._config.bootstrap_servers,
-            "group_id": self._config.consumer_group,
+            "group_id": None if self._config.observer else self._config.consumer_group,
             "client_id": f"{self._config.consumer_name}-consumer",
             "auto_offset_reset": self._config.auto_offset_reset,
             "enable_auto_commit": False,
@@ -210,6 +214,8 @@ class KafkaEventBus(AbstractEventBus):
         self._consumer = AIOKafkaConsumer(self._config.topic, **consumer_kwargs)
         await self._producer.start()
         await self._consumer.start()
+        if self._config.observer:  # what is published from here on, not later
+            await self._consumer.seek_to_end()
 
         self._reader_task = asyncio.create_task(self._reader_loop(), name="sagaz-kafka-reader")
         logger.info(
@@ -294,7 +300,8 @@ class KafkaEventBus(AbstractEventBus):
                 for tp, messages in records.items():
                     for msg in messages:
                         await self._dispatch(msg.value)
-                        await self._consumer.commit({tp: msg.offset + 1})
+                        if not self._config.observer:  # an observer has no group
+                            await self._consumer.commit({tp: msg.offset + 1})
             except asyncio.CancelledError:
                 break
             except Exception:

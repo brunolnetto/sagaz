@@ -19,7 +19,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from sagaz.choreography._status import COMPLETED, ENDED
-from sagaz.choreography.events import COMPENSATE, COMPENSATED, RESOLVED, Event
+from sagaz.choreography.events import ASKED, COMPENSATE, COMPENSATED, RESOLVED, Event
 
 #: Set on an event whose cause has not been seen yet; removed once it is (#748).
 CAUSE_PENDING = "cause_pending"
@@ -133,11 +133,11 @@ def _marked(event: EventDict, known: dict[object, int]) -> EventDict:
 def start_event(events: Sequence[EventDict]) -> EventDict | None:
     """The event that started the transaction, in causal terms.
 
-    An uncaused event (not a compensation order); with several initiators, the
-    one with the earliest event time. Before any uncaused event is seen, the
+    An uncaused event (not a compensation order, nor an operator's request); with several
+    initiators, the one with the earliest event time. Before any uncaused event is seen, the
     earliest of the events waiting for their cause stands in for it.
     """
-    roots = [e for e in events if e.get("causation_id") is None and e["event_type"] != COMPENSATE]
+    roots = [e for e in events if e.get("causation_id") is None and e["event_type"] not in ASKED]
     candidates = roots or [e for e in events if e.get(CAUSE_PENDING)]
     return min(candidates, key=_event_time, default=None)
 
