@@ -43,7 +43,7 @@ This directory contains Architecture Decision Records (ADRs) documenting signifi
 | [ADR-041](adr-041-unified-saga-log.md) | Unified Saga Log | v2.1.0 | 2026-11 |
 | [ADR-042](adr-042-environment-variable-management.md) | Environment Variable Management (`.env`) | v1.1.1 | 2026-01 |
 | [ADR-043](adr-043-sqldim-analytics-pipeline.md) | sqldim Analytics Pipeline | v1.8.0 | 2026-11 |
-| [ADR-044](adr-044-choreography-blueprint-and-role-scripts.md) | Choreography blueprint and role scripts (the Choreographer) | v2.7.0 (unreleased) | 2026-12 |
+| [ADR-044](adr-044-choreography-blueprint-and-role-scripts.md) | Choreography blueprint and role scripts (the Choreographer) | v2.7.0 | 2026-12 |
 
 ADR-040 covers phase 1 (flat lifecycle, v1.7.0) and, in v2.3.0, phases 2 (step charts
 and compensation re-entry, [#190](https://github.com/brunolnetto/sagaz/issues/190)) and 3

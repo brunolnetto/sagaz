@@ -4,7 +4,7 @@ Where Sagaz is and where it goes next. The release ordering, entry conditions
 and gates live in the [release plan](https://github.com/brunolnetto/sagaz/blob/develop/project/planning/release-plan.md); this page
 summarizes it.
 
-> **Latest release**: v2.6.2 (2026-12-14) | **In development**: v2.7.0, Choreography Protocol | **Next**: v2.8.0, 3.0 Preparation
+> **Latest release**: v2.7.0 (2026-12-20) | **In development**: v2.7.1, Saga Reliability Fixes | **Next**: v2.8.0, 3.0 Preparation
 
 ---
 
@@ -41,23 +41,13 @@ Sagaz competes with AWS Step Functions, Temporal, and Azure Durable Functions by
 | v2.6.0 | 11 | Mode parity | Orchestrated and choreographed sagas offer the same capabilities; `sagaz.Saga` replaces the classic engine; pivots and forward recovery; an event lineage |
 | v2.6.1 | 11b | Distributed correctness & reliability | Two time axes for choreography; the pivot outcomes in the stream, the log, the reports and the CLI; every alert backed by a metric; a tracker that scales; configuration checked where it is written |
 | v2.6.2 | 11c | Deployment templates & fixes | `sagaz init` copies templates that exist; templates for five more topologies, each brought up in CI with a saga run through it; a topology reference of the services each needs; a compensated in-flight choreography handler undone; `sagaz.core` without upward imports or cycles |
+| v2.7.0 | 12 | Choreography protocol & forward recovery | A choreography declared once, with a checked event graph, enforced roles and versions; resuming or resolving a stopped saga, orchestrated or choreographed, by API or CLI; a saga's events in order from the outbox; snapshots encrypted at rest |
 
 Details for each release are in the [changelog](changelog.md).
 
-## In development: v2.7.0, Choreography Protocol
+## In development: v2.7.1, Saga Reliability Fixes
 
-A choreography declared once, and a stopped saga that a person can resume or resolve
-([milestone](https://github.com/brunolnetto/sagaz/milestone/26)).
-
-| Theme | Issues |
-|-------|--------|
-| The protocol | Declared once and shared, with role enforcement and versioning ([#626](https://github.com/brunolnetto/sagaz/issues/626), on `develop`) |
-| After a point of no return | Resuming or resolving a stopped orchestrated saga ([#675](https://github.com/brunolnetto/sagaz/issues/675), on `develop`); forward recovery for a choreography ([#665](https://github.com/brunolnetto/sagaz/issues/665)): its recovery handlers are on `develop`, the stop notice and resuming or resolving a stopped choreography are not yet |
-| Guides | A recipe for waiting on a person or a webhook ([#975](https://github.com/brunolnetto/sagaz/issues/975)) |
-
-## Patch: v2.7.1, Saga Reliability Fixes
-
-Two fixes to orchestrated sagas, after v2.7.0
+Two fixes to orchestrated sagas
 ([milestone](https://github.com/brunolnetto/sagaz/milestone/31)): a step that was
 running at a crash is stored as such, so that it is reported as in doubt
 ([#967](https://github.com/brunolnetto/sagaz/issues/967)), and cancelling `run()` no longer
@@ -81,7 +71,7 @@ they cannot ([milestone](https://github.com/brunolnetto/sagaz/milestone/32)).
 
 ## Planned: v2.10.0, Choreography Map, Joins, Signing & Nesting
 
-Four independent fronts, moved from v2.7.0 so that it could ship; each may ship on its own
+Four independent fronts, moved from v2.7.0; each may ship on its own
 when it is ready ([milestone](https://github.com/brunolnetto/sagaz/milestone/33)).
 
 | Theme | Issues |

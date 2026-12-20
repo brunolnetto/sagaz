@@ -2,7 +2,7 @@
 
 ## Status
 
-**Proposed** | Date: 2026-12-14 | Target: v2.7.0 (Choreography Protocol)
+**Accepted** | Date: 2026-12-14 | Accepted: 2026-12-20 (delivered by #665) | Target: v2.7.0 (Choreography Protocol)
 
 Design of #665. Extends [ADR-023](adr-023-pivot-irreversible-steps.md) (pivots and
 forward recovery) and [ADR-029](adr-029-saga-choreography.md) (choreography) with the

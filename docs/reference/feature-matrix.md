@@ -6,7 +6,7 @@ choreographed (participants react to events). Each cell is backed by a test
 issue. What each configuration guarantees once it runs (atomicity, delivery,
 deduplication, recovery, tenant isolation) is in [Execution guarantees](execution-guarantees.md).
 
-> **Audited**: 2026-12-14 | **Version**: v2.6.2 | **Revision**: `83a175f625d02d5eef738d27bdef84190024139f`
+> **Audited**: 2026-12-20 | **Version**: v2.7.0 | **Revision**: `10d7c54113379b39c484cee7beb9c25f83205cf6`
 
 The audit is a person's review of each cell against that revision of `develop`: the
 claim, the code and the cited test. A script can check that the cited tests exist and
