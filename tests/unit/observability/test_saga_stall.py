@@ -138,21 +138,15 @@ class TestStartedCounter:
         assert "saga_started" not in names
 
     async def test_a_run_counts_once_and_resuming_its_compensation_does_not(self):
-        from tests.unit.core.test_statechart_phase3 import config, order_saga
+        from tests.unit.core.test_statechart_phase3 import ProcessDied, config, order_saga
 
         registry = CollectorRegistry()
         listener = MetricsSagaListener(metrics=PrometheusMetrics(registry=registry))
         storage = InMemorySagaStorage()
-        saga = order_saga([], {}, hang_undo="reserve")(config=config(storage))
+        saga = order_saga([], {}, die_in_undo="reserve")(config=config(storage))
         saga.add_listener(listener)
-        task = asyncio.create_task(saga.run({}, saga_id="o-9"))
-        for _ in range(200):
-            await asyncio.sleep(0.005)
-            if saga.get_step_states().get("reserve") == "compensating":
-                break
-        task.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await task
+        with pytest.raises(ProcessDied):
+            await saga.run({}, saga_id="o-9")
         assert started(registry, "order") == 1
 
         resumed = order_saga([], {})(config=config(storage))

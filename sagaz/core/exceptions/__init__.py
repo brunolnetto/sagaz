@@ -21,6 +21,7 @@ from sagaz.core.exceptions._saga import (
     SagaFailedError,
     SagaPersistenceError,
     SagaStepError,
+    SagaCancelledError,
     SagaTimeoutError,
     StepInDoubtError,
 )
@@ -39,6 +40,7 @@ __all__ = [
     "SagaFailedError",
     "SagaPersistenceError",
     "SagaStepError",
+    "SagaCancelledError",
     "SagaTimeoutError",
     "StepInDoubtError",
 ]

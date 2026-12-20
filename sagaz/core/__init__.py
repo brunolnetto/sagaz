@@ -35,6 +35,7 @@ from sagaz.core.exceptions import (
     SagaError,
     SagaExecutionError,
     SagaStepError,
+    SagaCancelledError,
     SagaTimeoutError,
 )
 from sagaz.core.hooks import (
@@ -109,6 +110,7 @@ __all__ = [
     "SagaStepError",
     "SagaStepStatus",
     "SagaTimeTravel",
+    "SagaCancelledError",
     "SagaTimeoutError",
     "SnapshotCaptureError",
     "SnapshotNotFoundError",

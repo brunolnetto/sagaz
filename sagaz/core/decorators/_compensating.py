@@ -62,8 +62,11 @@ class _EngineCompensationMixin:
 
             if compensable_steps:
                 tasks = [self._execute_compensation(step_id) for step_id in compensable_steps]
-                # Execute compensations in parallel, don't fail on individual errors
-                await asyncio.gather(*tasks, return_exceptions=True)
+                # In parallel: each logs its own error, and the others still run. An
+                # interruption that is not an error (SystemExit, KeyboardInterrupt) ends
+                # the compensation, instead of passing for a compensated step (#969).
+                results = await asyncio.gather(*tasks, return_exceptions=True)
+                _raise_interruption(results)
 
         if skipped_count > 0:
             logger.info(f"Pivot-aware compensation: skipped {skipped_count} tainted/pivot steps")
@@ -120,3 +123,10 @@ class _EngineCompensationMixin:
                 error_type=type(e).__name__,
                 error_message=str(e) or type(e).__name__,
             )
+
+
+def _raise_interruption(results: list[object]) -> None:
+    """Raise the first result that is a ``BaseException`` but not an ``Exception``."""
+    for result in results:
+        if isinstance(result, BaseException) and not isinstance(result, Exception):
+            raise result
