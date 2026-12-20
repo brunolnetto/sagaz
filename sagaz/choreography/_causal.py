@@ -19,7 +19,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from sagaz.choreography._status import COMPLETED, ENDED
-from sagaz.choreography.events import COMPENSATE, COMPENSATED, Event
+from sagaz.choreography.events import COMPENSATE, COMPENSATED, RESOLVED, Event
 
 #: Set on an event whose cause has not been seen yet; removed once it is (#748).
 CAUSE_PENDING = "cause_pending"
@@ -150,15 +150,21 @@ def end_event(
     Completed: the first completion event, causally (the earliest event time breaks
     a tie between unrelated ones). Undone: the last compensation fact, causally
     (the latest event time breaks a tie). Never the event that happened to arrive
-    last.
+    last. Ended by a person (#907): the last ``choreography.resolved``, unless the
+    transaction was compensated.
     """
     if status not in ENDED:
         return None
-    if status == COMPLETED:
+    resolved = [] if _of(events, COMPENSATE) else _of(events, RESOLVED)
+    if status == COMPLETED and not resolved:
         facts = [e for e in events if e["event_type"] in completion_events]
         return min(_causal_firsts(facts), key=_event_time, default=None)
-    facts = [e for e in events if e["event_type"] in (COMPENSATE, COMPENSATED)]
+    facts = resolved or _of(events, COMPENSATE, COMPENSATED)
     return max(_causal_lasts(facts, events), key=_event_time, default=None)
+
+
+def _of(events: Sequence[EventDict], *kinds: str) -> list[EventDict]:
+    return [e for e in events if e["event_type"] in kinds]
 
 
 def _causal_firsts(facts: list[EventDict]) -> list[EventDict]:

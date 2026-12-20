@@ -34,6 +34,7 @@ from sagaz.core.exceptions import MissingDependencyError
 from sagaz.integrations._control_schemas import (
     CONTROL_EVENT_TYPES,
     control_payload_schema,
+    for_avro,
     without_absent,
 )
 
@@ -263,6 +264,8 @@ class SchemaRegistrySerializer:
             return json.dumps(record).encode("utf-8")
         serializer = await self._serializer(event_type)
         _keep_every_field(self.format, self.envelope, record, event_type)
+        if self.format == "avro" and self.envelope == "choreography":
+            record = for_avro(record)
         *_, message_field, context = _serde()
         data: bytes = await serializer(record, context(topic, message_field.VALUE))
         return data

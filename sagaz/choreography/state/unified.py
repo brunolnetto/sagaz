@@ -285,6 +285,29 @@ class UnifiedParticipantState(ParticipantState):
         stored = await self.log.claim_activity(answer)
         return stored.triggered_by == request_id
 
+    async def publish_answer(
+        self,
+        stop: Stop,
+        request_id: str,
+        kind: str,
+        fact: Event,
+        send: Callable[[Event], Awaitable[None]],
+    ) -> bool:
+        batch = _published(fact, stop.participant)
+        batch.claims.append(
+            _stops.answer_activity(
+                stop.participant, stop.correlation_id, stop.stop_id, request_id, kind
+            )
+        )
+        try:
+            with tenant_scope(stop.tenant_id):
+                await self.log.write(batch)
+        except ConcurrencyError:  # answered: by this request, whose fact is logged, or another
+            return await self.answer_stop(
+                stop.participant, stop.correlation_id, stop.stop_id, request_id, kind
+            )
+        return True
+
     def keeps_stops(self) -> bool:
         return super().keeps_stops() and self.log.keeps_stops()
 

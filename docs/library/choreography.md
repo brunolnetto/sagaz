@@ -304,8 +304,8 @@ A stop publishes `choreography.stopped`, with the error, the reason and the `sto
 tracker moves the transaction to `forward_recovery`, where it waits for a person, even if
 another branch completes it, and the participant that owns the transaction's
 [deadline](#deadlines) suspends it. `sagaz choreography list --status forward_recovery`
-lists these transactions. Resuming and resolving them comes with
-[#907](https://github.com/brunolnetto/sagaz/issues/907).
+lists these transactions. The participant that stopped carries out a person's
+[resume or resolution](../reference/saga-lifecycle.md#choreographed-forward-recovery).
 
 - **Recovery is local policy.** A `Role` does not declare it. What the recovery handler
   emits follows the failed handler's rules: its `emits=`, and with `choreography=` its

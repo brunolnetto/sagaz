@@ -15,7 +15,8 @@ it is not recorded for compensation, and it does not announce the handler's pivo
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol
@@ -114,6 +115,16 @@ def asking() -> bool:
     return _asking.get()
 
 
+@contextmanager
+def in_its_place() -> Iterator[None]:
+    """What is emitted inside stands for the handler, as a recovery handler's does (#907)."""
+    token = _asking.set(True)
+    try:
+        yield
+    finally:
+        _asking.reset(token)
+
+
 def remembers(saga: Participant, cause: Event | None) -> bool:
     """True if an ``emit()`` in *cause*'s handler records the handler's action as done."""
     if cause is None or not cause.saga_id or asking():
@@ -123,8 +134,5 @@ def remembers(saga: Participant, cause: Event | None) -> bool:
 
 async def ask(recovery: Recovery, event: Event, error: Exception) -> object:
     """*recovery*'s answer to *error* on *event*, within its timeout (raises otherwise)."""
-    token = _asking.set(True)
-    try:
+    with in_its_place():
         return await asyncio.wait_for(recovery.ask(event, error), recovery.timeout_seconds)
-    finally:
-        _asking.reset(token)

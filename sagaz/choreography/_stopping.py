@@ -4,7 +4,8 @@ A participant that stops for forward recovery publishes ``choreography.stopped``
 the event it failed on, with the stop's id as its ``event_id``. Every participant of the
 transaction receives it. The one that owns the transaction's deadline suspends it, so that
 the deadline does not compensate around the person who was asked to decide, and remembers
-the notice, since it stays suspended while any stop of the transaction is open.
+the notice, since it stays suspended while any stop of the transaction is open; it resumes
+once the last one is (#907).
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ import sagaz.choreography._stamp as _stamp
 from sagaz.choreography._identity import names
 from sagaz.choreography._observe import with_trace_context
 from sagaz.choreography._pivot import Participant
-from sagaz.choreography.events import PIVOTED, STOPPED, Event
+from sagaz.choreography.events import PIVOTED, RESUMED, STOPPED, Event
 from sagaz.choreography.state._stop import Stop
 
 logger = logging.getLogger("sagaz.choreography")
@@ -66,6 +67,8 @@ async def suspend(saga: Participant, event: Event) -> None:
         if await saga._state.deadline(name, event.saga_id) is None:
             continue
         await saga._state.record_action(name, event)  # open until its answer arrives
+        if event.event_id in await _answered(saga, name, event.saga_id):
+            continue  # its answer overtook it
         if await saga._state.suspend_deadline(name, event.saga_id, _lateness.utcnow()):
             logger.warning(
                 "%s suspended the deadline of %s: %s stopped for forward recovery (stop %s)",
@@ -74,3 +77,29 @@ async def suspend(saga: Participant, event: Event) -> None:
                 event.data.get("participant"),
                 event.event_id,
             )
+
+
+async def unsuspend(saga: Participant, fact: Event) -> None:
+    """*saga* learned that a stop was resumed: its deadline resumes once none is open (#907).
+
+    With the budget that remained: the due time moves later by how long it was suspended.
+    """
+    if not fact.saga_id:
+        return
+    for name in names(saga):
+        if await saga._state.deadline(name, fact.saga_id) is None:
+            continue
+        await saga._state.record_action(name, fact)
+        kept = await saga._state.actions(name, fact.saga_id)
+        opened = {e.event_id for e in kept if e.event_type == STOPPED}
+        if opened - await _answered(saga, name, fact.saga_id):
+            continue
+        resumed = await saga._state.resume_deadline(name, fact.saga_id, _lateness.utcnow())
+        if resumed is not None:
+            logger.info("%s resumed the deadline of %s: %s", name, fact.saga_id, resumed.due_at)
+
+
+async def _answered(saga: Participant, name: str, correlation_id: str) -> set[object]:
+    """The ids of the stops whose resume *name*, the deadline's owner, remembers."""
+    kept = await saga._state.actions(name, correlation_id)
+    return {e.data.get("stop_id") for e in kept if e.event_type == RESUMED}

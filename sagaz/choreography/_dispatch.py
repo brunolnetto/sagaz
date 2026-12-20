@@ -29,7 +29,7 @@ from sagaz.choreography._observe import listener_context, notify, span, with_tra
 from sagaz.choreography._pivot import lost_lineage
 from sagaz.choreography._tenancy import REFUSED, Tenancy
 from sagaz.choreography._tombstone import after_compensation, after_completion, ended_state
-from sagaz.choreography.events import COMPENSATE, COMPENSATED, Event
+from sagaz.choreography.events import COMPENSATE, COMPENSATED, RESUME, Event
 from sagaz.choreography.saga import ChoreographedSaga, current_cause
 from sagaz.core.tenant import tenant_scope
 
@@ -209,6 +209,10 @@ class Dispatcher:
         )
 
     def _lease(self, saga: ChoreographedSaga, event: Event) -> timedelta:
+        if event.event_type == RESUME and self._defaults.delivery_lease is None:
+            return _recovering.resume_lease(
+                saga, lambda kind: self._defaults.lease(*self._policy(saga, Event(kind, {})))
+            )
         if event.event_type in _control.ACTED:
             return self._defaults.lease(self._defaults.max_retries, self._defaults.timeout_seconds)
         lease = self._defaults.lease(*self._policy(saga, event))
@@ -227,7 +231,7 @@ class Dispatcher:
         seen = arrival(event)  # recorded now, on this participant's clock (time-axes.md)
         outcome = None
         if event.event_type in _control.ACTED:
-            await _control.act(saga, event, self._defaults.undo, self._publish)
+            await _control.act(saga, event, self)
         elif outcome := await self._business(saga, event, seen):
             _arrival.observe(saga.name, event, outcome, seen)
         await saga._state.finish_delivery(saga.name, event.event_id)
@@ -294,7 +298,11 @@ class Dispatcher:
             CHOREOGRAPHY_DEADLINES.labels(saga.name).inc()  # as if the deadline expired
         return True
 
-    async def _handle(self, saga: ChoreographedSaga, event: Event) -> str:
+    async def rerun(self, saga: ChoreographedSaga, event: Event) -> str:
+        """Run the handler of *event*, which a person resumed, again (#907)."""
+        return await self._handle(saga, event, resumed=True)
+
+    async def _handle(self, saga: ChoreographedSaga, event: Event, *, resumed: bool = False) -> str:
         """Run *saga*'s handler for *event*; return how it ended (its ``outcome``).
 
         ``handled`` or ``failed`` (compensation asked), or, after a pivot with a recovery
@@ -310,7 +318,7 @@ class Dispatcher:
             # span, continuing the trace of the span that published *event* (#563).
             with span(saga.name, event, "handle") as outcome:
                 try:
-                    result, recovered_from = await self._run(saga, event)
+                    result, recovered_from = await self._run(saga, event, resumed)
                 except Exception as error:
                     outcome.failed(error)
                     await self._failed(saga, event, ctx, error)
@@ -328,7 +336,9 @@ class Dispatcher:
                 )
         return result
 
-    async def _run(self, saga: ChoreographedSaga, event: Event) -> _recovering.Delivered:
+    async def _run(
+        self, saga: ChoreographedSaga, event: Event, resumed: bool
+    ) -> _recovering.Delivered:
         max_retries, timeout_seconds = self._policy(saga, event)
 
         async def run(this: Event) -> None:  # *event*, or an alternate copy of it (#665)
@@ -340,7 +350,7 @@ class Dispatcher:
                 retry_backoff_base=self._defaults.retry_backoff_base,
             )
 
-        return await _recovering.deliver(saga, event, run, max_retries + 1)
+        return await _recovering.deliver(saga, event, run, max_retries + 1, resumed=resumed)
 
     async def _failed(
         self, saga: ChoreographedSaga, event: Event, ctx: dict[str, Any], error: Exception

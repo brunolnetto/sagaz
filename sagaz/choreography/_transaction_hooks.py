@@ -20,7 +20,7 @@ from sagaz.choreography._status import (
     RECORD_NAME,
     ROLLED_BACK,
 )
-from sagaz.choreography._stops_fold import error, open_stops
+from sagaz.choreography._stops_fold import waited
 
 
 class TransactionStatus(Protocol):
@@ -101,10 +101,8 @@ def failure_error(status: TransactionStatus) -> Exception:
     """The error an ``on_saga_failed`` listener gets: the failing participant's report."""
     from sagaz.core.exceptions import SagaExecutionError
 
-    if status.status == FORWARD_RECOVERY:
-        stop = open_stops(status)[-1]
-        stopped = f"{stop.get('participant')} stopped on {stop.get('failed_event_type')}"
-        return SagaExecutionError(f"{stopped} for forward recovery: {error(stop)}")
+    if status.failure is None and (by_hand := waited(status)) is not None:
+        return SagaExecutionError(by_hand)
     failure = status.failure or {}
     reason = failure.get("reason") or "the transaction was compensated"
     where = failure.get("participant")

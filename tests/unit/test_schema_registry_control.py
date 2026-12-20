@@ -28,7 +28,6 @@ from sagaz.choreography import (  # noqa: E402
     COMPENSATE,
     COMPENSATED,
     PIVOTED,
-    STOPPED,
     ChoreographedSaga,
     ChoreographyEngine,
     Event,
@@ -56,6 +55,7 @@ from tests.unit.test_choreography_pivot import Run  # noqa: E402
 from tests.unit.test_choreography_pivot import Shop as PivotShop  # noqa: E402
 from tests.unit.test_choreography_recovery_handlers import Run as StoppingRun  # noqa: E402
 from tests.unit.test_choreography_recovery_handlers import Shop as StoppingShop  # noqa: E402
+from tests.unit.test_choreography_resume_resolve import Desk, stopping  # noqa: E402
 
 FORMATS = ["avro", "json"]
 
@@ -75,6 +75,18 @@ async def produced(clock) -> list[Event]:  # noqa: F811
     stopped = StoppingRun(shop)  # shipping stops for forward recovery after the pivot
     await stopped.go()
     events += control(stopped.seen)
+    async with Desk(stopping()) as desk:  # an operator resumes, skips and resolves it
+        await desk.begin()
+        first = desk.stop_notice()
+        await desk.resume(data_update={"carrier": {"name": "backup", "tries": [1, 2]}})
+        await desk.resume(first)  # refused
+        emit = [{"event_type": "order.delayed", "data": {"days": 2}}]
+        await desk.resume(skip=True, emit=emit)
+        events += control(desk.seen)
+    async with Desk(stopping()) as desk:
+        await desk.begin()
+        await desk.resolve("completed", note="paid by hand", replayed_as="t-2")
+        events += control(desk.seen)
     late = InFlightRun(InFlightShop(), {})  # a handler completes after it compensated
     await late.go()
     events += control(late.seen)
@@ -103,13 +115,7 @@ def test_every_control_event_the_engine_owns_has_a_schema():
 
 def test_the_scenarios_produce_every_control_event_and_payload_field(produced):
     """Guards the fixture: each type, and each field of its schema, is exercised."""
-    assert {e.event_type for e in produced} == {
-        COMPENSATE,
-        COMPENSATED,
-        PIVOTED,
-        PARTICIPANT,
-        STOPPED,
-    }
+    assert {e.event_type for e in produced} == set(CONTROL_EVENTS)
     for event_type, fields in CONTROL_FIELDS.items():
         seen = {key for e in produced if e.event_type == event_type for key in e.data}
         assert seen == {name for name, *_ in fields}, event_type

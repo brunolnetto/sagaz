@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A person resumes or resolves a stopped choreography (#907).** The stopped participant
+  carries out two requests, published on the bus: `choreography.resume` runs the handler of
+  one stop again on the event it failed, with `data_update` merged over its data, or, with
+  `skip`, emits the events given in its place; `choreography.resolve` ends the transaction
+  `completed` or `partially_committed`, answering every open stop, and runs nothing. The
+  participant claims the stop in its state, so of concurrent requests one wins, and
+  publishes the fact, `choreography.resumed` or `choreography.resolved`, which moves the
+  tracker. A request that loses, or that cannot be carried out, gets
+  `choreography.recovery_refused` (`already_answered`, `compensated`, `unknown_stop`,
+  `invalid_request`) and changes nothing. The transaction's deadline resumes with the budget
+  it had left once no stop is open, and a resolution ends it. The schema registry knows the
+  five events. See [the contract](../reference/saga-lifecycle.md#choreographed-forward-recovery).
 - **A choreography that stops for forward recovery says so (#906).** A participant whose
   handler fails after a pivot, and whose recovery handler answers `MANUAL_INTERVENTION`,
   publishes the stop notice `choreography.stopped` (`sagaz.choreography.STOPPED`). The
