@@ -219,8 +219,8 @@ happened and in which saga. When it fires:
 2. Decide with the owners of the steps whether to finish each saga forward or undo by
    hand, and record what you did. An orchestrated saga in `forward_recovery` is resumed
    or resolved with `sagaz saga resume` or `sagaz saga resolve`
-   ([Pivots and forward recovery](../library/orchestration/pivots-and-forward-recovery.md));
-   a choreographed transaction cannot be resumed or resolved yet (#907).
+   ([Pivots and forward recovery](../library/orchestration/pivots-and-forward-recovery.md)),
+   and a choreographed transaction as [below](#a-choreography-that-stopped).
 3. Delete the record once it is dealt with, or clean the old ones up with
    `cleanup_completed_sagas(older_than, statuses=[SagaStatus.PARTIALLY_COMMITTED])`: a
    stopped saga stays in `forward_recovery` until it is resumed or resolved.
@@ -233,6 +233,44 @@ your own:
 ```promql
 max by (saga_name, status) (sagaz_saga_needs_attention) > 0
 ```
+
+#### A choreography that stopped
+
+A participant failed after a pivot and waits for an answer. Nothing was compensated, and
+the transaction's deadline is suspended: there is time to decide.
+
+1. Find the transaction, then its open stops: the participant, the event its handler
+   failed, the error and the stop id.
+
+   ```bash
+   sagaz choreography list --status forward_recovery --storage-url postgresql://...
+   sagaz choreography status <id> --storage-url postgresql://...
+   ```
+
+   With the unified log, give `--saga-log-url` instead.
+2. Answer, with `SAGAZ_BUS` and the `SAGAZ_BUS_*` variables of the choreography's bus:
+
+   | What you found | Answer |
+   |---|---|
+   | The cause is fixed, or other data works around it | `sagaz choreography resume <id> <stop-id> --by you [--data '{"carrier": "backup"}']` |
+   | The work was done by hand | `sagaz choreography resume <id> <stop-id> --skip --emit order.shipped --by you` |
+   | The rest was done outside, or by a replay | `sagaz choreography resolve <id> --resolution completed --by you` |
+   | It stays undone | `sagaz choreography resolve <id> --resolution partially_committed --by you` |
+
+   With `--skip`, emit what the handler would have emitted, or the participants after it
+   wait for it. A resolution answers every open stop of the transaction.
+3. Check the outcome: `resumed` says that the handler runs again, not that it succeeded.
+   `sagaz choreography status <id>` says `completed`, `executing`, or `forward_recovery`
+   again, with a new stop id.
+
+If the command says:
+
+- **`already_answered`**: someone else answered first. Look at the status.
+- **`compensated`**: the transaction was compensated, for example by a deadline that
+  expired before its owner heard of the stop. It can no longer be resumed.
+- **no participant answered**: the participant is down, the bus, tenant or ids are not the
+  right ones, or it was slow. The request stays on the bus, so look at the status before
+  asking again. A second request for the same stop does no harm: one answer wins.
 
 ### Compensation failures
 

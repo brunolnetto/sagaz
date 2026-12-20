@@ -55,6 +55,8 @@ groups:
           description: |
             Sagas of {{ $labels.saga_name }} ended {{ $labels.status }} in the last 15 minutes.
             A pivot step completed and a later step failed. Someone must act on them.
+            In forward_recovery they wait to be resumed or resolved: "sagaz saga resume / resolve",
+            or "sagaz choreography resume / resolve" when saga_name is choreography.
           runbook_url: "https://sagaz.readthedocs.io/en/latest/operations/alerting/#sagas-that-need-a-person"
           dashboard_url: "https://grafana.example.com/d/sagaz-overview"
 

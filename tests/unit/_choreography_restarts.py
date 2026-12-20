@@ -1,0 +1,180 @@
+"""A choreography in several processes on one durable state (#909, ADR-045).
+
+Each :class:`Process` opens its own state, tracker, engine and bus on the same database,
+with participants of its own, as a restarted service or another replica does. The
+scenarios run on SQLite (tests/unit/test_choreography_recovery_restarts.py) and PostgreSQL
+(tests/integration/test_choreography_recovery_restarts_postgresql.py).
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from typing import Any
+
+import pytest
+
+from sagaz import RecoveryAction
+from sagaz.choreography import ChoreographyTracker, Event
+from sagaz.choreography.events import PIVOTED, RECOVERY_REFUSED, RESUME, RESUMED
+from sagaz.core.storage import create_storage_manager
+from tests.unit.test_choreography_recovery_handlers import COMPLETIONS, Shop
+from tests.unit.test_choreography_resume_resolve import Desk
+from tests.unit.test_choreography_stop_notice import stopping
+
+MANUAL = RecoveryAction.MANUAL_INTERVENTION
+
+
+@dataclass
+class Database:
+    """One database: how a process opens its state, and where its tracker saves."""
+
+    open: Callable[[], Awaitable[tuple[dict[str, Any], Callable[[], Awaitable[None]]]]]
+    tracker_url: str | None  # None: the tracker reads the unified log
+
+    @asynccontextmanager
+    async def process(self, shop: Shop, **engine: Any) -> AsyncIterator[Process]:
+        backend, close = await self.open()
+        desk = Process(shop, **backend, **engine)
+        if self.tracker_url is None:
+            async with desk:
+                yield desk
+        else:
+            async with create_storage_manager(url=self.tracker_url) as manager:
+                desk.tracker = ChoreographyTracker(
+                    desk.bus, storage=manager.saga, completion_events=COMPLETIONS
+                )
+                async with desk:
+                    yield desk
+        await close()
+
+
+class Process(Desk):
+    async def open_stop(self) -> str:
+        (stop,) = [s for s in await self.state.stops("shipping", "t-1") if s.open]
+        return stop.stop_id
+
+    async def operate(self, **asked: Any) -> Event:
+        request = await self.engine.resume("t-1", await self.open_stop(), resumed_by="ana", **asked)
+        await self.relayed()
+        return request
+
+
+def shop() -> Shop:
+    """Shipping stops, unless it is told to use the backup carrier."""
+    return Shop([MANUAL], needs_backup=True)
+
+
+async def stopped(database: Database, **begin: Any) -> None:
+    """A process that stops on ``t-1``, then goes away."""
+    async with database.process(shop()) as first:
+        await first.begin(**begin)
+        assert await first.status() == "forward_recovery"
+
+
+class RestartScenarios:
+    """What holds whatever process receives the request."""
+
+    async def test_a_stop_survives_a_restart_and_is_resumed(self, database):
+        await stopped(database)
+        ours = shop()
+        async with database.process(ours) as second:
+            assert await second.status() == "forward_recovery"
+            await second.operate(data_update={"carrier": "backup"})
+            assert await second.status() == "completed"
+            (event,) = ours.shipped  # the event that failed, from the state
+            assert (event.event_type, event.data["carrier"]) == ("payment.captured", "backup")
+
+    @pytest.mark.parametrize("resolution", ["completed", "partially_committed"])
+    async def test_a_stop_is_resolved_after_a_restart(self, database, resolution):
+        await stopped(database)
+        async with database.process(shop()) as second:
+            await second.engine.resolve("t-1", resolution=resolution, resolved_by="ana")
+            await second.relayed()
+            assert await second.status() == resolution
+            assert await second.expired() == 0  # its deadline went with it
+        async with database.process(shop()) as third:
+            assert await third.status() == resolution
+
+    async def test_the_pivots_are_still_known(self, database):
+        """The rerun in another process stops again after the pivot, and does not compensate."""
+        await stopped(database)
+        ours = shop()
+        async with database.process(ours) as second:
+            await second.operate(data_update={"carrier": "also down"})
+            assert await second.status() == "forward_recovery"
+            assert ours.undone == []
+            assert second.of(PIVOTED) == []
+            await second.operate(data_update={"carrier": "backup"})
+            assert await second.status() == "completed"
+
+    async def test_the_deadline_stays_suspended_until_the_answer(self, database):
+        await stopped(database, deadline=60.0)
+        async with database.process(stopping()) as second:
+            assert await second.expired() == 0
+            await second.operate(skip=True)  # nothing emitted: the transaction goes on
+            assert await second.status() == "executing"
+        async with database.process(stopping()) as third:
+            assert await third.expired() == 1
+            await third.relayed()
+            assert await third.status() == "partially_committed"
+
+    async def test_a_process_that_dies_after_the_claim_runs_it_on_redelivery(self, database):
+        """Once the dead process's reservation of the request expired (#561)."""
+        await stopped(database)
+        async with database.process(shop(), delivery_lease=0.05) as second:
+
+            async def die(saga: Any, event: Event) -> None:
+                msg = "killed"
+                raise RuntimeError(msg)
+
+            second.engine._dispatcher.rerun = die  # type: ignore[method-assign]
+            await second.operate(data_update={"carrier": "backup"})
+            assert second.shop.shipped == []
+            (request,) = second.of(RESUME)
+        await asyncio.sleep(0.1)
+        ours = shop()
+        async with database.process(ours) as third:
+            await third.bus.publish(request)
+            await third.relayed()
+            assert len(ours.shipped) == 1
+            assert third.of(RECOVERY_REFUSED) == []
+            assert await third.status() == "completed"
+
+
+class ReplicaScenarios:
+    async def test_a_replica_answers_the_stop_of_another(self, database):
+        ours, theirs = shop(), shop()
+        async with database.process(ours) as one, database.process(theirs) as other:
+            await one.begin()
+            await other.operate(data_update={"carrier": "backup"})
+            assert await other.status() == "completed"
+            assert (len(ours.shipped), len(theirs.shipped)) == (1, 1)
+
+    async def test_of_two_requests_on_two_replicas_one_wins(self, database):
+        ours, theirs = shop(), shop()
+        async with database.process(ours) as one, database.process(theirs) as other:
+            await one.begin()
+            stop = await one.open_stop()
+            await asyncio.gather(
+                *(
+                    replica.engine.resume(
+                        "t-1", stop, data_update={"carrier": "backup"}, resumed_by=by
+                    )
+                    for replica, by in ((one, "ana"), (other, "bob"))
+                )
+            )
+            for _ in range(2):
+                await one.relayed()
+                await other.relayed()
+            facts = [e for desk in (one, other) for e in desk.of(RESUMED)]
+            refused = [e.data["reason"] for d in (one, other) for e in d.of(RECOVERY_REFUSED)]
+            assert (len(facts), refused) == (1, ["already_answered"])
+            assert len(ours.shipped) + len(theirs.shipped) == 2  # the failure and one rerun
+
+    async def test_no_replica_expires_the_deadline_of_a_stop(self, database):
+        async with database.process(shop()) as one, database.process(shop()) as other:
+            await one.begin(deadline=60.0)
+            assert (await one.expired(), await other.expired()) == (0, 0)

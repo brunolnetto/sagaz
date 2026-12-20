@@ -404,6 +404,11 @@ publishes again after the lease. A second `choreography.compensate` is harmless:
 participants have nothing left to undo. With the in-memory state, deadlines are lost
 on restart.
 
+While a participant waits in [forward recovery](#forward-recovery-after-a-pivot), the
+deadline is suspended: it cannot expire, whatever process checks it, restarts included.
+Once every stop is resumed, it goes on with the time that was left at the stop, and a
+resolution ends it.
+
 ### Event-time deadlines and allowed lateness
 
 By default a deadline is measured in processing time, on the owner's clock from when
