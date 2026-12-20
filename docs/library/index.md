@@ -9,6 +9,7 @@ run up. Reach for the rest when the need comes up:
 | Publish events reliably when a saga's steps run | Transactional outbox and its worker | [Optimistic sending](messaging/optimistic-sending.md) |
 | Stream the outbox from the database log instead of polling | CDC (PostgreSQL logical replication, Debezium) | [CDC](integrations/cdc.md) |
 | Coordinate services by events, with no orchestrator | Choreography | [Choreography](choreography.md) |
+| Wait for an approval or a webhook, for minutes or days | Choreography with a deadline | [Waiting for a person](waiting-for-a-person.md) |
 | Keep an audit trail of every event of a run | Event-sourced sagas | [Event sourcing](state/event-sourcing.md) |
 | One log for orchestrated and choreographed sagas, for analytics | Unified saga log | [Unified saga log](state/unified-saga-log.md) |
 | Isolate customers' sagas and data | Multi-tenancy | [Multi-tenancy](orchestration/multi-tenancy.md) |

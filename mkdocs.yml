@@ -92,7 +92,9 @@ nav:
       - Multi-tenancy: library/orchestration/multi-tenancy.md
       - Multi-region sagas: library/orchestration/multi-region.md
       - Diagrams: library/diagrams.md
-    - Choreography: library/choreography.md
+    - Choreography:
+      - Saga choreography: library/choreography.md
+      - Waiting for a person or a webhook: library/waiting-for-a-person.md
     - Messaging:
       - Consumer inbox: library/messaging/consumer-inbox.md
       - Dead letter queue: library/messaging/dead-letter-queue.md
