@@ -426,6 +426,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   service that reads the saga log (trackers, analytics, CDC readers, visualization) to this
   release before any participant runs v2.8.0. The first process to open a PostgreSQL saga
   log or participant state migrates it; nothing is to be done by hand.
+- **Declare choreographed recovery handlers last (#665).** A participant older than this
+  release does not know the stop notice, so if it owns the transaction's deadline it lets
+  it expire and compensates the transaction that waits for a person; an older tracker
+  leaves that transaction `executing`. Upgrade the trackers and every participant of a
+  choreography first, then deploy the `@forward_recovery` handlers.
 
 ## [2.6.2] - 2026-12-14
 

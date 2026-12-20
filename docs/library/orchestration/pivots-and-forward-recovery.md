@@ -190,8 +190,10 @@ transaction compensated after it ends `partially_committed`, as here. See
 [Pivots in a choreography](../choreography.md#pivots). A handler that fails after a pivot
 can recover forward with `@forward_recovery(event_type)`: see
 [Forward recovery after a pivot](../choreography.md#forward-recovery-after-a-pivot). A
-participant that stops moves its transaction to `forward_recovery` too, and
-a person resumes or resolves it.
+participant that stops moves its transaction to `forward_recovery` too, its deadline is
+suspended, and a person resumes or resolves it with `ChoreographyEngine.resume()` and
+`resolve()` or `sagaz choreography resume` and `resolve`: see
+[Answering a stop](../choreography.md#answering-a-stop).
 
 ## What the statuses mean elsewhere
 
