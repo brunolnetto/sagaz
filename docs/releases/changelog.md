@@ -174,6 +174,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   writes `SagaResumed` and `SagaResolved`: upgrade their readers first (the Flink SQL and
   Iceberg summaries map them since #873). See [The operator
   API](../reference/saga-lifecycle.md#the-operator-api).
+- **A guide to wait for a person or a webhook (#975).** An approval or a callback, minutes
+  or days later, is a choreography: nothing runs while it waits, and its deadline undoes it
+  if no answer comes. The guide and its example cover who may answer, duplicates, a
+  refusal, a late answer, a restart and a webhook that knows only the provider's id. See
+  [Waiting for a person or a webhook](../library/waiting-for-a-person.md).
 
 ### Fixed
 
