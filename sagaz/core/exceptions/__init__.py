@@ -13,6 +13,7 @@ from sagaz.core.exceptions._idempotency import (
 from sagaz.core.exceptions._saga import (
     ParallelPivotsWarning,
     SagaAlreadyExistsError,
+    SagaCancelledError,
     SagaCompensationError,
     SagaDefinitionError,
     SagaDependencyError,
@@ -21,7 +22,6 @@ from sagaz.core.exceptions._saga import (
     SagaFailedError,
     SagaPersistenceError,
     SagaStepError,
-    SagaCancelledError,
     SagaTimeoutError,
     StepInDoubtError,
 )
@@ -32,6 +32,7 @@ __all__ = [
     "MissingDependencyError",
     "ParallelPivotsWarning",
     "SagaAlreadyExistsError",
+    "SagaCancelledError",
     "SagaCompensationError",
     "SagaDefinitionError",
     "SagaDependencyError",
@@ -40,7 +41,6 @@ __all__ = [
     "SagaFailedError",
     "SagaPersistenceError",
     "SagaStepError",
-    "SagaCancelledError",
     "SagaTimeoutError",
     "StepInDoubtError",
 ]

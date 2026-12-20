@@ -31,11 +31,11 @@ from sagaz.core.decorators import (
 )
 from sagaz.core.exceptions import (
     MissingDependencyError,
+    SagaCancelledError,
     SagaCompensationError,
     SagaError,
     SagaExecutionError,
     SagaStepError,
-    SagaCancelledError,
     SagaTimeoutError,
 )
 from sagaz.core.hooks import (
@@ -95,6 +95,7 @@ __all__ = [
     "ReplayStatus",
     "S3ExternalStorage",
     "Saga",
+    "SagaCancelledError",
     "SagaCompensationError",
     "SagaConfig",
     "SagaContext",
@@ -110,7 +111,6 @@ __all__ = [
     "SagaStepError",
     "SagaStepStatus",
     "SagaTimeTravel",
-    "SagaCancelledError",
     "SagaTimeoutError",
     "SnapshotCaptureError",
     "SnapshotNotFoundError",

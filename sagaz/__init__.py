@@ -73,6 +73,7 @@ from sagaz.core.exceptions import (
     MissingDependencyError,
     ParallelPivotsWarning,
     SagaAlreadyExistsError,
+    SagaCancelledError,
     SagaCompensationError,
     SagaDefinitionError,
     SagaError,
@@ -80,7 +81,6 @@ from sagaz.core.exceptions import (
     SagaFailedError,
     SagaPersistenceError,
     SagaStepError,
-    SagaCancelledError,
     SagaTimeoutError,
     StepInDoubtError,
 )
