@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING, Any
 
 from sagaz.core.decorators._stored_run import HANDLER_SKIPPED, RESUMED, STOPPED
@@ -114,15 +115,27 @@ class _DurabilityMixin:
             raise SagaAlreadyExistsError(self.saga._saga_id, status)
 
     async def _persist(self, status: SagaStatus, phase: str | None = None) -> None:
-        """Save the saga state (and the chart configuration, under the step chart)."""
+        """Save the saga state (and the chart configuration, under the step chart).
+
+        One save at a time, each of the state as it is when its turn comes: the steps of
+        a parallel level save concurrently, and an earlier state must not be written
+        over a later one.
+        """
         storage = self._storage()
         if not storage:
             return
-        args, extra = self._state(status)
-        try:
-            await storage.save_saga_state(*args, **extra)
-        except Exception as e:
-            self._storage_failed(phase or status.value, e)
+        async with self._saving():
+            args, extra = self._state(status)
+            try:
+                await storage.save_saga_state(*args, **extra)
+            except Exception as e:
+                self._storage_failed(phase or status.value, e)
+
+    def _saving(self) -> asyncio.Lock:
+        lock: asyncio.Lock | None = self.__dict__.get("_save_lock")
+        if lock is None:
+            lock = self.__dict__["_save_lock"] = asyncio.Lock()
+        return lock
 
     async def _persist_outcome(self, status: SagaStatus, error: BaseException) -> None:
         """Save a failed run's outcome without replacing the exception being raised."""

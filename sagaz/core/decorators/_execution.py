@@ -185,6 +185,8 @@ class ExecutionEngine(
     async def _execute_all_levels(self) -> None:
         """Execute steps level by level, saving the progress after each level (#534).
 
+        Under the step chart, each step's start and end are saved instead (#967).
+
         A resumed run (#716) leaves out the steps it passes over: completed or skipped.
         """
         passed = self._passed
@@ -194,7 +196,7 @@ class ExecutionEngine(
         levels = [level for level in order if level]
         for index, level in enumerate(levels):
             await self._execute_level(level)
-            if index < len(levels) - 1:  # the last level's state is saved as COMPLETED
+            if index < len(levels) - 1 and self._chart is None:  # the last: saved COMPLETED
                 await self._persist(SagaStatus.EXECUTING, "progress")
 
     def _get_saga_name(self) -> str:
@@ -244,7 +246,7 @@ class ExecutionEngine(
         await self._call_hook(step.on_enter, self.saga._context, step.step_id)
 
         self._ledger.started(step.step_id)
-        await self._chart_step(step.step_id, "start")
+        await self._chart_start(step.step_id)  # stored as executing, under the step chart
         await self._snapshot("before", step.step_id)
         # Per attempt; the config's default when the step sets none (ADR-020 caps it).
         timeout = self._step_timeout(step)
@@ -279,6 +281,8 @@ class ExecutionEngine(
             if step.pivot:
                 await self._chart_taint(self.saga._propagate_taint_from_pivot(step.step_id))
                 logger.info(f"Pivot step '{step.step_id}' completed - ancestors are now tainted")
+
+            await self._chart_saved(step.step_id)  # under the step chart (#967)
 
             await self._record(
                 StepExecuted,
