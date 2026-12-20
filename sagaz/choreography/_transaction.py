@@ -22,13 +22,12 @@ from sagaz.choreography._status import (
     ENDED,
     EXECUTING,
     FAILED,
-    FORWARD_RECOVERY,
     PARTIALLY_COMMITTED,
     RECORD_NAME,
     ROLLED_BACK,
     transaction_status,
 )
-from sagaz.choreography._stops_fold import RECOVERY, fold, open_stops
+from sagaz.choreography._stops_fold import RECOVERY, derived, fold
 from sagaz.choreography.events import COMPENSATE, COMPENSATED, PIVOTED, Event
 from sagaz.core.storage.saga_log._model import Transaction, ended_at
 
@@ -130,8 +129,8 @@ class TransactionStatus:
     def _derive(self) -> str:
         """Status from the facts gathered so far, whatever order events arrived in."""
         if self.failure is None:
-            if open_stops(self):  # before a completion: a person decides first (#665)
-                return FORWARD_RECOVERY
+            if (waiting := derived(self)) is not None:  # a person decides first (#665)
+                return waiting
             return COMPLETED if self.completion_seen else EXECUTING
         failed_participant = self.failure.get("participant")
         expected = {p for p in self.participants if p != failed_participant}

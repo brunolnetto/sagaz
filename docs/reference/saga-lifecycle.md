@@ -42,7 +42,7 @@ they and the waiting gauge have shipped.
 | `rolled_back` | yes | A step failed and every completed step was undone |
 | `partially_committed` | yes | A step failed after a pivot completed. What could be undone was; the pivot and its ancestors stay done |
 | `failed` | yes | A compensation failed too: some effects remain that should not |
-| `forward_recovery` | **no** | A step failed after a pivot, and its forward recovery stopped. Nothing was undone. The saga waits for a person, who resumes or resolves it (orchestrated sagas only; for a choreography the status [is not implemented yet](#choreographed-forward-recovery-planned)) |
+| `forward_recovery` | **no** | A step failed after a pivot, and its forward recovery stopped. Nothing was undone. The saga waits for a person, who resumes or resolves it (for a choreography, see [Choreographed forward recovery](#choreographed-forward-recovery)) |
 
 - **Ended** means the saga does not leave the status on its own. The unified log sets
   `ended_at` and writes the accumulated `context`; reports count it as finished.
@@ -232,7 +232,12 @@ record.
 | `compensating` | a report says a compensation failed | `failed` |
 | `executing` | `choreography.stopped` | `forward_recovery` |
 | `forward_recovery` | a completion event | `forward_recovery` |
+| `forward_recovery` | `choreography.resumed` answers the open stop | `executing` |
 | `forward_recovery` | `choreography.resumed` answers one of two open stops | `forward_recovery` |
+| `forward_recovery` | `choreography.resumed` answers the open stop, a completion event seen | `completed` |
+| `forward_recovery` | `choreography.resolved`, resolution `completed` | `completed` |
+| `forward_recovery` | `choreography.resolved`, resolution `partially_committed` | `partially_committed` |
+| `forward_recovery` | `choreography.resolved` for two open stops, resolutions differ | `partially_committed` |
 | `forward_recovery` | `choreography.compensate` | `compensating` |
 
 - The tracker can skip `compensating` when every report is already in; the entry then has
@@ -249,7 +254,7 @@ Where the two styles differ:
 |---|---|---|
 | Partially committed is recorded by | `SagaPartiallyCommitted` | `TransactionStatusChanged` to `partially_committed` |
 | `forward_recovery` | yes | yes (#906) |
-| Leaving `forward_recovery` | `SagaResumed`, `SagaResolved` | `choreography.resumed`, `choreography.resolved` ([not published yet](#choreographed-forward-recovery-planned), #907) |
+| Leaving `forward_recovery` | `SagaResumed`, `SagaResolved` | `choreography.resumed`, `choreography.resolved` (#907) |
 | What stays done | the pivots and their ancestors, by step | the actions in the pivot notice's lineage, by participant |
 | Status source | the event that ended the run | the facts the tracker has seen |
 
@@ -546,8 +551,8 @@ A resume runs a step again, so it relies on what protects a step that ran before
 ### The same decisions in both styles
 
 Issue #665 gives a choreography forward recovery with the same answers; the recovery
-handlers, their decisions (#905) and the stop notice (#906) are implemented, resuming and
-resolving are not yet (#907). A participant
+handlers and their decisions (#905), the stop notice (#906), resuming and resolving (#907)
+are implemented. A participant
 sees only its own handler, so its recovery handler decides for that handler; the meanings
 are the same:
 
@@ -562,8 +567,8 @@ are the same:
 | A person resolves | `SagaResolved` | A `choreography.resolve` request for the transaction; each stopped participant claims its open stops and publishes `choreography.resolved` for each, with the fields of `SagaResolved` |
 
 The choreographed side is designed in
-[ADR-045](../architecture/adr/adr-045-choreography-forward-recovery.md), and its transitions
-are in [Choreographed forward recovery](#choreographed-forward-recovery-planned).
+[ADR-045](../architecture/adr/adr-045-choreography-forward-recovery.md); what its facts mean
+is in [Choreographed forward recovery](#choreographed-forward-recovery).
 One operator wins there too, but by a claim in the stopped participant's state, not by the
 tracker's record: the classic tracker record has no version.
 
@@ -589,25 +594,11 @@ read the events: they map `SagaResumed` to `executing` and `SagaResolved` to its
 `resolution`, and count either only after `SagaStoppedForRecovery`, as the projection does
 (#873). Before that release they kept a resumed or resolved saga in `forward_recovery`.
 
-## Choreographed forward recovery (planned)
+## Choreographed forward recovery
 
 Designed in [ADR-045](../architecture/adr/adr-045-choreography-forward-recovery.md) for
-#665. The participant state's stops (#904), the recovery handlers (#905) and the stop
-notice with its status (#906) are implemented; the transitions in this table are **not**,
-because nothing publishes the resume and resolve facts yet (#907). These rows are kept out of
-[Transitions: choreographed transactions](#transitions-choreographed-transactions), whose
-tests must pass, until the implementation moves them there. Tests generated from this
-table (`tests/unit/test_choreography_forward_recovery_contract.py`) are expected to fail
-until then, and fail the suite once one passes, so the rows are moved when they become
-true.
-
-| From | Fact | To |
-|---|---|---|
-| `forward_recovery` | `choreography.resumed` answers the open stop | `executing` |
-| `forward_recovery` | `choreography.resumed` answers the open stop, a completion event seen | `completed` |
-| `forward_recovery` | `choreography.resolved`, resolution `completed` | `completed` |
-| `forward_recovery` | `choreography.resolved`, resolution `partially_committed` | `partially_committed` |
-| `forward_recovery` | `choreography.resolved` for two open stops, resolutions differ | `partially_committed` |
+#665. Its transitions are with the others, in
+[Transitions: choreographed transactions](#transitions-choreographed-transactions).
 
 - **The facts are published by the stopped participant**, not by the operator: a person
   publishes a request (`choreography.resume`, `choreography.resolve`), the participant
@@ -620,7 +611,8 @@ true.
   resume of one leaves the transaction in `forward_recovery`. A `choreography.resolve`
   names no stop: every stopped participant answers each of its open stops with it, one
   `choreography.resolved` per stop. Two racing resolutions that win different stops with
-  different resolutions end the transaction `partially_committed`.
+  different resolutions end the transaction `partially_committed`; the log may record
+  `completed` first, from the one seen first.
 - **The stop takes precedence over a completion.** A completion event from another branch
   while a stop is open is recorded, and the transaction stays in `forward_recovery`; once
   the stop is resumed, the recorded completion makes it `completed`.
@@ -643,7 +635,7 @@ true.
   read rule, the constant (`saga_log._model.RECOVERY_KIND`, `EventKind.RECOVERY`,
   `LogEvent.is_recovery_event`) and the [migration](#the-postgresql-migration) are in
   (#904), with the participant state's stops, the claim on their answer and the deadline
-  suspension. `choreography.stopped` is published (#906), the other five are not (#907).
+  suspension. `choreography.stopped` is published since #906, the other five since #907.
 - **The recovery handlers and their actions are in (#905):** `@forward_recovery` and
   `on(..., recover=)`, asked after a recorded pivot only. `RETRY`, the alternate and
   `SKIP` are carried out by the failing participant in the same delivery, and

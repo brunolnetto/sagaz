@@ -142,7 +142,7 @@ class TestTheContractReadsAsTheCode:
         assert len(RECORDED) == 10  # SagaResolved: completed or partially_committed
         leaving = {r["Event"] for r in ROWS if r["From"] == "forward_recovery"}
         assert leaving == {"SagaResumed", "SagaResolved"}
-        assert len(choreographed()) == 10
+        assert len(choreographed()) == 15
 
     def test_every_status_of_a_transition_is_in_the_statuses_table(self):
         known = set(statuses())

@@ -18,7 +18,7 @@ from sagaz.choreography._attempts import (
     DEFAULT_RETRY_BACKOFF_BASE,
     DEFAULT_TIMEOUT,
 )
-from sagaz.choreography._control import ACTED
+from sagaz.choreography._control import SUBSCRIBED
 from sagaz.choreography._deadlines import DeadlineWatcher
 from sagaz.choreography._dispatch import Dispatcher, RetryDefaults
 from sagaz.choreography._holds import DEFAULT_HOLD, Holds
@@ -343,9 +343,9 @@ class ChoreographyEngine:
         undo) so a tracker can tell when a failed transaction is fully compensated.
         """
         # Completion events also clear the deadline of the participant that began the
-        # transaction, so every participant receives them, as it does ACTED: compensation,
-        # and the notices of pivots (#571) and of stops (#906).
-        types = [*saga._handlers, *ACTED, *sorted(self._completion_events)]
+        # transaction, so every participant receives them, as it does the control events
+        # (SUBSCRIBED): compensation, pivots (#571), stops and their answers (#665).
+        types = [*saga._handlers, *SUBSCRIBED, *sorted(self._completion_events)]
         return list(dict.fromkeys(types))
 
     def _deregister(self, saga: ChoreographedSaga) -> None:

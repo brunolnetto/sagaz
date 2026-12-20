@@ -13,12 +13,21 @@ orchestrated model that #715 fixed in
 defined here.
 
 Implemented so far: the participant state's stops and deadline suspension (section 4,
-#904), the recovery handlers with the actions of section 2 (#905), and the stop notice
-with the `forward_recovery` status (#906; a payload leaves out `nested_saga_id` when there
-is none). The planned transitions are kept apart from the tested ones in the lifecycle
-contract
-([Choreographed forward recovery](../../reference/saga-lifecycle.md#choreographed-forward-recovery-planned))
-until the implementation moves them.
+#904), the recovery handlers with the actions of section 2 (#905), the stop notice with the
+`forward_recovery` status (#906), and the requests, facts and refusals (#907). What the
+implementation settled:
+
+- A payload leaves out a field that has no value (`nested_saga_id`, `replayed_as`).
+- A resume that gives both `skip` and `data_update`, or `emit` without `skip`, is refused
+  (`invalid_request`): one of the two would be ignored in silence.
+- A participant whose stops were all answered before a resolution arrives refuses it once,
+  on its last stop; one with no stop in the transaction says nothing.
+- A resumed handler is after a pivot by construction: a completion seen meanwhile makes the
+  participant forget the pivot notice, and a failure of the rerun still asks the recovery
+  handler.
+
+The transitions are in the lifecycle contract
+([Choreographed forward recovery](../../reference/saga-lifecycle.md#choreographed-forward-recovery)).
 
 ## Context
 

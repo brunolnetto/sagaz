@@ -102,6 +102,16 @@ def lease(saga: ChoreographedSaga, event: Event, base: timedelta) -> timedelta:
     return base * runs + timedelta(seconds=recovery.timeout_seconds * runs)
 
 
+def resume_lease(saga: ChoreographedSaga, base: Callable[[str], timedelta]) -> timedelta:
+    """The reservation of a resume, which may run any of *saga*'s recoverable handlers.
+
+    *base* gives the lease of one run of an event type's handler. The request does not say
+    which one it runs again, so this is the longest.
+    """
+    leases = [lease(saga, Event(kind, {}), base(kind)) for kind in saga._recovers]
+    return max(leases, default=base("*"))
+
+
 async def after_pivot(saga: ChoreographedSaga, event: Event) -> bool:
     """True if *event* descends from a pivot whose notice *saga* recorded (ADR-045 §1).
 
@@ -116,10 +126,14 @@ async def deliver(
     event: Event,
     run: Callable[[Event], Awaitable[None]],
     attempts: int,
+    *,
+    resumed: bool = False,
 ) -> Delivered:
     """Run *event*'s handler (*run*, *attempts* tries a run) and carry out its recovery.
 
-    Raises the handler's error when there is no recovery handler, or before a pivot.
+    Raises the handler's error when there is no recovery handler, or before a pivot. A
+    *resumed* event stopped before, so it is after one, even if a completion made the
+    participant forget its notice (#907).
     """
     recovery = _recovery.of(saga, event.event_type)
     if recovery is None:
@@ -128,7 +142,7 @@ async def deliver(
     if (open_stop := await _open_stop(saga, event)) is not None:
         await stopped(saga, open_stop)  # a redelivery of a stopped event (ADR-045 §3)
         return STOPPED, None
-    return await _recover(saga, event, run, attempts, recovery)
+    return await _recover(saga, event, run, attempts, recovery, resumed=resumed)
 
 
 async def _recover(
@@ -137,6 +151,8 @@ async def _recover(
     run: Callable[[Event], Awaitable[None]],
     attempts: int,
     recovery: _recovery.Recovery,
+    *,
+    resumed: bool,
 ) -> Delivered:
     """Run the handler; after a pivot, carry out the recovery handler's answers."""
     current, retries, runs = event, 0, 0
@@ -145,7 +161,7 @@ async def _recover(
             await _run(run, current)
         except Exception as error:
             runs += 1
-            if runs == 1 and not await after_pivot(saga, event):
+            if runs == 1 and not resumed and not await after_pivot(saga, event):
                 raise
             answer = await _answer(saga, recovery, current, error)
             verdict = _verdict(answer, may_retry=retries < recovery.max_retries)

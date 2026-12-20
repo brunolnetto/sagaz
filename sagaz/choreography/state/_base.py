@@ -271,6 +271,26 @@ class ParticipantState(InstrumentedStorage, ABC, store="saga"):
         """
         return False
 
+    async def publish_answer(
+        self,
+        stop: Stop,
+        request_id: str,
+        kind: str,
+        fact: Event,
+        send: Callable[[Event], Awaitable[None]],
+    ) -> bool:
+        """:meth:`answer_stop` with *request_id*, and publish *fact* if it won (#907).
+
+        Here the two steps are separate, so a redelivery of the winning request publishes
+        the fact again; the unified saga log writes both in one database transaction.
+        """
+        won = await self.answer_stop(
+            stop.participant, stop.correlation_id, stop.stop_id, request_id, kind
+        )
+        if won:
+            await self.publish(stop.participant, fact, send)
+        return won
+
     def keeps_stops(self) -> bool:
         """True if this state implements every operation of :data:`RECOVERY_OPERATIONS`."""
         kind = type(self)

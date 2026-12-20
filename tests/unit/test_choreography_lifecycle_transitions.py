@@ -28,7 +28,7 @@ from sagaz.choreography import (
     Event,
 )
 from sagaz.choreography import _status as choreography_status
-from sagaz.choreography.events import EventBus
+from sagaz.choreography.events import RESOLVED, RESUMED, EventBus
 from sagaz.choreography.state.unified import to_log_event
 from sagaz.core.storage.saga_log import (
     STATUS_CHANGED,
@@ -42,8 +42,6 @@ from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
 from tests.unit.core._lifecycle_contract import choreographed, statuses, table
 
 TID = "t-1"
-#: The facts of forward recovery nothing publishes yet (#907).
-RESUMED, RESOLVED = "choreography.resumed", "choreography.resolved"
 T0 = datetime(2026, 1, 1, tzinfo=UTC)
 COMPLETION = "order.shipped"
 
@@ -137,6 +135,7 @@ PATHS = {
 }
 #: The status a transaction entered ``forward_recovery`` from, on that path.
 ENTERED_FROM = "executing"
+TWO_RESOLUTIONS = "choreography.resolved for two open stops, resolutions differ"
 #: Each ``Fact`` of the table, as the events that state it.
 FACTS = {
     "first event": created(),
@@ -146,12 +145,21 @@ FACTS = {
     "every expected participant reported, a pivot notice seen": pivot() + reports(),
     "a report says a compensation failed": reports(failed="orders"),
     "choreography.stopped": pivot() + stopped(),
+    "choreography.resumed answers the open stop": resumed(),
     "choreography.resumed answers one of two open stops": resumed(),
+    "choreography.resumed answers the open stop, a completion event seen": resumed(),
+    "choreography.resolved, resolution completed": resolved("completed"),
+    "choreography.resolved, resolution partially_committed": resolved("partially_committed"),
+    TWO_RESOLUTIONS: (
+        resolved("completed") + resolved("partially_committed", "invoicing", OTHER_STOP_ID)
+    ),
 }
 #: Events seen after the ``From`` path and before the ``Fact``, for the facts that need
 #: more than the path: they leave the transaction in its ``From`` status.
 SETUP = {
     "choreography.resumed answers one of two open stops": stopped("invoicing", OTHER_STOP_ID),
+    "choreography.resumed answers the open stop, a completion event seen": completion(),
+    TWO_RESOLUTIONS: stopped("invoicing", OTHER_STOP_ID),
 }
 ROWS = choreographed()
 
@@ -164,6 +172,8 @@ def previous(row: dict[str, str]) -> str | None:
     """The ``previous`` of the last change entry once *row*'s fact was seen."""
     if row["From"] == "(none)":
         return None
+    if row["Fact"] == TWO_RESOLUTIONS:
+        return "completed"  # the first resolution ended it, the second differed
     # A row that keeps its status records no change: the last one is still the entry.
     return ENTERED_FROM if row["To"] == row["From"] else row["From"]
 

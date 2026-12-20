@@ -19,7 +19,7 @@ import sagaz.choreography._recovery as _recovery
 import sagaz.choreography._stamp as _stamp
 from sagaz.choreography._identity import names
 from sagaz.choreography._observe import Listeners, with_trace_context
-from sagaz.choreography.events import PIVOTED, STOPPED, Event
+from sagaz.choreography.events import PIVOTED, RESUMED, STOPPED, Event
 from sagaz.choreography.state import ParticipantState
 
 logger = logging.getLogger("sagaz.choreography")
@@ -133,7 +133,7 @@ def split(saga: Participant, done: list[Event]) -> tuple[list[Event], list[str]]
     undo: list[Event] = []
     kept: list[str] = []
     for event in done:
-        if event.event_type in (PIVOTED, STOPPED):  # notices it remembers, not actions
+        if event.event_type in (PIVOTED, STOPPED, RESUMED):  # notices it remembers, not actions
             continue
         mine = any((event.event_id, name) in committed for name in names(saga))
         if mine or event.event_type in saga._pivots:
