@@ -318,6 +318,6 @@ log recorded `SagaFailed`. It now stores `FAILED`, with or without the flag.
 - [PR #363 — StateChart Phase 1 implementation](https://github.com/brunolnetto/sagaz/pull/363)
 - [PR #365 — python-statemachine security upgrade](https://github.com/brunolnetto/sagaz/pull/365)
 - [Issue #190 — StateChart Phase 2](https://github.com/brunolnetto/sagaz/issues/190)
-- [Guide: step charts](../../guides/step-statechart.md)
+- [Guide: step charts](../../library/orchestration/step-statechart.md)
 - [python-statemachine: Behaviour](https://python-statemachine.readthedocs.io/en/latest/behaviour.html)
 - [python-statemachine: Upgrading from 2.x to 3.0](https://python-statemachine.readthedocs.io/en/stable/releases/upgrade_2x_to_3.html)

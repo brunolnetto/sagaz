@@ -322,10 +322,25 @@ def test_security_context_is_restricted() -> None:
 
 
 @needs_helm
+def test_the_worker_serves_metrics_and_probes_on_the_metrics_port() -> None:
+    # The worker serves /metrics, /health/live and /health/ready on METRICS_PORT (#943).
+    objs = _objects(*REQUIRED, "metrics.port=9100", "logFormat=json")
+    container = _container(objs)
+    assert container["ports"] == [{"name": "metrics", "containerPort": 9100, "protocol": "TCP"}]
+    assert container["livenessProbe"]["httpGet"] == {"path": "/health/live", "port": "metrics"}
+    assert container["readinessProbe"]["httpGet"] == {"path": "/health/ready", "port": "metrics"}
+    env = _env(objs)
+    assert (env["METRICS_PORT"], env["LOG_FORMAT"]) == ("9100", "json")
+    assert _env(_objects(*REQUIRED))["LOG_FORMAT"] == "text"
+
+
+@needs_helm
 def test_metrics_objects_are_opt_in() -> None:
     objs = _objects(*REQUIRED)
     assert "Service" not in objs
-    assert "ports" not in _container(objs)
+    assert "prometheus.io/scrape" not in objs["Deployment"]["spec"]["template"]["metadata"].get(
+        "annotations", {}
+    )
 
     objs = _objects(values=CHART / "ci" / "kafka.yaml")
     assert objs["Service"]["spec"]["ports"][0]["port"] == 8000

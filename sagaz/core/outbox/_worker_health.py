@@ -24,7 +24,7 @@ import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from sagaz.core.outbox._worker_cdc import CDC_CONNECTOR_STATUS
 from sagaz.core.outbox._worker_logging import logger
@@ -95,10 +95,24 @@ class OutboxWorkerHealthMixin:
     """Poll storage (and Kafka Connect) for the worker's health gauges."""
 
     storage: OutboxStorage
+    broker: Any
     config: OutboxConfig
     cdc_source: CDCSource | None
     worker_id: str
+    _running: bool
     _shutdown_event: asyncio.Event
+
+    def readiness(self) -> str | None:
+        """Why the worker is not ready, or ``None`` when it is (``/health/ready``, #943).
+
+        Ready: its loop runs and its broker reports a connection (a broker without
+        ``is_connected`` counts as connected).
+        """
+        if not self._running:
+            return "the worker is not running"
+        if not getattr(self.broker, "is_connected", True):
+            return "the broker is not connected"
+        return None
 
     async def poll_health_metrics(self) -> None:
         """Read the backlog (and the Debezium connector's status) once; set the gauges."""

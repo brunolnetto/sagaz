@@ -27,7 +27,8 @@ from sagaz.choreography._status import (
     ROLLED_BACK,
     transaction_status,
 )
-from sagaz.choreography.events import COMPENSATE, COMPENSATED, PIVOTED, Event
+from sagaz.choreography._stops_fold import RECOVERY, derived, fold
+from sagaz.choreography.events import ASKED, COMPENSATE, COMPENSATED, PIVOTED, Event
 from sagaz.core.storage.saga_log._model import Transaction, ended_at
 
 if TYPE_CHECKING:
@@ -62,6 +63,10 @@ class TransactionStatus:
     completion_seen: bool = False
     #: The pivots that completed, as their participants announced them (#571).
     pivots: list[dict[str, Any]] = field(default_factory=list)
+    #: Stops for forward recovery by ``stop_id``, as their notices say, and the fact that
+    #: answered each (#665).
+    stops: dict[str, dict[str, Any]] = field(default_factory=dict)
+    answers: dict[str, dict[str, Any]] = field(default_factory=dict)
     started_at: str | None = None
     ended_at: str | None = None
     event_count: int = 0
@@ -96,6 +101,8 @@ class TransactionStatus:
         elif event.event_type == PIVOTED:
             if dict(event.data) not in self.pivots:
                 self.pivots.append(dict(event.data))
+        elif event.event_type in RECOVERY:
+            fold(self, event)
         elif event.event_type in completion_events:
             self.completion_seen = True
         self.status = self._derive()
@@ -107,20 +114,23 @@ class TransactionStatus:
         found: list[str] = []
         for seen in self.events:
             source = seen.get("source")
-            first = seen.get("causation_id") is None and seen["event_type"] != COMPENSATE
+            first = seen.get("causation_id") is None and seen["event_type"] not in ASKED
             if first and source and source not in found:
                 found.append(source)
         return found
 
     def _note_participant(self, event: Event) -> None:
-        """Participants are the sources of business events (not compensation reports)."""
-        business = event.event_type not in (COMPENSATE, COMPENSATED, PIVOTED)
+        """Participants are the sources of business events (not of control events)."""
+        control = event.event_type in (COMPENSATE, COMPENSATED, PIVOTED)
+        business = not control and event.event_type not in RECOVERY
         if business and event.source and event.source not in self.participants:
             self.participants.append(event.source)
 
     def _derive(self) -> str:
         """Status from the facts gathered so far, whatever order events arrived in."""
         if self.failure is None:
+            if (waiting := derived(self)) is not None:  # a person decides first (#665)
+                return waiting
             return COMPLETED if self.completion_seen else EXECUTING
         failed_participant = self.failure.get("participant")
         expected = {p for p in self.participants if p != failed_participant}

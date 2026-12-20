@@ -23,6 +23,7 @@ from __future__ import annotations
 import asyncio
 import functools
 import inspect
+import uuid
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -86,12 +87,14 @@ class _ForwardRecoveryMixin:
     #: Why recovery stopped, and how many times the step ran (``SagaStoppedForRecovery``).
     _stop_reason: str = "manual_intervention"
     _stop_attempts: int = 0
+    #: Identifies this stop: the classic storage's claim of a decision on it is keyed by it.
+    _stop_id: str = ""
 
     if TYPE_CHECKING:
         saga: Any
         _failed_step: str | None
 
-        async def _attempt_step(self, step: _Step) -> object: ...
+        async def _attempt_keyed(self, step: _Step) -> object: ...
         def _step_retries(self, step: _Step) -> int: ...
         async def _compensate(self) -> None: ...
 
@@ -114,7 +117,7 @@ class _ForwardRecoveryMixin:
         retries = runs = 0
         while True:
             try:
-                return await self._attempt_step(step)
+                return await self._attempt_keyed(step)
             except Exception as error:
                 runs += self._step_retries(step) + 1  # an attempt raises after its last retry
                 if handler is None or not self._after_completed_pivot(step):
@@ -136,6 +139,7 @@ class _ForwardRecoveryMixin:
     def _stop(self, step_id: str, action: RecoveryAction | None, runs: int) -> None:
         """Stop for a person: *step_id* needs forward recovery after *runs* runs."""
         self._needs_forward_recovery, self._stop_attempts = step_id, runs
+        self._stop_id = uuid.uuid4().hex
         if action in _RETRY:
             self._stop_reason = "retries_exhausted"
         elif action is RecoveryAction.MANUAL_INTERVENTION:

@@ -72,6 +72,7 @@ class Owner(Protocol):
     _state: ParticipantState
     _watch_deadlines: Callable[[], None] | None
     _deadline_scope: PolicyScope
+    _stamp: str | None
 
 
 async def set_deadline(

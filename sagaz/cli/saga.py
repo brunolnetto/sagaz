@@ -2,6 +2,9 @@
 
 ``sagaz saga list --status <status>``: the sagas in a status, such as the ones that
 stopped after a pivot and wait for a person (#674).
+
+``sagaz saga pending | resume | resolve <id>``: decide on a saga stopped for forward
+recovery (#717, #835; :mod:`sagaz.cli._recovery_cmds`).
 """
 
 from __future__ import annotations
@@ -12,7 +15,7 @@ from typing import Any
 
 import click
 
-from sagaz.cli import _listing
+from sagaz.cli import _listing, _recovery_cmds
 from sagaz.cli._url_option import RenamedOption
 from sagaz.core.tenant import DEFAULT_TENANT, TenantError, tenant_scope
 from sagaz.core.types import SagaStatus
@@ -91,6 +94,11 @@ def list_cmd(
     except TenantError as error:
         raise click.ClickException(str(error)) from error
     _listing.emit(rows, _listing.SAGA_FIELDS, as_json, limit, offset)
+
+
+saga_cli.add_command(_recovery_cmds.pending_cmd)
+saga_cli.add_command(_recovery_cmds.resume_cmd)
+saga_cli.add_command(_recovery_cmds.resolve_cmd)
 
 
 async def _list(

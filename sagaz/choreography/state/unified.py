@@ -7,7 +7,9 @@ Replaces the ``choreography_*`` tables with the unified ones:
 - the end of a participant's part of a transaction is its ``__transaction__``
   marker activity (``completed`` or ``compensated``: the tombstone of #446 and #816);
 - handled deliveries are ``saga_delivery`` rows (reserved, with ``claimed_until``,
-  while handled: #561), deadlines ``saga_deadline`` rows.
+  while handled: #561), deadlines ``saga_deadline`` rows;
+- a stop for forward recovery is a ``__stop__`` activity of the participant, and the
+  request that won it a ``__stop_answer__`` activity, claimed insert-if-absent (#665).
 
 And it makes publishing atomic: :meth:`publish` writes the published event to
 the log, the triggering action it completes, the transaction (for the first
@@ -21,11 +23,14 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Collection
 from datetime import datetime, timedelta
 
+import sagaz.choreography.state._unified_stops as _stops
 from sagaz.choreography.events import Event
 from sagaz.choreography.state._base import Deadline, ParticipantState
+from sagaz.choreography.state._stop import Stop, check_answer
 from sagaz.core.storage.saga_log import (
     TRANSACTION_MARKER,
     Activity,
+    ConcurrencyError,
     Coordination,
     LogEvent,
     LogWrite,
@@ -86,9 +91,28 @@ def _action(participant: str, event: Event) -> Activity:
     )
 
 
+def _published(event: Event, participant: str) -> LogWrite:
+    """The write that logs *event* and queues it in the outbox, guarded by *participant*."""
+    message = OutboxMessage(
+        event.saga_id or "",
+        event.event_type,
+        event.to_dict(),
+        log_event_id=event.event_id,
+        partition_key=event.saga_id,
+        aggregate_type="choreography",
+    )
+    return LogWrite(events=[to_log_event(event)], publish=[message], guard=participant)
+
+
 def _deadline(d: LogDeadline) -> Deadline:
     return Deadline(
-        d.tenant_id, d.owner, d.transaction_id, d.due_at, d.event_due_at, d.claimed_until
+        d.tenant_id,
+        d.owner,
+        d.transaction_id,
+        d.due_at,
+        d.event_due_at,
+        d.claimed_until,
+        d.suspended_at,
     )
 
 
@@ -156,6 +180,9 @@ class UnifiedParticipantState(ParticipantState):
         )
         return await self._actions(participant, correlation_id) if first else []
 
+    async def actions(self, participant: str, correlation_id: str) -> list[Event]:
+        return await self._actions(participant, correlation_id)
+
     async def _actions(self, participant: str, correlation_id: str) -> list[Event]:
         rows = [
             a
@@ -212,6 +239,78 @@ class UnifiedParticipantState(ParticipantState):
         due = await self.log.claim_due_deadlines(participants, now, lease, limit)
         return [_deadline(d) for d in due]
 
+    async def suspend_deadline(self, participant: str, correlation_id: str, at: datetime) -> bool:
+        return await self.log.suspend_deadline(participant, correlation_id, at)
+
+    async def resume_deadline(
+        self, participant: str, correlation_id: str, at: datetime
+    ) -> Deadline | None:
+        found = await self.log.resume_deadline(participant, correlation_id, at)
+        return None if found is None else _deadline(found)
+
+    async def record_stop(self, stop: Stop) -> Stop:
+        kept, activity = _stops.kept(await self.stops(stop.participant, stop.correlation_id), stop)
+        if kept is not None:
+            return kept
+        return _stops.to_stop(await self.log.claim_activity(activity), None)
+
+    async def publish_stop(
+        self,
+        stop: Stop,
+        notice: Callable[[Stop], Event],
+        send: Callable[[Event], Awaitable[None]],
+    ) -> Stop:
+        kept, activity = _stops.kept(await self.stops(stop.participant, stop.correlation_id), stop)
+        if kept is not None:
+            return kept  # its notice was written with it: the outbox delivers it
+        batch = _published(notice(stop), stop.participant)
+        batch.claims.append(activity)
+        try:
+            with tenant_scope(stop.event.tenant_id):
+                await self.log.write(batch)
+        except ConcurrencyError:  # a concurrent delivery recorded its own stop first
+            return await self.record_stop(stop)
+        return stop
+
+    async def stops(self, participant: str, correlation_id: str) -> list[Stop]:
+        return _stops.read(await self.log.activities(correlation_id), participant)
+
+    async def answer_stop(
+        self, participant: str, correlation_id: str, stop_id: str, request_id: str, kind: str
+    ) -> bool:
+        check_answer(kind)
+        if not any(s.stop_id == stop_id for s in await self.stops(participant, correlation_id)):
+            return False
+        answer = _stops.answer_activity(participant, correlation_id, stop_id, request_id, kind)
+        stored = await self.log.claim_activity(answer)
+        return stored.triggered_by == request_id
+
+    async def publish_answer(
+        self,
+        stop: Stop,
+        request_id: str,
+        kind: str,
+        fact: Event,
+        send: Callable[[Event], Awaitable[None]],
+    ) -> bool:
+        batch = _published(fact, stop.participant)
+        batch.claims.append(
+            _stops.answer_activity(
+                stop.participant, stop.correlation_id, stop.stop_id, request_id, kind
+            )
+        )
+        try:
+            with tenant_scope(stop.tenant_id):
+                await self.log.write(batch)
+        except ConcurrencyError:  # answered: by this request, whose fact is logged, or another
+            return await self.answer_stop(
+                stop.participant, stop.correlation_id, stop.stop_id, request_id, kind
+            )
+        return True
+
+    def keeps_stops(self) -> bool:
+        return super().keeps_stops() and self.log.keeps_stops()
+
     async def publish(
         self,
         participant: str,
@@ -225,20 +324,7 @@ class UnifiedParticipantState(ParticipantState):
         if not event.saga_id:  # no transaction to record it in
             await send(event)
             return False
-        batch = LogWrite(
-            events=[to_log_event(event)],
-            publish=[
-                OutboxMessage(
-                    event.saga_id,
-                    event.event_type,
-                    event.to_dict(),
-                    log_event_id=event.event_id,
-                    partition_key=event.saga_id,
-                    aggregate_type="choreography",
-                )
-            ],
-            guard=participant,
-        )
+        batch = _published(event, participant)
         action = None
         if remember and cause is not None and cause.saga_id:
             action = _action(participant, cause)

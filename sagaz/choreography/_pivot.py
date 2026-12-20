@@ -15,9 +15,11 @@ import logging
 from collections.abc import Awaitable, Callable
 from typing import Any, Protocol
 
+import sagaz.choreography._recovery as _recovery
+import sagaz.choreography._stamp as _stamp
 from sagaz.choreography._identity import names
 from sagaz.choreography._observe import Listeners, with_trace_context
-from sagaz.choreography.events import PIVOTED, Event
+from sagaz.choreography.events import PIVOTED, RESUMED, STOPPED, Event
 from sagaz.choreography.state import ParticipantState
 
 logger = logging.getLogger("sagaz.choreography")
@@ -30,8 +32,10 @@ class Participant(Protocol):
     formerly: tuple[str, ...]
     _pivots: set[str]
     _pivoting: set[str]
+    _recovers: dict[str, Any]
     _state: ParticipantState
     _publish: Callable[[Event], Awaitable[None]] | None
+    _stamp: str | None
     _listeners: Listeners
     _compensators: dict[str, Any]
     _undo_policies: dict[str, tuple[int | None, float | None]]
@@ -68,14 +72,23 @@ def lost_lineage(participant: str, event: Event) -> bool:
 
 
 def fragile(saga: Participant, durable: bool) -> str | None:
-    """Why *saga*'s pivots cannot be relied on as it is set up, or None."""
-    if not saga._pivots or durable:
+    """Why *saga*'s pivots or recovery handlers cannot be relied on as set up, or None."""
+    if durable:
         return None
-    return (
-        f"{saga.name} has a pivot and keeps its state in memory: after a restart, or in "
-        "another replica, it does not know what led to the pivot, and a compensation "
-        "undoes it. Give the engine a durable state= or a saga_log="
-    )
+    if saga._pivots:
+        return (
+            f"{saga.name} has a pivot and keeps its state in memory: after a restart, or in "
+            "another replica, it does not know what led to the pivot, and a compensation "
+            "undoes it. Give the engine a durable state= or a saga_log="
+        )
+    if saga._recovers:  # #665: a stop waits for a person, maybe longer than the process
+        return (
+            f"{saga.name} has a forward recovery handler and keeps its state in memory: "
+            "its stops, waiting for a person, are lost on a restart and unknown to another "
+            "replica, so they can no longer be resumed or resolved. Give the engine a "
+            "durable state= or a saga_log="
+        )
+    return None
 
 
 async def announce(saga: Participant, cause: Event | None) -> bool:
@@ -87,15 +100,16 @@ async def announce(saga: Participant, cause: Event | None) -> bool:
     """
     if cause is None or not cause.saga_id or cause.event_type not in saga._pivots:
         return False
-    if cause.event_id in saga._pivoting or saga._publish is None:
-        return False
+    if cause.event_id in saga._pivoting or saga._publish is None or _recovery.asking():
+        return False  # announced already, not registered, or a recovery handler (#665)
     saga._pivoting.add(cause.event_id)
     data = {
         "participant": saga.name,
         "pivot_event_type": cause.event_type,
         "pivot_event_id": cause.event_id,
     }
-    notice = with_trace_context(Event(PIVOTED, data, source=saga.name).caused_by(cause))
+    notice = Event(PIVOTED, data, source=saga.name).caused_by(cause)
+    notice = with_trace_context(_stamp.stamped(saga._stamp, notice))
     await saga._state.publish(saga.name, notice, saga._publish)
     return True
 
@@ -119,7 +133,7 @@ def split(saga: Participant, done: list[Event]) -> tuple[list[Event], list[str]]
     undo: list[Event] = []
     kept: list[str] = []
     for event in done:
-        if event.event_type == PIVOTED:
+        if event.event_type in (PIVOTED, STOPPED, RESUMED):  # notices it remembers, not actions
             continue
         mine = any((event.event_id, name) in committed for name in names(saga))
         if mine or event.event_type in saga._pivots:

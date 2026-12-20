@@ -9,8 +9,10 @@ adapter. Each lifecycle event becomes **one** atomic ``LogWrite``:
 - the transaction's ``saga_transaction`` row: inserted on ``SagaStarted``, and
   moved through ``executing`` → ``compensating`` → ``completed`` /
   ``rolled_back`` / ``partially_committed`` / ``failed``, or ``executing`` →
-  ``forward_recovery`` (open: context written, no ``ended_at``), with version-checked
-  status changes (docs/reference/saga-lifecycle.md).
+  ``forward_recovery`` (open: context written, no ``ended_at``), then back to
+  ``executing`` (``SagaResumed``) or to ``completed`` / ``partially_committed``
+  (``SagaResolved``), with version-checked status changes
+  (docs/reference/saga-lifecycle.md).
 
 So the current state and the log are written together and cannot diverge.
 Reading returns the lifecycle events as ``SagaEvent``s, which is what the
@@ -22,11 +24,14 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from sagaz.core.events import (
+    RESOLUTIONS,
     CompensationStarted,
     SagaCompleted,
     SagaEvent,
     SagaFailed,
     SagaPartiallyCommitted,
+    SagaResolved,
+    SagaResumed,
     SagaRolledBack,
     SagaStarted,
     SagaStoppedForRecovery,
@@ -44,6 +49,7 @@ from sagaz.core.storage.saga_log._model import (
     EventKind,
     LogEvent,
     LogWrite,
+    NotAwaitingRecoveryError,
     Snapshot,
     SnapshotKind,
     StatusChange,
@@ -62,7 +68,10 @@ _STATUS: dict[type[SagaEvent], str] = {
     SagaFailed: "failed",
     SagaPartiallyCommitted: "partially_committed",
     SagaStoppedForRecovery: "forward_recovery",
+    SagaResumed: "executing",
 }
+#: The events that leave ``forward_recovery``, and only it: the first operator wins (#715).
+_RECOVERY_EXITS = (SagaResumed, SagaResolved)
 #: Statuses a saga does not leave: the row gets ``ended_at`` and the context.
 _ENDED = frozenset({"completed", "rolled_back", "partially_committed", "failed"})
 #: Open statuses that still write the context: a person, or a later resume, needs it.
@@ -74,6 +83,24 @@ _ACTIVITY: dict[type[SagaEvent], str] = {
     StepCompensated: "compensated",
     StepCompensationFailed: "compensation_failed",
 }
+
+
+def _status_of(event: SagaEvent) -> str | None:
+    """The transaction status *event* moves to, or None when it moves none."""
+    if isinstance(event, SagaResolved):
+        if event.resolution not in RESOLUTIONS:
+            msg = f"SagaResolved.resolution must be one of {RESOLUTIONS}, not {event.resolution!r}"
+            raise ValueError(msg)
+        return event.resolution
+    return _STATUS.get(type(event))
+
+
+def _check_awaiting(event: SagaEvent, current: Transaction | None) -> None:
+    """Refuse a resume or a resolution unless the transaction is in ``forward_recovery``."""
+    if current is None or current.status != "forward_recovery":
+        found = None if current is None else current.status
+        msg = f"{event.event_type} of {event.saga_id}: its status is {found}, not forward_recovery"
+        raise NotAwaitingRecoveryError(msg)
 
 
 def _to_log_event(event: SagaEvent, participant: str) -> LogEvent:
@@ -135,6 +162,14 @@ class SagaLogEventStore(SagaEventStore):
         # results), written to saga_transaction when the saga ends.
         self._contexts: dict[str, dict[str, Any]] = {}
 
+    def keep_context(self, saga_id: str, context: dict[str, Any]) -> None:
+        """Write *context* when *saga_id*'s run ends: a run picked up after a restart (#716).
+
+        A run accumulates its context here from ``SagaStarted`` or ``SagaResumed``; one
+        continued by another process recorded neither, so the engine gives it back.
+        """
+        self._contexts[saga_id] = dict(context)
+
     async def append(self, event: SagaEvent) -> SagaEvent:
         batch = LogWrite(events=[_to_log_event(event, self.participant)])
         await self._add_state(batch, event)
@@ -160,8 +195,8 @@ class SagaLogEventStore(SagaEventStore):
             batch.activities.append(self._activity(event))
             if isinstance(event, StepExecuted) and isinstance(event.step_result, dict):
                 self._contexts.setdefault(tid, {}).update(event.step_result)
-        elif type(event) in _STATUS:
-            await self._change_status(batch, event, _STATUS[type(event)])
+        elif (status := _status_of(event)) is not None:
+            await self._change_status(batch, event, status)
 
     async def _start(self, batch: LogWrite, event: SagaStarted) -> None:
         self._contexts[event.saga_id] = dict(event.initial_context)
@@ -183,6 +218,8 @@ class SagaLogEventStore(SagaEventStore):
 
     async def _change_status(self, batch: LogWrite, event: SagaEvent, status: str) -> None:
         current = await self.log.get_transaction(event.saga_id)
+        if isinstance(event, _RECOVERY_EXITS):  # the version check makes one writer win
+            _check_awaiting(event, current)
         if current is None:  # its start was not recorded (e.g. the log was down)
             batch.transaction = Transaction(
                 event.saga_id,
@@ -203,10 +240,22 @@ class SagaLogEventStore(SagaEventStore):
             status,
             version,
             ended_at=end if ended else None,
-            context=self._contexts.pop(event.saga_id, None)
-            if ended or status in _STOPPED
-            else None,
+            context=self._written_context(event, current, status),
         )
+
+    def _written_context(
+        self, event: SagaEvent, current: Transaction | None, status: str
+    ) -> dict[str, Any] | None:
+        """The context the status change writes; None keeps the stored one."""
+        if isinstance(event, SagaResumed) and current is not None:
+            # The run goes on from the stored context, plus the person's changes: kept
+            # here as for a started run, so its end writes them (another process too).
+            resumed = {**(current.context or {}), **event.context_update}
+            self._contexts[event.saga_id] = dict(resumed)
+            return resumed
+        if status in _ENDED or status in _STOPPED:
+            return self._contexts.pop(event.saga_id, None)
+        return None
 
     def _activity(self, event: SagaEvent) -> Activity:
         payload = event.payload

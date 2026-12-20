@@ -16,6 +16,9 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
+import sagaz.choreography._recovery as _recovery
+import sagaz.choreography._roles as _roles
+import sagaz.choreography._stamp as _stamp
 from sagaz.choreography._attempts import DEFAULT_RETRY_BACKOFF_BASE, attempt
 from sagaz.choreography._begin import claim_correlation_id, first_event, policy_of, set_deadline
 from sagaz.choreography._compensation import compensate_all
@@ -39,6 +42,7 @@ from sagaz.choreography.state import InMemoryParticipantState, ParticipantState
 from sagaz.core.exceptions import SagaDefinitionError
 
 if TYPE_CHECKING:
+    from sagaz.choreography.protocol import Role
     from sagaz.core.tenant import TenantContext
 
 logger = logging.getLogger(__name__)
@@ -85,6 +89,10 @@ class ChoreographedSaga:
         self._emits: dict[str, frozenset[str]] = {}  # event_type → what it declared it emits
         self._pivots: set[str] = set()  # event types whose handler is a pivot (#571)
         self._pivoting: set[str] = set()  # pivot deliveries in hand, already announced
+        self._recovers: dict[str, Any] = {}  # event_type → forward recovery handler (#665)
+        self._role: Role | None = None  # set by an engine with choreography= (#757)
+        self._stamp: str | None = None  # and its blueprint's "<name>@<version>" (#758)
+        self._expected: dict[str, frozenset[str]] = {}  # event_type → it must emit one of
         # Completed actions, finished and compensated transactions, handled
         # deliveries (#448). In memory unless the engine provides a durable state.
         self._state: ParticipantState = InMemoryParticipantState(self.max_tracked_transactions)
@@ -121,12 +129,9 @@ class ChoreographedSaga:
                     self._emits[event_type] = declared
                 if is_pivot(method):
                     self._pivots.add(event_type)
-                logger.debug(
-                    "%s registered handler %r for %r",
-                    self.name,
-                    _name,
-                    event_type,
-                )
+                logger.debug("%s registered handler %r for %r", self.name, _name, event_type)
+            _recovery.discover(self, method)  # a @forward_recovery handler (#665)
+        _recovery.check(self)
 
     def _add_handler(self, event_type: str, handler: Callable[[Event], Any], what: str) -> None:
         if event_type in self._handlers:
@@ -144,6 +149,7 @@ class ChoreographedSaga:
         timeout_seconds: float | None = None,
         emits: Iterable[str] | None = None,
         pivot: bool = False,
+        recover: Callable[[Event, Exception, ChoreographedSaga], Any] | None = None,
     ) -> ChoreographedSaga:
         """Handle *event_type* with *handler*, undone by *compensation* (#560).
 
@@ -151,7 +157,8 @@ class ChoreographedSaga:
         are called as ``fn(event, participant)``, sync or async; the participant is
         how a handler emits its result (``await participant.emit(...)``). Returns
         the participant, so calls can be chained. *max_retries*, *timeout_seconds*,
-        *emits* and *pivot* are those of ``@on_event``.
+        *emits* and *pivot* are those of ``@on_event``. *recover* is the handler's
+        ``@forward_recovery``, called as ``recover(event, error, participant)`` (#665).
 
         Raises:
             SagaDefinitionError: *event_type* already has a handler, the participant
@@ -172,6 +179,7 @@ class ChoreographedSaga:
             emits=emits,
             handler=handler,
             compensation=compensation,
+            recover=recover,
         )
 
         async def run(event: Event) -> object:
@@ -189,6 +197,8 @@ class ChoreographedSaga:
                 return await call_maybe_async(compensation, event, self)
 
             self._compensators[event_type] = undo
+        if recover is not None:
+            _recovery.add(self, event_type, recover)
         return self
 
     # ------------------------------------------------------------------
@@ -207,11 +217,6 @@ class ChoreographedSaga:
         Looks up by exact event type first, then by ``"*"`` wildcard. The engine
         does not call this method (a participant may name a handler ``handle``): it
         runs the handler with its retries and timeout (#561).
-
-        Parameters
-        ----------
-        event:
-            The incoming domain event.
         """
         await self._run(event)
 
@@ -233,7 +238,7 @@ class ChoreographedSaga:
         logger.debug("%s handling %r (saga_id=%s)", self.name, event.event_type, self.saga_id)
         try:
             await attempt(
-                lambda: handler(event),
+                lambda: _roles.attempt(self, handler, event),
                 max_retries=max_retries,
                 timeout_seconds=timeout_seconds,
                 retry_backoff_base=retry_backoff_base,
@@ -266,27 +271,22 @@ class ChoreographedSaga:
 
         The new event keeps the correlation id and tenant of the event that
         triggered the running handler, records it as its cause, and names this
-        participant as its source.
+        participant as its source. Bound to a role (#757), it raises
+        ``ContractViolationError`` for a type the role does not declare there.
         """
         if self._publish is None:
             msg = f"{self.name} is not registered with a ChoreographyEngine"
             raise RuntimeError(msg)
-        event = Event(event_type, dict(data or {}), source=self.name)
         cause = current_cause.get()
+        _roles.check_emit(self, event_type, cause)
+        await announce_pivot(self, cause)  # done, its notice older, before what follows (#571)
+        event = Event(event_type, dict(data or {}), source=self.name)
         if cause is not None:
             event = event.caused_by(cause)
-            declared = self._emits.get(cause.event_type)
-            if declared is not None and event_type not in declared:  # the diagram is wrong
-                logger.warning(
-                    "%s emits undeclared %r on %r", self.name, event_type, cause.event_type
-                )
         # Announcing the result: the local action is done, so it is recorded
         # (atomically with the event on the unified saga log).
-        remember = (
-            cause is not None and bool(cause.saga_id) and cause.event_type in self._compensators
-        )
-        await announce_pivot(self, cause)  # a pivot is done before anything follows it (#571)
-        event = with_trace_context(event)  # its handlers' spans continue this trace (#563)
+        remember = _recovery.remembers(self, cause)  # never in a recovery handler (#665)
+        event = with_trace_context(_stamp.stamped(self._stamp, event))  # spans continue (#563)
         late = await self._state.publish(
             self.name, event, self._publish, cause=cause, remember=remember
         )
@@ -337,6 +337,7 @@ class ChoreographedSaga:
         if self._publish is None:
             msg = f"{self.name} is not registered with a ChoreographyEngine"
             raise RuntimeError(msg)
+        _roles.check_emit(self, event_type, None)  # bound to a role: an entry point (#757)
         event = first_event(self.name, event_type, data, correlation_id, given, deadline)
         policy = policy_of(self, deadline, deadline_policy)
         # A refused tenant, or one over its quota, raises before the id is claimed (#564).
@@ -349,7 +350,7 @@ class ChoreographedSaga:
             if deadline is not None:
                 event = await set_deadline(self, event, deadline, policy)
             with tenant_scope(tenant), span(self.name, event, "begin", producer=True):
-                event = with_trace_context(event)
+                event = with_trace_context(_stamp.stamped(self._stamp, event))
                 await self._state.publish(self.name, event, self._publish, begin=True)
         return event
 

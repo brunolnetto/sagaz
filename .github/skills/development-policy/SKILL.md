@@ -115,8 +115,8 @@ GitFlow-compliance workflow validates:
   - **Optional for**: Other types (via `Relates to #<n>` or `Ref #<n>`)
   - **Exempt**: `test/*`, `ci/*`, `build/*`, `chore/*`, `docs/*`
   - Patterns accepted: `Closes #<n>`, `Fixes #<n>`, `Resolves #<n>`, `Relates to #<n>`, `Ref #<n>`
-- ✅ **Branch Flow**: Ensures correct source/target branches per GitFlow rules
-- ✅ **Commit Lint**: All commits must follow conventional format
+- ✅ **Branch Name and Flow** (`Validate Branch Name`): `<type>/<topic>` names, and the correct source/target branches per GitFlow rules
+- ✅ **Commit Lint** (`Validate Commit Messages`): All commits must follow conventional format
 - ✅ **CI/CD Checks**: All tests and linters must pass
 
 ## Issue References in PRs
@@ -134,7 +134,7 @@ GitFlow-compliance workflow validates:
   - Use for: partial work, follow-up phases, refactoring related to feature
 - **No reference**: Allowed for explicitly exempt PR types (chore, ci, build, test, docs)
 
-See [Issue-PR Policy](../../docs/development/ISSUE-PR-POLICY.md) for complete guidelines and examples.
+See [Issue-PR Policy](../../project/governance/issue-pr-policy.md) for complete guidelines and examples.
 
 ## Branch Naming
 
@@ -147,7 +147,7 @@ Examples: `feature/saga-replay`, `docs/refactor-dev-guides`, `fix/storage-pool-l
 
 - [Conventional Commits](https://www.conventionalcommits.org/) - Message format specification
 - [GitFlow Workflow](https://www.atlassian.com/git/tutorials/comparing-workflows/gitflow-workflow) - Branching model
-- [Issue-PR Policy](../../docs/development/ISSUE-PR-POLICY.md) - When to create issues and how to reference them
+- [Issue-PR Policy](../../project/governance/issue-pr-policy.md) - When to create issues and how to reference them
 - Workflow config: `.github/workflows/gitflow-compliance.yml` - Direct push protection and PR validation
 - Commit config: `commitlint.config.cjs` - Commit message validation
 

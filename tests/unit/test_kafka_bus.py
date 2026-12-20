@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -541,3 +542,31 @@ async def test_reader_loop_exception_is_logged_and_loop_retries() -> None:
         await asyncio.wait_for(bus._reader_loop(), timeout=2.0)
 
     assert call_count == 2
+
+
+@pytest.mark.asyncio
+async def test_an_observer_reads_from_now_on_in_no_group() -> None:
+    """``observer=True`` (#908) shares no consumer group, and commits nothing."""
+    read = asyncio.Event()
+    message = MagicMock(value=_serialise(_make_event()), offset=3)
+    consumer = AsyncMock()
+    consumer.getmany = AsyncMock(side_effect=[{"tp": [message]}, asyncio.CancelledError])
+    seen: list[Event] = []
+
+    async def see(event: Event) -> None:
+        seen.append(event)
+        read.set()
+
+    bus = _make_bus(replace(_make_config(), observer=True))
+    bus.subscribe("*", see)
+    with (
+        patch("sagaz.choreography.buses.kafka.AIOKafkaProducer", return_value=AsyncMock()),
+        patch("sagaz.choreography.buses.kafka.AIOKafkaConsumer", return_value=consumer) as made,
+    ):
+        await bus.start()
+    await asyncio.wait_for(read.wait(), 5)
+    await bus.stop()
+    assert made.call_args.kwargs["group_id"] is None
+    consumer.seek_to_end.assert_awaited_once()
+    consumer.commit.assert_not_awaited()
+    assert len(seen) == 1

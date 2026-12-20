@@ -1,0 +1,270 @@
+# PostgreSQL runbook
+
+Day-to-day operation of the high-availability PostgreSQL setup: retention,
+monitoring, common operations, troubleshooting and tuning. The topology, services and
+PgBouncer pools are described in
+[High-availability PostgreSQL](../../infrastructure/deployment/ha-postgres.md).
+
+## Retention
+
+The sagaz storage backends create their own tables (the template creates none, see
+[Tables and retention](../../infrastructure/deployment/ha-postgres.md#tables-and-retention)),
+and the tables are not partitioned. Keep them small with the storage's retention
+methods, run from your own scheduler (a cron job, a Kubernetes CronJob running the
+worker image):
+
+```python
+from datetime import UTC, datetime, timedelta
+
+from sagaz.core.storage.backends.postgresql.outbox import PostgreSQLOutboxStorage
+from sagaz.core.storage.backends.postgresql.saga import PostgreSQLSagaStorage
+from sagaz.integrations.webhook_status import cleanup_webhook_status
+
+outbox = PostgreSQLOutboxStorage(database_url)
+await outbox.initialize()
+await outbox.archive_sent_events(older_than_days=7)  # sent events -> saga_outbox_archive
+await outbox.cleanup_inbox("order-service", older_than_days=90)
+await outbox.close()
+
+async with PostgreSQLSagaStorage(database_url) as sagas:
+    await sagas.cleanup_completed_sagas(older_than=datetime.now(UTC) - timedelta(days=90))
+    # webhook status records (FastAPI/Flask/Django integrations), see webhook-status-tracking
+    await cleanup_webhook_status(sagas, older_than=timedelta(days=90))
+```
+
+---
+
+## 📊 Monitoring & Health Checks
+
+### PgBouncer Monitoring
+
+```bash
+# View pool statistics (local)
+psql -h localhost -p 6432 -U postgres -d pgbouncer -c "SHOW POOLS;"
+psql -h localhost -p 6432 -U postgres -d pgbouncer -c "SHOW STATS;"
+
+# K8s (exec into pod)
+kubectl exec -it -n sagaz pgbouncer-rw-xxx -- psql -h 127.0.0.1 -p 5432 -U postgres -d pgbouncer -c "SHOW POOLS;"
+```
+
+### Replication Monitoring
+
+```bash
+# Check replication status (local)
+docker-compose exec postgres-primary psql -U postgres -c "SELECT * FROM pg_stat_replication;"
+
+# Check replication lag
+docker-compose exec postgres-primary psql -U postgres -c "
+  SELECT 
+    client_addr, 
+    state,
+    pg_wal_lsn_diff(pg_current_wal_lsn(), sent_lsn) AS sending_lag_bytes,
+    pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn) AS replay_lag_bytes
+  FROM pg_stat_replication;
+"
+
+# Verify replica is in recovery mode
+docker-compose exec postgres-replica psql -U postgres -c "SELECT pg_is_in_recovery();"  # Should return 't'
+```
+
+### Kubernetes Monitoring
+
+```bash
+# Check StatefulSet status
+kubectl get statefulset postgresql -n sagaz
+
+# Check pod status
+kubectl get pods -n sagaz -l app=postgresql
+
+# Check PgBouncer deployment
+kubectl get deploy -n sagaz | grep pgbouncer
+
+# View logs
+kubectl logs -n sagaz postgresql-0  # Primary
+kubectl logs -n sagaz postgresql-1  # Replica 1
+kubectl logs -n sagaz -l app=pgbouncer,pool-type=write  # Write pool
+```
+
+---
+
+## 🛠️ Common Operations
+
+### Add/Remove Read Replicas
+
+**Docker Compose:**
+```yaml
+# Edit docker-compose.yaml - add postgres-replica-2
+```
+
+**Kubernetes:**
+```bash
+# Scale StatefulSet
+kubectl scale statefulset postgresql --replicas=5 -n sagaz
+
+# Verify
+kubectl get pods -n sagaz -l app=postgresql
+```
+
+### Test Replication
+
+```bash
+# Write on primary (local), in a scratch table
+docker-compose exec postgres-primary psql -U postgres -d sagaz -c \
+  "CREATE TABLE replication_check (id int); INSERT INTO replication_check VALUES (1);"
+
+# Wait 1-2 seconds for replication
+sleep 2
+
+# Query from replica
+docker-compose exec postgres-replica psql -U postgres -d sagaz -c \
+  "SELECT COUNT(*) FROM replication_check;"
+# Should return: 1
+
+# Clean up
+docker-compose exec postgres-primary psql -U postgres -d sagaz -c "DROP TABLE replication_check;"
+```
+
+---
+
+## 🚨 Troubleshooting
+
+### Replica Not Syncing
+
+**Symptoms:** Replication lag growing, replica not receiving updates
+
+**Solution:**
+```bash
+# 1. Check primary's replication status
+docker-compose exec postgres-primary psql -U postgres -c "SELECT * FROM pg_stat_replication;"
+
+# 2. Check replica logs
+docker-compose logs postgres-replica | grep -i error
+
+# 3. Restart replica
+docker-compose restart postgres-replica
+
+# 4. If still broken, re-clone from primary
+docker-compose stop postgres-replica
+docker volume rm local-postgres_postgres_replica_data
+docker-compose up -d postgres-replica
+```
+
+### PgBouncer Pool Exhaustion
+
+**Symptoms:** Connection errors, "no more connections allowed"
+
+**Solution:**
+```bash
+# 1. Check pool status
+psql -h localhost -p 6432 -U postgres -d pgbouncer -c "SHOW POOLS;"
+
+# 2. Kill idle connections
+psql -h localhost -p 6432 -U postgres -d pgbouncer -c "SHOW CLIENTS;"
+# Note client IDs, then:
+psql -h localhost -p 6432 -U postgres -d pgbouncer -c "KILL <client_id>;"
+
+# 3. Increase pool size (edit docker-compose.yaml)
+# DEFAULT_POOL_SIZE: 50  # was 25
+docker-compose up -d pgbouncer-rw
+```
+
+### Out of Disk Space
+
+**Solution:**
+```bash
+# 1. Find the largest tables
+docker-compose exec postgres-primary psql -U postgres -d sagaz -c \
+  "SELECT relname, pg_size_pretty(pg_total_relation_size(relid))
+   FROM pg_statio_user_tables ORDER BY pg_total_relation_size(relid) DESC LIMIT 10;"
+```
+
+2. Run the [retention methods](#retention) with shorter periods (`archive_sent_events`,
+   `cleanup_inbox`, `cleanup_completed_sagas`).
+3. `VACUUM` reclaims the space for reuse; `VACUUM FULL` returns it to the file system,
+   but locks the table while it runs.
+
+---
+
+## 📈 Performance Tuning
+
+### Recommended Settings (postgresql.conf)
+
+```ini
+# Memory
+shared_buffers = 1GB              # 25% of system RAM
+effective_cache_size = 3GB        # 75% of system RAM
+work_mem = 10MB                   # Per-operation memory
+maintenance_work_mem = 256MB      # For VACUUM, index creation
+
+# Checkpoints
+checkpoint_completion_target = 0.9
+wal_buffers = 16MB
+min_wal_size = 1GB
+max_wal_size = 4GB
+
+# Query Planner
+random_page_cost = 1.1            # For SSD
+effective_io_concurrency = 200    # For SSD
+
+# Connections
+max_connections = 200             # + PgBouncer = many more clients
+
+# Autovacuum (the outbox and inbox churn)
+autovacuum_max_workers = 4
+autovacuum_naptime = 10s
+```
+
+### Index Optimization
+
+```sql
+-- Add custom indexes if needed
+CREATE INDEX CONCURRENTLY idx_sagas_name_updated ON sagas (saga_name, updated_at DESC)
+  WHERE status IN ('executing', 'compensating');
+
+-- Rebuild bloated indexes
+REINDEX INDEX CONCURRENTLY idx_outbox_pending;
+```
+
+---
+
+## 🎯 Performance Targets
+
+| Metric | Target | Notes |
+|--------|--------|-------|
+| Saga execution write latency | < 50ms (p99) | Via pgbouncer-rw |
+| Analytics query latency | < 200ms (p95) | Via pgbouncer-ro |
+| Replication lag | < 5 seconds (p99) | Local/K8s |
+| PgBouncer overhead | < 1ms | Connection pooling |
+
+---
+
+## ✅ Deployment Checklist
+
+### Before Production
+
+- [ ] Change all default passwords
+- [ ] Enable PostgreSQL SSL/TLS
+- [ ] Configure automated backups (pg_basebackup + WAL archiving)
+- [ ] Set up monitoring alerts (replication lag, pool saturation)
+- [ ] Test failover scenarios
+- [ ] Load test with realistic traffic
+- [ ] Schedule the retention methods (outbox archive, inbox, finished sagas)
+- [ ] Configure external volumes (K8s persistent storage)
+- [ ] Set up log aggregation (ELK/Loki)
+- [ ] Document runbook for operations team
+
+### Ongoing Maintenance
+
+- [ ] Monitor table growth weekly
+- [ ] Review replication lag daily
+- [ ] Check PgBouncer pool saturation
+- [ ] Check autovacuum keeps up on `saga_outbox` and `consumer_inbox`
+- [ ] Test backups & restore procedures
+- [ ] Update PostgreSQL minor versions
+- [ ] Audit security settings quarterly
+
+## Related
+
+- [High-availability PostgreSQL](../../infrastructure/deployment/ha-postgres.md)
+- [Kubernetes runbook](kubernetes.md)
+- [Local Setup Guide](https://github.com/brunolnetto/sagaz/blob/develop/sagaz/deployment/resources/local/postgres/README.md)

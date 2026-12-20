@@ -2,7 +2,7 @@
 
 ## Status
 
-**Proposed** | Date: 2026-12-08 | Target: next minor after 2.6.0
+**Accepted** | Date: 2026-12-08 | Accepted: 2026-12-16 (delivered by epic #626) | Target: next minor after 2.6.0
 
 Extends [ADR-029](adr-029-saga-choreography.md). Design input for the epic #626 (children
 #755 to #758), and a dependency of #627 (map across services) and #672 (signed events).

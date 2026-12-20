@@ -49,6 +49,7 @@ for both (and for the CDC DSN, if used), the chart creates no Secret.
 | `command` / `args` | worker entry point / `[]` | Container command |
 | `replicaCount` | `1` | Workers (ignored with `autoscaling.enabled`) |
 | `logLevel` | `INFO` | `LOG_LEVEL` |
+| `logFormat` | `text` | `LOG_FORMAT`: `text`, or `json` (one JSON object per line) |
 | `broker.type` | `kafka` | `redis`, `kafka` or `rabbitmq` (`BROKER_TYPE`) |
 | `broker.rabbitmq.exchange` | `saga-events` | `RABBITMQ_EXCHANGE` |
 | `outbox.mode` | `polling` | `polling` or `cdc` (`SAGAZ_OUTBOX_MODE`) |
@@ -70,12 +71,13 @@ for both (and for the CDC DSN, if used), the chart creates no Secret.
 | `podSecurityContext` | non-root uid/gid 1000, `seccompProfile: RuntimeDefault` | |
 | `securityContext` | no privilege escalation, read-only root fs, drop `ALL` capabilities | `/tmp` is an `emptyDir` |
 | `resources` | 100m / 128Mi requests, 512Mi memory limit | |
-| `livenessProbe` / `readinessProbe` | `{}` | The worker serves no HTTP; add exec probes if wanted |
+| `livenessProbe` / `readinessProbe` | `httpGet` `/health/live` / `/health/ready` on the `metrics` port | Live while the worker's event loop answers; ready while it runs with a connected broker. `{}` drops a probe |
 | `terminationGracePeriodSeconds` | `30` | Time to finish the in-flight batch after SIGTERM |
 | `nodeSelector` / `tolerations` / `affinity` / `topologySpreadConstraints` / `priorityClassName` | empty | Scheduling |
 | `autoscaling.enabled` / `minReplicas` / `maxReplicas` / `targetCPUUtilizationPercentage` / `targetMemoryUtilizationPercentage` / `behavior` | `false` / `2` / `10` / `70` / `null` / `{}` | HPA, polling mode only |
 | `podDisruptionBudget.enabled` / `minAvailable` / `maxUnavailable` | `true` / `null` / `1` | Set one of the two |
-| `metrics.enabled` / `port` / `path` | `false` / `8000` / `/metrics` | Port, scrape annotations and a metrics Service |
+| `metrics.port` | `8000` | `METRICS_PORT`: the worker serves `/metrics`, `/health/live` and `/health/ready` there; the container port and the probes use it |
+| `metrics.enabled` / `path` | `false` / `/metrics` | Scrape annotations and a metrics Service |
 | `metrics.serviceMonitor.enabled` / `interval` / `scrapeTimeout` / `labels` | `false` / `30s` / `10s` / `{}` | Prometheus Operator ServiceMonitor |
 
 `values.schema.json` validates types and enums; cross-field rules are enforced at render
@@ -97,23 +99,23 @@ time (see below).
 - **CDC with `debezium`** consumes a Kafka consumer group, so `replicaCount` can be raised
   up to the topic's partition count; the HPA is still polling-only.
 
-The default image installs the `postgres`, `kafka`, `rabbitmq`, `tracing` and
-`prometheus` extras. CDC needs the `cdc` extra (`pip install 'sagaz[cdc]'`) in the image.
-See `docs/integrations/cdc.md` for PostgreSQL prerequisites.
+The default image installs the `postgres`, `redis`, `kafka`, `rabbitmq`, `cdc` and
+`prometheus` extras; an image of your own needs `cdc` (`pip install 'sagaz[cdc]'`) for CDC
+and `prometheus` for `/metrics`.
+See `docs/library/integrations/cdc.md` for PostgreSQL prerequisites.
 
 ## Metrics
 
-The stock worker entry point does **not** start an HTTP metrics server. `metrics.enabled`
-only adds the container port, `prometheus.io/*` annotations, a Service and (optionally)
-a ServiceMonitor; enable it with an image or command that serves metrics, e.g. one that
-calls `sagaz.observability.monitoring.prometheus.start_metrics_server(port)` before
-starting the worker.
+The worker entry point serves `/metrics` (the Prometheus registry), `/health/live` and
+`/health/ready` on `metrics.port` (`METRICS_PORT`, 8000). The container port and the
+default probes always use it; `metrics.enabled` adds the `prometheus.io/*` annotations,
+a Service and (optionally) a ServiceMonitor, so that Prometheus scrapes it.
 
 The worker's health poll (every `outbox.metricsInterval` seconds) sets the gauges the
 outbox alerts read: `sagaz_outbox_lag_seconds` (`OutboxHighLag`), `sagaz_dlq_depth` and
 `sagaz_dlq_oldest_message_age_seconds` (`DLQStaleMessages`). With Debezium, set
 `outbox.cdc.debezium.connectUrl` so it also polls Kafka Connect and sets
-`sagaz_cdc_connector_status` (`CDCConnectorDown`). See `docs/monitoring/alerting.md`.
+`sagaz_cdc_connector_status` (`CDCConnectorDown`). See `docs/operations/alerting.md`.
 
 ## Linting
 

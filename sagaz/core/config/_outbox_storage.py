@@ -14,6 +14,8 @@ from sagaz.core._checks import one_of
 from sagaz.core.config._sources import known_keys, section
 
 if TYPE_CHECKING:
+    from sagaz.core.listeners import OutboxSagaListener
+    from sagaz.core.outbox.brokers.base import BaseBroker
     from sagaz.core.storage.interfaces.outbox import OutboxStorage
 
 SECTION = "outbox_storage"
@@ -59,3 +61,15 @@ def _build(kind: str, url: str | None, connection: Mapping[str, object]) -> Outb
     from sagaz.core.storage.backends.memory.outbox import InMemoryOutboxStorage
 
     return InMemoryOutboxStorage()
+
+
+def outbox_listener(storage: OutboxStorage, broker: BaseBroker) -> OutboxSagaListener:
+    """The outbox listener of a config with a broker, with its optimistic publisher.
+
+    ``OUTBOX_OPTIMISTIC`` and ``OUTBOX_OPTIMISTIC_TIMEOUT_MS`` set the publisher (#943).
+    """
+    from sagaz.core.listeners import OutboxSagaListener
+    from sagaz.core.outbox.optimistic_publisher import OptimisticPublisher
+
+    publisher = OptimisticPublisher.from_env(storage, broker)
+    return OutboxSagaListener(storage=storage, publisher=publisher)

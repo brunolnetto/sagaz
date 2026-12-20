@@ -4,6 +4,8 @@ import asyncio
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from sagaz.core.outbox.optimistic_publisher import OptimisticPublisher
+    from sagaz.core.outbox.types import OutboxEvent
     from sagaz.core.storage.interfaces.outbox import OutboxStorage
 
 from sagaz.core.listeners._base import SagaListener
@@ -21,6 +23,11 @@ class OutboxSagaListener(SagaListener):
     Events belong to the tenant scope the saga runs in (ADR-020): outbox
     storage assigns the current tenant on insert.
 
+    With a ``publisher`` (``SagaConfig`` gives one, set by ``OUTBOX_OPTIMISTIC`` and
+    ``OUTBOX_OPTIMISTIC_TIMEOUT_MS``), each event is also published right after its
+    insert commits, when the publisher is enabled and its broker is connected in this
+    process; an event it does not publish stays pending for the outbox worker (#943).
+
     Example:
         >>> from sagaz.core.outbox import PostgreSQLOutboxStorage
         >>> storage = PostgreSQLOutboxStorage(conn_string)
@@ -34,9 +41,15 @@ class OutboxSagaListener(SagaListener):
         >>> # - order-processing.completed
     """
 
-    def __init__(self, storage: "OutboxStorage", publish_step_events: bool = True) -> None:
+    def __init__(
+        self,
+        storage: "OutboxStorage",
+        publish_step_events: bool = True,
+        publisher: "OptimisticPublisher | None" = None,
+    ) -> None:
         self.storage = storage
         self.publish_step_events = publish_step_events
+        self.publisher = publisher
         self._ready = False
         self._ready_lock: asyncio.Lock | None = None
 
@@ -135,3 +148,19 @@ class OutboxSagaListener(SagaListener):
             await self.storage.insert(event)
         except Exception as e:
             logger.error(f"Failed to publish outbox event {event_type} of saga {saga_id}: {e}")
+            return
+        await self._publish_now(event)
+
+    async def _publish_now(self, event: "OutboxEvent") -> None:
+        """Publish the committed ``event`` at once (optimistic sending), if configured.
+
+        A broker this process has not connected is skipped: the worker publishes the
+        event. A failed attempt is counted and logged by the publisher; the event then
+        stays pending for the worker too.
+        """
+        publisher = self.publisher
+        if publisher is None or not publisher.enabled:
+            return
+        if not getattr(publisher.broker, "is_connected", True):
+            return
+        await publisher.publish_after_commit(event)

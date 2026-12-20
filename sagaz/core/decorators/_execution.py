@@ -4,14 +4,15 @@ Handles running saga steps, managing lifecycle hooks, and executing
 compensations on failure.
 """
 
-import asyncio
 import inspect
 import time
 import uuid
+from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
 import sagaz.core._checks as _checks
 from sagaz.core.decorators._attempts import _StepAttemptsMixin
+from sagaz.core.decorators._compensating import _EngineCompensationMixin
 from sagaz.core.decorators._context import public_context, result_problem
 from sagaz.core.decorators._deadline import within
 from sagaz.core.decorators._durability import _DurabilityMixin
@@ -20,14 +21,13 @@ from sagaz.core.decorators._forward import StepSkippedError, _ForwardRecoveryMix
 from sagaz.core.decorators._idempotency import StepKeys
 from sagaz.core.decorators._parallel import failure_strategy, grace_period, run_level
 from sagaz.core.decorators._regions import _RegionRoutingMixin
+from sagaz.core.decorators._resume import _EngineForwardResumeMixin
 from sagaz.core.decorators._snapshots import Snapshots, _EngineSnapshotMixin
 from sagaz.core.decorators._step_chart import _EngineStepChartMixin
 from sagaz.core.decorators._step_ledger import StepLedger
 from sagaz.core.events import (
     SagaCompleted,
     SagaStarted,
-    StepCompensated,
-    StepCompensationFailed,
     StepExecuted,
     json_safe,
 )
@@ -48,6 +48,8 @@ class ExecutionEngine(
     _RegionRoutingMixin,
     _EngineStepChartMixin,
     _EngineSnapshotMixin,
+    _EngineForwardResumeMixin,
+    _EngineCompensationMixin,
     _ForwardRecoveryMixin,
     _StepAttemptsMixin,
     _DurabilityMixin,
@@ -67,6 +69,7 @@ class ExecutionEngine(
         self.adopted: frozenset[str] = frozenset()  # set by Saga.run_from_snapshot
         self.deadline: float | None = None  # seconds for all the steps (#568)
         self._compensation_errors: dict[str, BaseException] = {}
+        self._handler_skipped: set[str] = set()  # by their forward recovery handler (#716)
         self._init_event_sourcing()
 
     async def run(
@@ -99,12 +102,20 @@ class ExecutionEngine(
         await self._record(SagaStarted, initial_context=json_safe(self.saga._context))
         # Refuses a saga_id that already exists, before any step runs (#535).
         await self._persist_new()
+        return await self._drive(name, self._start_and_execute)
 
+    async def _start_and_execute(self) -> None:
+        name = self._get_saga_name()
+        await self._notify_listeners("on_saga_start", name, self.saga._saga_id, self.saga._context)
+        await within(self.deadline, name, self._execute_all_levels)
+
+    async def _drive(self, name: str, body: Callable[[], Awaitable[None]]) -> dict[str, Any]:
+        """Run *body* (the steps), then end the run: completed, or failed and compensated.
+
+        Shared by a run and a forward resume (#716), so both end the same way.
+        """
         try:
-            await self._notify_listeners(
-                "on_saga_start", name, self.saga._saga_id, self.saga._context
-            )
-            await within(self.deadline, name, self._execute_all_levels)
+            await body()
         except Exception as e:
             await self._record_compensation_started(e)  # none before a stop (#720)
             await self._snapshot("failed", self._failed_step or "")  # before compensating
@@ -172,8 +183,15 @@ class ExecutionEngine(
                 )
 
     async def _execute_all_levels(self) -> None:
-        """Execute steps level by level, saving the progress after each level (#534)."""
-        levels = self.saga.get_execution_order()
+        """Execute steps level by level, saving the progress after each level (#534).
+
+        A resumed run (#716) leaves out the steps it passes over: completed or skipped.
+        """
+        passed = self._passed
+        order = [
+            [s for s in lv if s.step_id not in passed] for lv in self.saga.get_execution_order()
+        ]
+        levels = [level for level in order if level]
         for index, level in enumerate(levels):
             await self._execute_level(level)
             if index < len(levels) - 1:  # the last level's state is saved as COMPLETED
@@ -211,6 +229,7 @@ class ExecutionEngine(
             await self._execute_step_body(step)
         except StepSkippedError:  # forward recovery chose SKIP: the step failed, the saga goes on
             self._failed_step = None
+            self._handler_skipped.add(step.step_id)  # a resume does not run it again (#716)
         finally:
             await self._call_hook(step.on_exit, self.saga._context, step.step_id)
 
@@ -232,12 +251,8 @@ class ExecutionEngine(
         step_started = time.monotonic()
         try:
             try:
-                result = await self._step_keys.run(  # once per idempotency key (#569)
-                    step.step_id,
-                    step.idempotency_key,
-                    self.saga._context,
-                    lambda: self._recover_forward(step),  # retries, timeouts, recovery (#570)
-                )
+                # Retries, timeouts and forward recovery (#570) around each keyed attempt.
+                result = await self._recover_forward(step)
             except BaseException as error:
                 self._ledger.finished(step.step_id, error)
                 await self._chart_step(step.step_id, "fail")
@@ -314,79 +329,3 @@ class ExecutionEngine(
         except Exception as e:
             # Log but don't fail - hooks should not break saga execution
             logger.warning(f"Hook error (non-fatal): {e}")
-
-    async def _compensate(self) -> None:
-        """Execute compensations in dependency order, respecting pivot boundaries.
-
-        v1.3.0: Compensation stops at pivot boundaries. Tainted steps (ancestors
-        of completed pivots) are skipped, as are pivot steps themselves.
-        """
-        comp_levels = self.saga._compensation_graph.get_compensation_order()
-
-        # Track how many steps we skip due to taint
-        skipped_count = 0
-
-        for level in comp_levels:
-            compensable_steps = [step_id for step_id in level if self._compensable(step_id)]
-            skipped_count += len(level) - len(compensable_steps)
-
-            if compensable_steps:
-                tasks = [self._execute_compensation(step_id) for step_id in compensable_steps]
-                # Execute compensations in parallel, don't fail on individual errors
-                await asyncio.gather(*tasks, return_exceptions=True)
-
-        if skipped_count > 0:
-            logger.info(f"Pivot-aware compensation: skipped {skipped_count} tainted/pivot steps")
-
-    async def _execute_compensation(self, step_id: str) -> None:
-        """Execute a single compensation with lifecycle hook and listeners."""
-        node = self.saga._compensation_graph.get_compensation_info(step_id)
-        if not node:
-            return
-
-        if not self._compensable(step_id):  # taint may have changed since the level was built
-            return
-
-        saga_name = self._get_saga_name()
-
-        # Get the on_compensate hook from the step definition
-        step = self.saga._step_registry.get(step_id)
-        on_compensate = step.on_compensate if step else None
-
-        try:
-            # Notify listeners: compensation starting
-            await self._notify_listeners(
-                "on_compensation_start", saga_name, step_id, self.saga._context
-            )
-
-            # Call on_compensate hook before compensation
-            await self._call_hook(on_compensate, self.saga._context, step_id)
-
-            await self._chart_compensating(step_id)
-            await self._attempt_compensation(step_id, node)  # retries, backoff (#550)
-            self.saga._context[f"__{step_id}_compensated"] = True
-            await self._step_keys.compensated(step_id)
-            self._ledger.compensated(step_id)
-            await self._chart_step(step_id, "compensated")
-            await self._checkpoint()
-            await self._record_after_failure(StepCompensated, step_name=step_id)
-
-            # Notify listeners: compensation complete
-            await self._notify_listeners(
-                "on_compensation_complete", saga_name, step_id, self.saga._context
-            )
-        except Exception as e:
-            # Log but don't fail - we want all compensations to attempt
-            self.saga._context[f"__{step_id}_compensation_error"] = str(e)
-            self._compensation_failed = True
-            self._compensation_errors[step_id] = e
-            await self._chart_compensation_failed(step_id)
-            await self._notify_listeners(
-                "on_compensation_failed", saga_name, step_id, self.saga._context, e
-            )
-            await self._record_after_failure(
-                StepCompensationFailed,
-                step_name=step_id,
-                error_type=type(e).__name__,
-                error_message=str(e) or type(e).__name__,
-            )

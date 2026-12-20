@@ -172,7 +172,8 @@ config = SagaConfig(
         enable_snapshots=True,
         snapshot_strategy="before_each_step",  # or "on_failure", "manual"
         retention_days=2555,  # 7 years for compliance
-        compression="zstd",   # Compress context/state
+        # Compression is set on the snapshot storage (enable_compression=); the
+        # compression= this ADR first proposed here is deprecated and ignored (#955).
     )
 )
 ```
@@ -436,9 +437,9 @@ await replay.from_checkpoint(
 - `sagaz/storage/backends/s3/snapshot.py` (495 lines) - S3 snapshot storage with compression and encryption
 
 **User Documentation:**
-- [`docs/guides/saga-replay.md`](../../guides/saga-replay.md) - Getting started guide
-- [`docs/guides/replay-storage-backends.md`](../../guides/replay-storage-backends.md) - Storage backend comparison
-- [`docs/architecture/implementation-plans/saga-replay-implementation-plan.md`](../implementation-plans/saga-replay-implementation-plan.md) - Implementation plan
+- [`docs/guides/saga-replay.md`](../../library/state/saga-replay.md) - Getting started guide
+- [Snapshot storage](../../library/state/snapshot-storage.md) - Storage backend comparison
+- [`docs/architecture/implementation-plans/saga-replay-implementation-plan.md`](https://github.com/brunolnetto/sagaz/blob/develop/project/archive/implementation-plans/saga-replay-implementation-plan.md) - Implementation plan
 
 ### Phase 7: Advanced Features (v2.2.0) - 📋 PLANNED
 

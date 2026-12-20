@@ -11,6 +11,8 @@ from sagaz.core.decorators._execution import ExecutionEngine
 from sagaz.core.decorators._forward import recovery_handler
 from sagaz.core.decorators._ordering import _DecoratorOrderingMixin
 from sagaz.core.decorators._pivot import _DecoratorPivotMixin
+from sagaz.core.decorators._recovery_api import _DecoratorRecoveryApiMixin
+from sagaz.core.decorators._resume import _DecoratorForwardResumeMixin
 from sagaz.core.decorators._snapshots import _DecoratorSnapshotMixin
 from sagaz.core.decorators._step_chart import _DecoratorStepChartMixin
 from sagaz.core.decorators._steps import (
@@ -40,6 +42,8 @@ class Saga(
     _DecoratorOrderingMixin,
     _DecoratorVisualizationMixin,
     _DecoratorStepChartMixin,
+    _DecoratorForwardResumeMixin,
+    _DecoratorRecoveryApiMixin,
     _DecoratorSnapshotMixin,
     _DecoratorCompatMixin,
 ):

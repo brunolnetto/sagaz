@@ -1,7 +1,7 @@
 """``sagaz_saga_needs_attention``: sagas waiting for a person, polled from storage (#674).
 
 ``SagaStallMonitor`` sets it from the storage's ``saga_attention_summary``, in the same
-poll as the stalled-saga gauges (docs/monitoring/observability-signals.md).
+poll as the stalled-saga gauges (docs/reference/metrics.md, "Sagas that wait for a person").
 """
 
 from __future__ import annotations

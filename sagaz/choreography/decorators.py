@@ -35,13 +35,14 @@ def declaration(
     event type, a single string as *emits* (it would be read as its characters), a
     negative *max_retries*, a *timeout_seconds* that is not positive, or *functions*
     (``handler=``, ``compensation=``) that are not callable (a compensation may be
-    ``None``).
+    ``None``, as may a ``recover``).
     """
     error = SagaDefinitionError
     _checks.text("event_type", event_type, error=error)
     where = f"handler of {event_type!r}:"
     for role, fn in functions.items():
-        _checks.function(f"{where} {role}", fn, optional=role == "compensation", error=error)
+        optional = role in ("compensation", "recover")
+        _checks.function(f"{where} {role}", fn, optional=optional, error=error)
     _checks.number(
         f"{where} max_retries",
         max_retries,
@@ -83,7 +84,8 @@ def on_event(
     emits:
         The event types the handler publishes with ``emit()`` (#565). Optional: it
         draws the handler's edges in ``ChoreographyEngine.to_mermaid()``, and an
-        ``emit()`` of an undeclared type logs a warning.
+        ``emit()`` of an undeclared type logs a warning. With an engine's
+        ``choreography=``, the role's types apply and an undeclared one is refused (#757).
 
     Example
     -------
@@ -180,6 +182,62 @@ def compensate(
 def get_compensated_event_type(method: Callable) -> str | None:
     """Return the event type whose action *method* undoes, or *None*."""
     return getattr(method, _COMPENSATES_ATTR, None)
+
+
+_RECOVERS_ATTR = "_choreography_recovers"
+#: A recovery handler's ``(max_retries, timeout_seconds)``: the orchestrated defaults.
+DEFAULT_RECOVERY: tuple[int, float] = (3, 30.0)
+
+
+def forward_recovery(
+    event_type: str,
+    *,
+    max_retries: int = DEFAULT_RECOVERY[0],
+    timeout_seconds: float = DEFAULT_RECOVERY[1],
+) -> Callable:
+    """Mark a method as the forward recovery handler of *event_type*'s handler (#665).
+
+    Asked as ``method(event, error)``, once the handler's own retries ran out, and only
+    when the failed event descends from a completed pivot (ADR-045); before a pivot the
+    failure compensates as always. It answers a ``RecoveryAction``: ``RETRY``, the tuple
+    ``(RecoveryAction.RETRY_WITH_ALTERNATE, {...})`` (data merged over the event's),
+    ``SKIP`` or ``MANUAL_INTERVENTION``. ``RETRY`` runs the handler again with a full
+    retry budget, at most *max_retries* times; each answer must come within
+    *timeout_seconds*.
+
+    Example
+    -------
+    ::
+
+        class Shipping(ChoreographedSaga):
+            @on_event("payment.captured", emits=["order.shipped"])
+            async def ship(self, event: Event) -> None: ...
+
+            @forward_recovery("payment.captured", max_retries=3)
+            async def ship_failed(self, event: Event, error: Exception):
+                return RecoveryAction.RETRY_WITH_ALTERNATE, {"carrier": "backup"}
+    """
+    recovery_policy(event_type, max_retries, timeout_seconds)
+
+    def decorator(fn: Callable) -> Callable:
+        setattr(fn, _RECOVERS_ATTR, (event_type, max_retries, timeout_seconds))
+        return fn
+
+    return decorator
+
+
+def recovery_policy(event_type: object, max_retries: object, timeout_seconds: object) -> None:
+    """Check a recovery handler's settings: both are required (``SagaDefinitionError``)."""
+    declaration(event_type, max_retries=max_retries, timeout_seconds=timeout_seconds)
+    if max_retries is None or timeout_seconds is None:
+        msg = f"forward recovery of {event_type!r}: max_retries and timeout_seconds are required"
+        raise SagaDefinitionError(msg)
+
+
+def get_recovery(fn: object) -> tuple[str, int, float] | None:
+    """``(event_type, max_retries, timeout_seconds)`` given to ``@forward_recovery``."""
+    declared: tuple[str, int, float] | None = getattr(fn, _RECOVERS_ATTR, None)
+    return declared
 
 
 async def call_maybe_async(fn: Callable, *args: Any, **kwargs: Any) -> Any:

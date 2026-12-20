@@ -29,8 +29,10 @@ from tests.unit.test_choreography_lifecycle_transitions import (
     FACTS,
     PATHS,
     ROWS,
+    SETUP,
     Recorder,
     check_row,
+    previous,
 )
 
 asyncpg = pytest.importorskip("asyncpg")
@@ -53,10 +55,9 @@ class TestTransitions:
         try:
             for n, row in enumerate(ROWS):
                 recorder = Recorder(log, f"t-{n}")
-                await recorder.see(PATHS[row["From"]])
+                await recorder.see(PATHS[row["From"]] + SETUP.get(row["Fact"], []))
                 await recorder.see(FACTS[row["Fact"]])
-                previous = None if row["From"] == "(none)" else row["From"]
-                await check_row(recorder, row["To"], previous)
+                await check_row(recorder, row["To"], previous(row))
         finally:
             await log.close()
 

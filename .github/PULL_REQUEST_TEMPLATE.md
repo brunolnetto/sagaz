@@ -9,7 +9,7 @@
 - [ ] Code change (affects runtime behaviour)
 
 ## Checklist
-- [ ] Branch follows naming convention (`docs/development/branch-naming.md`)
+- [ ] Branch follows naming convention (`docs/contributing/branches-and-commits.md`)
 - [ ] Commits follow Conventional Commits (`commitlint.config.cjs`)
 - [ ] Tests written before implementation (TDD red-green-refactor) _(code changes only)_
 - [ ] `ruff check` passes _(code changes only)_

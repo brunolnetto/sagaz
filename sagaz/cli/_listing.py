@@ -13,7 +13,7 @@ Two sources each:
   step from the last ``SagaPartiallyCommitted`` / ``SagaStoppedForRecovery``).
 - **Choreographed transactions**: the records a ``ChoreographyTracker`` keeps in a saga
   storage (saga name ``choreography``), or the unified saga log's choreographed rows;
-  the failed participant is the tracker's ``failure``.
+  the failed participant is the tracker's ``failure``, or the one that stopped.
 
 Every read runs in one tenant's scope, or in the system scope when the caller asks for
 every tenant; each row names its tenant. Results are a page: ``limit`` rows after
@@ -30,6 +30,8 @@ from typing import TYPE_CHECKING, Any
 
 import click
 
+from sagaz.choreography._stops_fold import error as stop_error
+from sagaz.choreography._stops_fold import open_stops
 from sagaz.choreography.tracker import RECORD_NAME, TransactionStatus, status_from_log
 from sagaz.core.storage._reserved import is_reserved_saga_name
 from sagaz.core.storage._tenancy import TENANT_FIELD
@@ -191,6 +193,9 @@ def _transaction_row(
     transaction: TransactionStatus, status: str, flow: str | None, stopped: object
 ) -> Row:
     failure = transaction.failure or {}
+    stops = open_stops(transaction) if status == "forward_recovery" else []
+    if stops:  # no failure was reported: it waits for a person (#906)
+        failure = {**stops[-1], "reason": stop_error(stops[-1])}
     return {
         "correlation_id": transaction.correlation_id,
         "flow": flow,
@@ -200,6 +205,7 @@ def _transaction_row(
         "failed_event_type": failure.get("failed_event_type"),
         "error": failure.get("reason"),
         "stopped_at": transaction.ended_at or _iso(stopped),
+        "open_stops": [stop.get("stop_id") for stop in stops],
     }
 
 

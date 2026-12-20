@@ -25,14 +25,19 @@ OUTBOX_BATCH_PROCESSED: prometheus_client.Counter | None
 OUTBOX_PUBLISHED_EVENTS: prometheus_client.Counter | None
 OUTBOX_FAILED_EVENTS: prometheus_client.Counter | None
 OUTBOX_DEAD_LETTER_EVENTS: prometheus_client.Counter | None
-OUTBOX_REPLAY_LOOP_DETECTED: prometheus_client.Counter | None
 OUTBOX_RETRY_ATTEMPTS: prometheus_client.Counter | None
 OUTBOX_PENDING_EVENTS: prometheus_client.Gauge | None
 OUTBOX_PROCESSING_EVENTS: prometheus_client.Gauge | None
 OUTBOX_BATCH_SIZE: prometheus_client.Gauge | None
-OUTBOX_EVENTS_BY_STATE: prometheus_client.Gauge | None
 OUTBOX_DLQ_DEPTH: prometheus_client.Gauge | None
 OUTBOX_PUBLISH_DURATION: prometheus_client.Histogram | None
+
+# Registered, but never recorded, until #943: sagaz_outbox_events_by_state (the
+# backlog gauges and sagaz_dlq_depth give the states) and
+# sagaz_outbox_replay_loop_detected_total (replays run in the CLI, where no one scrapes;
+# ReplayLoopError tells the operator). The names stay importable, always None, until 3.0.
+OUTBOX_EVENTS_BY_STATE: None = None
+OUTBOX_REPLAY_LOOP_DETECTED: None = None
 
 # ============================================================================
 # Prometheus Metrics (optional - gracefully degrade if not installed)
@@ -76,14 +81,6 @@ try:
         ["worker_id", "event_type", "error_type"],
     )
 
-    OUTBOX_REPLAY_LOOP_DETECTED = renamed(
-        Counter,
-        "sagaz_outbox_replay_loop_detected_total",
-        "outbox_replay_loop_detected_total",
-        "Total replay loop guard activations (event blocked from further replay)",
-        ["worker_id"],
-    )
-
     OUTBOX_RETRY_ATTEMPTS = renamed(
         Counter,
         "sagaz_outbox_retry_attempts_total",
@@ -116,14 +113,6 @@ try:
         ["worker_id"],
     )
 
-    OUTBOX_EVENTS_BY_STATE = renamed(
-        Gauge,
-        "sagaz_outbox_events_by_state",
-        "outbox_events_by_state",
-        "Number of events per state",
-        ["state"],
-    )
-
     # Set from storage by the worker's health poll (_worker_health, #736), so it
     # falls on replay and purge and survives restarts.
     OUTBOX_DLQ_DEPTH = Gauge(
@@ -148,11 +137,9 @@ except ImportError:
     OUTBOX_FAILED_EVENTS = None
     OUTBOX_DEAD_LETTER_EVENTS = None
     OUTBOX_RETRY_ATTEMPTS = None
-    OUTBOX_REPLAY_LOOP_DETECTED = None
     OUTBOX_PENDING_EVENTS = None
     OUTBOX_PROCESSING_EVENTS = None
     OUTBOX_BATCH_SIZE = None
-    OUTBOX_EVENTS_BY_STATE = None
     OUTBOX_DLQ_DEPTH = None
     OUTBOX_PUBLISH_DURATION = None
     logger.debug("prometheus-client not installed, metrics disabled")

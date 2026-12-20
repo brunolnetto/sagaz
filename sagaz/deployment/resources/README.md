@@ -23,7 +23,7 @@ sagaz/deployment/resources/
 │   ├── postgres/                   # HA PostgreSQL: primary + replica + PgBouncer RW/RO + Redis
 │   │   ├── docker-compose.yaml
 │   │   ├── init-primary.sh
-│   │   ├── partitioning/           # 001..003 partitioning SQL
+│   │   ├── init-extensions.sql     # pg_stat_statements (creates no table)
 │   │   ├── monitoring/             # prometheus.yml, Grafana provisioning (dashboards: k8s/monitoring/)
 │   │   ├── debezium/               # Debezium outbox connector (CDC)
 │   │   └── README.md
@@ -38,7 +38,7 @@ sagaz/deployment/resources/
 │   ├── base/                       # namespace, configmap, secrets, outbox-worker
 │   ├── database/
 │   │   ├── simple/                 # single PostgreSQL
-│   │   └── ha/                     # PostgreSQL StatefulSet + PgBouncer + partitioning SQL
+│   │   └── ha/                     # PostgreSQL StatefulSet + PgBouncer
 │   ├── jobs/                       # migration-job.yaml, benchmark-job.yaml
 │   ├── monitoring/                 # Grafana, Loki, Promtail, alert rules, dashboards
 │   └── README.md
@@ -61,7 +61,7 @@ sagaz/deployment/resources/
 | Choice | Copied from |
 |--------|-------------|
 | Broker redis, kafka or rabbitmq | `local/<broker>/docker-compose.yaml`, plus `local/<broker>/monitoring/` with observability |
-| PostgreSQL with high availability | `local/postgres/docker-compose.yaml`, `local/postgres/init-primary.sh`, `local/postgres/partitioning/`, plus `local/postgres/monitoring/` with observability |
+| PostgreSQL with high availability | `local/postgres/docker-compose.yaml`, `local/postgres/init-primary.sh`, `local/postgres/init-extensions.sql`, plus `local/postgres/monitoring/` with observability |
 | Development (in-memory) mode | the broker service of `local/<broker>/docker-compose.yaml`, plus its Prometheus and Grafana with observability |
 
 Without observability, the Prometheus and Grafana services are removed from the copied
@@ -120,7 +120,7 @@ ones, how to run it and what its end-to-end check asserts. They are not copied b
 | [`local/multi_region/`](local/multi_region/README.md) | regional workers on a shared Redis Streams bus |
 | [`local/observability/`](local/observability/README.md) | metrics, alerts, logs and traces, with the rules and dashboards of `k8s/monitoring/` |
 
-[Deployment topologies](../../../docs/reference/deployment-topologies.md) lists, for every
+[Deployment topologies](../../../docs/infrastructure/topologies.md) lists, for every
 topology, the necessary and sufficient services, the template and the tests that cover it.
 
 `.github/workflows/deployment-templates.yml` brings each one up with
@@ -165,8 +165,8 @@ the CLI and the docs exists here.
 
 ## Documentation
 
-- **Architecture:** [docs/architecture/README.md](../../../docs/architecture/README.md)
+- **Architecture:** [docs/architecture/index.md](../../../docs/architecture/index.md)
 - **HA PostgreSQL guide:** [local/postgres/README.md](local/postgres/README.md)
-- **Kubernetes guide:** [docs/guides/kubernetes.md](../../../docs/guides/kubernetes.md)
-- **Deployment topologies:** [docs/reference/deployment-topologies.md](../../../docs/reference/deployment-topologies.md)
-- **Cloud deployment (`sagaz deploy`):** [docs/guides/cloud-deployment.md](../../../docs/guides/cloud-deployment.md)
+- **Kubernetes guide:** [docs/infrastructure/deployment/kubernetes.md](../../../docs/infrastructure/deployment/kubernetes.md)
+- **Deployment topologies:** [docs/infrastructure/topologies.md](../../../docs/infrastructure/topologies.md)
+- **Cloud deployment (`sagaz deploy`):** [docs/infrastructure/deployment/cloud.md](../../../docs/infrastructure/deployment/cloud.md)

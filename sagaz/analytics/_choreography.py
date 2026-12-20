@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, Any
 from sagaz.choreography._causal import causal_order
 from sagaz.choreography.events import COMPENSATE, COMPENSATED, PIVOTED
 from sagaz.choreography.tracker import RECORD_NAME, transaction_status
+from sagaz.core.storage.saga_log import RECOVERY_EVENTS
 
 if TYPE_CHECKING:
     import duckdb
@@ -108,7 +109,13 @@ def _naive_utc(raw: Any) -> datetime | None:
 
 #: Control events by type. A pivot notice is ``pivot`` by its type, whatever kind the
 #: log stored: notices written before #720 say ``business`` (the log's read rule).
-_CONTROL_KINDS = {COMPENSATE: "compensate", COMPENSATED: "compensated", PIVOTED: "pivot"}
+#: A forward recovery event (#665) is ``recovery`` by its type, as the log's read rule says.
+_CONTROL_KINDS = {
+    COMPENSATE: "compensate",
+    COMPENSATED: "compensated",
+    PIVOTED: "pivot",
+    **dict.fromkeys(RECOVERY_EVENTS, "recovery"),
+}
 
 
 def _kind(event_type: str) -> str:

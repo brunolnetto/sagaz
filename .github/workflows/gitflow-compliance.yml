@@ -8,6 +8,15 @@ on:
       - main
       - develop
 
+# A new push to (or edit of) a pull request cancels the run of the previous one. Pushes
+# each get their own group (run_id): every push to main or develop is checked.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
 env:
   CI: true
   # Improvement #2: Configurable bot list for easy maintenance
@@ -24,13 +33,14 @@ jobs:
     name: Prevent Direct Push to Protected Branches
     runs-on: ubuntu-latest
     if: github.event_name == 'push'
+    timeout-minutes: 5
     permissions:
       contents: read
       pull-requests: read  # Find the pull request a squash/rebase merge came from
       issues: write  # Improvement #8: Permission to create issues for violations
     steps:
       - name: Check for direct push to main or develop
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const event = context.payload;
@@ -173,18 +183,25 @@ jobs:
               core.info(JSON.stringify(auditLog));
             }
 
-# ─── Branch Flow Validation ───────────────────────────────────────────────────
+# ─── Branch Name and Flow Validation ──────────────────────────────────────────
 
-  pr-branch-flow:
-    name: Validate Branch Flow
+  # One job for the two branch checks that were separate jobs ("Validate Branch Flow"
+  # and "Validate Branch Name"). Each step keeps the skip condition its job had.
+  pr-branch-name:
+    name: Validate Branch Name
     runs-on: ubuntu-latest
-    if: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'dependabot/') && !startsWith(github.head_ref, 'renovate/') }}
-    steps:
-      - name: Validate source branch naming and flow
-        run: |
-          HEAD="${{ github.head_ref }}"
-          BASE="${{ github.base_ref }}"
+    timeout-minutes: 5
+    # Runs when either step below would: not a bot branch, or not a bot actor.
+    if: ${{ github.event_name == 'pull_request' && ((!startsWith(github.head_ref, 'dependabot/') && !startsWith(github.head_ref, 'renovate/')) || (!startsWith(github.actor, 'dependabot') && github.actor != 'renovate[bot]' && github.actor != 'github-actions[bot]')) }}
+    env:
+      HEAD: ${{ github.head_ref }}
+      BASE: ${{ github.base_ref }}
 
+    steps:
+      - name: Validate the branch flow
+        # Skipped for Dependabot and Renovate branches.
+        if: ${{ !startsWith(github.head_ref, 'dependabot/') && !startsWith(github.head_ref, 'renovate/') }}
+        run: |
           echo "Head branch: $HEAD"
           echo "Base branch: $BASE"
 
@@ -202,25 +219,18 @@ jobs:
           fi
           echo "✅ Branch '$HEAD' follows the naming convention."
 
-# ─── PR Branch Name Validation ───────────────────────────────────────────────
-
-  pr-branch-name:
-    runs-on: ubuntu-latest
-    name: Validate Branch Name
-    # Skip branch name validation for bot PRs since they may have auto-generated branch names
-    if: ${{ github.event_name == 'pull_request' && !startsWith(github.actor, 'dependabot') && github.actor != 'renovate[bot]' && github.actor != 'github-actions[bot]' }}
-
-    steps:
-      - name: Check branch naming convention
+      - name: Check the branch naming convention
+        # Skipped for bot PRs, whose branch names may be generated.
+        if: ${{ !startsWith(github.actor, 'dependabot') && github.actor != 'renovate[bot]' && github.actor != 'github-actions[bot]' }}
         run: |
-          branch="${{ github.head_ref }}"
-          
+          branch="$HEAD"
+
           # Allow develop/main/master
           if [[ "$branch" == "develop" || "$branch" == "main" || "$branch" == "master" ]]; then
             echo "✅ Branch: $branch (skipping validation)"
             exit 0
           fi
-          
+
           # Validate <type>/<topic> pattern
           if [[ ! $branch =~ ^(feature|fix|docs|refactor|test|chore|ci)/[a-z0-9][a-z0-9-]*$ ]]; then
             echo "❌ Invalid branch name: $branch"
@@ -232,7 +242,7 @@ jobs:
             echo "Examples: feature/saga-replay, fix/storage-leak, docs/dev-guide"
             exit 1
           fi
-          
+
           echo "✅ Branch name valid: $branch"
 
 # ─── PR Title Validation (Conventional Commit) ────────────────────────────────
@@ -240,10 +250,11 @@ jobs:
   pr-title:
     name: Validate PR Title Format
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     if: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'dependabot/') && !startsWith(github.head_ref, 'renovate/') }}
     steps:
       - name: Validate PR title follows conventional commit format
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const title = context.payload.pull_request.title;
@@ -274,10 +285,11 @@ jobs:
   pr-description:
     name: Validate PR Description
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     if: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'dependabot/') && !startsWith(github.head_ref, 'renovate/') }}
     steps:
       - name: Validate PR description sections
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const body = (context.payload.pull_request.body || "").toLowerCase();
@@ -308,10 +320,11 @@ jobs:
   pr-require-issue:
     name: Require Issue Reference
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     if: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'dependabot/') && !startsWith(github.head_ref, 'renovate/') }}
     steps:
       - name: Check PR description for issue reference (if required by PR type)
-        uses: actions/github-script@v9
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const head = context.payload.pull_request.head?.ref || "";
@@ -319,7 +332,7 @@ jobs:
             const title = context.payload.pull_request.title || "";
             const body = (context.payload.pull_request.body || "").toLowerCase();
 
-            // PR types that DO NOT require issue references (per docs/development/ISSUE-PR-POLICY.md)
+            // PR types that DO NOT require issue references (per project/governance/issue-pr-policy.md)
             const exemptTypes = [
               "test/",      // Test improvements
               "ci/",        // CI/CD workflow updates
@@ -354,79 +367,68 @@ jobs:
               core.setFailed(
                 `Pull Request of type '${head.split('/')[0]}/' must reference an Issue.\n\n` +
                 `Use one of: 'Closes #<number>', 'Fixes #<number>', 'Resolves #<number>', 'Relates to #<number>', or 'Ref #<number>'.\n\n` +
-                `See: docs/development/ISSUE-PR-POLICY.md for details on when issues are required.\n\n` +
+                `See: https://github.com/brunolnetto/sagaz/blob/develop/project/governance/issue-pr-policy.md for details on when issues are required.\n\n` +
                 `Exempt PR types: test/, ci/, build/, chore/, docs/`
               );
             }
 
 # ─── Commit Message Validation ───────────────────────────────────────────────
 
+  # The only commitlint run: quality-gates.yml's "Commitlint" job was folded in here.
   pr-commitlint:
     runs-on: ubuntu-latest
     name: Validate Commit Messages
-    # Skip commitlint validation for bot PRs since they don't follow conventional format
+    timeout-minutes: 5
+    # Skip commit validation for bot PRs since they don't follow conventional format
     if: ${{ github.event_name == 'pull_request' && !startsWith(github.actor, 'dependabot') && github.actor != 'renovate[bot]' && github.actor != 'github-actions[bot]' }}
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
       - name: Setup Node.js
-        uses: actions/setup-node@v7
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '26'
           cache: 'npm'
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
-      - name: Validate commits
-        run: |
-          # Skip validation for merge commits
-          if git log -1 --pretty=%B | grep -q "^Merge "; then
-            echo "✅ Skipping merge commit validation"
-            exit 0
-          fi
-          
-          # Validate all commits in this PR
-          if [ "${{ github.event_name }}" == "pull_request" ]; then
-            npx commitlint --from ${{ github.event.pull_request.base.sha }} --to HEAD
-          else
-            # For push events, validate recent commits
-            npx commitlint --from HEAD~5 --to HEAD || true
-            echo "✅ Commit message validation passed"
-          fi
+      - name: Lint commit messages in PR
+        # Merge commits are ignored by commitlint.config.cjs. Dependabot and Renovate
+        # branches, the develop -> main promotion and release/* branches carry commits
+        # that were linted on their way in, or that bots wrote.
+        if: ${{ !startsWith(github.head_ref, 'dependabot/') && !startsWith(github.head_ref, 'renovate/') && !(github.head_ref == 'develop' && github.base_ref == 'main') && !startsWith(github.head_ref, 'release/') }}
+        run: npx commitlint --from "$BASE_SHA" --to "$HEAD_SHA" --verbose
 
       - name: Check for empty commit messages
         run: |
           echo "Checking for empty commit messages..."
           empty_commits=0
-          
-          if [ "${{ github.event_name }}" == "pull_request" ]; then
-            commits=$(git rev-list ${{ github.event.pull_request.base.sha }}..HEAD)
-          else
-            commits=$(git rev-list HEAD~5..HEAD 2>/dev/null || echo "")
-          fi
-          
-          for commit in $commits; do
+
+          for commit in $(git rev-list "$BASE_SHA..$HEAD_SHA"); do
             msg=$(git log --format=%B -n 1 "$commit" 2>/dev/null || true)
-            
+
             # Skip merge commits
             if echo "$msg" | grep -q "^Merge "; then
               continue
             fi
-            
+
             # Check for empty message
             if [ -z "$(echo "$msg" | grep -v '^#' | tr -d '[:space:]')" ]; then
               echo "❌ Empty commit message: $commit"
               empty_commits=$((empty_commits + 1))
             fi
           done
-          
+
           if [ $empty_commits -gt 0 ]; then
             echo "❌ Found $empty_commits commit(s) with empty messages"
             exit 1
           fi
-          
+
           echo "✅ All commits have meaningful messages"

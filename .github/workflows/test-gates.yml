@@ -6,20 +6,71 @@ on:
   pull_request:
     branches: [main, develop]
   schedule:
-    # Run daily at 2 AM UTC
-    - cron: '0 2 * * *'
+    # Weekly, Mondays at 2 AM UTC. Every push to develop and main already runs the tests, so
+    # the schedule only catches drift on an unchanged main (runner image, services, time).
+    - cron: '0 2 * * 1'
   workflow_dispatch:
+    inputs:
+      config:
+        description: 'Benchmark configuration: production adds the stress profile (local/production)'
+        required: false
+        default: 'local'
+
+# A new push to a pull request cancels the run of the previous one. Pushes, schedules and
+# manual runs each get their own group (run_id), so none of them is queued or cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
 
 env:
   CI: true
   PYTHONDONTWRITEBYTECODE: 1
 
 jobs:
+  # Promotion gate (#890): on a develop to main pull request, or the push to main that
+  # merges it, the jobs below skip when develop already passed the same tree. Any other
+  # event, or any doubt, runs everything. Skipped jobs count as passed checks.
+  gate:
+    name: Promotion gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      skip: ${{ steps.gate.outputs.skip }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # HEAD and its parents: the pull request's head commit, or the develop commit
+          # that a push to main merged.
+          fetch-depth: 2
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Compare the tree with the one develop tested
+        id: gate
+        # A failure here leaves skip unset, which runs everything.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: bash .github/scripts/promotion-gate.sh
+
 # ─── Unit and Integration Tests ────────────────────────────────────────────────
 
   unit-tests:
     name: Unit Tests (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
+    needs: gate
+    if: ${{ !cancelled() && needs.gate.outputs.skip != 'true' }}
+    timeout-minutes: 30
     strategy:
       max-parallel: 4
       fail-fast: false
@@ -28,23 +79,15 @@ jobs:
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v7
+        uses: ./.github/actions/setup-uv-env
+        # The analytics extra (duckdb, sqldim): without it the analytics tests skip.
         with:
           python-version: ${{ matrix.python-version }}
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.2
-        with:
-          version: "0.13.15"
-          enable-cache: true
-          cache-dependency-glob: "uv.lock"
-
-      - name: Install dependencies
-        # The analytics extra (duckdb, sqldim): without it the analytics tests skip.
-        run: uv sync --group dev --extra analytics --extra fluss --extra iceberg --extra gradio --extra schema-registry
+          groups: dev
+          extras: analytics fluss iceberg gradio schema-registry
 
       - name: Run unit tests with coverage
         run: |
@@ -63,7 +106,7 @@ jobs:
 
       - name: Upload coverage to Codecov
         if: matrix.python-version == '3.13' && !cancelled()
-        uses: codecov/codecov-action@v7
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ./coverage.xml
@@ -74,7 +117,7 @@ jobs:
 
       - name: Upload test results to Codecov
         if: matrix.python-version == '3.13' && !cancelled()
-        uses: codecov/codecov-action@v7
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ./junit.xml
@@ -84,40 +127,55 @@ jobs:
       - name: Upload coverage.json for the coverage gate
         # codebase-stats reads this in the coverage-gate job below (#603).
         if: matrix.python-version == '3.13' && !cancelled()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-json
           path: coverage.json
           if-no-files-found: error
           retention-days: 7
 
+  # One check for branch protection (#894): a matrix job skipped as a whole by the
+  # promotion gate may report its name unexpanded, so the protection requires this one.
+  unit-tests-result:
+    name: Unit Tests
+    runs-on: ubuntu-latest
+    needs: [gate, unit-tests]
+    if: ${{ !cancelled() }}
+    timeout-minutes: 5
+    permissions: {}
+
+    steps:
+      - name: Every unit test job passed, or the promotion gate skipped them
+        env:
+          RESULT: ${{ needs.unit-tests.result }}
+          SKIP: ${{ needs.gate.outputs.skip }}
+        run: |
+          if [ "$RESULT" = success ] || { [ "$RESULT" = skipped ] && [ "$SKIP" = true ]; }; then
+            echo "unit tests: $RESULT (gate skip=$SKIP)"
+          else
+            echo "::error::unit tests: $RESULT (gate skip=$SKIP)"
+            exit 1
+          fi
+
   coverage-gate:
     name: Coverage Gate (codebase-stats)
     runs-on: ubuntu-latest
-    needs: unit-tests
+    needs: [gate, unit-tests]
+    if: ${{ !cancelled() && needs.unit-tests.result == 'success' && needs.gate.outputs.skip != 'true' }}
     timeout-minutes: 10
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Set up Python 3.13
-        uses: actions/setup-python@v7
+      - name: Set up Python 3.14
+        uses: ./.github/actions/setup-uv-env
         with:
           python-version: '3.14'
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.2
-        with:
-          version: "0.13.15"
-          enable-cache: true
-          cache-dependency-glob: "uv.lock"
-
-      - name: Install dependencies
-        run: uv sync --group dev
+          groups: dev
 
       - name: Download coverage.json
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: coverage-json
 
@@ -133,31 +191,22 @@ jobs:
   integration-tests:
     name: Integration Tests
     runs-on: ubuntu-latest
-    needs: unit-tests
-
-    services:
-      docker:
-        image: docker:dind
-        options: --privileged
+    needs: [gate, unit-tests]
+    if: ${{ !cancelled() && needs.unit-tests.result == 'success' && needs.gate.outputs.skip != 'true' }}
+    timeout-minutes: 30
+    # testcontainers talks to the runner's own Docker daemon (/var/run/docker.sock); no
+    # docker:dind service is needed.
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Python 3.14
-        uses: actions/setup-python@v7
+        uses: ./.github/actions/setup-uv-env
         with:
           python-version: '3.14'
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.2
-        with:
-          version: "0.13.15"
-          enable-cache: true
-          cache-dependency-glob: "uv.lock"
-
-      - name: Install dependencies (with integration test deps)
-        run: uv sync --group dev --extra integration-tests --extra analytics --extra fluss --extra iceberg --extra schema-registry
+          groups: dev
+          extras: integration-tests analytics fluss iceberg schema-registry
 
       - name: Run integration tests
         run: |
@@ -172,7 +221,7 @@ jobs:
 
       - name: Upload integration coverage to Codecov
         if: ${{ !cancelled() }}
-        uses: codecov/codecov-action@v7
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
           files: ./coverage-integration.xml
@@ -184,26 +233,20 @@ jobs:
   benchmark:
     name: "Run Benchmarks"
     runs-on: ubuntu-latest
+    needs: gate
+    if: ${{ !cancelled() && needs.gate.outputs.skip != 'true' }}
+    timeout-minutes: 20
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Set up Python
-        uses: actions/setup-python@v7
+      - name: Set up Python 3.14
+        uses: ./.github/actions/setup-uv-env
+        # uv sync creates .venv, which the steps below activate.
         with:
           python-version: "3.14"
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.2
-
-      - name: Create virtual environment
-        run: uv venv
-
-      - name: Install dependencies
-        run: |
-          source .venv/bin/activate
-          uv pip install -e ".[prometheus]"
-          uv sync --group dev
+          groups: dev
+          extras: prometheus
 
       - name: Run benchmark (local profile)
         id: perf_local
@@ -213,7 +256,7 @@ jobs:
         continue-on-error: true
 
       - name: Run benchmark (stress profile)
-        if: github.event_name == 'schedule' || github.event.inputs.config == 'production'
+        if: github.event_name == 'schedule' || inputs.config == 'production'
         run: |
           source .venv/bin/activate
           sagaz benchmark --profile stress --output bench-stress.json
@@ -239,7 +282,7 @@ jobs:
 
       - name: Upload benchmark results
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: benchmark-results
           path: bench-*.json

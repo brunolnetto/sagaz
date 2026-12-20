@@ -1,4 +1,4 @@
-{{- /* Only with metrics.enabled: the stock worker serves no HTTP. */ -}}
+{{- /* Only with metrics.enabled: the worker serves /metrics on metrics.port either way. */ -}}
 {{- if .Values.metrics.enabled }}
 apiVersion: v1
 kind: Service

@@ -11,27 +11,32 @@ import logging
 from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
+import sagaz.choreography._roles as _roles
 import sagaz.core._checks as _checks
 from sagaz.choreography._attempts import (
     DEFAULT_MAX_RETRIES,
     DEFAULT_RETRY_BACKOFF_BASE,
     DEFAULT_TIMEOUT,
 )
+from sagaz.choreography._control import SUBSCRIBED
 from sagaz.choreography._deadlines import DeadlineWatcher
 from sagaz.choreography._dispatch import Dispatcher, RetryDefaults
 from sagaz.choreography._holds import DEFAULT_HOLD, Holds
 from sagaz.choreography._identity import Identity, claim
 from sagaz.choreography._lateness import DeadlinePolicy
 from sagaz.choreography._observe import DEFAULT_LISTENER_TIMEOUT, Listeners
+from sagaz.choreography._operating import Operator
 from sagaz.choreography._owned import Owned
 from sagaz.choreography._pivot import fragile
 from sagaz.choreography._tenancy import Tenancy
-from sagaz.choreography.events import COMPENSATE, PIVOTED, AbstractEventBus, Event, HandlerT
+from sagaz.choreography.events import AbstractEventBus, Event, HandlerT
 from sagaz.choreography.relay import ChoreographyRelay
 from sagaz.choreography.saga import ChoreographedSaga
 from sagaz.choreography.state import ParticipantState, create_participant_state
+from sagaz.choreography.state._base import require_recovery
 
 if TYPE_CHECKING:
+    from sagaz.choreography.protocol import Choreography
     from sagaz.core.listeners import SagaListener
     from sagaz.core.storage.saga_log import SagaLogStore
     from sagaz.core.tenant import TenantRegistry
@@ -39,7 +44,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-class ChoreographyEngine:
+class ChoreographyEngine(Operator):
     """
     Routes events from an ``EventBus`` to registered ``ChoreographedSaga``
     instances.
@@ -48,12 +53,17 @@ class ChoreographyEngine:
     ----------
     bus:
         The ``EventBus`` to subscribe to.
+    choreography:
+        The ``Choreography`` its participants play (#757): ``register()`` refuses one that
+        plays no role or differs from it, a participant emits only what its role declares,
+        and a handler that must emit and does not fails. Its completion events are the
+        engine's; every event published is stamped ``"<name>@<version>"`` (#758).
     completion_events:
-        Event types that end a transaction successfully (e.g. ``"order.shipped"``);
-        participants then forget what they would have compensated, and the
-        transaction's deadline is cleared. A participant does not act on a
-        business event of a transaction it saw complete (#816): its handler does
-        not run, and it is counted with ``outcome="after_completion"``.
+        Event types that end a transaction successfully; participants then forget what
+        they would have compensated, and the deadline is cleared. A participant does not
+        act on a business event of a transaction it saw complete (#816): it is counted with
+        ``outcome="after_completion"``. Deprecated (#758, until 3.0, with a
+        ``DeprecationWarning``): declare them in *choreography*; a different set is refused.
     act_after_completion:
         ``True`` keeps running handlers of business events that arrive after their
         transaction completed, as releases before #816 did (nothing undoes what they do).
@@ -124,9 +134,8 @@ class ChoreographyEngine:
         ``max_step_duration_seconds`` cap handlers and compensations. ``begin()``
         raises for a refused tenant or over the quota.
     listener_timeout:
-        Seconds an async listener call may take (default 5): listeners run on the
-        hot path, so a slower one is cancelled, logged and skipped. ``None``
-        waits as long as it takes.
+        Seconds an async listener call may take (default 5) before it is cancelled,
+        logged and skipped: listeners run on the hot path. ``None``: no limit.
 
     Handlers and compensations also run in OpenTelemetry spans when
     ``opentelemetry`` is installed: an event carries its publisher's trace
@@ -135,7 +144,7 @@ class ChoreographyEngine:
     Each delivery is deduplicated by ``event_id`` and runs in the event's tenant
     scope. If a handler still raises after its retries, the engine publishes a
     ``COMPENSATE`` event and every participant undoes its ``@compensate`` actions
-    for that transaction.
+    for it. ``resume()`` and ``resolve()`` answer one that stopped (#908).
 
     Example
     -------
@@ -159,6 +168,7 @@ class ChoreographyEngine:
         self,
         bus: AbstractEventBus,
         *,
+        choreography: Choreography | None = None,
         completion_events: Iterable[str] = (),
         act_after_completion: bool = False,
         shared_deadlines: bool = True,
@@ -188,7 +198,10 @@ class ChoreographyEngine:
         _checks.number("listener_timeout", listener_timeout, optional=True)
         _checks.instance("deadline_policy", deadline_policy, DeadlinePolicy, optional=True)
         self._deadline_policy = deadline_policy
-        self._completion_events = frozenset(_checks.texts("completion_events", completion_events))
+        #: The blueprint its participants are checked against (#757), or ``None``.
+        self.choreography, self._completion_events = _roles.completion_events(
+            choreography, completion_events
+        )
         defaults = RetryDefaults(
             default_max_retries, default_timeout, retry_backoff_base, delivery_lease
         )
@@ -284,7 +297,14 @@ class ChoreographyEngine:
         saga:
             A ``ChoreographedSaga`` instance with ``@on_event``-decorated
             methods.
+
+        Raises:
+            SagaDefinitionError: *saga* plays no role of ``choreography=``, or differs
+                from it; or it has a recovery handler and the state keeps no stops (#665).
         """
+        _roles.bind(self.choreography, saga)  # with a blueprint: plays its role (#757)
+        if saga._recovers:  # its stops are kept in the state it will use (#665)
+            require_recovery(self._state or saga._state, saga.name)
         if saga.saga_id in self._sagas:
             logger.warning("Saga %r is already registered; replacing.", saga.saga_id)
             self._deregister(self._sagas[saga.saga_id])
@@ -323,10 +343,10 @@ class ChoreographyEngine:
         Every participant receives ``COMPENSATE`` (and reports, even with nothing to
         undo) so a tracker can tell when a failed transaction is fully compensated.
         """
-        # Completion events also clear the deadline of the participant that began
-        # the transaction, so every participant receives them.
-        # A pivot's notice too: each participant then keeps what it had done (#571).
-        types = [*saga._handlers, COMPENSATE, PIVOTED, *sorted(self._completion_events)]
+        # Completion events also clear the deadline of the participant that began the
+        # transaction, so every participant receives them, as it does the control events
+        # (SUBSCRIBED): compensation, pivots (#571), stops and their answers (#665).
+        types = [*saga._handlers, *SUBSCRIBED, *sorted(self._completion_events)]
         return list(dict.fromkeys(types))
 
     def _deregister(self, saga: ChoreographedSaga) -> None:
@@ -357,8 +377,7 @@ class ChoreographyEngine:
         Each participant is drawn with the event types it handles (marked
         ``compensable`` when it can undo them) and, for handlers that declared
         ``emits=``, the events they publish. Completion events are final nodes. See
-        :func:`sagaz.choreography.choreography_mermaid`.
-        """
+        :func:`sagaz.choreography.choreography_mermaid`."""
         from sagaz.choreography._diagram import choreography_mermaid
 
         return choreography_mermaid(

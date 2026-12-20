@@ -896,18 +896,20 @@ class TestDLQReplayValidator:
 
 
 # ===========================================================================
-# Phase 2 — OUTBOX_REPLAY_LOOP_DETECTED Prometheus counter
+# Phase 2 — OUTBOX_REPLAY_LOOP_DETECTED: never recorded, so removed (#943)
 # ===========================================================================
 
 
 class TestReplayLoopPrometheusCounter:
-    def test_replay_loop_counter_exists_when_prometheus_available(self):
-        pytest.importorskip("prometheus_client")
+    def test_the_name_stays_importable_but_registers_no_metric(self):
+        prometheus_client = pytest.importorskip("prometheus_client")
         import sagaz.core.outbox.worker as worker_mod
 
-        assert hasattr(worker_mod, "OUTBOX_REPLAY_LOOP_DETECTED"), (
-            "OUTBOX_REPLAY_LOOP_DETECTED counter must be defined in sagaz.core.outbox.worker"
-        )
+        assert worker_mod.OUTBOX_REPLAY_LOOP_DETECTED is None
+        assert worker_mod.OUTBOX_EVENTS_BY_STATE is None
+        names = prometheus_client.REGISTRY._names_to_collectors
+        assert "sagaz_outbox_replay_loop_detected_total" not in names
+        assert "sagaz_outbox_events_by_state" not in names
 
 
 # ===========================================================================

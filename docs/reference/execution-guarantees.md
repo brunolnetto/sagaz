@@ -16,7 +16,7 @@ reviewer's job, as for the feature matrix.
 Only these combinations are supported. Anything else is either refused when it is
 configured, or listed under [Where a guarantee is weaker](#where-a-guarantee-is-weaker).
 The services each one needs, and the templates that run them, are in
-[Deployment topologies](deployment-topologies.md).
+[Deployment topologies](../infrastructure/topologies.md).
 
 | Coordination | Engine | Layout | State and history stores | Transport |
 |---|---|---|---|---|
@@ -58,7 +58,7 @@ events that record them are defined in the [saga lifecycle](saga-lifecycle.md) r
 
 ## Outcomes after a pivot
 
-A saga that fails after a [pivot](../guides/pivots-and-forward-recovery.md) ends
+A saga that fails after a [pivot](../library/orchestration/pivots-and-forward-recovery.md) ends
 `partially_committed` or stops in `forward_recovery` ([#673]). The
 [saga lifecycle](saga-lifecycle.md) reference defines the statuses, their events and
 their transitions; this is what holds for each.
@@ -66,8 +66,10 @@ their transitions; this is what holds for each.
 | | `partially_committed` (ended) | `forward_recovery` (open: waits for a person) |
 |---|---|---|
 | Orchestrated, recorded | ✅ `SagaPartiallyCommitted`, once, where `SagaRolledBack` was; the log row gets `ended_at` and the context, on memory, SQLite `tests/unit/core/test_pivot_lifecycle_transitions.py::TestRecordedTransitions::test_the_row_and_the_projection_reach_its_status` and PostgreSQL `tests/integration/test_pivot_lifecycle_upgrade_postgresql.py::TestTransitions::test_every_orchestrated_transition` | ✅ `SagaStoppedForRecovery`, with no `CompensationStarted` before it; the log row keeps the context and no `ended_at` `tests/unit/core/test_pivot_lifecycle_recording.py::TestStoppedForRecovery::test_recorded_open_with_no_compensation_started` |
-| Choreographed, recorded | ✅ the tracker's status, from the facts in any order, as a `TransactionStatusChanged` entry `tests/unit/test_choreography_lifecycle_transitions.py::TestTransitions::test_a_late_pivot_notice_moves_rolled_back_to_partially_committed`, on PostgreSQL too `tests/integration/test_pivot_lifecycle_upgrade_postgresql.py::TestTransitions::test_every_choreographed_transition` | — no forward recovery in a choreography ([#665]) |
+| Choreographed, recorded | ✅ the tracker's status, from the facts in any order, as a `TransactionStatusChanged` entry `tests/unit/test_choreography_lifecycle_transitions.py::TestTransitions::test_a_late_pivot_notice_moves_rolled_back_to_partially_committed`, on PostgreSQL too `tests/integration/test_pivot_lifecycle_upgrade_postgresql.py::TestTransitions::test_every_choreographed_transition` | ✅ the tracker's status, from the stop notice, as a `TransactionStatusChanged` entry with no `ended_at` `tests/unit/test_choreography_lifecycle_transitions.py::TestTransitions::test_the_facts_move_it_to_its_status`; on the unified log the stop and its notice are one write `tests/unit/test_choreography_stop_notice.py::TestOneWrite::test_concurrent_deliveries_keep_one_stop_and_one_notice` |
 | Reports | ✅ counted under its own name; the embedded summary equals the Iceberg and Flink SQL ones `tests/unit/analytics/test_pivot_lifecycle_parity.py::TestAnUpgradedLog::test_every_engine_gives_the_same_summary`, through a real lakehouse in the release gate `tests/integration/test_lakehouse_e2e.py::test_the_pivot_outcomes_reach_the_parity_gate` | ✅ counted under its own name, and left out of `compensation_rate_pct` `tests/unit/analytics/test_pivot_outcomes_analytics.py::TestEmbedded::test_the_flow_summary_counts_each_outcome` |
+| Resumed or resolved by a person | — ended | ✅ `resume_forward` continues the same run `tests/unit/core/test_operator_recovery_api.py::TestResumeForward::test_runs_the_pending_steps_with_the_context_given`, `resolve` ends it `completed` or `partially_committed` `tests/unit/core/test_operator_recovery_api.py::TestResolve::test_ends_the_saga_in_the_resolution`; a saga not in `forward_recovery` is refused `tests/unit/core/test_operator_recovery_api.py::TestResolve::test_refuses_a_saga_that_is_not_stopped`, and of two operators one wins, on the unified log `tests/unit/core/test_forward_resume_engine.py::TestOneOperatorWins::test_two_resumes_at_once_on_the_unified_log` and the classic storage `tests/unit/core/test_operator_recovery_api.py::TestOneOperatorWins::test_a_resume_and_a_resolution_at_once`; there a claim left by an operator that died before recording is taken over once its lease expired `tests/unit/core/test_operator_recovery_api.py::TestStaleClaim::test_a_dead_holders_claim_is_taken_over_after_its_lease`, by one of two requests at once `tests/unit/core/test_operator_recovery_api.py::TestStaleClaim::test_two_takeovers_at_once_exactly_one_wins`, and two processes at once, on SQLite and PostgreSQL `tests/unit/core/test_forward_resume_processes.py::TestConcurrentOperators::test_of_two_processes_resuming_at_once_exactly_one_wins`. Choreographed: the stopped participant runs its handler again `tests/unit/test_choreography_resume_resolve.py::TestResume::test_the_handler_runs_again_with_the_data_given` or ends the transaction `tests/unit/test_choreography_resume_resolve.py::TestResolve::test_it_ends_the_transaction_without_running_anything`, on the memory and SQLite states and the unified log; of concurrent answers one wins `tests/unit/test_choreography_resume_resolve.py::TestOneWins::test_concurrent_resumes_and_a_resolution`, across replicas on SQLite and PostgreSQL too `tests/unit/_choreography_restarts.py::ReplicaScenarios::test_of_two_requests_on_two_replicas_one_wins`; the stop survives a restart `tests/unit/_choreography_restarts.py::RestartScenarios::test_a_stop_survives_a_restart_and_is_resumed`, and a participant that died after the claim carries the request out when the broker delivers it again (at least once) `tests/unit/_choreography_restarts.py::RestartScenarios::test_a_process_that_dies_after_the_claim_runs_it_on_redelivery` |
+| The deadline while it waits | — ended | ✅ choreographed: suspended, whatever process checks it, then resumed with the time that was left `tests/unit/test_choreography_resume_resolve.py::TestTheDeadline::test_it_resumes_with_the_budget_it_had`, across restarts on SQLite and PostgreSQL too `tests/unit/_choreography_restarts.py::RestartScenarios::test_the_deadline_stays_suspended_until_the_answer`. ⚠️ A deadline that expires before its owner receives the stop notice compensates, and the stop can no longer be resumed `tests/unit/test_choreography_resume_resolve.py::TestRefusals::test_a_compensated_transaction` |
 | Rows written before #720 | ⚠️ read as written, never reclassified: `SagaRolledBack` / `rolled_back` `tests/unit/core/test_pivot_lifecycle_old_rows.py::TestOldStreams::test_an_old_stream_keeps_its_status`. A saga `migrate` copied from a classic record and an old stream is the one report that differs: the embedded summary says `partially_committed`, the lakehouse `rolled_back` `tests/unit/analytics/test_pivot_lifecycle_parity.py::TestMigratedRows::test_the_migrate_exception` | ⚠️ read as written: `SagaFailed` / `failed` `tests/unit/core/test_pivot_lifecycle_old_rows.py::TestOldStreams::test_an_old_stream_keeps_its_status`. Copied by `migrate` from a classic record: the embedded summary says `forward_recovery`, the lakehouse `failed` `tests/unit/analytics/test_pivot_lifecycle_parity.py::TestMigratedRows::test_the_migrate_exception` |
 | The upgrade | ✅ the PostgreSQL `CHECK` takes the `pivot` kind without a scan, old rows read and new writers follow `tests/integration/test_pivot_lifecycle_upgrade_postgresql.py::TestUpgrade::test_old_rows_read_and_new_writers_follow`; a SQLite log file of 2.6.0 opens and takes the new rows `tests/unit/core/test_pivot_lifecycle_old_rows.py::TestASqliteFileFrom260::test_it_opens_reads_its_old_rows_and_takes_new_ones` | ✅ the same upgrade `tests/integration/test_pivot_lifecycle_upgrade_postgresql.py::TestUpgrade::test_old_rows_read_and_new_writers_follow` |
 
@@ -119,7 +121,21 @@ store. No configuration makes an effect outside the database happen exactly once
 | A choreographed participant does not act on a transaction that ended | ✅ `(tenant, participant, correlation_id)`: its state's end of the transaction, or its marker activity on the log. A business event after a compensation `tests/unit/test_choreography_compensation.py::TestLateEvents::test_a_business_event_after_compensation_is_not_acted_on` or a completion ([#816]) `tests/unit/test_choreography_after_completion.py::TestAfterCompletion::test_a_late_business_event_is_not_acted_on` is counted and its handler does not run, after a restart too `tests/unit/test_choreography_after_completion.py::TestAfterCompletion::test_it_still_holds_after_a_restart` and on PostgreSQL `tests/integration/test_choreography_state_postgresql.py::test_a_late_event_after_completion_is_refused_across_restarts`. A redelivery is a duplicate first `tests/unit/test_choreography_after_completion.py::TestAfterCompletion::test_deduplication_comes_first`. ⚠️ An in-memory state is bounded by `max_tracked_transactions`: past it, the oldest transactions are forgotten `tests/unit/test_choreography_after_completion.py::TestLimits::test_the_tombstones_are_bounded_by_max_tracked_transactions` |
 | A choreographed participant does not act on an event late for an event-time deadline | ✅ every participant judges it by the deadline the event carries ([#817]) `tests/unit/test_choreography_shared_deadlines.py::TestEveryParticipantJudges::test_a_late_event_is_refused_counted_and_observed`, whether `begin()`, the participant or the engine chose the policy ([#818]) `tests/unit/test_choreography_deadline_policy.py::TestPerTransaction::test_an_event_time_override_is_judged_by_every_participant`. A late completion leaves the participants' actions for the owner's compensation, and the transaction ends rolled back `tests/unit/test_choreography_lateness.py::TestEventTime::test_on_time_completion_arriving_beyond_the_lateness_compensates`; the compensation is published once across the owner's replicas `tests/unit/test_choreography_shared_deadlines.py::TestOwnerReplicas::test_the_compensation_is_published_once`. ⚠️ A participant holds a late completion's actions for `late_completion_hold` seconds, then forgets them `tests/unit/test_choreography_shared_deadlines.py::TestLateCompletion::test_with_no_compensation_it_settles_after_the_hold`; a processing-time deadline does not travel, and still races a completion |
 | A choreographed handler that completes after its participant compensated is undone | ✅ ([#676]) the participant undoes the action at once and reports it in a second `choreography.compensated`, on every participant state `tests/unit/test_choreography_inflight.py::TestInFlightHandler::test_its_effect_is_undone_when_it_completes`, once per action: the check and the claim are one atomic step `tests/unit/test_choreography_inflight.py::TestLateUndoClaim::test_a_record_racing_the_compensation_is_undone_exactly_once`. A compensation that still raises is reported `failed` `tests/unit/test_choreography_inflight.py::TestInFlightHandler::test_a_compensation_that_fails_is_retried_reported_and_counted`. ⚠️ A pivot's action is kept, logged and counted `tests/unit/test_choreography_inflight.py::TestInFlightHandler::test_a_pivot_cannot_be_undone_it_is_logged_and_counted` |
-| A consumer processes an event once | ✅ `(tenant, consumer, event_id)` in `consumer_inbox`. With `process_in_transaction` the handler's database writes commit with the claim `tests/integration/test_consumer_inbox_postgresql.py::test_a_failing_handler_rolls_back_its_row_and_the_claim`. See [the consumer inbox](../patterns/consumer-inbox.md) |
+| A consumer processes an event once | ✅ `(tenant, consumer, event_id)` in `consumer_inbox`. With `process_in_transaction` the handler's database writes commit with the claim `tests/integration/test_consumer_inbox_postgresql.py::test_a_failing_handler_rolls_back_its_row_and_the_claim`. See [the consumer inbox](../library/messaging/consumer-inbox.md) |
+
+### Step idempotency keys
+
+For a step declared with `@action(..., idempotency_key=...)`, a key runs once per tenant,
+across sagas of any class:
+
+| The key | What the step does |
+|---|---|
+| Is new | Runs, and stores its result with the key |
+| Already completed | Does not run: the stored result goes into the context, and the saga goes on. If this saga fails later, the step is compensated |
+| Is held by a run that did not finish the step | Fails with `StepInDoubtError`, without running |
+
+See [one effect, one run](../library/first-saga-service.md#one-effect-one-run) for freeing a
+key left in doubt.
 
 ## Crash recovery
 
@@ -128,9 +144,10 @@ store. No configuration makes an effect outside the database happen exactly once
 | A step or handler fails | ✅ it is retried up to its limit `tests/unit/core/test_declarative_retries.py::test_a_step_is_attempted_max_retries_plus_one_times`, then the saga compensates; a compensation is retried too `tests/unit/core/test_orchestrated_bug_fixes.py::TestCompensationRetries::test_a_flaky_compensation_is_retried` |
 | An orchestrated process dies while compensating | ✅ `resume_compensation(saga_id)` finishes from the stored state; compensations must be idempotent, because one may run again `tests/unit/core/test_statechart_phase3.py::TestResume::test_a_compensation_resumes_from_its_last_checkpoint` |
 | An orchestrated process dies during a step | ⚠️ the step is **in doubt**: its effect is unknown, so it is reported and never compensated automatically `tests/unit/core/test_statechart_phase3.py::TestResume::test_pending_compensations_leave_out_tainted_pivot_and_in_doubt_steps`. A step with an `idempotency_key` keeps the key in doubt until its effect is checked `tests/unit/core/test_step_idempotency_keys.py::TestInDoubt::test_a_cancelled_step_leaves_its_key_in_doubt` |
+| An orchestrated process dies during a forward resume | ✅ after `SagaResumed`, `continue_resumed(saga_id)` goes on in a new process; a step that completed never runs again, before the first step `tests/unit/core/test_forward_resume_processes.py::TestCrashAfterTheDecision::test_before_the_first_step_a_restart_runs_each_pending_step_once` or later `tests/unit/core/test_forward_resume_processes.py::TestCrashDuringAStep::test_a_step_completed_before_the_crash_does_not_run_again`, across repeated crashes `tests/unit/core/test_forward_resume_processes.py::TestCrashDuringAStep::test_repeated_crashes_each_restart_goes_on`, and a second resume is refused `tests/unit/core/test_forward_resume_processes.py::TestCrashAfterTheDecision::test_a_second_resume_is_refused_and_runs_nothing`; on both layouts, on SQLite and PostgreSQL. A step whose key completed reuses its result `tests/unit/core/test_forward_resume_processes.py::TestIdempotencyKeysAcrossARestart::test_a_completed_key_reuses_its_result`. ⚠️ The step running at the crash runs again `tests/unit/core/test_forward_resume_processes.py::TestCrashDuringAStep::test_a_step_without_a_key_runs_again`, unless its `idempotency_key` fails it with `StepInDoubtError`, which its `@forward_recovery` handler decides on `tests/unit/core/test_forward_resume_processes.py::TestIdempotencyKeysAcrossARestart::test_a_key_in_doubt_goes_through_the_handler_and_stops_again`; keys need `SagaConfig.storage`, on the unified layout too |
 | A participant replica dies | ✅ any replica sharing the state store compensates what it did `tests/unit/test_choreography_state.py::TestAcrossProcesses::test_a_restarted_participant_compensates_earlier_actions`; a deadline claimed by a dead replica is retried after its lease `tests/unit/test_choreography_deadlines.py::TestReplicas::test_an_unfinished_claim_is_retried_after_the_lease`; an event-time deadline ([#749]) survives a restart `tests/unit/test_choreography_lateness.py::TestDurable::test_an_event_time_deadline_survives_a_restart`, a `begin(deadline_policy=...)` ([#818]) too `tests/unit/test_choreography_deadline_policy.py::TestDurable::test_a_restart_keeps_the_overrides_effect`, and of a late event's claim and the watcher's, one compensates `tests/integration/test_choreography_state_postgresql.py::test_one_replica_claims_a_late_events_deadline` |
 | An orchestrated process dies after a transition, before any relay | ✅ with a `Publication`, the selected event's outbox row committed with the transition, so a worker started later publishes it `tests/integration/test_orchestration_outbox_postgresql.py::TestAtomicity::test_a_message_committed_with_its_transition_survives_a_crash`; with `OutboxSagaListener`, a crash between the transition and the listener's insert loses the message |
-| The unified log cannot record a transition | ✅ the saga stops and compensates what ran; it never reports a success the log does not hold `tests/unit/core/test_unified_log_required_writes.py::TestDeclarativeUnified::test_a_failed_step_record_stops_and_compensates`. See [When a write fails](../guides/unified-saga-log.md#when-a-write-fails) |
+| The unified log cannot record a transition | ✅ the saga stops and compensates what ran; it never reports a success the log does not hold `tests/unit/core/test_unified_log_required_writes.py::TestDeclarativeUnified::test_a_failed_step_record_stops_and_compensates`. See [When a write fails](saga-log.md#when-a-write-fails) |
 
 Process-local stores (memory, the in-memory `EventBus`, a tracker without storage)
 lose everything with the process. SQLite survives a restart on the same host, but
@@ -148,7 +165,7 @@ hosts.
 | Outbox storage, every backend | events scoped to their tenant | ✅ `tests/unit/core/storage/backends/test_outbox_tenant_contract.py::TestReadsAreScoped::test_same_saga_id_is_isolated` |
 
 Infrastructure that must see every tenant (the outbox worker, transfers, migrations,
-analytics) runs in `system_scope()`. See [Multi-tenancy](../guides/multi-tenancy.md).
+analytics) runs in `system_scope()`. See [Multi-tenancy](../library/orchestration/multi-tenancy.md).
 
 ## Ordering
 
@@ -165,6 +182,32 @@ behind does not change a transaction's reported order ✅ `tests/unit/test_chore
 an event-time deadline trusts the publishers' clocks, so one ahead makes an on-time event
 look late ⚠️ `tests/unit/test_choreography_time_axes.py::TestLatenessEndToEnd::test_a_publisher_clock_ahead_makes_an_on_time_event_look_late`
 ([clock skew](time-axes.md#clock-skew)).
+
+One outbox worker, or one relay, publishes a saga's (or choreographed
+transaction's) events in the order they were written, and different sagas concurrently
+`tests/unit/core/outbox/test_worker_order.py::test_a_saga_in_order_and_sagas_concurrently`,
+`tests/integration/test_outbox_order_postgresql.py::test_a_batch_is_claimed_and_published_in_the_order_written`.
+An event that fails and will be retried holds the saga's later events of its batch
+`tests/unit/core/outbox/test_worker_order.py::test_a_failed_event_holds_the_later_ones_of_its_saga`;
+a dead-lettered one does not. ⚠️ Nothing orders two workers on one outbox, such as the
+relays of several engines on one saga log: each claims events on its own, possibly of the
+same transaction.
+
+## Ordering per choreography bus
+
+Within one transaction, the buses deliver events in the order they were published, under
+these conditions:
+
+| Bus | Ordering |
+|---|---|
+| Kafka | Per transaction. Events are keyed by correlation id, so a transaction's events share a partition. Events without one are keyed by type. |
+| Redis Streams | Per stream: the whole topic is one ordered stream. |
+| RabbitMQ | Delivered in queue order, but handled in that order only with one consumer per queue and `prefetch_count=1` (`SAGAZ_BUS_RABBITMQ_PREFETCH=1`). With the default prefetch of 100, up to 100 unacknowledged messages are handled concurrently, so a later event can finish before an earlier one. |
+| In-memory | Nested and depth-first: an event published by a handler is delivered before the handler returns. |
+
+There is no ordering between different transactions. Participants still handle a
+`choreography.compensate` that overtakes a business event correctly (see
+[Saga choreography](../library/choreography.md#compensation)).
 
 ## Where a guarantee is weaker
 
@@ -188,21 +231,19 @@ or weakens it in a documented way:
 | Signal | Coverage |
 |---|---|
 | Logs | every component |
-| Metrics | saga, outbox, inbox, DLQ and export metrics, with every metric an alert queries registered ✅ `tests/unit/observability/test_alert_metrics.py::test_every_queried_metric_is_registered`; gaps (stalled sagas, storage errors) are [#637] |
+| Metrics | saga, outbox, inbox, DLQ and export metrics, with every metric an alert queries registered ✅ `tests/unit/observability/test_alert_metrics.py::test_every_queried_metric_is_registered`; stalled sagas (`sagaz_saga_stalled`, polled from storage) ✅ `tests/unit/observability/test_saga_stall.py::TestMonitor::test_a_poll_sets_both_gauges_per_name_and_status` and storage errors (`sagaz_storage_errors_total`) are in the [metrics reference](metrics.md) |
 | Durable history | the unified log, or the ADR-033 event store (best effort) |
 
 ## Keeping this current
 
 Change this page in the pull request that changes a guarantee, and cite the test that
 proves the new behavior. Issues expected to change it: [#544], [#569], [#628], [#632],
-[#637], [#687].
+[#687].
 
 [#544]: https://github.com/brunolnetto/sagaz/issues/544
 [#569]: https://github.com/brunolnetto/sagaz/issues/569
 [#628]: https://github.com/brunolnetto/sagaz/issues/628
 [#632]: https://github.com/brunolnetto/sagaz/issues/632
-[#665]: https://github.com/brunolnetto/sagaz/issues/665
-[#637]: https://github.com/brunolnetto/sagaz/issues/637
 [#673]: https://github.com/brunolnetto/sagaz/issues/673
 [#676]: https://github.com/brunolnetto/sagaz/issues/676
 [#687]: https://github.com/brunolnetto/sagaz/issues/687

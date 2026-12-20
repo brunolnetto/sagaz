@@ -54,10 +54,6 @@ def choreographed() -> list[dict[str, str]]:
     return table("Transitions: choreographed transactions")
 
 
-def reserved(row: dict[str, str]) -> bool:
-    return row["Event"].endswith("(reserved)")
-
-
 def targets(row: dict[str, str]) -> list[str]:
-    """The ``To`` cell's statuses: a reserved transition may end in more than one."""
+    """The ``To`` cell's statuses: ``SagaResolved`` may end in more than one (#715)."""
     return [s.strip() for s in row["To"].split(",")]

@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from sagaz.core.storage.interfaces.outbox import OutboxStorage
 
 from sagaz.core.config._broker import BrokerConfigManager, EnvLike
-from sagaz.core.config._outbox_storage import outbox_storage_from_file
+from sagaz.core.config._outbox_storage import outbox_listener, outbox_storage_from_file
 from sagaz.core.config._sources import section, settings_from_env, settings_from_file
 from sagaz.core.config._storage import StorageConfigManager
 from sagaz.core.config._validation import check
@@ -121,6 +121,9 @@ class SagaConfig:
     # skipped (#633): listeners run on the hot path. None waits as long as it takes.
     listener_timeout: float | None = 5.0
 
+    # Seconds a classic-storage claim on a resume/resolve holds until a takeover (#915).
+    recovery_claim_lease: float = 60.0
+
     # StateChart phase 2 (ADR-040, #190): imperative sagas run on a chart with one
     # region per step, whose configuration says where every step is. Off by default.
     use_step_statechart: bool = False
@@ -175,7 +178,6 @@ class SagaConfig:
         from sagaz.core.listeners import (
             LoggingSagaListener,
             MetricsSagaListener,
-            OutboxSagaListener,
             SagaListener,
             TracingSagaListener,
         )
@@ -202,7 +204,7 @@ class SagaConfig:
 
         # Outbox listener (if broker is configured)
         if self.broker is not None and self._derived_outbox_storage is not None:
-            listeners.append(OutboxSagaListener(storage=self._derived_outbox_storage))
+            listeners.append(outbox_listener(self._derived_outbox_storage, self.broker))
             logger.debug(
                 f"Outbox listener enabled with {type(self._derived_outbox_storage).__name__}"
             )
@@ -267,7 +269,8 @@ class SagaConfig:
             SAGAZ_TRACING (or SAGAZ_TRACING_ENABLED): Enable tracing (true/false)
             SAGAZ_LOGGING (or SAGAZ_LOGGING_ENABLED): Enable logging (true/false)
             SAGAZ_DEFAULT_TIMEOUT, SAGAZ_DEFAULT_MAX_RETRIES, SAGAZ_FAILURE_STRATEGY,
-            SAGAZ_FAILURE_GRACE_PERIOD, SAGAZ_LISTENER_TIMEOUT: Execution defaults
+            SAGAZ_FAILURE_GRACE_PERIOD, SAGAZ_LISTENER_TIMEOUT,
+            SAGAZ_RECOVERY_CLAIM_LEASE: Execution defaults
 
         A value that cannot be read (``SAGAZ_METRICS=maybe``) raises ``ValueError``
         naming the variable (#730).

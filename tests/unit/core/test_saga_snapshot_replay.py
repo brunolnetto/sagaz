@@ -133,6 +133,26 @@ class TestCapture:
         context = await order([])(config=config(Broken())).run({"token": "good"})
         assert context["charged"] is True
 
+    async def test_max_snapshots_per_saga_keeps_the_newest(self):
+        """The oldest snapshots beyond the cap are deleted as new ones are saved (#962)."""
+        storage = InMemorySnapshotStorage()
+        cfg = config(storage)
+        cfg.replay_config = ReplayConfig(
+            enable_snapshots=True,
+            snapshot_strategy=SnapshotStrategy.BEFORE_EACH_STEP,
+            max_snapshots_per_saga=2,
+        )
+        await order([])(config=cfg).run({"token": "good"}, saga_id="o-1")
+        await order([])(config=cfg).run({"token": "good"}, saga_id="o-2")
+        for saga_id in ("o-1", "o-2"):
+            taken = await snapshots_of(storage, saga_id)
+            assert [s.step_name for s in taken] == ["charge", "ship"]
+
+    async def test_no_cap_keeps_every_snapshot(self):
+        storage = InMemorySnapshotStorage()
+        await order([])(config=config(storage)).run({"token": "good"}, saga_id="o-1")
+        assert len(await snapshots_of(storage, "o-1")) == 3
+
     def test_a_saga_id_maps_to_a_stable_uuid(self):
         real = uuid4()
         assert snapshot_saga_id(real) == real

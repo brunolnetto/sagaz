@@ -29,11 +29,8 @@ PLACEHOLDERS = {
 
 # Docs that record history or proposals, not instructions for the current tree.
 HISTORICAL_DOCS = (
-    "docs/archive/",
     "docs/architecture/adr/",
-    "docs/architecture/implementation-plans/",
-    "docs/architecture/cdc/",
-    "docs/development/changelog.md",
+    "docs/releases/changelog.md",
 )
 
 # A resources path: optionally prefixed with the package directory, not part of a

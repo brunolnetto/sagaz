@@ -29,6 +29,18 @@ COMPENSATED = "choreography.compensated"
 #: Published by a participant whose pivot handler completed: every participant then
 #: keeps what it had done in that transaction, whatever fails later (#571).
 PIVOTED = "choreography.pivoted"
+#: Published by a participant that stopped for forward recovery: its handler failed after a
+#: pivot and waits for a person, so nothing is compensated (#665, ADR-045).
+STOPPED = "choreography.stopped"
+#: An operator's requests (#907): run the handler of one stop again, or skip it; or end the
+#: whole transaction, answering every open stop, without running anything.
+RESUME, RESOLVE = "choreography.resume", "choreography.resolve"
+#: What a person may publish with no cause: none of these starts a transaction.
+ASKED = (COMPENSATE, RESUME, RESOLVE)
+#: The facts: the stopped participant answered a stop with one of them.
+RESUMED, RESOLVED = "choreography.resumed", "choreography.resolved"
+#: The stopped participant did not carry a request out: it lost, or cannot be done.
+RECOVERY_REFUSED = "choreography.recovery_refused"
 #: Published by an engine with ``service=`` for each of its participants when it starts:
 #: another service that claims the same name reports it (#571).
 PARTICIPANT = "choreography.participant"

@@ -1,5 +1,6 @@
 """Data models and errors for saga replay and time-travel."""
 
+import warnings
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -36,8 +37,10 @@ class ReplayConfig:
     enable_snapshots: bool = False
     snapshot_strategy: SnapshotStrategy = SnapshotStrategy.ON_FAILURE
     retention_days: int = 30  # Default 30 days retention
-    compression: str | None = None  # Optional: "zstd", "gzip"
-    max_snapshots_per_saga: int | None = None  # Limit snapshots
+    # Deprecated (#955), ignored: the snapshot storage compresses, from its own arguments.
+    compression: str | None = None
+    # Keep at most this many snapshots of a saga: saving one deletes the oldest (#962).
+    max_snapshots_per_saga: int | None = None
 
     def __post_init__(self) -> None:
         """Refuse an invalid setting, naming the field (#730).
@@ -53,6 +56,15 @@ class ReplayConfig:
         )
         _checks.number("ReplayConfig.retention_days", self.retention_days, integer=True)
         _checks.one_of("ReplayConfig.compression", self.compression, (None, "zstd", "gzip"))
+        if self.compression is not None:
+            warnings.warn(
+                "ReplayConfig.compression is deprecated, ignored, and will be removed in 3.0: "
+                "the snapshot storage compresses, so set it there (enable_compression= of "
+                "FilesystemSnapshotStorage for gzip, of RedisSnapshotStorage and "
+                "S3SnapshotStorage for zstd)",
+                DeprecationWarning,
+                stacklevel=3,
+            )
         _checks.number(
             "ReplayConfig.max_snapshots_per_saga",
             self.max_snapshots_per_saga,
@@ -231,3 +243,15 @@ class ReplayError(Exception):
 
 class SnapshotNotFoundError(Exception):
     """Raised when requested snapshot doesn't exist"""
+
+
+class SnapshotDecryptionError(Exception):
+    """Raised when an encrypted snapshot or replay log cannot be decrypted (#947).
+
+    The key that encrypted it is not configured, or the data does not authenticate:
+    a wrong key, or a ciphertext that was altered or moved to another snapshot.
+    """
+
+
+class SnapshotKeyMissingError(SnapshotDecryptionError):
+    """Raised when an encrypted snapshot is read by a storage with no encryption keys."""

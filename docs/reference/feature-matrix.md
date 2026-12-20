@@ -6,7 +6,7 @@ choreographed (participants react to events). Each cell is backed by a test
 issue. What each configuration guarantees once it runs (atomicity, delivery,
 deduplication, recovery, tenant isolation) is in [Execution guarantees](execution-guarantees.md).
 
-> **Audited**: 2026-12-14 | **Version**: v2.6.2 | **Revision**: `83a175f625d02d5eef738d27bdef84190024139f`
+> **Audited**: 2026-12-20 | **Version**: v2.7.0 | **Revision**: `10d7c54113379b39c484cee7beb9c25f83205cf6`
 
 The audit is a person's review of each cell against that revision of `develop`: the
 claim, the code and the cited test. A script can check that the cited tests exist and
@@ -34,9 +34,10 @@ Legend: ✅ supported · ⚠️ partial · ❌ missing · — does not apply to 
 | Compensation order | ✅ reverse dependency levels `tests/unit/core/test_decorators.py::TestSagaAdvanced::test_compensation_order_respected` | — each participant undoes its own actions, newest first `tests/unit/test_choreography_compensation.py::TestCompensation::test_compensation_runs_newest_first` |
 | Compensation retries | ✅ `tests/unit/core/test_orchestrated_bug_fixes.py::TestCompensationRetries::test_a_flaky_compensation_is_retried` | ✅ `tests/unit/test_choreography_retries.py::test_a_flaky_compensation_is_retried` |
 | Pivot / taint | ✅ `@action(pivot=True)` `tests/unit/core/test_pivot.py::TestPivotSagaIntegration::test_pivot_step_taints_ancestors`, `add_step(pivot=True)` `tests/unit/core/test_imperative_pivots.py::TestAddStepPivot::test_a_failure_after_an_imperative_pivot_is_partially_committed`; pivots in parallel branches warn `tests/unit/core/test_imperative_pivots.py::TestParallelPivots::test_pivots_in_parallel_branches_warn_once_naming_both` | ✅ `tests/unit/test_choreography_pivot.py::TestAFailureAfterThePivot::test_what_led_to_the_pivot_is_kept_and_what_followed_is_undone` |
-| Forward recovery (`@forward_recovery`) | ✅ `tests/unit/core/test_forward_recovery.py::TestRetry::test_retry_runs_the_step_again_until_it_succeeds`, `add_step(forward_recovery=)` `tests/unit/core/test_imperative_pivots.py::TestAddStepPivot::test_a_plain_function_recovers_forward` | ❌ ([#665]) |
+| Forward recovery (`@forward_recovery`) | ✅ `tests/unit/core/test_forward_recovery.py::TestRetry::test_retry_runs_the_step_again_until_it_succeeds`, `add_step(forward_recovery=)` `tests/unit/core/test_imperative_pivots.py::TestAddStepPivot::test_a_plain_function_recovers_forward` | ✅ `@forward_recovery` and `on(recover=)` after a pivot: retry `tests/unit/test_choreography_recovery_handlers.py::TestRetry::test_a_retry_that_succeeds_recovers`, alternate `tests/unit/test_choreography_recovery_handlers.py::TestRetryWithAlternate::test_the_data_is_merged_over_the_event`, skip `tests/unit/test_choreography_recovery_handlers.py::TestSkip::test_it_emits_only_what_the_recovery_handler_emits`, a stop recorded `tests/unit/test_choreography_recovery_handlers.py::TestStop::test_it_records_a_stop_and_compensates_nothing` and its notice published `tests/unit/test_choreography_stop_notice.py::TestTheNotice::test_what_it_says` |
 | Outcome `partially_committed` (ended; [saga lifecycle](saga-lifecycle.md)) | ✅ recorded as `SagaPartiallyCommitted`, an ended log row, on memory, SQLite `tests/unit/core/test_pivot_lifecycle_transitions.py::TestRecordedTransitions::test_the_row_and_the_projection_reach_its_status` and PostgreSQL `tests/integration/test_pivot_lifecycle_upgrade_postgresql.py::TestTransitions::test_every_orchestrated_transition` | ✅ derived by the tracker, recorded as a `TransactionStatusChanged` entry `tests/unit/test_choreography_lifecycle_transitions.py::TestTransitions::test_the_facts_move_it_to_its_status` |
-| Outcome `forward_recovery` (open: waits for a person) | ✅ recorded as `SagaStoppedForRecovery`, with no `CompensationStarted`; the log row keeps its context and no end `tests/unit/core/test_pivot_lifecycle_recording.py::TestStoppedForRecovery::test_recorded_open_with_no_compensation_started` | ❌ no forward recovery yet ([#665]) |
+| Outcome `forward_recovery` (open: waits for a person) | ✅ recorded as `SagaStoppedForRecovery`, with no `CompensationStarted`; the log row keeps its context and no end `tests/unit/core/test_pivot_lifecycle_recording.py::TestStoppedForRecovery::test_recorded_open_with_no_compensation_started` | ✅ derived by the tracker from the stop notice, before a completion `tests/unit/test_choreography_lifecycle_transitions.py::TestTransitions::test_the_facts_move_it_to_its_status`; the transaction's deadline is suspended `tests/unit/test_choreography_stop_notice.py::TestTheDeadline::test_a_stop_suspends_it` |
+| Resume or resolve a stopped saga (`resume_forward`, `pending_steps`, `resolve`, `continue_resumed`, `sagaz saga resume / resolve`) | ✅ the same run resumes `tests/unit/core/test_operator_recovery_api.py::TestResumeForward::test_runs_the_pending_steps_with_the_context_given`, or is resolved without running a step `tests/unit/core/test_operator_recovery_api.py::TestResolve::test_ends_the_saga_in_the_resolution`; one operator wins on the classic storage too `tests/unit/core/test_operator_recovery_api.py::TestOneOperatorWins::test_two_resumes_on_the_classic_storage`, and a claim whose holder died is taken over after its lease `tests/unit/core/test_operator_recovery_api.py::TestStaleClaim::test_a_dead_holders_claim_is_taken_over_after_its_lease`; CLI `tests/unit/cli/test_cli_saga_recovery.py::test_resolve`; a resumed run killed mid-way goes on in a new process `tests/unit/core/test_forward_resume_processes.py::TestCrashAfterTheDecision::test_before_the_first_step_a_restart_runs_each_pending_step_once` | ✅ the stopped participant runs its handler again `tests/unit/test_choreography_resume_resolve.py::TestResume::test_the_handler_runs_again_with_the_data_given`, or ends the transaction `tests/unit/test_choreography_resume_resolve.py::TestResolve::test_it_ends_the_transaction_without_running_anything`; one answer wins `tests/unit/test_choreography_resume_resolve.py::TestOneWins::test_concurrent_resumes_and_a_resolution`; operator API `tests/unit/test_choreography_operator_api.py::TestResume::test_it_returns_the_fact_and_the_transaction_completes`; CLI `tests/unit/cli/test_cli_choreography_recovery.py::TestResume::test_the_handler_runs_again` |
 | Failure contract | ✅ raises `SagaFailedError` `tests/unit/core/test_failure_contract.py::TestSagaFailedError::test_a_rolled_back_saga` | ⚠️ outcome only through the tracker `tests/unit/test_choreography_compensation.py::TestCompensation::test_a_failing_participant_triggers_compensation_of_the_others` |
 | State persistence | ✅ start, each level, outcome `tests/unit/core/test_saga_durability.py::TestProgressAndFailures::test_progress_is_saved_after_each_level` | ✅ participant state `tests/unit/test_choreography_state.py::TestAcrossProcesses::test_a_restarted_participant_compensates_earlier_actions` |
 | A saga id runs once | ✅ `tests/unit/core/test_saga_durability.py::TestSagaIdRunsOnce::test_a_second_run_is_refused_before_any_step` | ✅ a given `correlation_id` `tests/unit/test_choreography_runs_once.py::test_a_second_begin_with_the_same_id_is_refused_before_publishing` |
@@ -83,7 +84,7 @@ Orchestration has one more implementation, `sagaz.core.saga.Saga` (`await add_st
 `execute() -> SagaResult`). It came before `sagaz.Saga`. Nothing runs only on it any more:
 `sagaz.Saga` has what it had, so creating one emits a `DeprecationWarning` since 2.6.0
 (`tests/unit/core/test_classic_saga_deprecation.py::test_creating_a_classic_saga_warns_and_names_the_replacement`, [#544]),
-and 3.0 removes it with this section. [Migrating from the classic Saga](../guides/migrating-from-the-classic-saga.md)
+and 3.0 removes it with this section. [Migrating from the classic Saga](../releases/migrating-from-the-classic-saga.md)
 maps one to the other.
 
 - **`SagaOrchestrator`** runs both kinds: `tests/unit/test_orchestrator_runs_sagaz_saga.py::TestBothKinds::test_statistics_and_counts_cover_classic_and_sagaz_sagas`
@@ -136,8 +137,8 @@ Intrinsic (each mode keeps its own):
   runs where it is deployed, and its handler is the hook.
 
 Gaps, with their issue: see the ❌/⚠️ cells. v2.6.0 ("Mode Parity") closed the parity
-gaps of the first audit; the one that remains, forward recovery for a choreography, is
-planned for v2.7.0. The bugs the first audit found (#549–#559) were fixed in v2.4.0.
+gaps of the first audit but one, forward recovery for a choreography, which v2.7.0 closes.
+The bugs the first audit found (#549–#559) were fixed in v2.4.0.
 
 ## Inconsistencies across modes
 
@@ -176,7 +177,7 @@ when a cited test file, class or function no longer exists, and runs in CI.
    still true, and does the cited test still show it? Run the cited tests.
 2. Update the header: the date, the released version (`project.version` in
    `pyproject.toml`) and the revision you read, as `git rev-parse HEAD` gives it.
-3. Update the [roadmap](../ROADMAP.md) and the [release plan](../planning/release-plan.md)
+3. Update the [roadmap](../releases/roadmap.md) and the [release plan](https://github.com/brunolnetto/sagaz/blob/develop/project/planning/release-plan.md)
    in the same pull request: the latest release, what is in development, what comes next.
 4. Run `python scripts/check_release_docs.py`. It checks that the three documents name
    the same released version as `pyproject.toml` and that the header's revision is a full
@@ -199,5 +200,7 @@ when a cited test file, class or function no longer exists, and runs in CI.
 [#660]: https://github.com/brunolnetto/sagaz/issues/660
 [#665]: https://github.com/brunolnetto/sagaz/issues/665
 [#673]: https://github.com/brunolnetto/sagaz/issues/673
+[#906]: https://github.com/brunolnetto/sagaz/issues/906
+[#907]: https://github.com/brunolnetto/sagaz/issues/907
 [#749]: https://github.com/brunolnetto/sagaz/issues/749
 [#750]: https://github.com/brunolnetto/sagaz/issues/750

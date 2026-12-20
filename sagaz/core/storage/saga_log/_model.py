@@ -38,6 +38,7 @@ class EventKind(StrEnum):
     COMPENSATE = "compensate"  # choreography.compensate
     COMPENSATED = "compensated"  # choreography.compensated
     PIVOT = "pivot"  # choreography.pivoted: read since #720; see PIVOT_NOTICE_KIND
+    RECOVERY = "recovery"  # a choreography's forward recovery (#665): see RECOVERY_KIND
 
 
 #: Event type of a choreography's pivot notice (``sagaz.choreography.events.PIVOTED``).
@@ -49,16 +50,44 @@ PIVOT_NOTICE = "choreography.pivoted"
 #: Readers classify by event type whatever was written (:func:`is_pivot_notice`).
 PIVOT_NOTICE_KIND: EventKind = EventKind.BUSINESS
 
+#: Event types of a choreography's forward recovery (ADR-045, #665): the stop notice, the
+#: operators' requests, their facts and the refusal. Defined here, not in
+#: ``sagaz.choreography``, because the log's read rule needs them and ``sagaz.core`` does
+#: not import the choreography.
+RECOVERY_EVENTS = frozenset(
+    {
+        "choreography.stopped",
+        "choreography.resume",
+        "choreography.resolve",
+        "choreography.resumed",
+        "choreography.resolved",
+        "choreography.recovery_refused",
+    }
+)
+
+#: The kind writers give the :data:`RECOVERY_EVENTS`, rolled out as ``pivot`` was: a
+#: reader older than v2.7.0 fails on ``recovery`` (``EventKind(row["kind"])``), so v2.7.0
+#: reads it and keeps writing ``business``, and v2.8.0 writes ``EventKind.RECOVERY``
+#: (#910). Readers classify by event type whatever was written (:func:`is_recovery_event`).
+RECOVERY_KIND: EventKind = EventKind.BUSINESS
+
 _CONTROL_KINDS = {
     "choreography.compensate": EventKind.COMPENSATE,
     "choreography.compensated": EventKind.COMPENSATED,
 }
 
 
+def is_recovery_event(event_type: str) -> bool:
+    """Whether *event_type* is one of a choreography's forward recovery events (#665)."""
+    return event_type in RECOVERY_EVENTS
+
+
 def choreography_kind(event_type: str) -> EventKind:
     """The kind a choreography event is written with (the live log and ``migrate``)."""
     if event_type == PIVOT_NOTICE:
         return PIVOT_NOTICE_KIND
+    if is_recovery_event(event_type):
+        return RECOVERY_KIND
     return _CONTROL_KINDS.get(event_type, EventKind.BUSINESS)
 
 
@@ -69,6 +98,14 @@ class SnapshotKind(StrEnum):
 
 class ConcurrencyError(RuntimeError):
     """A transaction changed since it was read (``expected_version`` mismatch)."""
+
+
+class NotAwaitingRecoveryError(ConcurrencyError):
+    """A resume or a resolution of a transaction that is not in ``forward_recovery`` (#715).
+
+    Another operator resumed or resolved it first, or it never stopped for forward
+    recovery. Nothing was written.
+    """
 
 
 #: The lifecycle event recording a choreographed transaction's status change
@@ -155,9 +192,23 @@ class LogEvent:
         return self.event_type == PIVOT_NOTICE
 
     @property
+    def is_recovery_event(self) -> bool:
+        """Whether this entry is a forward recovery event (#665): by event type.
+
+        Entries written by v2.7.0 say ``business``; from v2.8.0 they say ``recovery``.
+        """
+        return is_recovery_event(self.event_type)
+
+    @property
     def classified_kind(self) -> EventKind:
-        """The kind readers count this entry under: ``pivot`` for any pivot notice."""
-        return EventKind.PIVOT if self.is_pivot_notice else self.kind
+        """The kind readers count this entry under, by event type for the newer kinds.
+
+        ``pivot`` for any pivot notice and ``recovery`` for any forward recovery event,
+        whatever kind was written.
+        """
+        if self.is_pivot_notice:
+            return EventKind.PIVOT
+        return EventKind.RECOVERY if self.is_recovery_event else self.kind
 
 
 @dataclass(frozen=True)
@@ -188,6 +239,8 @@ class Deadline:
     *event_due_at* is set for an event-time deadline (#749): the deadline in event time,
     which events' ``created_at`` are judged against; *due_at* is then that plus the allowed
     lateness. ``None``, as on every row stored before, is a processing-time deadline.
+    *suspended_at* is set while a stop for forward recovery holds it (#665): it is not
+    claimed, and resuming it moves it later by how long it was suspended.
     """
 
     transaction_id: str
@@ -196,6 +249,7 @@ class Deadline:
     claimed_until: datetime | None = None
     tenant_id: str = "default"
     event_due_at: datetime | None = None
+    suspended_at: datetime | None = None
 
 
 def ended_at(
@@ -226,6 +280,11 @@ class StatusChange:
     ended_at: datetime | None = None
     context: dict[str, Any] | None = None
 
+    @property
+    def opens(self) -> bool:
+        """*status* is not an end: ``ended_at`` is cleared (a stop after a completion, #906)."""
+        return self.status in ("executing", "compensating", "forward_recovery")
+
 
 @dataclass(frozen=True)
 class OutboxMessage:
@@ -254,7 +313,8 @@ class LogWrite:
     With ``guard`` set to a participant, that participant's activities and
     deadline are dropped when it already ended its part of the transaction (its
     ``TRANSACTION_MARKER`` activity exists): late actions are not recorded (#446).
-    A marker that says ``compensated`` stays ``compensated``.
+    A marker that says ``compensated`` stays ``compensated``. ``claims`` are inserted if
+    absent: if one exists already, ``ConcurrencyError``, and nothing is written (#906).
     """
 
     transaction: Transaction | None = None
@@ -265,6 +325,7 @@ class LogWrite:
     clear_deadlines: list[tuple[str, str]] = field(default_factory=list)  # (transaction, owner)
     publish: list[OutboxMessage] = field(default_factory=list)
     guard: str | None = None
+    claims: list[Activity] = field(default_factory=list)
 
     def guarded_transactions(self) -> set[str]:
         """Transactions whose ``guard`` participant rows this write touches."""

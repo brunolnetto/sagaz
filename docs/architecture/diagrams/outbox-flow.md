@@ -4,6 +4,13 @@ Mermaid diagrams showing transactional outbox event flow.
 
 ## End-to-End Flow
 
+An event is atomic with the state that produced it only when both are written in one
+database transaction: a step that inserts its event on the connection of its own business
+transaction (`PostgreSQLOutboxStorage.insert(event, connection=conn)`), or the unified saga
+log, which queues a published event in the same write as the transition. A saga is not one
+transaction: each step commits on its own. See
+[Execution guarantees](../../reference/execution-guarantees.md#what-commits-atomically).
+
 ```mermaid
 sequenceDiagram
     participant App as Application
@@ -13,20 +20,16 @@ sequenceDiagram
     participant Broker as RabbitMQ/Kafka
     participant Consumer as Consumer Service
 
-    App->>Saga: execute(context)
-    
-    activate Saga
-    Saga->>DB: BEGIN TRANSACTION
-    
+    App->>Saga: run(context)
+
     loop For each step
-        Saga->>Saga: step.action()
-        Saga->>DB: INSERT INTO saga_outbox
+        Saga->>DB: BEGIN (the step's own transaction)
+        Saga->>DB: business writes
+        Saga->>DB: INSERT INTO saga_outbox (same connection)
+        Saga->>DB: COMMIT
     end
-    
-    Saga->>DB: COMMIT
-    deactivate Saga
-    
-    Saga-->>App: SagaResult
+
+    Saga-->>App: final context
     
     Note over Worker: Async processing
     
@@ -153,19 +156,16 @@ sequenceDiagram
     participant Logic as Business Logic
 
     Broker->>Consumer: deliver(event_id: ABC)
-    
-    Consumer->>Inbox: SELECT WHERE event_id = ABC
-    
-    alt Event not in inbox
-        Inbox-->>Consumer: NOT FOUND
-        
-        Consumer->>Inbox: BEGIN TX
-        Consumer->>Inbox: INSERT event_id = ABC
-        Consumer->>Logic: process(event)
+
+    Consumer->>Inbox: BEGIN TX
+    Consumer->>Inbox: INSERT event_id = ABC ON CONFLICT DO NOTHING
+
+    alt Row inserted (new event)
+        Consumer->>Logic: process(event), same connection
         Consumer->>Inbox: COMMIT
-        
-    else Event already processed
-        Inbox-->>Consumer: FOUND
-        Consumer->>Consumer: SKIP (duplicate)
+        Consumer->>Broker: ack
+    else No row inserted (already processed)
+        Consumer->>Inbox: end TX (nothing written)
+        Consumer->>Broker: ack (SKIP duplicate)
     end
 ```

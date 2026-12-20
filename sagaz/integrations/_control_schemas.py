@@ -16,13 +16,28 @@ fields here as optional, never remove or retype one.
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Any, Literal
 
-from sagaz.choreography.events import COMPENSATE, COMPENSATED, PARTICIPANT, PIVOTED
+from sagaz.choreography.events import (
+    COMPENSATE,
+    COMPENSATED,
+    PARTICIPANT,
+    PIVOTED,
+    RECOVERY_REFUSED,
+    RESOLVE,
+    RESOLVED,
+    RESUME,
+    RESUMED,
+    STOPPED,
+)
 
-# A field: (name, kind, required). "string" is text; "strings" a list of text.
-Kind = Literal["string", "strings"]
+# A field: (name, kind, required). "string" is text; "strings" a list of text; "boolean" a
+# flag, true or absent; "integer" a count; "number" a measure; "records" a list of objects whose
+# values are text; "object" and "objects" any JSON, as an operator gave it, which Avro, with no
+# type for it, carries as its JSON text (:func:`for_avro`).
+Kind = Literal["string", "strings", "boolean", "integer", "number", "records", "object", "objects"]
 _REQUIRED, _OPTIONAL = True, False
 
 CONTROL_FIELDS: dict[str, tuple[tuple[str, Kind, bool], ...]] = {
@@ -43,11 +58,14 @@ CONTROL_FIELDS: dict[str, tuple[tuple[str, Kind, bool], ...]] = {
         ("recorded_at", "string", _OPTIONAL),
     ),
     # A participant ran its compensations: the event types undone, failed and kept.
+    # ``late`` marks the second report of an action that completed after its participant
+    # compensated the transaction (#676, #945).
     COMPENSATED: (
         ("participant", "string", _REQUIRED),
         ("undone", "strings", _OPTIONAL),
         ("failed", "strings", _OPTIONAL),
         ("kept", "strings", _OPTIONAL),
+        ("late", "boolean", _OPTIONAL),
     ),
     # A participant's pivot handler completed (#571).
     PIVOTED: (
@@ -55,12 +73,81 @@ CONTROL_FIELDS: dict[str, tuple[tuple[str, Kind, bool], ...]] = {
         ("pivot_event_type", "string", _OPTIONAL),
         ("pivot_event_id", "string", _OPTIONAL),
     ),
+    # A participant stopped for forward recovery and waits for a person (#906, ADR-045).
+    STOPPED: (
+        ("participant", "string", _REQUIRED),
+        ("stop_id", "string", _OPTIONAL),
+        ("failed_event_type", "string", _OPTIONAL),
+        ("failed_event_id", "string", _OPTIONAL),
+        ("error_type", "string", _OPTIONAL),
+        ("error_message", "string", _OPTIONAL),
+        ("reason", "string", _OPTIONAL),
+        ("attempts", "integer", _OPTIONAL),
+        ("pivots", "records", _OPTIONAL),
+    ),
+    # An operator asks to run a stopped handler again, or to skip it (#907).
+    RESUME: (
+        ("participant", "string", _OPTIONAL),
+        ("stop_id", "string", _OPTIONAL),
+        ("resumed_by", "string", _OPTIONAL),
+        ("note", "string", _OPTIONAL),
+        ("data_update", "object", _OPTIONAL),
+        ("skip", "boolean", _OPTIONAL),
+        ("emit", "objects", _OPTIONAL),
+    ),
+    # An operator asks to end the transaction, answering every open stop.
+    RESOLVE: (
+        ("resolution", "string", _REQUIRED),
+        ("resolved_by", "string", _OPTIONAL),
+        ("note", "string", _OPTIONAL),
+        ("replayed_as", "string", _OPTIONAL),
+    ),
+    # The facts, and the refusal, of the stopped participant.
+    RESUMED: (
+        ("participant", "string", _REQUIRED),
+        ("stop_id", "string", _OPTIONAL),
+        ("request_id", "string", _OPTIONAL),
+        ("failed_event_type", "string", _OPTIONAL),
+        ("resumed_by", "string", _OPTIONAL),
+        ("note", "string", _OPTIONAL),
+        ("data_update", "object", _OPTIONAL),
+        ("skipped", "boolean", _OPTIONAL),
+        ("suspended_seconds", "number", _OPTIONAL),
+    ),
+    RESOLVED: (
+        ("participant", "string", _REQUIRED),
+        ("stop_id", "string", _OPTIONAL),
+        ("request_id", "string", _OPTIONAL),
+        ("resolution", "string", _OPTIONAL),
+        ("resolved_by", "string", _OPTIONAL),
+        ("note", "string", _OPTIONAL),
+        ("replayed_as", "string", _OPTIONAL),
+    ),
+    RECOVERY_REFUSED: (
+        ("participant", "string", _REQUIRED),
+        ("stop_id", "string", _OPTIONAL),
+        ("request_id", "string", _OPTIONAL),
+        ("reason", "string", _OPTIONAL),
+    ),
     # An engine with service= announces a participant's names (#571).
     PARTICIPANT: (
         ("engine", "string", _OPTIONAL),
         ("service", "string", _OPTIONAL),
         ("names", "strings", _OPTIONAL),
     ),
+}
+
+#: What a list field holds, in each format.
+_AVRO_ITEMS: dict[str, Any] = {"strings": "string", "records": {"type": "map", "values": "string"}}
+_JSON_ITEMS: dict[str, Any] = {"strings": {"type": "string"}, "records": {"type": "object"}}
+
+#: The Avro type of a kind that is not one.
+_AVRO_TYPES = {"integer": "long", "number": "double", "object": "string", "objects": "string"}
+#: The fields Avro carries as JSON text, by event type.
+_AS_TEXT = {
+    event_type: names
+    for event_type, fields in CONTROL_FIELDS.items()
+    if (names := {name for name, kind, _ in fields if kind in ("object", "objects")})
 }
 
 #: The control event types sagaz has a schema for.
@@ -86,26 +173,44 @@ def control_payload_schema(event_type: str, format: str = "avro") -> dict[str, A
 
 
 def _avro_field(name: str, kind: Kind, required: bool) -> dict[str, Any]:
-    if kind == "strings":
-        return {"name": name, "type": {"type": "array", "items": "string"}, "default": []}
+    if kind in _AVRO_ITEMS:
+        return {"name": name, "type": {"type": "array", "items": _AVRO_ITEMS[kind]}, "default": []}
+    avro = _AVRO_TYPES.get(kind, kind)
     if required:
-        return {"name": name, "type": "string"}
-    return {"name": name, "type": ["null", "string"], "default": None}
+        return {"name": name, "type": avro}
+    return {"name": name, "type": ["null", avro], "default": None}
 
 
 def _json_type(kind: Kind, required: bool) -> dict[str, Any]:
-    if kind == "strings":
-        return {"type": "array", "items": {"type": "string"}}
-    return {"type": "string"} if required else {"type": ["string", "null"]}
+    if kind == "objects":
+        return {"type": ["array", "null"], "items": {"type": "object"}}
+    if kind in _JSON_ITEMS:
+        return {"type": "array", "items": _JSON_ITEMS[kind]}
+    return {"type": kind} if required else {"type": [kind, "null"]}
+
+
+def for_avro(record: dict[str, Any]) -> dict[str, Any]:
+    """*record* with the free-form fields of a control payload as JSON text (#907)."""
+    names = _AS_TEXT.get(str(record.get("event_type")))
+    data = record.get("data")
+    if not names or not isinstance(data, dict):
+        return record
+    texts = {name: json.dumps(data[name], sort_keys=True) for name in names if name in data}
+    return {**record, "data": {**data, **texts}}
 
 
 def without_absent(record: dict[str, Any]) -> dict[str, Any]:
     """*record* with the optional fields a control payload did not carry left out.
 
     Avro decodes every field of the schema, so a field the producer left out comes back
-    as null; the engine never sets one to null, so the payload is returned as it was sent.
+    as null, and a free-form one as its JSON text; the engine never sets one to null, so the payload is returned as it was sent.
     """
     data = record.get("data")
     if record.get("event_type") in CONTROL_EVENT_TYPES and isinstance(data, dict):
-        record["data"] = {key: value for key, value in data.items() if value is not None}
+        names = _AS_TEXT.get(record["event_type"], ())
+        record["data"] = {
+            key: json.loads(value) if key in names and isinstance(value, str) else value
+            for key, value in data.items()
+            if value is not None
+        }
     return record

@@ -167,7 +167,7 @@ from sagaz.storage.backends import PostgreSQLSagaStorage, PostgreSQLOutboxStorag
 
 ## Implementation
 
-See **[Unified Storage Implementation Plan](../implementation-plans/unified-storage-implementation-plan.md)** for detailed:
+See **[Unified Storage Implementation Plan](https://github.com/brunolnetto/sagaz/blob/develop/project/archive/implementation-plans/unified-storage-implementation-plan.md)** for detailed:
 - 6-phase implementation approach
 - Task breakdowns and timelines
 - API designs and code examples
@@ -193,8 +193,8 @@ See **[Unified Storage Implementation Plan](../implementation-plans/unified-stor
 
 ## References
 
-- [Unified Storage Implementation Plan](../implementation-plans/unified-storage-implementation-plan.md)
-- [ROADMAP v1.2.0](../../ROADMAP.md)
+- [Unified Storage Implementation Plan](https://github.com/brunolnetto/sagaz/blob/develop/project/archive/implementation-plans/unified-storage-implementation-plan.md)
+- [ROADMAP v1.2.0](../../releases/roadmap.md)
 - Current implementations:
   - `sagaz/storage/` (saga storage)
   - `sagaz/outbox/storage/` (outbox storage)

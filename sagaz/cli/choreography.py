@@ -1,7 +1,8 @@
-"""``sagaz choreography``: inspect choreographed transactions (ADR-029, #56).
+"""``sagaz choreography``: inspect and answer choreographed transactions (ADR-029, #56).
 
 Reads what a :class:`~sagaz.choreography.ChoreographyTracker` saved in the saga
-storage given by ``--storage-url`` (or ``SAGAZ_STORAGE_URL``).
+storage given by ``--storage-url`` (or ``SAGAZ_STORAGE_URL``). ``resume`` and ``resolve``
+(:mod:`sagaz.cli._choreography_recovery_cmds`) answer one that stopped.
 """
 
 from __future__ import annotations
@@ -12,14 +13,15 @@ from typing import Any
 
 import click
 
-from sagaz.choreography._status import COMPENSATING, ENDED, EXECUTING
+from sagaz.choreography._status import COMPENSATING, ENDED, EXECUTING, FORWARD_RECOVERY
+from sagaz.choreography._stops_fold import error, open_stops
 from sagaz.choreography.tracker import TransactionStatus, load_status, stalled_view
-from sagaz.cli import _listing
+from sagaz.cli import _choreography_recovery_cmds, _listing
 from sagaz.cli._url_option import RenamedOption
 from sagaz.core.tenant import DEFAULT_TENANT, TenantError, tenant_scope
 
 #: The statuses a tracker stores, for ``list --status``.
-_STATUSES = (EXECUTING, COMPENSATING, *ENDED)
+_STATUSES = (EXECUTING, COMPENSATING, FORWARD_RECOVERY, *ENDED)
 
 
 async def _load_from_log(
@@ -53,6 +55,11 @@ def _describe(status: TransactionStatus) -> list[str]:
             f"  failed: {failure.get('participant')} on {failure.get('failed_event_type')}"
             f" ({failure.get('reason')})"
         )
+    for stop in open_stops(status):
+        lines.append(
+            f"  stopped: {stop.get('participant')} on {stop.get('failed_event_type')}"
+            f" ({stop.get('reason')}: {error(stop)}), stop {stop.get('stop_id')}"
+        )
     for participant, report in sorted(status.compensated_by.items()):
         undone = ", ".join(report.get("undone") or []) or "nothing to undo"
         broken = report.get("failed") or []
@@ -63,7 +70,11 @@ def _describe(status: TransactionStatus) -> list[str]:
 
 @click.group("choreography")
 def choreography_cli() -> None:
-    """Inspect choreographed (event-driven) transactions."""
+    """Inspect choreographed (event-driven) transactions, and answer those that stopped."""
+
+
+choreography_cli.add_command(_choreography_recovery_cmds.resume_cmd)
+choreography_cli.add_command(_choreography_recovery_cmds.resolve_cmd)
 
 
 @choreography_cli.command("status")
@@ -141,7 +152,8 @@ def status_cmd(
     "--status",
     required=True,
     type=click.Choice(_STATUSES),
-    help="List the transactions in this status: partially_committed waits for a person.",
+    help="List the transactions in this status: partially_committed and forward_recovery "
+    "wait for a person.",
 )
 @click.option(
     "--storage-url",

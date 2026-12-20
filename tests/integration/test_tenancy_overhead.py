@@ -9,7 +9,7 @@ single pair of back-to-back runs can differ by +-40% with no code change, so
 only the median over rounds is checked, and only against regressions an order
 of magnitude above the <5% target (an extra query per step, a pool per tenant).
 The documented numbers come from the full benchmark; see
-``docs/benchmarks/tenancy-overhead.md``.
+``docs/operations/performance/tenancy-overhead.md``.
 
 Kept out of the unit suite by the ``integration`` marker (CI's unit job runs
 ``-m "not integration"``). Run with::

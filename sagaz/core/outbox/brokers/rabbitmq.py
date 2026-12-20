@@ -152,10 +152,12 @@ class RabbitMQBroker(BaseBroker):
         return cls(config)
 
     async def connect(self) -> None:
-        """Establish connection to RabbitMQ."""
+        """Establish connection to RabbitMQ, retrying as ``retry_count`` says."""
         if self._connected:
             return
+        await self._connect_with_retries(self._connect_once)
 
+    async def _connect_once(self) -> None:
         try:  # (RUN_INTEGRATION=1 with Docker)
             # Connect to RabbitMQ
             self._connection = await aio_pika.connect_robust(
@@ -216,10 +218,7 @@ class RabbitMQBroker(BaseBroker):
             )
 
             # Publish to exchange with routing key
-            await self._exchange.publish(
-                rmq_message,
-                routing_key=topic,
-            )
+            await self._bounded_publish(self._exchange.publish(rmq_message, routing_key=topic))
 
             logger.debug(f"Published message to RabbitMQ routing key {topic}")
 

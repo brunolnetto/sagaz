@@ -12,26 +12,85 @@ on:
       - "sagaz/core/storage/saga_log/**"
       - "sagaz/integrations/fluss.py"
       - "sagaz/integrations/iceberg_metrics.py"
+      - "sagaz/integrations/_iceberg_sql.py"
       - "sagaz/integrations/flink_sql.py"
       - "sagaz/choreography/tracker.py"
       - "sagaz/choreography/_transaction.py"
       - "sagaz/deployment/resources/local/lakehouse/**"
       - "tests/integration/test_lakehouse_e2e.py"
       - ".github/workflows/lakehouse.yml"
+      - ".github/actions/setup-uv-env/**"
+  # The same paths as pull_request: the daily schedule is the backstop for the rest.
   push:
     branches: [main, develop]
+    paths:
+      - "sagaz/core/storage/saga_log/**"
+      - "sagaz/integrations/fluss.py"
+      - "sagaz/integrations/iceberg_metrics.py"
+      - "sagaz/integrations/_iceberg_sql.py"
+      - "sagaz/integrations/flink_sql.py"
+      - "sagaz/choreography/tracker.py"
+      - "sagaz/choreography/_transaction.py"
+      - "sagaz/deployment/resources/local/lakehouse/**"
+      - "tests/integration/test_lakehouse_e2e.py"
+      - ".github/workflows/lakehouse.yml"
+      - ".github/actions/setup-uv-env/**"
   schedule:
     - cron: "0 3 * * *"
   workflow_dispatch:
+
+# A new push to a pull request cancels the run of the previous one. Pushes, schedules and
+# manual runs each get their own group (run_id), so none of them is queued or cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
 
 env:
   CI: true
   PYTHONDONTWRITEBYTECODE: 1
 
 jobs:
+  # Promotion gate (#890): on a develop to main pull request, or the push to main that
+  # merges it, the jobs below skip when develop already passed the same tree. Any other
+  # event, or any doubt, runs everything. Skipped jobs count as passed checks.
+  gate:
+    name: Promotion gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      skip: ${{ steps.gate.outputs.skip }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # HEAD and its parents: the pull request's head commit, or the develop commit
+          # that a push to main merged.
+          fetch-depth: 2
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Compare the tree with the one develop tested
+        id: gate
+        # A failure here leaves skip unset, which runs everything.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: bash .github/scripts/promotion-gate.sh
+
   gates:
     name: Lakehouse release gates (${{ matrix.reader }})
     runs-on: ubuntu-latest
+    needs: gate
+    if: ${{ !cancelled() && needs.gate.outputs.skip != 'true' }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -44,23 +103,15 @@ jobs:
         working-directory: sagaz/deployment/resources/local/lakehouse
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Python 3.12
-        uses: actions/setup-python@v7
+        uses: ./.github/actions/setup-uv-env
         with:
           python-version: "3.12"  # pyfluss 1.0 ships wheels up to 3.12
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.2
-        with:
-          version: "0.13.15"
-          enable-cache: true
-          cache-dependency-glob: "uv.lock"
-
-      - name: Install dependencies
-        working-directory: .
-        run: uv sync --python 3.12 --group dev --extra analytics --extra fluss --extra iceberg --extra cdc
+          groups: dev
+          extras: analytics fluss iceberg cdc
+          sync-args: --python 3.12
 
       - name: Start the lakehouse
         run: |

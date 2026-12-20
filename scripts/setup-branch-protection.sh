@@ -1,82 +1,66 @@
-#!/bin/bash
-# Configure GitHub branch protection rules via API
-# Usage: ./scripts/setup-branch-protection.sh [token]
+#!/usr/bin/env bash
+# Apply the branch protection of project/engineering/branch-protection.md (#894).
+#
+# Usage: scripts/setup-branch-protection.sh [--dry-run]
+# Needs `gh` authenticated as a repository admin. --dry-run prints the payloads only.
+#
+# Required checks are jobs that run on every pull request into the branch, under a fixed
+# name. A matrix job (its name has ${{ matrix }}) or a path-filtered workflow (Lakehouse,
+# Deployment templates) would leave the check pending when skipped, so neither is listed:
+# "Unit Tests" is one job that stands for the matrix. tests/unit/test_ci_workflows.py checks
+# that every name below is a job that exists.
 
-set -e
+set -euo pipefail
 
-if [ -z "$1" ]; then
-  echo "Usage: $0 <github-token>"
-  echo ""
-  echo "Personal access token should have 'admin:repo_hook' and 'repo' scopes"
-  exit 1
-fi
+REPO="${REPO:-brunolnetto/sagaz}"
+DRY_RUN=false
+[ "${1:-}" = "--dry-run" ] && DRY_RUN=true
 
-TOKEN="$1"
-REPO="brunolnetto/sagaz"  # Update this with your repo
-OWNER="brunolnetto"
-REPO_NAME="sagaz"
+REQUIRED_CHECKS=(
+  "Unit Tests"
+  "Coverage Gate (codebase-stats)"
+  "Integration Tests"
+  "Lint & Format (Python 3.13)"
+  "Security Checks"
+  "CodeQL Analysis"
+  "Code Complexity"
+  "Validate Commit Messages"
+  "Validate Branch Name"
+  "Validate PR Title Format"
+  "Validate PR Description"
+  "Require Issue Reference"
+)
 
-echo "Configuring branch protection rules for $REPO..."
-echo ""
+# strict: the branch must be up to date with its base before merging. On develop that
+# closes the stale-base gap. On main it cannot hold: main's merge commits never come back
+# to develop, so a promotion from develop is never "up to date" with main.
+payload() {
+  local strict=$1
+  local contexts
+  contexts=$(printf '%s\n' "${REQUIRED_CHECKS[@]}" | jq -R . | jq -s .)
+  jq -n --argjson strict "$strict" --argjson contexts "$contexts" '{
+    required_status_checks: {strict: $strict, contexts: $contexts},
+    enforce_admins: false,
+    required_pull_request_reviews: null,
+    restrictions: null,
+    required_linear_history: false,
+    allow_force_pushes: false,
+    allow_deletions: false,
+    required_conversation_resolution: false
+  }'
+}
 
-# Function to configure branch protection
-configure_branch() {
-  local branch=$1
-  local description=$2
-  
-  echo "📋 Configuring: $branch ($description)"
-  
-  # Update branch protection rule
-  curl -X PUT \
-    -H "Accept: application/vnd.github.v3+json" \
-    -H "Authorization: token $TOKEN" \
-    "https://api.github.com/repos/$REPO/branches/$branch/protection" \
-    -d '{
-      "required_status_checks": {
-        "strict": true,
-        "contexts": [
-          "Validate Commit Messages",
-          "Validate Branch Name",
-          "tests",
-          "lint",
-          "coverage"
-        ]
-      },
-      "enforce_admins": true,
-      "required_pull_request_reviews": {
-        "dismiss_stale_reviews": true,
-        "require_code_owner_reviews": false,
-        "required_approving_review_count": 1
-      },
-      "restrictions": null,
-      "required_linear_history": false,
-      "allow_force_pushes": false,
-      "allow_deletions": false,
-      "required_conversation_resolution": true
-    }' > /dev/null 2>&1
-  
-  if [ $? -eq 0 ]; then
-    echo "  ✅ Branch protection configured"
+protect() {
+  local branch=$1 strict=$2
+  echo "Protecting $branch (up to date required: $strict)"
+  if $DRY_RUN; then
+    payload "$strict"
   else
-    echo "  ❌ Failed to configure (check token and API access)"
+    payload "$strict" | gh api -X PUT "repos/$REPO/branches/$branch/protection" --input - >/dev/null
+    gh api "repos/$REPO/branches/$branch/protection" \
+      -q '"  checks: \(.required_status_checks.contexts | length), strict: \(.required_status_checks.strict)"'
   fi
 }
 
-# Configure main branch  
-configure_branch "develop" "Main development branch"
-
-# Configure main if it exists
-configure_branch "main" "Production branch" 2>/dev/null || true
-
-echo ""
-echo "✅ Branch protection rules configured!"
-echo ""
-echo "Configuration summary:"
-echo "  - Require commit status checks to pass"
-echo "  - Dismiss stale reviews on new commits"
-echo "  - Enforce admins to follow rules"
-echo "  - Require conversation resolution before merge"
-echo "  - Prevent force pushes and deletions"
-echo ""
-echo "⚠️  Note: You can also configure these rules manually in GitHub:"
-echo "   Settings → Branches → Branch Protection Rules"
+protect develop true
+protect main false

@@ -9,11 +9,15 @@ on:
     # Run weekly on Sundays at midnight
     - cron: '0 0 * * 0'
   workflow_dispatch:
-    inputs:
-      config:
-        description: 'Test configuration (local/production)'
-        required: false
-        default: 'local'
+
+# A new push to a pull request cancels the run of the previous one. Pushes, schedules and
+# manual runs each get their own group (run_id), so none of them is queued or cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
 
 env:
   CI: true
@@ -21,35 +25,60 @@ env:
 
 jobs:
 
-# ─── Lint & Format ────────────────────────────────────────────────────────────
-
-  lint:
-    name: Lint & Format (Python ${{ matrix.python-version }})
+  # Promotion gate (#890): on a develop to main pull request, or the push to main that
+  # merges it, the jobs below skip when develop already passed the same tree. Any other
+  # event, or any doubt, runs everything. Skipped jobs count as passed checks.
+  gate:
+    name: Promotion gate
     runs-on: ubuntu-latest
-    strategy:
-      max-parallel: 3
-      fail-fast: false
-      matrix:
-        python-version: ['3.11', '3.12', '3.13']
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      skip: ${{ steps.gate.outputs.skip }}
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v7
-
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          python-version: ${{ matrix.python-version }}
+          # HEAD and its parents: the pull request's head commit, or the develop commit
+          # that a push to main merged.
+          fetch-depth: 2
+          sparse-checkout: .github/scripts
+          persist-credentials: false
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.2
+      - name: Compare the tree with the one develop tested
+        id: gate
+        # A failure here leaves skip unset, which runs everything.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: bash .github/scripts/promotion-gate.sh
+
+# ─── Lint & Format ────────────────────────────────────────────────────────────
+
+  # One Python version: ruff, the doc scripts and the budgets do not depend on it, and mypy
+  # checks against the python_version pinned in [tool.mypy] (3.11) whatever runs it. The
+  # unit tests still run on 3.11, 3.12 and 3.13 (test-gates.yml).
+  lint:
+    name: Lint & Format (Python 3.13)
+    runs-on: ubuntu-latest
+    needs: gate
+    if: ${{ !cancelled() && needs.gate.outputs.skip != 'true' }}
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python 3.13
+        uses: ./.github/actions/setup-uv-env
         with:
-          version: "0.13.15"
-          enable-cache: true
-          cache-dependency-glob: "uv.lock"
-
-      - name: Install dependencies
-        run: uv sync --group dev
+          python-version: '3.13'
+          groups: dev
 
       - name: Run ruff linter
         run: uv run ruff check sagaz/ tests/ --output-format=github
@@ -59,6 +88,14 @@ jobs:
 
       - name: Check documentation links
         run: uv run python scripts/check_doc_links.py
+
+      - name: Build the documentation site
+        # The same strict build Read the Docs runs (fail_on_warning). The link check above reads
+        # links as files on disk, so a link that leaves docs/ passes it and still breaks the
+        # site (#923). The site's own requirements, apart from the project's environment.
+        run: >-
+          uvx --with-requirements docs/requirements.txt
+          mkdocs build --strict --site-dir "$RUNNER_TEMP/site"
 
       - name: Install optional dependencies for type checking
         run: uv pip install redis aio-pika aiokafka prometheus_client asyncpg
@@ -88,74 +125,62 @@ jobs:
         # Gates. Unused ignores fail too (warn_unused_ignores in pyproject.toml).
         run: uv run mypy sagaz/ --ignore-missing-imports
 
-# ─── Commit Linting ───────────────────────────────────────────────────────────
-
-  commitlint:
-    name: Commitlint
-    runs-on: ubuntu-latest
-    if: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'dependabot/') && !startsWith(github.head_ref, 'renovate/') && !(github.head_ref == 'develop' && github.base_ref == 'main') && !startsWith(github.head_ref, 'release/') }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26
-
-      - run: npm ci
-
-      - name: Lint commit messages in PR
-        run: |
-          npx commitlint --from ${{ github.event.pull_request.base.sha }} --to ${{ github.event.pull_request.head.sha }} --verbose
-
 # ─── Security ─────────────────────────────────────────────────────────────────
 
   security:
     name: Security Checks
     runs-on: ubuntu-latest
+    needs: gate
+    # Its bandit results go to code scanning (#896), which keeps an analysis per branch:
+    # the push to main still runs, to refresh main's.
+    if: ${{ !cancelled() && (needs.gate.outputs.skip != 'true' || github.event_name == 'push') }}
+    timeout-minutes: 15
 
+    # The bandit results go to code scanning (the Security tab).
     permissions:
-      security-events: write
       contents: read
+      security-events: write
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Set up Python 3.13
-        uses: actions/setup-python@v7
+      - name: Set up Python 3.14
+        uses: ./.github/actions/setup-uv-env
         with:
           python-version: '3.14'
+          groups: dev
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.2
-        with:
-          version: "0.13.15"
-          enable-cache: true
-          cache-dependency-glob: "uv.lock"
-
-      - name: Install dependencies
-        run: uv sync --group dev
-
-      - name: Run bandit security linter
+      - name: Run bandit (medium severity and up)
+        id: bandit
+        # Bandit runs once: its SARIF report (bandit[sarif] in the dev group) is uploaded
+        # below, and the gate step fails on this run's exit code.
         run: |
-          uv run bandit -r sagaz/ -c pyproject.toml -f sarif -o bandit-results.sarif 2>/dev/null || true
-          if [ ! -f bandit-results.sarif ]; then
-            echo '{"version":"2.1.0","$schema":"https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json","runs":[{"tool":{"driver":{"name":"Bandit","version":"1.7.5"}},"results":[]}]}' > bandit-results.sarif
-          fi
+          status=0
+          uv run bandit -r sagaz/ -c pyproject.toml -ll -q -f sarif -o bandit.sarif || status=$?
+          echo "status=$status" >> "$GITHUB_OUTPUT"
 
-      - name: Upload bandit results to GitHub Security
-        uses: github/codeql-action/upload-sarif@v4
-        if: always()
+      - name: Upload bandit results to code scanning
+        if: ${{ !cancelled() && hashFiles('bandit.sarif') != '' }}
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
-          sarif_file: bandit-results.sarif
+          sarif_file: bandit.sarif
           category: bandit
-        continue-on-error: true
 
       - name: Gate on bandit findings (medium severity and up)
         # A false positive takes an inline "# nosec <rule> - <reason>".
-        run: uv run bandit -r sagaz/ -c pyproject.toml -ll -q
+        # Fails unless the bandit run above exited 0, including when it did not run.
+        env:
+          BANDIT_STATUS: ${{ steps.bandit.outputs.status }}
+        run: |
+          if [ "$BANDIT_STATUS" != "0" ]; then
+            # The report went to the SARIF file: list its findings in the log as well.
+            jq -r '.runs[].results[] | .locations[0].physicalLocation as $l
+              | "\($l.artifactLocation.uri):\($l.region.startLine): \(.ruleId) \(.message.text)"' \
+              bandit.sarif || true
+            echo "::error::bandit found issues of medium severity or higher (exit ${BANDIT_STATUS:-none})."
+            exit 1
+          fi
 
       - name: Run pip-audit for vulnerabilities
         # Gates: a dependency with a known advisory fails the build. To accept one that has
@@ -171,6 +196,11 @@ jobs:
   codeql:
     name: CodeQL Analysis
     runs-on: ubuntu-latest
+    needs: gate
+    # Code scanning keeps an analysis per branch: the push to main still runs, to refresh
+    # main's.
+    if: ${{ !cancelled() && (needs.gate.outputs.skip != 'true' || github.event_name == 'push') }}
+    timeout-minutes: 15
 
     permissions:
       security-events: write
@@ -179,10 +209,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@v4
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: python
           queries: security-and-quality
@@ -205,32 +235,26 @@ jobs:
                   id: py/unused-import
 
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@v4
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: "/language:python"
 
   complexity:
     name: Code Complexity
     runs-on: ubuntu-latest
+    needs: gate
+    if: ${{ !cancelled() && needs.gate.outputs.skip != 'true' }}
+    timeout-minutes: 15
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Set up Python 3.13
-        uses: actions/setup-python@v7
+      - name: Set up Python 3.14
+        uses: ./.github/actions/setup-uv-env
         with:
           python-version: '3.14'
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.2
-        with:
-          version: "0.13.15"
-          enable-cache: true
-          cache-dependency-glob: "uv.lock"
-
-      - name: Install dependencies
-        run: uv sync --group dev
+          groups: dev
 
       - name: Report full complexity breakdown
         run: |

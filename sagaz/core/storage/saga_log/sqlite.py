@@ -35,11 +35,12 @@ from sagaz.core.storage.saga_log._sqlite_deadline import (
 from sagaz.core.storage.saga_log._sqlite_delivery import SQLiteDeliveryMixin, migrate_deliveries
 from sagaz.core.storage.saga_log._sqlite_export import SQLiteExportMixin
 from sagaz.core.storage.saga_log._sqlite_schema import SCHEMA, migrate_events
+from sagaz.core.storage.saga_log._suspension import claimed
 
 # mypy reads the imports alone: no ignore is needed with or without the dependency.
 if TYPE_CHECKING:
     import aiosqlite
-    from aiosqlite import Connection
+    from aiosqlite import Connection, Cursor
 
     from sagaz.core.storage.interfaces import OutboxStorage
 else:
@@ -71,6 +72,22 @@ async def _write_activities(conn: Connection, tenant: str, batch: LogWrite) -> N
             f" VALUES ({', '.join('?' for _ in columns)})",
             _row(codec.activity_values(stored, tenant)),
         )
+
+
+async def _claim(conn: Connection, tenant: str, activity: Activity) -> Cursor:
+    """Insert *activity* unless it is there: ``rowcount`` is 1 for the one that wins."""
+    columns = codec.ACTIVITY_COLUMNS
+    return await conn.execute(
+        f"INSERT OR IGNORE INTO saga_activity ({', '.join(columns)})"  # nosec B608 - constant SQL
+        f" VALUES ({', '.join('?' for _ in columns)})",
+        _row(codec.activity_values(activity, tenant)),
+    )
+
+
+async def _claim_all(conn: Connection, tenant: str, batch: LogWrite) -> None:
+    for activity in batch.claims:
+        if not (await _claim(conn, tenant, activity)).rowcount:
+            raise claimed(activity)  # write() rolls back
 
 
 async def _write_outbox(conn: Connection, tenant: str, batch: LogWrite) -> None:
@@ -182,6 +199,7 @@ class SQLiteSagaLogStore(SQLiteDeadlineMixin, SQLiteDeliveryMixin, SQLiteExportM
         columns: tuple[str, ...]
         ended = {t for t in batch.guarded_transactions() if await _ended(conn, tenant, t, batch)}
         batch.drop_guarded(ended)
+        await _claim_all(conn, tenant, batch)
         if batch.transaction is not None:
             columns = codec.TRANSACTION_COLUMNS
             await conn.execute(
@@ -219,11 +237,13 @@ class SQLiteSagaLogStore(SQLiteDeadlineMixin, SQLiteDeliveryMixin, SQLiteExportM
         change = batch.status
         assert change is not None
         cursor = await conn.execute(
-            "UPDATE saga_transaction SET status = ?, ended_at = COALESCE(?, ended_at),"
+            "UPDATE saga_transaction SET status = ?,"
+            " ended_at = CASE WHEN ? THEN NULL ELSE COALESCE(?, ended_at) END,"
             " context = COALESCE(?, context), version = version + 1, updated_at = ?"
             " WHERE tenant_id = ? AND transaction_id = ? AND version = ?",
             (
                 change.status,
+                change.opens,
                 _iso(change.ended_at),
                 None if change.context is None else codec.dumps(change.context),
                 _iso(datetime.now(UTC)),
@@ -318,6 +338,23 @@ class SQLiteSagaLogStore(SQLiteDeadlineMixin, SQLiteDeliveryMixin, SQLiteExportM
             limit,
         )
         return [codec.to_transaction(r) for r in rows]
+
+    async def claim_activity(self, activity: Activity) -> Activity:
+        conn = await self._connection()
+        tenant = write_tenant()
+        async with self._lock:  # one writer: the insert and the read are one step (#665)
+            await _claim(conn, tenant, activity)
+            await conn.commit()
+            cursor = await conn.execute(
+                "SELECT * FROM saga_activity"
+                " WHERE tenant_id = ? AND transaction_id = ? AND activity_id = ?",
+                (tenant, activity.transaction_id, activity.activity_id),
+            )
+            row = await cursor.fetchone()
+        if row is None:  # pragma: no cover - inserted or already there, under the lock
+            msg = f"activity {activity.activity_id!r} vanished while claimed"
+            raise RuntimeError(msg)
+        return codec.to_activity(row)
 
     async def activities(self, transaction_id: str) -> list[Activity]:
         rows = await self._fetch(

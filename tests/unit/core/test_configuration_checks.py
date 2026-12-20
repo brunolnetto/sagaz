@@ -47,6 +47,7 @@ class TestSagaConfig:
             ({"default_max_retries": True}, ValueError, "default_max_retries must be an integer"),
             ({"failure_grace_period": -1}, ValueError, "failure_grace_period must be a number"),
             ({"listener_timeout": 0}, ValueError, "listener_timeout must be a number > 0"),
+            ({"recovery_claim_lease": 0}, ValueError, "recovery_claim_lease must be a number"),
         ],
     )
     def test_an_invalid_setting_is_refused(self, settings, error, message):
@@ -99,8 +100,19 @@ class TestReplayConfig:
             ReplayConfig(**settings)
 
     def test_valid_settings_are_accepted(self):
-        ReplayConfig(retention_days=1, compression="zstd", max_snapshots_per_saga=1)
-        ReplayConfig(compression="gzip", max_snapshots_per_saga=None)
+        ReplayConfig(retention_days=1, max_snapshots_per_saga=1)
+        ReplayConfig(max_snapshots_per_saga=None)
+
+    @pytest.mark.parametrize("compression", ["zstd", "gzip"])
+    def test_compression_is_deprecated_because_nothing_reads_it(self, compression):
+        """The snapshot storage compresses, from its own arguments (#955)."""
+        with pytest.warns(DeprecationWarning, match="enable_compression"):
+            config = ReplayConfig(compression=compression)
+        assert config.compression == compression
+
+    def test_no_compression_does_not_warn(self, recwarn):
+        ReplayConfig(compression=None)
+        assert not [w for w in recwarn if issubclass(w.category, DeprecationWarning)]
 
 
 class TestOutboxConfig:
@@ -129,12 +141,21 @@ class TestOutboxConfig:
             batch_size=1,
             poll_interval_seconds=0.01,
             max_retries=0,
-            archive_after_days=0,
             cdc_sweep_interval_seconds=None,
             cdc_sweep_min_age_seconds=0,
             metrics_poll_interval_seconds=None,
         )
         assert config.max_retries == 0
+
+    def test_archive_after_days_is_deprecated_because_nothing_reads_it(self):
+        """Archiving is a storage call with its own cutoff (#962)."""
+        with pytest.warns(DeprecationWarning, match="archive_sent_events"):
+            config = OutboxConfig(archive_after_days=30)
+        assert config.archive_after_days == 30
+
+    def test_no_archive_after_days_does_not_warn(self, recwarn):
+        assert OutboxConfig().archive_after_days is None
+        assert not [w for w in recwarn if issubclass(w.category, DeprecationWarning)]
 
 
 class TestBrokerConfigs:

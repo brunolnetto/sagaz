@@ -165,7 +165,7 @@ sagaz examples select --category ml
 
 `sagaz.Saga` (`from sagaz import Saga`) is the class to use. It supports two usage modes;
 you choose one approach per saga, since mixing is not allowed. A failed `run()` raises
-`SagaFailedError` (see the [quickstart](https://github.com/brunolnetto/sagaz/blob/main/docs/quickstart.md#3-when-a-saga-fails)).
+`SagaFailedError` (see the [quickstart](https://github.com/brunolnetto/sagaz/blob/main/docs/library/quickstart.md#3-when-a-saga-fails)).
 
 ### Mode 1: Declarative (Decorators)
 
@@ -221,7 +221,7 @@ result = await saga.run({"order_id": "123", "amount": 99.99})
 > (`await add_step(...)`, `execute()` returning a `SagaResult`) is deprecated since 2.6.0
 > and will be removed in 3.0: `sagaz.Saga` has everything it had, snapshot replay and
 > `SagaOrchestrator` included. See
-> [Migrating from the classic Saga](docs/guides/migrating-from-the-classic-saga.md).
+> [Migrating from the classic Saga](docs/releases/migrating-from-the-classic-saga.md).
 
 ### Transactional Outbox + Optimistic Sending
 
@@ -428,24 +428,24 @@ See [ADR-017](https://github.com/brunolnetto/sagaz/blob/main/docs/architecture/a
 
 ## Documentation
 
-**Read it at [sagaz.readthedocs.io](https://sagaz.readthedocs.io/en/latest/).** Start with the [tour](https://sagaz.readthedocs.io/en/latest/tour/): one feature per page, each with a short script that runs as shown. The [examples](https://sagaz.readthedocs.io/en/latest/examples/) are whole scenarios.
+**Read it at [sagaz.readthedocs.io](https://sagaz.readthedocs.io/en/latest/).** Start with the [tour](https://sagaz.readthedocs.io/en/latest/library/tour/): one feature per page, each with a short script that runs as shown. The [examples](https://sagaz.readthedocs.io/en/latest/library/examples/) are whole scenarios.
 
 | Topic | Link |
 |-------|------|
 | **Documentation Home** | [docs/README.md](https://github.com/brunolnetto/sagaz/blob/main/docs/README.md) |
-| **Configuration Guide** | [docs/guides/configuration.md](https://github.com/brunolnetto/sagaz/blob/main/docs/guides/configuration.md) |
-| **DAG Pattern** | [docs/architecture/deep-dives/compensation-graph-deep-dive.md](https://github.com/brunolnetto/sagaz/blob/main/docs/architecture/deep-dives/compensation-graph-deep-dive.md) |
-| **Optimistic Sending** | [docs/patterns/optimistic-sending.md](https://github.com/brunolnetto/sagaz/blob/main/docs/patterns/optimistic-sending.md) |
-| **Consumer Inbox** | [docs/patterns/consumer-inbox.md](https://github.com/brunolnetto/sagaz/blob/main/docs/patterns/consumer-inbox.md) |
-| **Unified Saga Log** | [docs/guides/unified-saga-log.md](https://github.com/brunolnetto/sagaz/blob/main/docs/guides/unified-saga-log.md) |
-| **Event Sourcing** | [docs/guides/event-sourcing.md](https://github.com/brunolnetto/sagaz/blob/main/docs/guides/event-sourcing.md) |
-| **Multi-Tenancy** | [docs/guides/multi-tenancy.md](https://github.com/brunolnetto/sagaz/blob/main/docs/guides/multi-tenancy.md) |
-| **Multi-Region** | [docs/guides/multi-region.md](https://github.com/brunolnetto/sagaz/blob/main/docs/guides/multi-region.md) |
-| **Fluss & Iceberg Analytics** | [docs/monitoring/fluss-iceberg-analytics.md](https://github.com/brunolnetto/sagaz/blob/main/docs/monitoring/fluss-iceberg-analytics.md) |
+| **Configuration Guide** | [docs/library/configuration.md](https://github.com/brunolnetto/sagaz/blob/main/docs/library/configuration.md) |
+| **DAG Pattern** | [project/archive/reports/compensation-graph-deep-dive.md](https://github.com/brunolnetto/sagaz/blob/develop/project/archive/reports/compensation-graph-deep-dive.md) |
+| **Optimistic Sending** | [docs/library/messaging/optimistic-sending.md](https://github.com/brunolnetto/sagaz/blob/main/docs/library/messaging/optimistic-sending.md) |
+| **Consumer Inbox** | [docs/library/messaging/consumer-inbox.md](https://github.com/brunolnetto/sagaz/blob/main/docs/library/messaging/consumer-inbox.md) |
+| **Unified Saga Log** | [docs/library/state/unified-saga-log.md](https://github.com/brunolnetto/sagaz/blob/main/docs/library/state/unified-saga-log.md) |
+| **Event Sourcing** | [docs/library/state/event-sourcing.md](https://github.com/brunolnetto/sagaz/blob/main/docs/library/state/event-sourcing.md) |
+| **Multi-Tenancy** | [docs/library/orchestration/multi-tenancy.md](https://github.com/brunolnetto/sagaz/blob/main/docs/library/orchestration/multi-tenancy.md) |
+| **Multi-Region** | [docs/library/orchestration/multi-region.md](https://github.com/brunolnetto/sagaz/blob/main/docs/library/orchestration/multi-region.md) |
+| **Fluss & Iceberg Analytics** | [docs/operations/analytics.md](https://github.com/brunolnetto/sagaz/blob/main/docs/operations/analytics.md) |
 | **Kubernetes Deploy** | [sagaz/deployment/resources/k8s/README.md](https://github.com/brunolnetto/sagaz/blob/main/sagaz/deployment/resources/k8s/README.md) |
-| **Observability Reference** | [docs/monitoring/OBSERVABILITY_REFERENCE.md](https://github.com/brunolnetto/sagaz/blob/main/docs/monitoring/OBSERVABILITY_REFERENCE.md) |
+| **Observability Reference** | [docs/operations/observability.md](https://github.com/brunolnetto/sagaz/blob/main/docs/operations/observability.md) |
 | **Architecture Decisions** | [docs/architecture/adr/README.md](https://github.com/brunolnetto/sagaz/blob/main/docs/architecture/adr/README.md) |
-| **Changelog** | [docs/development/changelog.md](https://github.com/brunolnetto/sagaz/blob/main/docs/development/changelog.md) |
+| **Changelog** | [docs/releases/changelog.md](https://github.com/brunolnetto/sagaz/blob/main/docs/releases/changelog.md) |
 
 ---
 
@@ -504,9 +504,10 @@ MIT License - see [LICENSE](https://github.com/brunolnetto/sagaz/blob/main/LICEN
 
 ## Project Status
 
-**Current Version**: 2.6.2 (December 2026)
+**Current Version**: 2.7.0 (December 2026)
 
 **Recent releases:**
+- **v2.7.0** - Choreography protocol and forward recovery: a choreography declared once, checked, enforced and versioned; a person resumes or resolves a saga, orchestrated or choreographed, that stopped after a pivot, from Python or the CLI; a saga's events leave the outbox in order; snapshots encrypted at rest. Several behaviour changes; see the changelog.
 - **v2.6.2** - Deployment templates and fixes: `sagaz init` copies templates that exist, local templates for the outbox, CDC, choreography, multi-region and observability topologies, every local template brought up in CI with a saga run through it, a deployment topology reference, a choreography handler compensated while it runs is undone, `PrometheusMetrics()` exports through the default registry, and `sagaz.core` free of upward imports and import cycles
 - **v2.6.1** - Distributed correctness and reliability: the two time axes of choreography (event time, recording time, deadlines with allowed lateness), the pivot outcomes in the event stream, the unified log, the projections, the reports and the CLI, alerts that all query emitted metrics, a choreography tracker that scales with transactions and events, and configuration and definitions checked where they are written. Several behaviour changes; see the changelog.
 - **v2.6.0** - Mode parity: orchestrated and choreographed sagas offer the same capabilities. Choreography gains an imperative API, retries, run-once correlation ids, tracing and listeners, tenancy, diagrams and pivots; `sagaz.Saga` gains parallel failure strategies, deadlines, per-step idempotency keys, snapshots and forward recovery, and replaces the classic engine. Several behaviour changes; see the changelog.
@@ -518,4 +519,4 @@ MIT License - see [LICENSE](https://github.com/brunolnetto/sagaz/blob/main/LICEN
 - **v2.0.0** - Event sourcing and multi-region routing with data residency.
 - **v1.10.0** - Event-driven choreography with delivery guarantees.
 
-See the [changelog](https://github.com/brunolnetto/sagaz/blob/main/docs/development/changelog.md) for every release and the [release plan](https://github.com/brunolnetto/sagaz/blob/main/docs/planning/release-plan.md) for what comes next.
+See the [changelog](https://github.com/brunolnetto/sagaz/blob/main/docs/releases/changelog.md) for every release and the [release plan](https://github.com/brunolnetto/sagaz/blob/main/docs/planning/release-plan.md) for what comes next.

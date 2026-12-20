@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-**Last Updated**: 2026-12-08
+**Last Updated**: 2026-12-16
 
 This directory contains Architecture Decision Records (ADRs) documenting significant technical decisions for Sagaz.
 
@@ -43,6 +43,7 @@ This directory contains Architecture Decision Records (ADRs) documenting signifi
 | [ADR-041](adr-041-unified-saga-log.md) | Unified Saga Log | v2.1.0 | 2026-11 |
 | [ADR-042](adr-042-environment-variable-management.md) | Environment Variable Management (`.env`) | v1.1.1 | 2026-01 |
 | [ADR-043](adr-043-sqldim-analytics-pipeline.md) | sqldim Analytics Pipeline | v1.8.0 | 2026-11 |
+| [ADR-044](adr-044-choreography-blueprint-and-role-scripts.md) | Choreography blueprint and role scripts (the Choreographer) | v2.7.0 | 2026-12 |
 
 ADR-040 covers phase 1 (flat lifecycle, v1.7.0) and, in v2.3.0, phases 2 (step charts
 and compensation re-entry, [#190](https://github.com/brunolnetto/sagaz/issues/190)) and 3
@@ -54,7 +55,7 @@ and compensation re-entry, [#190](https://github.com/brunolnetto/sagaz/issues/19
 
 | ADR | Title | Target | Date |
 |-----|-------|--------|------|
-| [ADR-044](adr-044-choreography-blueprint-and-role-scripts.md) | Choreography blueprint and role scripts (the Choreographer) | next minor after v2.6.0 | 2026-12 |
+| [ADR-045](adr-045-choreography-forward-recovery.md) | Forward recovery in a choreography | v2.7.0 | 2026-12 |
 
 ---
 
@@ -78,9 +79,9 @@ and compensation re-entry, [#190](https://github.com/brunolnetto/sagaz/issues/19
 adr-NNN-descriptive-name.md
 ```
 
-Examples:
-- `adr-024-rate-limiting.md`
-- `adr-025-event-sourcing.md`
+where `NNN` is the next free three-digit number. Examples:
+- `adr-041-unified-saga-log.md`
+- `adr-045-choreography-forward-recovery.md`
 
 ### Template Structure
 
@@ -120,6 +121,6 @@ Examples:
 
 ## See Also
 
-- [Roadmap](../../ROADMAP.md) - Development timeline
+- [Roadmap](../../releases/roadmap.md) - Development timeline
 - [Architecture Overview](../overview.md) - System design
-- [Architecture Decisions Summary](../decisions.md) - High-level decision log
+- [Foundational decisions](../decisions.md) - ADR-001 to ADR-010

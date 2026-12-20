@@ -1,194 +1,185 @@
 # Architecture Overview
 
-This document describes the high-level architecture of thesagaz library.
+This page describes how the sagaz library is built: the two coordination styles, the two
+storage layouts, the packages that implement them and the processes a deployment runs.
+What each configuration guarantees is in
+[Execution guarantees](../reference/execution-guarantees.md); this page links there
+instead of restating it.
 
-## System Context
+## System context
 
-```mermaid
-graph TB
-    subgraph Application["Application Layer"]
-        ServiceA["Service A<br/>(Orders)"]
-        ServiceB["Service B<br/>(Payments)"]
-        ServiceC["Service C<br/>(Inventory)"]
-    end
-    
-    Sagaz["sagaz Library"]
-    
-    ServiceA --> Sagaz
-    ServiceB --> Sagaz
-    ServiceC --> Sagaz
-    
-    subgraph Infrastructure
-        Postgres["PostgreSQL<br/>(Outbox)"]
-        Redis["Redis"]
-        RabbitMQ["RabbitMQ"]
-        Kafka["Kafka"]
-    end
-    
-    Sagaz --> Postgres
-    Sagaz --> Redis
-    Sagaz --> RabbitMQ
-    Sagaz --> Kafka
-```
-
-## Core Components
-
-### 1. Saga Engine
-
-The central orchestrator that manages saga execution and compensation.
-
-| Component | Purpose | Location |
-|-----------|---------|----------|
-| `Saga` | Unified saga class (declarative + imperative) | `sagaz/decorators.py` |
-| `SagaConfig` | Unified configuration for storage/broker/observability | `sagaz/config.py` |
-| `SagaStep` | Individual step with action + compensation | `sagaz/core.py` |
-| `SagaContext` | Shared state across steps | `sagaz/core.py` |
-| `SagaOrchestrator` | Executes sagas with retry/timeout | `sagaz/orchestrator.py` |
-
-> **Note:** The `Saga` class supports both declarative (decorators) and imperative (add_step) modes.
-> See [ADR-015: Unified Saga API](adr/adr-015-unified-saga-api.md) for design rationale.
-
-### 2. Outbox System
-
-Ensures reliable event delivery through the transactional outbox pattern.
-
-| Component | Purpose | Location |
-|-----------|---------|----------|
-| `OutboxStorage` | Abstract storage interface | `sagaz/outbox/storage/base.py` |
-| `PostgreSQLStorage` | PostgreSQL implementation | `sagaz/outbox/storage/postgresql.py` |
-| `OutboxWorker` | Background event publisher | `sagaz/outbox/worker.py` |
-| `MessageBroker` | Abstract broker interface | `sagaz/outbox/brokers/base.py` |
-
-### 3. Compensation Graph
-
-Manages complex compensation dependencies for parallel execution.
-
-| Component | Purpose | Location |
-|-----------|---------|----------|
-| `CompensationGraph` | DAG of compensation dependencies | `sagaz/compensation_graph.py` |
-| `CompensationNode` | Single compensation action | `sagaz/compensation_graph.py` |
-
----
-
-## Deployment Architecture
-
-### Kubernetes Topology
+Sagaz is a library. It runs inside your services; the only extra processes are the ones
+that move events (the outbox worker or relay) and the optional tools that read the stores
+(tracker, monitor, analytics export).
 
 ```mermaid
 graph TB
-    subgraph Cluster["Kubernetes Cluster"]
-        subgraph Namespace["Namespace: sagaz"]
-            subgraph PG["PostgreSQL (StatefulSet)"]
-                OutboxTable["saga_outbox table"]
-            end
-            
-            subgraph RMQ["RabbitMQ (Deployment)"]
-                Port5672["Port: 5672"]
-                Port15672["Port: 15672 (mgmt)"]
-            end
-            
-            subgraph Workers["Outbox Workers (N pods)"]
-                Worker1["Outbox Worker Pod 1<br/>- Poll outbox<br/>- Publish events<br/>- Mark sent"]
-                Worker2["Outbox Worker Pod 2<br/>- Poll outbox<br/>- Publish events<br/>- Mark sent"]
-                WorkerN["... (N pods)"]
-            end
-            
-            PG --> Worker1
-            PG --> Worker2
-            RMQ --> Worker1
-            RMQ --> Worker2
-        end
+    subgraph Services["Your services (sagaz imported)"]
+        Orch["Orchestrated saga<br/>sagaz.Saga"]
+        Part["Choreography participants<br/>ChoreographedSaga + ChoreographyEngine"]
     end
+
+    subgraph Stores["State and history"]
+        SagaStore["Saga storage<br/>(classic layout)"]
+        SagaLog["Unified saga log<br/>(unified layout)"]
+        Outbox["Outbox table"]
+    end
+
+    subgraph Transport["Transport"]
+        Worker["Outbox worker / relay"]
+        Broker["Outbox broker<br/>Kafka, RabbitMQ, Redis Streams"]
+        Bus["Choreography bus<br/>Kafka, RabbitMQ, Redis Streams"]
+    end
+
+    subgraph Readers["Readers"]
+        Tracker["ChoreographyTracker"]
+        Monitor["sagaz monitor / CLI"]
+        Analytics["Analytics and export"]
+    end
+
+    Orch --> SagaStore
+    Orch --> SagaLog
+    Part --> SagaLog
+    Part --> Bus
+    SagaLog --> Outbox
+    Orch -. OutboxSagaListener .-> Outbox
+    Outbox --> Worker
+    Worker --> Broker
+    Worker --> Bus
+    Bus --> Part
+    Bus --> Tracker
+    SagaStore --> Monitor
+    SagaLog --> Monitor
+    SagaLog --> Analytics
 ```
 
-### Component Interaction
+## Two coordination styles
 
-```mermaid
-sequenceDiagram
-    participant App as Application
-    participant Sagaz as sagaz
-    participant PG as PostgreSQL
-    participant Worker as Outbox Worker
-    participant Broker as RabbitMQ
-    
-    App->>Sagaz: saga.run()
-    Sagaz->>PG: BEGIN TRANSACTION
-    Sagaz->>Sagaz: Execute step.action()
-    Sagaz->>PG: Write to saga_outbox
-    Sagaz->>PG: COMMIT
-    Sagaz->>App: SagaResult
-    
-    Note over Worker: async, separate process
-    Worker->>PG: Poll pending events
-    Worker->>Broker: Publish to broker
-    Worker->>PG: Mark as sent
-```
+- **Orchestration** (`sagaz.Saga`, [ADR-015](adr/adr-015-unified-saga-api.md)). One
+  process runs the saga. Steps are direct, in-process calls, not messages
+  ([ADR-012](adr/adr-012-synchronous-orchestration-model.md)); the engine orders them by
+  their dependencies, runs independent steps in parallel, and on failure compensates the
+  completed steps in reverse dependency order. A step can be routed to a worker in another
+  region ([ADR-034](adr/adr-034-multi-region-coordination.md)); the coordinator still
+  waits for its reply.
+- **Choreography** (`sagaz.choreography`, [ADR-029](adr/adr-029-saga-choreography.md)).
+  There is no coordinator. Each participant handles events from a bus and emits its own;
+  a failure publishes `choreography.compensate`, and every participant undoes its own
+  actions in that transaction. A shared blueprint (`Choreography`,
+  [ADR-044](adr/adr-044-choreography-blueprint-and-role-scripts.md)) can declare the
+  protocol every participant must follow. A tracker derives each transaction's status
+  from the events it observes.
 
----
+The older imperative engine, `sagaz.core.saga.Saga`, still exists and is deprecated since
+2.6.0: see [Migrating from the classic Saga](../releases/migrating-from-the-classic-saga.md).
 
-## Design Principles
+## Two storage layouts
 
-### 1. Transactional Boundaries, At-Least-Once Delivery
+| Layout | Orchestrated sagas record to | Choreography participants record to | Publishing |
+|---|---|---|---|
+| **Classic** (default) | a saga storage (memory, SQLite, PostgreSQL, Redis), saved at the start, after each level of steps and at the outcome; optionally an event store ([ADR-033](adr/adr-033-event-sourcing-integration.md)) | a participant state store (memory, SQLite, PostgreSQL) | `OutboxSagaListener` writes to the outbox after the saga callback, not in the same transaction as the saga state. Participants publish on the bus after recording their action |
+| **Unified** (`storage_layout="unified"`, or `saga_log=`) | the unified saga log ([ADR-041](adr/adr-041-unified-saga-log.md)): memory, SQLite or PostgreSQL | the same log | the event and its outbox message are written in one `LogWrite`; the outbox worker relays them to a broker or a bus |
 
-- Events stored in DB within same transaction as business data (on the same connection)
-- Worker uses `FOR UPDATE SKIP LOCKED` for safe concurrent processing; publication is at least once
-- Consumer inbox pattern deduplicates, and commits its claim with the handler's database writes
-- Effects outside the database still need their own idempotency: see [Execution guarantees](../reference/execution-guarantees.md)
+The supported combinations, which record is authoritative in each, and what commits
+atomically are tabled in
+[Execution guarantees](../reference/execution-guarantees.md#supported-configurations).
 
-### 2. Failure Isolation
+## Package map
 
-- Each saga step is independent
-- Compensation runs in reverse order on failure
-- Dead-letter queue for unrecoverable events
+| Package | Responsibility |
+|---|---|
+| `sagaz.core.decorators` | The declarative `sagaz.Saga`: `@action`/`@step`, `@compensate`, `@forward_recovery`, and its execution engine (durability, retries, deadlines, idempotency keys, pivots, resume) |
+| `sagaz.core.saga` | The deprecated imperative `Saga` and `SagaStep` |
+| `sagaz.core.execution` | The execution graph, the saga and step state charts, pivot analysis, `SagaOrchestrator` |
+| `sagaz.core.context` | `SagaContext`: the shared context, with external storage for large values |
+| `sagaz.core.config`, `sagaz.core.env` | `SagaConfig` and `configure()`; `.env` and environment loading |
+| `sagaz.core.storage` | Saga storage interfaces and backends, `StorageManager`, the event store, the unified saga log, transfer between backends |
+| `sagaz.core.outbox` | Outbox events, the worker, brokers, `Publication`, the consumer inbox, the dead letter queue |
+| `sagaz.core.listeners`, `sagaz.core.hooks` | Saga listeners (logging, metrics, tracing, outbox) and step hooks |
+| `sagaz.core.triggers` | Starting sagas from events: `@trigger`, cron and broker sources |
+| `sagaz.core.replay`, `sagaz.core.compliance` | Snapshots, replay and time travel; context encryption, access control and audit for replay |
+| `sagaz.core.tenant`, `sagaz.core.regions` | Tenant scoping of every read and write; routing region-assigned steps to regional workers |
+| `sagaz.choreography` | Participants, the engine, buses, participant state, the tracker, the relay, the protocol blueprint |
+| `sagaz.versioning`, `sagaz.projections` | Saga versions and context migration; read models rebuilt from saga events |
+| `sagaz.integrations` | FastAPI, Flask and Django; CDC sources; schema registry; Fluss, Iceberg and Flink SQL export |
+| `sagaz.analytics` | The opt-in DuckDB medallion pipeline over saga data |
+| `sagaz.observability`, `sagaz.visualization` | Metrics, tracing and logging; Mermaid diagrams; the dashboard server and the Gradio monitor |
+| `sagaz.cli` | The `sagaz` command |
+| `sagaz.dry_run`, `sagaz.testing` | Validation and simulation without side effects; chaos testing |
 
-### 3. Horizontal Scalability
+[Components](components.md) describes each package and how they call one another.
 
-- Stateless workers can scale independently
-- `SKIP LOCKED` prevents worker contention
-- HPA scales based on pending event count
+## Deployment
 
-### 4. Observability
+A deployment needs a database for the stores, a broker or bus if events leave the
+process, and outbox workers (or a CDC source) to publish. Which services each
+configuration needs, and the templates that run them, are in
+[Deployment topologies](../infrastructure/topologies.md); the Kubernetes layout is in
+[Kubernetes topology](../infrastructure/k8s-topology.md).
 
-- Prometheus metrics for monitoring
-- Structured logging (JSON format)
-- OpenTelemetry tracing support
+## Design principles
 
----
+### Transactional boundaries, at-least-once delivery
 
-## Future: CDC (Change Data Capture)
+- An event and the state that produced it are written in one database transaction only
+  where the code does so: the unified saga log's `LogWrite`, or your own insert into the
+  outbox on the connection of your business transaction. In the classic layout,
+  `OutboxSagaListener` writes separately.
+- The worker claims outbox rows with `FOR UPDATE SKIP LOCKED` (PostgreSQL), so workers do
+  not publish the same row at the same time. Publication is at least once.
+- The consumer inbox deduplicates on the consumer side; with `process_in_transaction`
+  its claim commits with the handler's database writes.
+- Effects outside the database need their own idempotency. See
+  [Execution guarantees](../reference/execution-guarantees.md#delivery-and-deduplication).
 
-For high-throughput requirements (50K+ events/sec), the polling-based outbox worker can be replaced with CDC:
+### Failure isolation
+
+- On a failure, completed steps are compensated in reverse dependency order.
+- A pivot step marks a point of no return: after it, the saga can only move forward
+  ([ADR-023](adr/adr-023-pivot-irreversible-steps.md)).
+- Events that keep failing to publish go to the dead letter queue.
+
+### Horizontal scalability
+
+- Outbox workers are stateless and can be scaled independently; `SKIP LOCKED` keeps them
+  from contending for the same rows.
+- Choreography participants scale as replicas when the replicas share a durable state
+  (a PostgreSQL participant state or saga log), so any replica can compensate what
+  another did.
+
+### Observability
+
+- Prometheus metrics, structured logging and OpenTelemetry tracing.
+- The saga log and the stores are readable by the CLI, the monitor and the analytics
+  pipeline.
+
+## Change data capture
+
+The outbox worker can be fed by change data capture instead of polling: PostgreSQL logical
+replication or Debezium on Kafka stream the outbox inserts from the write-ahead log
+(`sagaz.integrations.cdc`, [ADR-011](adr/adr-011-cdc-support.md)).
 
 ```mermaid
 graph LR
     PG["PostgreSQL<br/>(WAL stream)"]
-    Debezium["Debezium<br/>(CDC capture)"]
-    Kafka["Kafka<br/>(events)"]
-    Consumers["Consumers"]
-    
-    PG --> Debezium
-    Debezium --> Kafka
-    Kafka --> Consumers
+    CDC["pg_logical or Debezium"]
+    Worker["Outbox worker"]
+    Broker["Broker or bus"]
+
+    PG --> CDC
+    CDC --> Worker
+    Worker --> Broker
 ```
 
-| Mode | Throughput | Use Case |
-|------|------------|----------|
-| **Polling** (current) | 1-5K/sec | Most applications |
-| **CDC** (planned) | 50-100K/sec | High-throughput requirements |
+Measured throughput and lag of polling and CDC are in
+[CDC outbox throughput and lag](../operations/performance/cdc-outbox.md).
 
-See [ADR-011: CDC Support](adr/adr-011-cdc-support.md) for full design.
+## Next steps
 
----
-
-## Next Steps
-
-- [Component Details](components.md) - Deep dive into service artifacts
-- [Dataflow](dataflow.md) - Event flow and state machines
-- [Architecture Decisions](decisions.md) - Why we made these choices
+- [Components](components.md) - The packages and how they interact
+- [Data flow](dataflow.md) - How a run, an event and a compensation flow through the system
+- [Foundational decisions](decisions.md) - Why we made these choices
 - [Unified Saga API (ADR-015)](adr/adr-015-unified-saga-api.md) - Single class for declarative and imperative modes
 - [Synchronous Orchestration (ADR-012)](adr/adr-012-synchronous-orchestration-model.md) - Why steps are direct calls, not messages
-- [CDC Support (ADR-011)](adr/adr-011-cdc-support.md) - High-throughput upgrade path
-- [Distributed Saga Support (Design)](future/design-distributed-saga-support.md) - Future v2.0 design for microservice sagas
-- [Roadmap](../ROADMAP.md) - Planned features
-
-
+- [Unified Saga Log (ADR-041)](adr/adr-041-unified-saga-log.md) - One record for both coordination styles
+- [Roadmap](../releases/roadmap.md) - Planned features

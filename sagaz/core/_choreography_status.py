@@ -18,6 +18,8 @@ EXECUTING, COMPLETED, COMPENSATING, ROLLED_BACK, FAILED = (
 )
 #: Compensated after a pivot: what could be undone was, the rest stays done (#571).
 PARTIALLY_COMMITTED = "partially_committed"
+#: A handler stopped after a pivot and waits for a person (#665): open, not ended.
+FORWARD_RECOVERY = "forward_recovery"
 #: The statuses a transaction does not leave.
 ENDED = (COMPLETED, ROLLED_BACK, PARTIALLY_COMMITTED, FAILED)
 

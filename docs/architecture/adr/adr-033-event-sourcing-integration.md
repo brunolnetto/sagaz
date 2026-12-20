@@ -13,7 +13,7 @@
 
 ## Implementation (v2.0.0)
 
-Guide: [Event-sourced sagas](../../guides/event-sourcing.md). Issue #57.
+Guide: [Event-sourced sagas](../../library/state/event-sourcing.md). Issue #57.
 
 | Piece | Where |
 |---|---|

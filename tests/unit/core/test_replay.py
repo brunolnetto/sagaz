@@ -38,12 +38,10 @@ class TestReplayConfig:
             enable_snapshots=True,
             snapshot_strategy=SnapshotStrategy.BEFORE_EACH_STEP,
             retention_days=365,
-            compression="zstd",
         )
         assert config.enable_snapshots is True
         assert config.snapshot_strategy == SnapshotStrategy.BEFORE_EACH_STEP
         assert config.retention_days == 365
-        assert config.compression == "zstd"
 
     def test_get_retention_until(self):
         config = ReplayConfig(retention_days=7)
