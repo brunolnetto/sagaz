@@ -17,110 +17,36 @@ import pytest
 
 from tests.unit.core._lifecycle_contract import choreographed, planned_choreographed, statuses
 from tests.unit.test_choreography_lifecycle_transitions import (
-    COMPLETION,
+    ENTERED_FROM,
+    OTHER_STOP_ID,
+    PATHS,
     Recorder,
-    captured,
     check_row,
-    compensate,
-    created,
-    pivot,
+    completion,
     recorder,  # noqa: F401 - the fixture
+    resolved,
+    resumed,
+    stopped,
 )
-
-#: The event types ADR-045 names. Not defined in sagaz.choreography until #665.
-STOPPED = "choreography.stopped"
-RESUMED = "choreography.resumed"
-RESOLVED = "choreography.resolved"
-
-STOP_ID = "stop-1"
-#: A second stop, of a parallel branch: ``invoicing`` also handles ``payment.captured``.
-OTHER_STOP_ID = "stop-2"
-
-
-def stopped(
-    participant: str = "shipping", stop_id: str = STOP_ID
-) -> list[tuple[str, dict[str, Any], str]]:
-    data = {
-        "participant": participant,
-        "stop_id": stop_id,
-        "failed_event_type": "payment.captured",
-        "failed_event_id": "e-captured",
-        "error_type": "RuntimeError",
-        "error_message": "no carrier",
-        "reason": "manual_intervention",
-        "attempts": 4,
-        "pivots": [{"participant": "payments", "pivot_event_type": "stock.reserved"}],
-        "nested_saga_id": None,
-    }
-    return [(STOPPED, data, participant)]
-
-
-def resumed() -> list[tuple[str, dict[str, Any], str]]:
-    data = {
-        "participant": "shipping",
-        "stop_id": STOP_ID,
-        "request_id": "r-1",
-        "failed_event_type": "payment.captured",
-        "resumed_by": "ops",
-        "note": "",
-        "data_update": {"carrier": "backup"},
-        "skipped": False,
-        "suspended_seconds": 60.0,
-    }
-    return [(RESUMED, data, "shipping")]
-
-
-def resolved(
-    resolution: str, participant: str = "shipping", stop_id: str = STOP_ID
-) -> list[tuple[str, dict[str, Any], str]]:
-    data = {
-        "participant": participant,
-        "stop_id": stop_id,
-        "request_id": "r-1",
-        "resolution": resolution,
-        "resolved_by": "ops",
-        "note": "",
-        "replayed_as": None,
-    }
-    return [(RESOLVED, data, participant)]
-
-
-#: The events that lead to each ``From`` status of the planned table.
-PATHS = {
-    "executing": created() + captured() + pivot(),
-    "forward_recovery": created() + captured() + pivot() + stopped(),
-}
-
-
-def completion() -> list[tuple[str, dict[str, Any], str]]:
-    return [(COMPLETION, {}, "shipping")]
-
 
 #: Each planned ``Fact``, as the events that state it.
 FACTS = {
-    "choreography.stopped": stopped(),
     "choreography.resumed answers the open stop": resumed(),
-    "choreography.resumed answers one of two open stops": resumed(),
-    "a completion event": completion(),
     "choreography.resumed answers the open stop, a completion event seen": resumed(),
     "choreography.resolved, resolution completed": resolved("completed"),
     "choreography.resolved, resolution partially_committed": resolved("partially_committed"),
     "choreography.resolved for two open stops, resolutions differ": (
         resolved("completed") + resolved("partially_committed", "invoicing", OTHER_STOP_ID)
     ),
-    "choreography.compensate": compensate(),
 }
 #: Events seen after the ``From`` path and before the ``Fact``, for the facts that need
 #: more than the path: they leave the transaction in its ``From`` status.
 SETUP = {
-    "choreography.resumed answers one of two open stops": stopped("invoicing", OTHER_STOP_ID),
     "choreography.resumed answers the open stop, a completion event seen": completion(),
     "choreography.resolved for two open stops, resolutions differ": stopped(
         "invoicing", OTHER_STOP_ID
     ),
 }
-#: The status a transaction entered ``forward_recovery`` from, on every planned path.
-ENTERED_FROM = "executing"
 ROWS = planned_choreographed()
 
 

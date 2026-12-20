@@ -16,7 +16,7 @@ import pytest
 
 import sagaz.choreography._recovering as _recovering
 from sagaz import RecoveryAction
-from sagaz.choreography import COMPENSATE, Event
+from sagaz.choreography import COMPENSATE, STOPPED, Event
 from sagaz.choreography.state import ParticipantState
 from tests.integration.test_choreography_stops_postgresql import _new_database, make_state
 from tests.unit.test_choreography_recovery_handlers import Run, Shop
@@ -62,19 +62,13 @@ class TestStopOnPostgreSQL:
             (RecoveryAction.RETRY, "retries_exhausted"),
         ],
     )
-    async def test_a_failure_after_the_pivot_stops(self, backend, answer, reason, monkeypatch):
-        seen: list[str] = []
-
-        async def stopped(saga: Any, stop: Any) -> None:
-            seen.append(stop.stop_id)
-
-        monkeypatch.setattr(_recovering, "stopped", stopped)
+    async def test_a_failure_after_the_pivot_stops(self, backend, answer, reason):
         run = on(backend, shop(answer))
-        assert await run.go() == "executing"
+        assert await run.go() == "forward_recovery"
         state: ParticipantState = run.state
         (stop,) = await state.stops("shipping", "t-1")
         assert (stop.reason, stop.open) == (reason, True)
-        assert seen == [stop.stop_id]
+        assert [notice.event_id for notice in run.of(STOPPED)] == [stop.stop_id]
         assert run.of(COMPENSATE) == []
 
         async def run_handler(event: Event) -> None:
@@ -86,7 +80,6 @@ class TestStopOnPostgreSQL:
             "stopped",
             None,
         )
-        assert seen == [stop.stop_id, stop.stop_id]
         assert len(await state.stops("shipping", "t-1")) == 1
 
     async def test_before_the_pivot_it_compensates(self, backend):

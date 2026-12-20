@@ -20,6 +20,7 @@ from sagaz import RecoveryAction
 from sagaz.choreography import (
     COMPENSATE,
     PIVOTED,
+    STOPPED,
     ChoreographedSaga,
     Choreography,
     ChoreographyEngine,
@@ -362,7 +363,7 @@ class TestRetry:
         shop = Shop([RecoveryAction.RETRY], failures=99, recovery={"max_retries": 2})
         run = Run(shop, **backend)
         counted = outcomes()
-        assert await run.go() == "executing"  # the stop notice and its status are #906's
+        assert await run.go() == "forward_recovery"
         assert len(shop.shipped) == 3  # the first run and two retries
         assert len(shop.asked) == 3
         (stop,) = await run.state.stops("shipping", "t-1")
@@ -473,7 +474,7 @@ class TestStop:
         shop = Shop([answer], failures=99)
         run = Run(shop, **backend)
         counted = outcomes()
-        assert await run.go() == "executing"
+        assert await run.go() == "forward_recovery"
         (stop,) = await run.state.stops("shipping", "t-1")
         (captured,) = run.of("payment.captured")
         assert stop.reason == reason
@@ -506,17 +507,11 @@ class TestStop:
         (stop,) = await run.state.stops("shipping", "t-1")
         assert stop.reason == "handler_error"
 
-    async def test_the_seam_of_the_stop_notice_is_called(self, backend, monkeypatch):
-        seen: list[Any] = []
-
-        async def stopped(saga: Any, stop: Any) -> None:
-            seen.append((saga.name, stop))
-
-        monkeypatch.setattr(_recovering, "stopped", stopped)
+    async def test_the_stop_notice_is_published_once(self, backend):
         run = Run(Shop([RecoveryAction.MANUAL_INTERVENTION], failures=99), **backend)
         await run.go()
         (kept,) = await run.state.stops("shipping", "t-1")
-        assert [(name, stop.stop_id) for name, stop in seen] == [("shipping", kept.stop_id)]
+        assert [(e.source, e.event_id) for e in run.of(STOPPED)] == [("shipping", kept.stop_id)]
 
     async def test_the_listeners_are_told_the_step_failed(self, backend):
         failures: list[str] = []
@@ -675,7 +670,7 @@ class TestEmissionRules:
             return RecoveryAction.SKIP
 
         run = Run(Shop([emit_other], failures=99), choreography=self.CHECKOUT)
-        assert await run.go() == "executing"
+        assert await run.go() == "forward_recovery"
         assert run.of("order.lost") == []
         (stop,) = await run.state.stops("shipping", "t-1")
         assert stop.reason == "handler_error"

@@ -18,6 +18,7 @@ from sagaz.choreography._attempts import (
     DEFAULT_RETRY_BACKOFF_BASE,
     DEFAULT_TIMEOUT,
 )
+from sagaz.choreography._control import ACTED
 from sagaz.choreography._deadlines import DeadlineWatcher
 from sagaz.choreography._dispatch import Dispatcher, RetryDefaults
 from sagaz.choreography._holds import DEFAULT_HOLD, Holds
@@ -27,7 +28,7 @@ from sagaz.choreography._observe import DEFAULT_LISTENER_TIMEOUT, Listeners
 from sagaz.choreography._owned import Owned
 from sagaz.choreography._pivot import fragile
 from sagaz.choreography._tenancy import Tenancy
-from sagaz.choreography.events import COMPENSATE, PIVOTED, AbstractEventBus, Event, HandlerT
+from sagaz.choreography.events import AbstractEventBus, Event, HandlerT
 from sagaz.choreography.relay import ChoreographyRelay
 from sagaz.choreography.saga import ChoreographedSaga
 from sagaz.choreography.state import ParticipantState, create_participant_state
@@ -132,9 +133,8 @@ class ChoreographyEngine:
         ``max_step_duration_seconds`` cap handlers and compensations. ``begin()``
         raises for a refused tenant or over the quota.
     listener_timeout:
-        Seconds an async listener call may take (default 5): listeners run on the
-        hot path, so a slower one is cancelled, logged and skipped. ``None``
-        waits as long as it takes.
+        Seconds an async listener call may take (default 5) before it is cancelled,
+        logged and skipped: listeners run on the hot path. ``None``: no limit.
 
     Handlers and compensations also run in OpenTelemetry spans when
     ``opentelemetry`` is installed: an event carries its publisher's trace
@@ -342,10 +342,10 @@ class ChoreographyEngine:
         Every participant receives ``COMPENSATE`` (and reports, even with nothing to
         undo) so a tracker can tell when a failed transaction is fully compensated.
         """
-        # Completion events also clear the deadline of the participant that began
-        # the transaction, so every participant receives them.
-        # A pivot's notice too: each participant then keeps what it had done (#571).
-        types = [*saga._handlers, COMPENSATE, PIVOTED, *sorted(self._completion_events)]
+        # Completion events also clear the deadline of the participant that began the
+        # transaction, so every participant receives them, as it does ACTED: compensation,
+        # and the notices of pivots (#571) and of stops (#906).
+        types = [*saga._handlers, *ACTED, *sorted(self._completion_events)]
         return list(dict.fromkeys(types))
 
     def _deregister(self, saga: ChoreographedSaga) -> None:

@@ -12,14 +12,15 @@ from typing import Any
 
 import click
 
-from sagaz.choreography._status import COMPENSATING, ENDED, EXECUTING
+from sagaz.choreography._status import COMPENSATING, ENDED, EXECUTING, FORWARD_RECOVERY
+from sagaz.choreography._stops_fold import error, open_stops
 from sagaz.choreography.tracker import TransactionStatus, load_status, stalled_view
 from sagaz.cli import _listing
 from sagaz.cli._url_option import RenamedOption
 from sagaz.core.tenant import DEFAULT_TENANT, TenantError, tenant_scope
 
 #: The statuses a tracker stores, for ``list --status``.
-_STATUSES = (EXECUTING, COMPENSATING, *ENDED)
+_STATUSES = (EXECUTING, COMPENSATING, FORWARD_RECOVERY, *ENDED)
 
 
 async def _load_from_log(
@@ -52,6 +53,11 @@ def _describe(status: TransactionStatus) -> list[str]:
         lines.append(
             f"  failed: {failure.get('participant')} on {failure.get('failed_event_type')}"
             f" ({failure.get('reason')})"
+        )
+    for stop in open_stops(status):
+        lines.append(
+            f"  stopped: {stop.get('participant')} on {stop.get('failed_event_type')}"
+            f" ({stop.get('reason')}: {error(stop)}), stop {stop.get('stop_id')}"
         )
     for participant, report in sorted(status.compensated_by.items()):
         undone = ", ".join(report.get("undone") or []) or "nothing to undo"
@@ -141,7 +147,8 @@ def status_cmd(
     "--status",
     required=True,
     type=click.Choice(_STATUSES),
-    help="List the transactions in this status: partially_committed waits for a person.",
+    help="List the transactions in this status: partially_committed and forward_recovery "
+    "wait for a person.",
 )
 @click.option(
     "--storage-url",

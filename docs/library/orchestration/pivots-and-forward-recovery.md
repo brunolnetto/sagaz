@@ -189,10 +189,9 @@ completes, every participant keeps what it had done in the transaction, and a
 transaction compensated after it ends `partially_committed`, as here. See
 [Pivots in a choreography](../choreography.md#pivots). A handler that fails after a pivot
 can recover forward with `@forward_recovery(event_type)`: see
-[Forward recovery after a pivot](../choreography.md#forward-recovery-after-a-pivot). The
-stop notice, the `forward_recovery` status and resume and resolve in a choreography are
-still open ([#906](https://github.com/brunolnetto/sagaz/issues/906),
-[#907](https://github.com/brunolnetto/sagaz/issues/907)).
+[Forward recovery after a pivot](../choreography.md#forward-recovery-after-a-pivot). A
+participant that stops moves its transaction to `forward_recovery` too; resuming and
+resolving it are still open ([#907](https://github.com/brunolnetto/sagaz/issues/907)).
 
 ## What the statuses mean elsewhere
 

@@ -40,6 +40,7 @@ from sagaz.choreography._causal import CAUSE_PENDING, append, start_at
 from sagaz.choreography._transaction_hooks import Change
 from sagaz.choreography._transaction_hooks import TransactionStatus as Announced
 from sagaz.choreography.events import COMPENSATE, COMPENSATED, PIVOTED, Event
+from sagaz.core.storage.saga_log._model import RECOVERY_EVENTS
 
 if TYPE_CHECKING:
     from sagaz.core.storage.saga_log import SagaLogStore
@@ -160,6 +161,8 @@ class Reported(Announced, Protocol):
     events: list[dict[str, Any]]
     pivots: list[dict[str, Any]]
     compensated_by: dict[str, dict[str, Any]]
+    stops: dict[str, dict[str, Any]]
+    answers: dict[str, dict[str, Any]]
 
 
 def change(started: bool, before: str | None, status: Reported) -> Change | None:
@@ -173,6 +176,7 @@ def change(started: bool, before: str | None, status: Reported) -> Change | None
     copied = copy.copy(status)
     copied.events, copied.participants = list(status.events), list(status.participants)
     copied.pivots, copied.compensated_by = list(status.pivots), dict(status.compensated_by)
+    copied.stops, copied.answers = dict(status.stops), dict(status.answers)
     return Change(started, before, copied)
 
 
@@ -182,8 +186,8 @@ def stored_events(
     """The events a status record keeps: the latest :data:`STORED_EVENTS`, and the anchors.
 
     Anchors decide ``started_at``, ``ended_at`` and the initiators however many events
-    follow: the uncaused events, the compensation orders and reports, the pivot notices
-    and the completion events. The events kept stay in causal order. Once some are
+    follow: the uncaused events, the compensation orders and reports, the pivot notices,
+    the forward recovery events and the completion events. The events kept stay in causal order. Once some are
     dropped, none is marked ``cause_pending``: a cause dropped cannot be told from one
     never seen (see :func:`extend`).
     """
@@ -218,4 +222,5 @@ def _anchor(event: dict[str, Any], completion_events: Collection[str]) -> bool:
     kind = event.get("event_type")
     if event.get("causation_id") is None:
         return True
-    return kind in (COMPENSATE, COMPENSATED, PIVOTED) or kind in completion_events
+    control = kind in (COMPENSATE, COMPENSATED, PIVOTED) or kind in RECOVERY_EVENTS
+    return control or kind in completion_events

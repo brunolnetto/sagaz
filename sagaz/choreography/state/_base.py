@@ -233,6 +233,23 @@ class ParticipantState(InstrumentedStorage, ABC, store="saga"):
         msg = f"{type(self).__name__} does not keep stops for forward recovery"
         raise NotImplementedError(msg)
 
+    async def publish_stop(
+        self,
+        stop: Stop,
+        notice: Callable[[Stop], Event],
+        send: Callable[[Event], Awaitable[None]],
+    ) -> Stop:
+        """Record *stop* and publish its *notice*; return the stop that is kept (#906).
+
+        Called again for a redelivery of the failed event. Here the two steps are separate
+        (:meth:`record_stop`, then ``send``), so a redelivery publishes the notice of the
+        kept stop again, under the same ``stop_id``; the unified saga log writes both in
+        one database transaction, so the notice of a recorded stop is in its outbox.
+        """
+        kept = await self.record_stop(stop)
+        await self.publish(stop.participant, notice(kept), send)
+        return kept
+
     async def stops(self, participant: str, correlation_id: str) -> list[Stop]:
         """*participant*'s stops of *correlation_id*, open or answered, oldest first (#665).
 

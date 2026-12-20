@@ -12,7 +12,7 @@ from collections.abc import Mapping
 from types import MappingProxyType
 
 import sagaz.core._checks as _checks
-from sagaz.choreography.events import COMPENSATE, COMPENSATED, PARTICIPANT, PIVOTED
+from sagaz.choreography.events import COMPENSATE, COMPENSATED, PARTICIPANT, PIVOTED, STOPPED
 from sagaz.core.exceptions import SagaDefinitionError
 from sagaz.core.storage._reserved import RESERVED_SAGA_PREFIX
 from sagaz.core.storage.canonical import canonical_value
@@ -22,7 +22,7 @@ SCHEMA_VERSION = 1
 #: The ``kind`` of a serialized choreography.
 KIND = "sagaz.choreography"
 #: Event types the library publishes itself: they are part of every choreography.
-CONTROL_EVENTS = frozenset({COMPENSATE, COMPENSATED, PIVOTED, PARTICIPANT})
+CONTROL_EVENTS = frozenset({COMPENSATE, COMPENSATED, PIVOTED, PARTICIPANT, STOPPED})
 
 SEMVER = re.compile(
     r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?"

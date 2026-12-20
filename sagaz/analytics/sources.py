@@ -135,7 +135,15 @@ async def _choreography_record(
 #: The transaction row's status (kept by the tracker) wins over the projection,
 #: which cannot tell completion without the completion event types.
 _CHOREOGRAPHY_STATUSES = frozenset(
-    {"executing", "completed", "compensating", "rolled_back", "partially_committed", "failed"}
+    {
+        "executing",
+        "completed",
+        "compensating",
+        "rolled_back",
+        "partially_committed",
+        "forward_recovery",
+        "failed",
+    }
 )
 
 #: Activities that are not steps: a participant's ``__transaction__`` marker, and the

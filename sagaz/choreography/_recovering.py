@@ -15,8 +15,8 @@ carries out the answer itself, in the same delivery, under its lease:
 - ``MANUAL_INTERVENTION``, and every unusable answer (the recovery handler raises or
   times out, answers something else, a bare ``RETRY_WITH_ALTERNATE`` or a malformed
   tuple, ``COMPENSATE_PIVOT``, or ``RETRY`` past ``max_retries``): the participant
-  records a :class:`~sagaz.choreography.state.Stop` and stops (``stopped``). Nothing is
-  compensated.
+  records a :class:`~sagaz.choreography.state.Stop`, publishes the stop notice
+  (``choreography.stopped``, #906) and stops (``stopped``). Nothing is compensated.
 
 Before a pivot, the failure is raised: it compensates, as it always did.
 
@@ -28,6 +28,7 @@ under the same ``stop_id``.
 
 from __future__ import annotations
 
+import functools
 import logging
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import replace
@@ -36,7 +37,8 @@ from typing import TYPE_CHECKING
 from uuid import uuid4
 
 import sagaz.choreography._recovery as _recovery
-from sagaz.choreography.events import PIVOTED, Event
+import sagaz.choreography._stopping as _stopping
+from sagaz.choreography.events import Event
 from sagaz.choreography.saga import current_cause
 from sagaz.choreography.state._stop import Stop
 from sagaz.core.execution._pivot_types import RecoveryAction
@@ -66,12 +68,17 @@ Answer = tuple[RecoveryAction, Mapping[str, object] | None] | str
 
 
 async def stopped(saga: ChoreographedSaga, stop: Stop) -> None:
-    """*saga* stopped on *stop*'s event: the seam of the stop notice (#906).
+    """*saga* stops on *stop*'s event: the stop is recorded and its notice published (#906).
 
-    Called once the stop is recorded, and again, with the stop kept, when a redelivery
-    finds it open. #906 publishes ``choreography.stopped`` here, with ``stop.stop_id`` as
-    its ``event_id``, so a redelivery publishes the same notice again.
+    Called again, with the stop kept, when a redelivery of the event finds it open: the
+    notice is published again under the same ``stop_id``, its ``event_id``.
     """
+    pivots = await _stopping.pivots(saga, stop.event)
+    if saga._publish is None:  # not registered with an engine: nobody to tell
+        stop = await saga._state.record_stop(stop)
+    else:
+        notice = functools.partial(_stopping.notice, saga, pivots=pivots)
+        stop = await saga._state.publish_stop(stop, notice, saga._publish)
     logger.error(
         "%s stopped on %r of %s for forward recovery (%s, stop %s): waiting for a person",
         saga.name,
@@ -101,13 +108,7 @@ async def after_pivot(saga: ChoreographedSaga, event: Event) -> bool:
     The notice's last lineage hop, ``(pivot_event_id, pivot participant)``, is in the
     lineage of every event that followed the pivot's handling.
     """
-    if not event.saga_id or not event.lineage:
-        return False
-    hops = set(event.lineage)
-    return any(
-        notice.event_type == PIVOTED and bool(notice.lineage) and notice.lineage[-1] in hops
-        for notice in await saga._state.actions(saga.name, event.saga_id)
-    )
+    return bool(await _stopping.pivots(saga, event))
 
 
 async def deliver(
@@ -237,7 +238,7 @@ async def _open_stop(saga: ChoreographedSaga, event: Event) -> Stop | None:
 async def _stop(
     saga: ChoreographedSaga, event: Event, reason: str, attempts: int, error: Exception
 ) -> None:
-    """Record *saga*'s stop on *event* and hand it to the stop notice's seam."""
+    """Stop *saga* on *event*: record the stop and publish its notice."""
     stop = Stop(
         saga.name,
         str(uuid4()),
@@ -247,4 +248,4 @@ async def _stop(
         type(error).__name__,
         str(error),
     )
-    await stopped(saga, await saga._state.record_stop(stop))
+    await stopped(saga, stop)

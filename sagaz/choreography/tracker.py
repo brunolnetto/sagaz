@@ -58,6 +58,7 @@ from sagaz.choreography._status import (  # re-exported: their public home stays
     COMPLETED,
     EXECUTING,
     FAILED,
+    FORWARD_RECOVERY,
     PARTIALLY_COMMITTED,
     RECORD_NAME,
     ROLLED_BACK,
@@ -73,6 +74,7 @@ _SAGA_STATUS = {
     COMPENSATING: SagaStatus.COMPENSATING,
     ROLLED_BACK: SagaStatus.ROLLED_BACK,
     PARTIALLY_COMMITTED: SagaStatus.PARTIALLY_COMMITTED,
+    FORWARD_RECOVERY: SagaStatus.FORWARD_RECOVERY,
     FAILED: SagaStatus.FAILED,
 }
 
@@ -97,7 +99,8 @@ class ChoreographyTracker:
         ``SagaListener`` instances told about whole transactions, once each (#563):
         ``on_saga_start`` when the tracker first records a transaction,
         ``on_saga_complete`` when it becomes ``completed``, ``on_saga_failed`` when
-        it becomes ``rolled_back`` or ``failed``. The saga name is ``"choreography"``;
+        it becomes ``rolled_back``, ``partially_committed`` or ``failed``, or stops in
+        ``forward_recovery`` (#906: open, it may complete later). The saga name is ``"choreography"``;
         ``ctx`` holds the correlation id, tenant, ``initiators``, ``participants``
         and ``status``. The participants' own steps are the engine's listeners.
         Run one tracker: two would each tell their listeners.

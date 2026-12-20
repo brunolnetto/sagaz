@@ -280,6 +280,11 @@ class StatusChange:
     ended_at: datetime | None = None
     context: dict[str, Any] | None = None
 
+    @property
+    def opens(self) -> bool:
+        """*status* is not an end: ``ended_at`` is cleared (a stop after a completion, #906)."""
+        return self.status in ("executing", "compensating", "forward_recovery")
+
 
 @dataclass(frozen=True)
 class OutboxMessage:
@@ -308,7 +313,8 @@ class LogWrite:
     With ``guard`` set to a participant, that participant's activities and
     deadline are dropped when it already ended its part of the transaction (its
     ``TRANSACTION_MARKER`` activity exists): late actions are not recorded (#446).
-    A marker that says ``compensated`` stays ``compensated``.
+    A marker that says ``compensated`` stays ``compensated``. ``claims`` are inserted if
+    absent: if one exists already, ``ConcurrencyError``, and nothing is written (#906).
     """
 
     transaction: Transaction | None = None
@@ -319,6 +325,7 @@ class LogWrite:
     clear_deadlines: list[tuple[str, str]] = field(default_factory=list)  # (transaction, owner)
     publish: list[OutboxMessage] = field(default_factory=list)
     guard: str | None = None
+    claims: list[Activity] = field(default_factory=list)
 
     def guarded_transactions(self) -> set[str]:
         """Transactions whose ``guard`` participant rows this write touches."""

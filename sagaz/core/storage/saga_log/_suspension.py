@@ -3,7 +3,7 @@
 ADR-045, section 5: a stop suspends its transaction's deadline, so the deadline does not
 compensate around the person asked to decide. When the last open stop is resumed, the
 deadline resumes with the budget it had left: its due times move later by how long it
-was suspended.
+was suspended. Also the error of a claim another write won (:func:`claimed`).
 """
 
 from __future__ import annotations
@@ -11,7 +11,12 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import datetime, timedelta
 
-from sagaz.core.storage.saga_log._model import Deadline
+from sagaz.core.storage.saga_log._model import Activity, ConcurrencyError, Deadline
+
+
+def claimed(activity: Activity) -> ConcurrencyError:
+    """Another write stored *activity* first: ``LogWrite.claims`` writes nothing (#906)."""
+    return ConcurrencyError(f"activity {activity.activity_id!r} is claimed already")
 
 
 def resumed_deadline(deadline: Deadline, at: datetime) -> Deadline:

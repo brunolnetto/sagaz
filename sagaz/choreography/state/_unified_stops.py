@@ -38,6 +38,17 @@ def stop_activity(stop: Stop, earlier: int) -> Activity:
     )
 
 
+def kept(stops: list[Stop], stop: Stop) -> tuple[Stop | None, Activity]:
+    """The one of *stops* to keep instead of *stop*, if any, and the activity of *stop*.
+
+    The activity's id counts the failed event's earlier (answered) stops: two concurrent
+    records of one failed event claim the same row, so one of them is kept.
+    """
+    same = [s for s in stops if s.failed_event_id == stop.failed_event_id]
+    found = [s for s in stops if s.stop_id == stop.stop_id] or [s for s in same if s.open]
+    return (found[0] if found else None), stop_activity(stop, len(same))
+
+
 def answer_activity(
     participant: str, correlation_id: str, stop_id: str, request_id: str, kind: str
 ) -> Activity:
