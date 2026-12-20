@@ -7,6 +7,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-12-20
+
+Choreography protocol and forward recovery. A choreography is declared once, as data: its
+event graph is checked, engines enforce each participant's role, and its releases are
+versioned. A saga that stopped after a point of no return, orchestrated or choreographed, is
+resumed or resolved by a person, from Python or the CLI, and one of two operators wins. A
+choreography participant recovers forward after a pivot, and the deadline waits while a
+person decides. The outbox publishes one saga's events in the order they were written,
+snapshots are encrypted at rest, and settings that were validated and then ignored take
+effect.
+
+**Behaviour changes to check before upgrading**
+
+- **Optimistic sending is on where the broker is connected (#943).** A service whose
+  `SagaConfig` has a broker it has connected now publishes each saga event right after
+  inserting it (`OUTBOX_OPTIMISTIC` defaults to `true`, as documented); the worker still
+  publishes what that misses. Set `OUTBOX_OPTIMISTIC=false` to keep the previous
+  behaviour. The outbox worker now binds port 8000 (`METRICS_PORT`); set `METRICS_PORT=0`
+  where that port is taken and nothing probes it.
+- **The `recovery` log kind (#904).** This release reads `recovery` and still writes the
+  forward recovery events as `business`; v2.8.0 writes `recovery` (#910). A reader older
+  than this release fails on a `recovery` row (`EventKind(row["kind"])`), so upgrade every
+  service that reads the saga log (trackers, analytics, CDC readers, visualization) to this
+  release before any participant runs v2.8.0. The first process to open a PostgreSQL saga
+  log or participant state migrates it; nothing is to be done by hand.
+- **Declare choreographed recovery handlers last (#665).** A participant older than this
+  release does not know the stop notice, so if it owns the transaction's deadline it lets
+  it expire and compensates the transaction that waits for a person; an older tracker
+  leaves that transaction `executing`. Upgrade the trackers and every participant of a
+  choreography first, then deploy the `@forward_recovery` handlers.
+- **The saga log has new events (#716, #717, #835).** Resuming or resolving an orchestrated
+  saga writes `SagaResumed` or `SagaResolved`. Upgrade what reads the log before using them:
+  an older reader keeps the saga in `forward_recovery`.
+- **Settings that were ignored take effect (#962).** Broker publishes time out after
+  `publish_timeout_seconds`, a failed broker `connect()` is retried, `ssl=True` on the Redis
+  broker really uses TLS, and `max_snapshots_per_saga` deletes the oldest snapshots. Check
+  the values you had set.
+- **`ComplianceConfig(enable_encryption=True)` needs a key (#947).** Without one it now
+  raises `ValueError`; before, the context was left unencrypted. A value that does not
+  decrypt raises `ComplianceDecryptionError`.
+- **An event that will be retried holds its saga's later events (#920)**, in the batch of one
+  outbox worker. Before, they were published around it.
+- **Deprecated, until 3.0:** `completion_events=` on `ChoreographyEngine` and
+  `ChoreographyTracker` (declare them in `choreography=`), `OutboxConfig.archive_after_days`,
+  `ReplayConfig.compression`, a passphrase as `ComplianceConfig.encryption_key`, and
+  `POSTGRES_URL`, `SAGAZ_LOG_LEVEL`, `SAGAZ_LOG_JSON` and `SAGAZ_METRICS_PORT` for the outbox
+  worker.
+
 ### Added
 
 - **An operator API and CLI for a stopped choreography (#908).**
@@ -416,26 +464,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on any other event, everything runs. On the push to `main`, CodeQL and Security Checks
   still run to refresh `main`'s code scanning. Job names are unchanged, and the release
   workflow keeps its unit test run.
-
-### Upgrade notes
-
-- **Optimistic sending is on where the broker is connected (#943).** A service whose
-  `SagaConfig` has a broker it has connected now publishes each saga event right after
-  inserting it (`OUTBOX_OPTIMISTIC` defaults to `true`, as documented); the worker still
-  publishes what that misses. Set `OUTBOX_OPTIMISTIC=false` to keep the previous
-  behaviour. The outbox worker now binds port 8000 (`METRICS_PORT`); set `METRICS_PORT=0`
-  where that port is taken and nothing probes it.
-- **The `recovery` log kind (#904).** This release reads `recovery` and still writes the
-  forward recovery events as `business`; v2.8.0 writes `recovery` (#910). A reader older
-  than this release fails on a `recovery` row (`EventKind(row["kind"])`), so upgrade every
-  service that reads the saga log (trackers, analytics, CDC readers, visualization) to this
-  release before any participant runs v2.8.0. The first process to open a PostgreSQL saga
-  log or participant state migrates it; nothing is to be done by hand.
-- **Declare choreographed recovery handlers last (#665).** A participant older than this
-  release does not know the stop notice, so if it owns the transaction's deadline it lets
-  it expire and compensates the transaction that waits for a person; an older tracker
-  leaves that transaction `executing`. Upgrade the trackers and every participant of a
-  choreography first, then deploy the `@forward_recovery` handlers.
 
 ## [2.6.2] - 2026-12-14
 
