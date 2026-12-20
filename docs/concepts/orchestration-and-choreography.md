@@ -25,9 +25,12 @@ and choreography differ in who decides the next step, not in what must be record
 | Visibility | The saga's state is one record | Reconstructed from events by a tracker |
 | Adding a step | Change the saga definition | Add a service subscribed to an event |
 | Good fit | A workflow owned by one team; strict ordering; easy reasoning | Independent services owned by different teams; high fan-out; loose coupling |
+| Waiting for a person or a webhook | A step that waits holds its run open, and is lost with the process | Nothing runs while the transaction waits; its deadline undoes it if no answer comes |
 
 Start with orchestration. Choreography pays off when no single team should own the
-whole flow, but it is harder to follow, so use the tracker.
+whole flow, but it is harder to follow, so use the tracker. It is also the one to choose
+when the saga must wait for minutes or days: see
+[Waiting for a person or a webhook](../library/waiting-for-a-person.md).
 
 ### Compensation is commutative
 
