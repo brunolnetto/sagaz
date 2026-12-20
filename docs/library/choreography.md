@@ -828,7 +828,7 @@ flowchart LR
 ```
 
 The diagram shows one engine's participants. A choreography spread across services is
-drawn whole from its shared definition and map ([#626], [#627], in 2.7.0).
+drawn whole from its shared definition and map ([#626], in 2.7.0; [#627], planned for 2.10.0).
 
 Analytics, metrics, tracing, listeners and performance figures are in
 [Running choreography](../operations/choreography.md).
