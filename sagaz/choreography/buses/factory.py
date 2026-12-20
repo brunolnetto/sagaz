@@ -24,10 +24,20 @@ Or use the ``BusBackend`` enum for type-safe selection::
 
 from __future__ import annotations
 
+from dataclasses import replace
 from enum import StrEnum
-from typing import Any
+from typing import TYPE_CHECKING, Any, TypeVar
 
 from sagaz.choreography.events import AbstractEventBus
+
+if TYPE_CHECKING:
+    from sagaz.choreography.buses.kafka import KafkaEventBusConfig
+    from sagaz.choreography.buses.rabbitmq import RabbitMQEventBusConfig
+    from sagaz.choreography.buses.redis_streams import RedisStreamsBusConfig
+
+ConfigT = TypeVar(
+    "ConfigT", "RedisStreamsBusConfig", "KafkaEventBusConfig", "RabbitMQEventBusConfig"
+)
 
 
 class BusBackend(StrEnum):
@@ -42,6 +52,8 @@ class BusBackend(StrEnum):
 def create_event_bus(
     backend: str | BusBackend,
     config: Any = None,
+    *,
+    observer: bool = False,
 ) -> AbstractEventBus:
     """
     Instantiate an ``AbstractEventBus`` for the given *backend*.
@@ -54,6 +66,11 @@ def create_event_bus(
     config:
         Optional backend-specific configuration dataclass.  When *None*,
         the backend reads from environment variables via ``from_env()``.
+    observer:
+        For a process that publishes and looks on, such as an operator's command (#908):
+        it receives every event published after ``start()`` and takes none from a
+        service. Without it, the bus joins the configured consumer group (or queue), and
+        a process there that handles nothing loses that service's events.
 
     Returns
     -------
@@ -80,16 +97,25 @@ def create_event_bus(
         return EventBus()
 
     if backend is BusBackend.REDIS:
-        from sagaz.choreography.buses.redis_streams import RedisStreamsEventBus
+        from sagaz.choreography.buses.redis_streams import (
+            RedisStreamsBusConfig,
+            RedisStreamsEventBus,
+        )
 
-        return RedisStreamsEventBus(config)
+        return RedisStreamsEventBus(
+            _observing(config or RedisStreamsBusConfig.from_env(), observer)
+        )
 
     if backend is BusBackend.KAFKA:
-        from sagaz.choreography.buses.kafka import KafkaEventBus
+        from sagaz.choreography.buses.kafka import KafkaEventBus, KafkaEventBusConfig
 
-        return KafkaEventBus(config)
+        return KafkaEventBus(_observing(config or KafkaEventBusConfig.from_env(), observer))
 
     # backend is BusBackend.RABBITMQ
-    from sagaz.choreography.buses.rabbitmq import RabbitMQEventBus
+    from sagaz.choreography.buses.rabbitmq import RabbitMQEventBus, RabbitMQEventBusConfig
 
-    return RabbitMQEventBus(config)
+    return RabbitMQEventBus(_observing(config or RabbitMQEventBusConfig.from_env(), observer))
+
+
+def _observing(config: ConfigT, observer: bool) -> ConfigT:
+    return replace(config, observer=True) if observer else config

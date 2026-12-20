@@ -35,6 +35,8 @@ STOPPED = "choreography.stopped"
 #: An operator's requests (#907): run the handler of one stop again, or skip it; or end the
 #: whole transaction, answering every open stop, without running anything.
 RESUME, RESOLVE = "choreography.resume", "choreography.resolve"
+#: What a person may publish with no cause: none of these starts a transaction.
+ASKED = (COMPENSATE, RESUME, RESOLVE)
 #: The facts: the stopped participant answered a stop with one of them.
 RESUMED, RESOLVED = "choreography.resumed", "choreography.resolved"
 #: The stopped participant did not carry a request out: it lost, or cannot be done.

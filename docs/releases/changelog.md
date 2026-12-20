@@ -9,6 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **An operator API and CLI for a stopped choreography (#908).**
+  `ChoreographyEngine.resume(correlation_id, stop_id, *, data_update=, skip=, emit=,
+  resumed_by=, note=, wait=, tenant=)` and `resolve(correlation_id, *, resolution=,
+  resolved_by=, note=, replayed_as=, wait=, tenant=)` publish the request; with `wait=`
+  seconds they return the participant's answer and raise `NotAwaitingRecoveryError` on a
+  refusal. `sagaz choreography resume` and `sagaz choreography resolve` do it from a shell,
+  on the bus given by `--bus` (`SAGAZ_BUS`) and the `SAGAZ_BUS_*` variables. For such a
+  process, `create_event_bus(backend, observer=True)` gives a bus that receives every event
+  from its start on and takes none from a service: a Redis group or a RabbitMQ queue of its
+  own, deleted when it stops, and no group on Kafka. A `choreography.resume` may leave out
+  `participant`: the one with the stop answers. See
+  [Answering a stop](../library/choreography.md#answering-a-stop).
 - **A person resumes or resolves a stopped choreography (#907).** The stopped participant
   carries out two requests, published on the bus: `choreography.resume` runs the handler of
   one stop again on the event it failed, with `data_update` merged over its data, or, with

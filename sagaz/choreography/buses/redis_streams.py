@@ -41,6 +41,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import UTC
 from typing import TYPE_CHECKING, Any
+from uuid import uuid4
 
 import sagaz.core._checks as _checks
 from sagaz.choreography._shared_deadline import carried
@@ -105,6 +106,9 @@ class RedisStreamsBusConfig:
         ``envelope`` field, next to plain ``event_type`` and ``saga_id`` fields for
         inspection. Entries without ``envelope`` are still read, so a stream can
         switch with entries in flight.
+    observer:
+        Read from now on in a group of its own, deleted by ``stop()``, instead of taking
+        messages from *consumer_group* (#908): ``create_event_bus(observer=True)``.
     """
 
     url: str = "redis://localhost:6379/0"
@@ -115,6 +119,7 @@ class RedisStreamsBusConfig:
     max_stream_length: int = 50_000
     read_count: int = 100
     serializer: Any = None
+    observer: bool = False
 
     def __post_init__(self) -> None:
         # 0 ms blocks until a message arrives, as XREADGROUP BLOCK 0 does (#731).
@@ -210,6 +215,9 @@ class RedisStreamsEventBus(AbstractEventBus):
         self._client: Any = None
         self._reader_task: asyncio.Task[None] | None = None
         self._published: list[Event] = []
+        self._group = self._config.consumer_group
+        if self._config.observer:
+            self._group = f"{self._group}-observer-{uuid4()}"
 
     # ------------------------------------------------------------------
     # Lifecycle
@@ -224,8 +232,8 @@ class RedisStreamsEventBus(AbstractEventBus):
         try:
             await self._client.xgroup_create(
                 self._config.stream_name,
-                self._config.consumer_group,
-                id="0",
+                self._group,
+                id="$" if self._config.observer else "0",
                 mkstream=True,
             )
         except Exception as exc:
@@ -236,7 +244,7 @@ class RedisStreamsEventBus(AbstractEventBus):
         logger.info(
             "RedisStreamsEventBus started (stream=%s, group=%s)",
             self._config.stream_name,
-            self._config.consumer_group,
+            self._group,
         )
 
     async def stop(self) -> None:
@@ -249,6 +257,8 @@ class RedisStreamsEventBus(AbstractEventBus):
                 pass  # expected when cancelling the reader task — not an error
             self._reader_task = None
         if self._client:
+            if self._config.observer:
+                await self._client.xgroup_destroy(self._config.stream_name, self._group)
             await self._client.aclose()
             self._client = None
         logger.info("RedisStreamsEventBus stopped")
@@ -327,7 +337,7 @@ class RedisStreamsEventBus(AbstractEventBus):
         while True:
             try:
                 results = await self._client.xreadgroup(
-                    self._config.consumer_group,
+                    self._group,
                     self._config.consumer_name,
                     {self._config.stream_name: _LAST_DELIVERED},
                     count=self._config.read_count,
@@ -340,7 +350,7 @@ class RedisStreamsEventBus(AbstractEventBus):
                         await self._dispatch(fields)
                         await self._client.xack(
                             self._config.stream_name,
-                            self._config.consumer_group,
+                            self._group,
                             msg_id,
                         )
             except asyncio.CancelledError:

@@ -14,8 +14,8 @@ defined here.
 
 Implemented so far: the participant state's stops and deadline suspension (section 4,
 #904), the recovery handlers with the actions of section 2 (#905), the stop notice with the
-`forward_recovery` status (#906), and the requests, facts and refusals (#907). What the
-implementation settled:
+`forward_recovery` status (#906), the requests, facts and refusals (#907), and the operator
+API and CLI (#908). What the implementation settled:
 
 - A payload leaves out a field that has no value (`nested_saga_id`, `replayed_as`).
 - A resume that gives both `skip` and `data_update`, or `emit` without `skip`, is refused
@@ -25,6 +25,12 @@ implementation settled:
 - A resumed handler is after a pivot by construction: a completion seen meanwhile makes the
   participant forget the pivot notice, and a failure of the rerun still asks the recovery
   handler.
+- The operator's process does not know the participant, so a resume may leave `participant`
+  out: the one with the stop answers, and an id that no participant knows gets no answer.
+- With `wait=`, a resolution returns the first `choreography.resolved`, not one per stop:
+  the first ends the transaction, and the operator's process may have no tracker.
+- An operator's process listens as an observer (`create_event_bus(observer=True)`), outside
+  the services' consumer groups: in one, it would take their events.
 
 The transitions are in the lifecycle contract
 ([Choreographed forward recovery](../../reference/saga-lifecycle.md#choreographed-forward-recovery)).

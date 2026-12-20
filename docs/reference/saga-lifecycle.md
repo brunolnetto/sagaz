@@ -552,7 +552,7 @@ A resume runs a step again, so it relies on what protects a step that ran before
 
 Issue #665 gives a choreography forward recovery with the same answers; the recovery
 handlers and their decisions (#905), the stop notice (#906), resuming and resolving (#907)
-are implemented. A participant
+and the operator API and CLI (#908) are implemented. A participant
 sees only its own handler, so its recovery handler decides for that handler; the meanings
 are the same:
 
@@ -603,7 +603,9 @@ Designed in [ADR-045](../architecture/adr/adr-045-choreography-forward-recovery.
 - **The facts are published by the stopped participant**, not by the operator: a person
   publishes a request (`choreography.resume`, `choreography.resolve`), the participant
   claims the stop in its state, and only the winner publishes the fact. A request that
-  loses gets `choreography.recovery_refused` and moves nothing.
+  loses gets `choreography.recovery_refused` and moves nothing. A request is made with
+  `ChoreographyEngine.resume()` and `resolve()`, or `sagaz choreography resume` and
+  `resolve` (#908).
 - **`choreography.stopped`** is published only for a failure downstream of a completed
   pivot: the participant has recorded a `choreography.pivoted` notice whose last lineage
   hop is in the failed event's lineage. Before a pivot, a failure compensates, as today.

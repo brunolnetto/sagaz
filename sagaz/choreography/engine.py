@@ -25,6 +25,7 @@ from sagaz.choreography._holds import DEFAULT_HOLD, Holds
 from sagaz.choreography._identity import Identity, claim
 from sagaz.choreography._lateness import DeadlinePolicy
 from sagaz.choreography._observe import DEFAULT_LISTENER_TIMEOUT, Listeners
+from sagaz.choreography._operating import Operator
 from sagaz.choreography._owned import Owned
 from sagaz.choreography._pivot import fragile
 from sagaz.choreography._tenancy import Tenancy
@@ -43,7 +44,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-class ChoreographyEngine:
+class ChoreographyEngine(Operator):
     """
     Routes events from an ``EventBus`` to registered ``ChoreographedSaga``
     instances.
@@ -143,7 +144,7 @@ class ChoreographyEngine:
     Each delivery is deduplicated by ``event_id`` and runs in the event's tenant
     scope. If a handler still raises after its retries, the engine publishes a
     ``COMPENSATE`` event and every participant undoes its ``@compensate`` actions
-    for that transaction.
+    for it. ``resume()`` and ``resolve()`` answer one that stopped (#908).
 
     Example
     -------
@@ -376,8 +377,7 @@ class ChoreographyEngine:
         Each participant is drawn with the event types it handles (marked
         ``compensable`` when it can undo them) and, for handlers that declared
         ``emits=``, the events they publish. Completion events are final nodes. See
-        :func:`sagaz.choreography.choreography_mermaid`.
-        """
+        :func:`sagaz.choreography.choreography_mermaid`."""
         from sagaz.choreography._diagram import choreography_mermaid
 
         return choreography_mermaid(
