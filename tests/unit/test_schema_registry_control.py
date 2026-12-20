@@ -23,10 +23,12 @@ from confluent_kafka.schema_registry._async.mock_schema_registry_client import (
     AsyncMockSchemaRegistryClient,
 )
 
+from sagaz import RecoveryAction  # noqa: E402
 from sagaz.choreography import (  # noqa: E402
     COMPENSATE,
     COMPENSATED,
     PIVOTED,
+    STOPPED,
     ChoreographedSaga,
     ChoreographyEngine,
     Event,
@@ -52,6 +54,8 @@ from tests.unit.test_choreography_lateness import (  # noqa: E402
 )
 from tests.unit.test_choreography_pivot import Run  # noqa: E402
 from tests.unit.test_choreography_pivot import Shop as PivotShop  # noqa: E402
+from tests.unit.test_choreography_recovery_handlers import Run as StoppingRun  # noqa: E402
+from tests.unit.test_choreography_recovery_handlers import Shop as StoppingShop  # noqa: E402
 
 FORMATS = ["avro", "json"]
 
@@ -67,6 +71,10 @@ async def produced(clock) -> list[Event]:  # noqa: F811
     run = Run(PivotShop(fails="ship"))  # payments pivots, then shipping fails
     await run.go()
     events += control(run.seen)
+    shop = StoppingShop([RecoveryAction.MANUAL_INTERVENTION], failures=99)
+    stopped = StoppingRun(shop)  # shipping stops for forward recovery after the pivot
+    await stopped.go()
+    events += control(stopped.seen)
     late = InFlightRun(InFlightShop(), {})  # a handler completes after it compensated
     await late.go()
     events += control(late.seen)
@@ -95,7 +103,13 @@ def test_every_control_event_the_engine_owns_has_a_schema():
 
 def test_the_scenarios_produce_every_control_event_and_payload_field(produced):
     """Guards the fixture: each type, and each field of its schema, is exercised."""
-    assert {e.event_type for e in produced} == {COMPENSATE, COMPENSATED, PIVOTED, PARTICIPANT}
+    assert {e.event_type for e in produced} == {
+        COMPENSATE,
+        COMPENSATED,
+        PIVOTED,
+        PARTICIPANT,
+        STOPPED,
+    }
     for event_type, fields in CONTROL_FIELDS.items():
         seen = {key for e in produced if e.event_type == event_type for key in e.data}
         assert seen == {name for name, *_ in fields}, event_type

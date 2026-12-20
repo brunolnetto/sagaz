@@ -30,6 +30,7 @@ from sagaz.choreography.state._stop import Stop, check_answer
 from sagaz.core.storage.saga_log import (
     TRANSACTION_MARKER,
     Activity,
+    ConcurrencyError,
     Coordination,
     LogEvent,
     LogWrite,
@@ -88,6 +89,19 @@ def _action(participant: str, event: Event) -> Activity:
         result=event.to_dict(),
         started_at=event.created_at,
     )
+
+
+def _published(event: Event, participant: str) -> LogWrite:
+    """The write that logs *event* and queues it in the outbox, guarded by *participant*."""
+    message = OutboxMessage(
+        event.saga_id or "",
+        event.event_type,
+        event.to_dict(),
+        log_event_id=event.event_id,
+        partition_key=event.saga_id,
+        aggregate_type="choreography",
+    )
+    return LogWrite(events=[to_log_event(event)], publish=[message], guard=participant)
 
 
 def _deadline(d: LogDeadline) -> Deadline:
@@ -235,17 +249,28 @@ class UnifiedParticipantState(ParticipantState):
         return None if found is None else _deadline(found)
 
     async def record_stop(self, stop: Stop) -> Stop:
-        kept = await self.stops(stop.participant, stop.correlation_id)
-        for found in kept:
-            if found.stop_id == stop.stop_id:
-                return found
-        same = [s for s in kept if s.failed_event_id == stop.failed_event_id]
-        if any(s.open for s in same):
-            return next(s for s in same if s.open)
-        # The id counts the event's earlier (answered) stops: two concurrent records of
-        # one failed event claim the same row, so one of them is kept.
-        stored = await self.log.claim_activity(_stops.stop_activity(stop, len(same)))
-        return _stops.to_stop(stored, None)
+        kept, activity = _stops.kept(await self.stops(stop.participant, stop.correlation_id), stop)
+        if kept is not None:
+            return kept
+        return _stops.to_stop(await self.log.claim_activity(activity), None)
+
+    async def publish_stop(
+        self,
+        stop: Stop,
+        notice: Callable[[Stop], Event],
+        send: Callable[[Event], Awaitable[None]],
+    ) -> Stop:
+        kept, activity = _stops.kept(await self.stops(stop.participant, stop.correlation_id), stop)
+        if kept is not None:
+            return kept  # its notice was written with it: the outbox delivers it
+        batch = _published(notice(stop), stop.participant)
+        batch.claims.append(activity)
+        try:
+            with tenant_scope(stop.event.tenant_id):
+                await self.log.write(batch)
+        except ConcurrencyError:  # a concurrent delivery recorded its own stop first
+            return await self.record_stop(stop)
+        return stop
 
     async def stops(self, participant: str, correlation_id: str) -> list[Stop]:
         return _stops.read(await self.log.activities(correlation_id), participant)
@@ -276,20 +301,7 @@ class UnifiedParticipantState(ParticipantState):
         if not event.saga_id:  # no transaction to record it in
             await send(event)
             return False
-        batch = LogWrite(
-            events=[to_log_event(event)],
-            publish=[
-                OutboxMessage(
-                    event.saga_id,
-                    event.event_type,
-                    event.to_dict(),
-                    log_event_id=event.event_id,
-                    partition_key=event.saga_id,
-                    aggregate_type="choreography",
-                )
-            ],
-            guard=participant,
-        )
+        batch = _published(event, participant)
         action = None
         if remember and cause is not None and cause.saga_id:
             action = _action(participant, cause)

@@ -13,8 +13,9 @@ orchestrated model that #715 fixed in
 defined here.
 
 Implemented so far: the participant state's stops and deadline suspension (section 4,
-#904), and the recovery handlers with the actions of section 2 (#905), short of the stop
-notice. The planned transitions are kept apart from the tested ones in the lifecycle
+#904), the recovery handlers with the actions of section 2 (#905), and the stop notice
+with the `forward_recovery` status (#906; a payload leaves out `nested_saga_id` when there
+is none). The planned transitions are kept apart from the tested ones in the lifecycle
 contract
 ([Choreographed forward recovery](../../reference/saga-lifecycle.md#choreographed-forward-recovery-planned))
 until the implementation moves them.

@@ -294,13 +294,17 @@ compensates as usual. The participant carries out the answer in the same deliver
 | `RETRY` | The handler runs again with a full retry budget, at most `max_retries` times |
 | `(RETRY_WITH_ALTERNATE, data)` | The same, on a copy of the event whose `data` has *data* merged over it: same event id, nothing republished. The action recorded, and later compensated, is the copy's |
 | `SKIP` | The delivery ends: no action is recorded, no pivot announced, and only what the recovery handler emitted with `participant.emit(...)` follows. Nothing emitted: the transaction stays `executing` |
-| `MANUAL_INTERVENTION` | The participant records a stop in its state and compensates nothing |
+| `MANUAL_INTERVENTION` | The participant stops: it records the stop in its state, publishes the stop notice and compensates nothing |
 
 `COMPENSATE_PIVOT`, a bare `RETRY_WITH_ALTERNATE`, a malformed tuple, another value, a
 recovery handler that raises or times out, and `RETRY` past `max_retries` stop too, as
-in orchestration. The stop notice (`choreography.stopped`), the `forward_recovery`
-status and the operator's resume and resolve come with
-[#906](https://github.com/brunolnetto/sagaz/issues/906) and
+in orchestration.
+
+A stop publishes `choreography.stopped`, with the error, the reason and the `stop_id`. The
+tracker moves the transaction to `forward_recovery`, where it waits for a person, even if
+another branch completes it, and the participant that owns the transaction's
+[deadline](#deadlines) suspends it. `sagaz choreography list --status forward_recovery`
+lists these transactions. Resuming and resolving them comes with
 [#907](https://github.com/brunolnetto/sagaz/issues/907).
 
 - **Recovery is local policy.** A `Role` does not declare it. What the recovery handler

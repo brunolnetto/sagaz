@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A choreography that stops for forward recovery says so (#906).** A participant whose
+  handler fails after a pivot, and whose recovery handler answers `MANUAL_INTERVENTION`,
+  publishes the stop notice `choreography.stopped` (`sagaz.choreography.STOPPED`). The
+  tracker moves the transaction to the new choreographed status `forward_recovery`, open
+  until a person answers, even if another branch completes it; its listeners get
+  `on_saga_failed`, as for an orchestrated saga that stops. The owner of the transaction's
+  deadline suspends it, so it does not compensate around the person. On the unified log the
+  stop and its notice are one write (`LogWrite.claims`). `sagaz choreography list --status
+  forward_recovery` and `sagaz choreography status` show the open stops, the reports and
+  `sagaz_saga_needs_attention` count them, and the schema registry knows the event. See
+  [forward recovery after a pivot](../library/choreography.md#forward-recovery-after-a-pivot).
 - **Snapshots are encrypted at rest (#947).** Every snapshot storage (in-memory,
   filesystem, Redis, PostgreSQL, S3) takes `encryption=SnapshotEncryption({...})`, or reads
   `SAGAZ_SNAPSHOT_ENCRYPTION_KEYS` (so the `sagaz replay` CLI and workers get the keys), and
@@ -171,6 +182,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A transaction that leaves an end status is open on the unified log (#906).** A
+  choreographed row that moved from `completed` back to an open status kept its `ended_at`.
 - **One saga's events leave the outbox in the order they were written (#920).** The outbox
   worker published a batch concurrently, and SQLite and PostgreSQL returned a claimed batch
   in no particular order, so a choreography's `choreography.pivoted` notice and the event

@@ -14,6 +14,7 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 import sagaz.choreography._arrival as _arrival
+import sagaz.choreography._control as _control
 import sagaz.choreography._recovering as _recovering
 import sagaz.choreography._stamp as _stamp
 import sagaz.core._checks as _checks
@@ -22,14 +23,13 @@ from sagaz.choreography._attempts import (
     DEFAULT_RETRY_BACKOFF_BASE,
     DEFAULT_TIMEOUT,
 )
-from sagaz.choreography._compensation import compensate_all, count
 from sagaz.choreography._holds import Holds
 from sagaz.choreography._lateness import Arrival, arrival, judge
 from sagaz.choreography._observe import listener_context, notify, span, with_trace_context
-from sagaz.choreography._pivot import commit, lost_lineage
+from sagaz.choreography._pivot import lost_lineage
 from sagaz.choreography._tenancy import REFUSED, Tenancy
 from sagaz.choreography._tombstone import after_compensation, after_completion, ended_state
-from sagaz.choreography.events import COMPENSATE, COMPENSATED, PIVOTED, Event
+from sagaz.choreography.events import COMPENSATE, COMPENSATED, Event
 from sagaz.choreography.saga import ChoreographedSaga, current_cause
 from sagaz.core.tenant import tenant_scope
 
@@ -84,9 +84,6 @@ def _count(participant: str, event_type: str, outcome: str) -> None:
 
 #: ``outcome`` of an event late by its transaction's deadline (#749, #817).
 LATE = "late"
-
-#: Never refused nor queued for a tenant: they undo, or record what is not undone.
-_CONTROL = (COMPENSATE, COMPENSATED, PIVOTED)
 
 #: Added to the time all attempts of a handler may take, for its delivery's lease.
 LEASE_MARGIN = 60.0
@@ -177,7 +174,7 @@ class Dispatcher:
         """
         _check_lineage(saga.name, event)
         _stamp.mismatch(saga.name, saga._stamp, event)  # another major: reported (#758)
-        if event.event_type in _CONTROL or not saga.handles(event.event_type):
+        if event.event_type in _control.CONTROL or not saga.handles(event.event_type):
             with tenant_scope(self._tenancy.context(event.tenant_id)):
                 await self._dispatch(saga, event)
             return
@@ -212,7 +209,7 @@ class Dispatcher:
         )
 
     def _lease(self, saga: ChoreographedSaga, event: Event) -> timedelta:
-        if event.event_type in (COMPENSATE, PIVOTED):
+        if event.event_type in _control.ACTED:
             return self._defaults.lease(self._defaults.max_retries, self._defaults.timeout_seconds)
         lease = self._defaults.lease(*self._policy(saga, event))
         if self._defaults.delivery_lease is not None:  # set by hand: every delivery's
@@ -229,8 +226,8 @@ class Dispatcher:
         # leaves the reservation to expire, so that a redelivery is handled.
         seen = arrival(event)  # recorded now, on this participant's clock (time-axes.md)
         outcome = None
-        if event.event_type in (COMPENSATE, PIVOTED):
-            await self._control(saga, event)
+        if event.event_type in _control.ACTED:
+            await _control.act(saga, event, self._defaults.undo, self._publish)
         elif outcome := await self._business(saga, event, seen):
             _arrival.observe(saga.name, event, outcome, seen)
         await saga._state.finish_delivery(saga.name, event.event_id)
@@ -239,13 +236,6 @@ class Dispatcher:
                 self.holds.keep(saga, event.tenant_id, event.saga_id, seen.recorded_at)
             else:
                 await saga.forget(event.saga_id)
-
-    async def _control(self, saga: ChoreographedSaga, event: Event) -> None:
-        if event.event_type == COMPENSATE:
-            with span(saga.name, event, "compensate transaction"):
-                await self._compensate(saga, event)
-        else:
-            await commit(saga, event)  # what this participant did so far stays done (#571)
 
     async def _business(self, saga: ChoreographedSaga, event: Event, seen: Arrival) -> str | None:
         """Handle *event*, or refuse it; return the outcome (``None``: neither).
@@ -372,22 +362,5 @@ class Dispatcher:
             "reason": f"{type(error).__name__}: {error}",
         }
         report = _stamp.stamped(saga._stamp, Event(COMPENSATE, data, source=saga.name))
-        report = with_trace_context(report.caused_by(event))
-        await saga._state.publish(saga.name, report, self._publish)
-
-    async def _compensate(self, saga: ChoreographedSaga, event: Event) -> None:
-        if not event.saga_id:
-            return
-        undone, failed, kept = await compensate_all(  # in dispatch()'s tenant scope
-            saga,
-            event.saga_id,
-            max_retries=self._defaults.max_retries,
-            timeout_seconds=self._defaults.timeout_seconds,
-            retry_backoff_base=self._defaults.retry_backoff_base,
-        )
-        for outcome, actions in (("undone", undone), ("failed", failed), ("kept", kept)):
-            count(saga.name, outcome, len(actions))
-        data = {"participant": saga.name, "undone": undone, "failed": failed, "kept": kept}
-        report = _stamp.stamped(saga._stamp, Event(COMPENSATED, data, source=saga.name))
         report = with_trace_context(report.caused_by(event))
         await saga._state.publish(saga.name, report, self._publish)

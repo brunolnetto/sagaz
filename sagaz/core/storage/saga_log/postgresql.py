@@ -31,6 +31,7 @@ from sagaz.core.storage.saga_log._pg_deadline import PostgreSQLDeadlineMixin, wr
 from sagaz.core.storage.saga_log._pg_delivery import PostgreSQLDeliveryMixin
 from sagaz.core.storage.saga_log._pg_export import PostgreSQLExportMixin
 from sagaz.core.storage.saga_log._pg_schema import SCHEMA_SQL
+from sagaz.core.storage.saga_log._suspension import claimed
 
 if TYPE_CHECKING:
     from asyncpg import Connection, Pool
@@ -150,6 +151,10 @@ class PostgreSQLSagaLogStore(
         pool = await self._get_pool()
         async with acquire_scoped(pool) as conn, conn.transaction():
             await self._guard(conn, tenant, batch)
+            for activity in batch.claims:  # a concurrent claim is waited for, then seen
+                done = await conn.execute(_CLAIM_ACTIVITY, *codec.activity_values(activity, tenant))
+                if done != "INSERT 0 1":
+                    raise claimed(activity)
             if batch.transaction is not None:
                 await conn.execute(
                     _INSERT_TRANSACTION, *codec.transaction_values(batch.transaction, tenant)
@@ -208,7 +213,8 @@ class PostgreSQLSagaLogStore(
         change = batch.status
         assert change is not None
         version = await conn.fetchval(
-            "UPDATE saga_transaction SET status = $3, ended_at = COALESCE($4, ended_at),"
+            "UPDATE saga_transaction SET status = $3,"
+            " ended_at = CASE WHEN $8 THEN NULL ELSE COALESCE($4, ended_at) END,"
             " context = COALESCE($5::jsonb, context), version = version + 1, updated_at = $6"
             " WHERE tenant_id = $1 AND transaction_id = $2 AND version = $7 RETURNING version",
             tenant,
@@ -218,6 +224,7 @@ class PostgreSQLSagaLogStore(
             None if change.context is None else codec.dumps(change.context),
             datetime.now(UTC),
             change.expected_version,
+            change.opens,
         )
         if version is None:
             msg = f"Transaction {change.transaction_id} is not at version {change.expected_version}"

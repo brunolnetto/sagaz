@@ -19,11 +19,11 @@ from __future__ import annotations
 import re
 from typing import Any, Literal
 
-from sagaz.choreography.events import COMPENSATE, COMPENSATED, PARTICIPANT, PIVOTED
+from sagaz.choreography.events import COMPENSATE, COMPENSATED, PARTICIPANT, PIVOTED, STOPPED
 
 # A field: (name, kind, required). "string" is text; "strings" a list of text; "boolean" a
-# flag, true or absent.
-Kind = Literal["string", "strings", "boolean"]
+# flag, true or absent; "integer" a count; "records" a list of objects whose values are text.
+Kind = Literal["string", "strings", "boolean", "integer", "records"]
 _REQUIRED, _OPTIONAL = True, False
 
 CONTROL_FIELDS: dict[str, tuple[tuple[str, Kind, bool], ...]] = {
@@ -59,6 +59,18 @@ CONTROL_FIELDS: dict[str, tuple[tuple[str, Kind, bool], ...]] = {
         ("pivot_event_type", "string", _OPTIONAL),
         ("pivot_event_id", "string", _OPTIONAL),
     ),
+    # A participant stopped for forward recovery and waits for a person (#906, ADR-045).
+    STOPPED: (
+        ("participant", "string", _REQUIRED),
+        ("stop_id", "string", _OPTIONAL),
+        ("failed_event_type", "string", _OPTIONAL),
+        ("failed_event_id", "string", _OPTIONAL),
+        ("error_type", "string", _OPTIONAL),
+        ("error_message", "string", _OPTIONAL),
+        ("reason", "string", _OPTIONAL),
+        ("attempts", "integer", _OPTIONAL),
+        ("pivots", "records", _OPTIONAL),
+    ),
     # An engine with service= announces a participant's names (#571).
     PARTICIPANT: (
         ("engine", "string", _OPTIONAL),
@@ -66,6 +78,10 @@ CONTROL_FIELDS: dict[str, tuple[tuple[str, Kind, bool], ...]] = {
         ("names", "strings", _OPTIONAL),
     ),
 }
+
+#: What a list field holds, in each format.
+_AVRO_ITEMS: dict[str, Any] = {"strings": "string", "records": {"type": "map", "values": "string"}}
+_JSON_ITEMS: dict[str, Any] = {"strings": {"type": "string"}, "records": {"type": "object"}}
 
 #: The control event types sagaz has a schema for.
 CONTROL_EVENT_TYPES = frozenset(CONTROL_FIELDS)
@@ -90,16 +106,17 @@ def control_payload_schema(event_type: str, format: str = "avro") -> dict[str, A
 
 
 def _avro_field(name: str, kind: Kind, required: bool) -> dict[str, Any]:
-    if kind == "strings":
-        return {"name": name, "type": {"type": "array", "items": "string"}, "default": []}
+    if kind in _AVRO_ITEMS:
+        return {"name": name, "type": {"type": "array", "items": _AVRO_ITEMS[kind]}, "default": []}
+    avro = "long" if kind == "integer" else kind
     if required:
-        return {"name": name, "type": kind}
-    return {"name": name, "type": ["null", kind], "default": None}
+        return {"name": name, "type": avro}
+    return {"name": name, "type": ["null", avro], "default": None}
 
 
 def _json_type(kind: Kind, required: bool) -> dict[str, Any]:
-    if kind == "strings":
-        return {"type": "array", "items": {"type": "string"}}
+    if kind in _JSON_ITEMS:
+        return {"type": "array", "items": _JSON_ITEMS[kind]}
     return {"type": kind} if required else {"type": [kind, "null"]}
 
 
