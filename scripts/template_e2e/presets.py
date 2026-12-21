@@ -4,7 +4,8 @@ These presets run no sagaz service, so this process does. Two order sagas record
 the unified saga log in the preset's PostgreSQL; one completes and one compensates.
 
 - kafka, rabbitmq, redis: an outbox worker in this process publishes both outcomes
-  to the preset's broker and marks them sent; the check reads them back from it.
+  to the preset's broker and marks them sent; the check reads them back from it. Their
+  Grafana lists the sagaz dashboards, on its provisioned Prometheus datasource (#882).
 - postgres (HA): the sagas write to the primary; the check reads both transactions
   back from the replica through the read pool, and queries the write pool.
 
@@ -20,7 +21,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 from uuid import uuid4
 
-from _common import PUBLICATION, check, eventually, quiet, run_orders
+from _common import PUBLICATION, check, eventually, http_json, quiet, run_orders
 
 from sagaz.core.outbox.brokers.factory import create_broker
 from sagaz.core.outbox.types import OutboxStatus
@@ -34,6 +35,7 @@ DATABASE_URL = "postgresql://postgres:postgres@localhost:5433/sagaz"
 HA_URL = "postgresql://postgres:postgres@localhost:{port}/sagaz"
 TOPICS = ("order.placed", "order.cancelled")
 EXPECTED = {"ok": "order.placed", "declined": "order.cancelled"}
+GRAFANA = "http://localhost:3000"
 
 Received = Callable[[set[str]], Awaitable[dict[str, str] | None]]
 
@@ -182,11 +184,32 @@ async def ha_preset() -> None:
         await pool.close()
 
 
+async def grafana_provisioned() -> None:
+    """Grafana has the Prometheus datasource and the sagaz dashboards (#882)."""
+
+    async def dashboards() -> set[str] | None:
+        uids = {d["uid"] for d in http_json(f"{GRAFANA}/api/search?type=dash-db")}
+        return uids if "sagaz-saga-monitoring" in uids else None
+
+    uids = await eventually(dashboards, "Grafana to load the sagaz dashboards")
+    check(True, f"Grafana lists the sagaz dashboards: {sorted(uids)}")
+    sources = {d["type"] for d in http_json(f"{GRAFANA}/api/datasources")}
+    check("prometheus" in sources, f"Grafana has a Prometheus datasource ({sorted(sources)})")
+
+
+def with_grafana(preset: Callable[[], Awaitable[None]]) -> Callable[[], Awaitable[None]]:
+    async def checked() -> None:
+        await preset()
+        await grafana_provisioned()
+
+    return checked
+
+
 PRESETS: dict[str, Callable[[], Awaitable[None]]] = {
     "postgres": ha_preset,
-    "kafka": lambda: broker_preset("kafka", bootstrap_servers="localhost:9092"),
-    "rabbitmq": rabbitmq_preset,
-    "redis": lambda: broker_preset("redis", url="redis://localhost:6379"),
+    "kafka": with_grafana(lambda: broker_preset("kafka", bootstrap_servers="localhost:9092")),
+    "rabbitmq": with_grafana(rabbitmq_preset),
+    "redis": with_grafana(lambda: broker_preset("redis", url="redis://localhost:6379")),
 }
 
 
