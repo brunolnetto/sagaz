@@ -314,7 +314,8 @@ class TestSessions:
     def test_tampered_sessions_are_refused(self, client):
         auth = ReadAuth(READ_TOKEN, session_secret=SECRET)
         expires, nonce, signature = auth.issue_session().split(".")
-        # Another last character, always: "AA" in its place matched one signature in 4096.
+        # Another last character, always: "AA" in its place matched one signature in 256
+        # (the last of 43 base64 characters carries 2 bits, so it is "A" a quarter of the time).
         changed = signature[:-1] + ("B" if signature.endswith("A") else "A")
         forged = [
             f"{int(expires) + 3600}.{nonce}.{signature}",  # extended expiry
