@@ -26,5 +26,46 @@ again adds nothing: transactions are inserted once, activities, snapshots and
 deadlines are upserted, deliveries are claimed once, and a transaction's log is only
 filled while it is empty.
 
+### Large databases
+
+No table is read whole into memory. Each old table is read `--batch-size` rows at a
+time (1000 by default), and the sagas a page at a time:
+
+- **PostgreSQL** streams each table through a cursor, in a read-only, repeatable-read
+  transaction. Each table is read as of one moment, and the copy's writes to the same
+  database are not blocked.
+- **SQLite** reads one page per query and holds no read open between pages, so the
+  copy's writes to the same file go through.
+
+Each saga's event stream is copied whole, in sequence, even when it spans batches.
+While it runs, the count copied so far of each kind goes to stderr every 1000 items.
+
+### Checking the copy
+
+After copying, `unify` reads the old layout again and looks each item up in the log:
+each transaction, each event of the event store, each activity and participant marker,
+each deadline and each snapshot. It prints `Checked: every item is in the unified saga
+log.`, or what is missing by kind on stderr, and exits with status 1. Deliveries are not
+checked, because the log can only test one by claiming it. `--no-verify` skips the
+check; `--dry-run` copies nothing and checks nothing.
+
+### When it stops part way
+
+A run that stops part way (the process killed, the database unreachable) leaves the
+old tables as they were, and what it copied consistent: each transaction is written
+with its activities and events in one write. Run it again with the same arguments. What
+the first run copied is skipped or rewritten with the same values, the rest is copied,
+and the check confirms the result.
+
+### Before and after
+
+- **Back up the database first.** `unify` does not change the old tables, but nothing
+  takes the unified tables back to their state before it ran. To undo a migration,
+  restore the backup.
+- Stop the processes that write the old layout while it runs: rows they add after a
+  table was read are not copied. Running it again afterwards copies them.
+- Switch the processes to `storage_layout="unified"` once the check passes. The old
+  tables can be kept, read-only, until you no longer need them.
+
 Orchestrated steps migrated from the old layout are attributed to the participant
 `orchestrator`, because the old tables do not record which service ran them.
