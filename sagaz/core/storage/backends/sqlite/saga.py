@@ -24,6 +24,7 @@ Usage:
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import UTC, datetime
 from os import PathLike
@@ -52,6 +53,7 @@ from sagaz.core.exceptions import MissingDependencyError
 from sagaz.core.storage import _checks as checks
 from sagaz.core.storage._tenancy import TENANT_FIELD, write_tenant
 from sagaz.core.storage._tenant_records import record_tenant_scope
+from sagaz.core.storage.backends.sqlite._lazy_connection import LazyConnectionMixin
 from sagaz.core.storage.backends.sqlite._saga_maintenance import _SQLiteSagaMaintenanceMixin
 from sagaz.core.storage.backends.sqlite._saga_schema import init_saga_schema, tenant_filter
 from sagaz.core.storage.base import SagaStorage
@@ -64,7 +66,7 @@ from sagaz.core.types import SagaStatus, SagaStepStatus
 logger = logging.getLogger(__name__)
 
 
-class SQLiteSagaStorage(_SQLiteSagaMaintenanceMixin, SagaStorage):
+class SQLiteSagaStorage(LazyConnectionMixin, _SQLiteSagaMaintenanceMixin, SagaStorage):
     """
     SQLite-based saga storage.
 
@@ -104,22 +106,11 @@ class SQLiteSagaStorage(_SQLiteSagaMaintenanceMixin, SagaStorage):
         )
         self._conn: aiosqlite.Connection | None = None
         self._initialized = False
+        self._init_lock = asyncio.Lock()
 
     async def initialize(self) -> None:
         """Initialize storage (create connection and schema)."""
         await self._get_connection()
-
-    async def _get_connection(self) -> aiosqlite.Connection:
-        """Get or create database connection."""
-        if self._conn is None:
-            self._conn = await aiosqlite.connect(self.db_path)
-            self._conn.row_factory = aiosqlite.Row
-
-        if not self._initialized:
-            await self._init_schema()
-            self._initialized = True
-
-        return self._conn
 
     async def _init_schema(self) -> None:
         """Initialize (and upgrade) the database schema."""

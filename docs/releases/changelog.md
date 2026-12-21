@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A storage first used by several tasks at once opens one connection (#999).** Each
+  concurrent first caller of `SQLiteSagaStorage` or `SQLiteOutboxStorage` opened its own
+  connection: all but one were never closed, and their simultaneous schema setups could
+  fail a save with `database is locked`. Concurrent `PostgreSQLOutboxStorage.initialize()`
+  calls likewise created a pool each. Now they wait for the first, and a pool whose schema
+  fails is closed.
+
 ## [2.7.1] - 2026-12-21
 
 Saga reliability fixes: a step running at a crash is reported as in doubt, a cancelled

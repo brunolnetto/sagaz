@@ -16,6 +16,7 @@ Usage:
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
@@ -33,6 +34,7 @@ from sagaz.core.exceptions import MissingDependencyError
 from sagaz.core.outbox.types import OutboxEvent, OutboxStatus
 from sagaz.core.storage._outbox_tenancy import resolve_event_tenant
 from sagaz.core.storage.backends.sqlite._outbox_base import own_connection_only
+from sagaz.core.storage.backends.sqlite._lazy_connection import LazyConnectionMixin
 from sagaz.core.storage.backends.sqlite._outbox_dlq import SQLiteOutboxDeadLetterMixin
 from sagaz.core.storage.backends.sqlite._outbox_rows import SQLiteOutboxRowMappingMixin
 from sagaz.core.storage.backends.sqlite._outbox_schema import SQLiteOutboxSchemaMixin
@@ -59,6 +61,7 @@ class SQLiteOutboxStorage(
     SQLiteOutboxDeadLetterMixin,
     SQLiteOutboxTransferMixin,
     SQLiteOutboxRowMappingMixin,
+    LazyConnectionMixin,
     OutboxStorage,
 ):
     """
@@ -96,22 +99,11 @@ class SQLiteOutboxStorage(
         self.db_path = db_path
         self._conn: aiosqlite.Connection | None = None
         self._initialized = False
+        self._init_lock = asyncio.Lock()
 
     async def initialize(self) -> None:
         """Initialize storage (create connection and schema)."""
         await self._get_connection()
-
-    async def _get_connection(self) -> aiosqlite.Connection:
-        """Get or create database connection."""
-        if self._conn is None:
-            self._conn = await aiosqlite.connect(self.db_path)
-            self._conn.row_factory = aiosqlite.Row
-
-        if not self._initialized:
-            await self._init_schema()
-            self._initialized = True
-
-        return self._conn
 
     async def __aenter__(self) -> SQLiteOutboxStorage:
         """Async context manager entry."""
