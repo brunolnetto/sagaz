@@ -7,8 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Deprecated
+
+- **`ComplianceConfig.retention_days` (#964).** Nothing ever deleted data after it. It
+  is kept until 3.0, and a value other than the default warns. Snapshots expire by
+  `ReplayConfig.retention_days`.
+
 ### Fixed
 
+- **`RabbitMQBrokerConfig.heartbeat` takes effect (#964).** The outbox's RabbitMQ broker
+  validated it and connected with the library's heartbeat instead.
 - **A step running at a crash is in doubt (#967).** With the step chart and a storage, a
   step is now stored as `executing` before its action is called, and again when it
   completes. Before, the stored state said `pending` for the step that was running, so

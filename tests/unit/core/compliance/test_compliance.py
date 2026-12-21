@@ -33,17 +33,25 @@ class TestComplianceConfig:
         assert config.retention_days == 2555  # 7 years
 
     def test_custom_config(self):
-        config = ComplianceConfig(
-            enable_encryption=True,
-            encryption_key=KEY,
-            enable_gdpr=True,
-            retention_days=365,
-        )
+        with pytest.warns(DeprecationWarning, match="retention_days is deprecated, ignored"):
+            config = ComplianceConfig(
+                enable_encryption=True,
+                encryption_key=KEY,
+                enable_gdpr=True,
+                retention_days=365,
+            )
 
         assert config.enable_encryption is True
         assert config.encryption_key == KEY
         assert config.enable_gdpr is True
         assert config.retention_days == 365
+
+    def test_the_default_retention_does_not_warn(self):
+        import warnings
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            assert ComplianceConfig().retention_days == 2555
 
 
 class TestEncryption:
