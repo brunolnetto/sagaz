@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Deprecated
+
+- **The `sagaz.storage.*` import paths (#775).** `sagaz.storage.migration`,
+  `sagaz.storage.transfer` and `sagaz.storage.transfer.service`, left from the move of
+  `sagaz.storage` under `sagaz.core`, now warn and are removed in 3.0. Import from
+  `sagaz.core.storage.migration` and `sagaz.core.storage.transfer` instead.
+
 ## [2.7.1] - 2026-12-21
 
 Saga reliability fixes: a step running at a crash is reported as in doubt, a cancelled
@@ -31,10 +38,6 @@ saga compensates in both engines, and a RabbitMQ setting that was ignored takes 
 
 ### Deprecated
 
-- **The `sagaz.storage.*` import paths (#775).** `sagaz.storage.migration`,
-  `sagaz.storage.transfer` and `sagaz.storage.transfer.service`, left from the move of
-  `sagaz.storage` under `sagaz.core`, now warn and are removed in 3.0. Import from
-  `sagaz.core.storage.migration` and `sagaz.core.storage.transfer` instead.
 - **`ComplianceConfig.retention_days` (#964).** Nothing ever deleted data after it. It
   is kept until 3.0, and a value other than the default warns. Snapshots expire by
   `ReplayConfig.retention_days`.
