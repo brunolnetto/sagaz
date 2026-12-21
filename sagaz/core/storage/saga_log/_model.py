@@ -8,6 +8,12 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
+# Re-exported: callers import them from here.
+from sagaz.core.storage.saga_log._errors import ConcurrencyError as ConcurrencyError
+from sagaz.core.storage.saga_log._errors import (
+    NotAwaitingRecoveryError as NotAwaitingRecoveryError,
+)
+
 
 def _now() -> datetime:
     return datetime.now(UTC)
@@ -95,18 +101,6 @@ def choreography_kind(event_type: str) -> EventKind:
 class SnapshotKind(StrEnum):
     PROJECTION = "projection"  # ADR-033 snapshot + tail
     REPLAY = "replay"  # ADR-024 replay / time travel
-
-
-class ConcurrencyError(RuntimeError):
-    """A transaction changed since it was read (``expected_version`` mismatch)."""
-
-
-class NotAwaitingRecoveryError(ConcurrencyError):
-    """A resume or a resolution of a transaction that is not in ``forward_recovery`` (#715).
-
-    Another operator resumed or resolved it first, or it never stopped for forward
-    recovery. Nothing was written.
-    """
 
 
 #: The lifecycle event recording a choreographed transaction's status change
