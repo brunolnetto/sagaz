@@ -153,7 +153,9 @@ Additive first, removal later:
 | 5 | v3.0.0 | `unified` becomes the default; the old tables and the tracker's JSON records are removed |
 
 Until phase 5, the old layout keeps working unchanged, and `sagaz migrate` converts a
-database in place.
+database in place. What phase 5 touches, per backend, and the open decisions for it are
+in [the phase 5 cutover inventory](https://github.com/brunolnetto/sagaz/blob/develop/project/planning/unified-layout-cutover.md)
+(#697).
 
 ## Consequences
 
