@@ -16,6 +16,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Debezium integration tests did on CI. It waits through that, and raises `CDCError` with
   the last status after `timeout` seconds.
 
+### Changed
+
+- **Choreographed recovery events are written with the `recovery` log kind (#910).** The
+  six forward recovery events (`choreography.stopped`, `resume`, `resolve`, `resumed`,
+  `resolved`, `recovery_refused`) go to the unified log as `recovery` instead of
+  `business`, as ADR-045 planned, so the business analytics no longer count operator
+  decisions as participant work. **Upgrade every reader of the log first** (trackers,
+  analytics, CDC readers, visualization) to v2.7.0 or later: an older reader fails on a
+  `recovery` row. Rows written as `business` by v2.7.x still read as recovery events.
+
 ## [2.7.1] - 2026-12-21
 
 Saga reliability fixes: a step running at a crash is reported as in doubt, a cancelled
