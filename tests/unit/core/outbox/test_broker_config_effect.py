@@ -119,6 +119,16 @@ async def test_rabbitmq_connect_retries_with_backoff(sleeps):
     assert _waits(sleeps) == [1.0]
 
 
+async def test_rabbitmq_connects_with_the_heartbeat():
+    """``heartbeat`` was validated, and never given to the connection (#964)."""
+    broker = _rabbitmq(heartbeat=15)
+    connection = MagicMock(channel=AsyncMock(return_value=AsyncMock()))
+    connect = AsyncMock(return_value=connection)
+    with patch("sagaz.core.outbox.brokers.rabbitmq.aio_pika.connect_robust", connect):
+        await broker.connect()
+    assert connect.await_args.kwargs["heartbeat"] == 15
+
+
 # --- Redis --------------------------------------------------------------------------
 
 

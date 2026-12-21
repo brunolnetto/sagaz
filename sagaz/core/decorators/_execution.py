@@ -4,6 +4,7 @@ Handles running saga steps, managing lifecycle hooks, and executing
 compensations on failure.
 """
 
+import asyncio
 import inspect
 import time
 import uuid
@@ -11,6 +12,7 @@ from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
 import sagaz.core._checks as _checks
+from sagaz.core._cancellation import uninterrupted
 from sagaz.core.decorators._attempts import _StepAttemptsMixin
 from sagaz.core.decorators._compensating import _EngineCompensationMixin
 from sagaz.core.decorators._context import public_context, result_problem
@@ -31,7 +33,12 @@ from sagaz.core.events import (
     StepExecuted,
     json_safe,
 )
-from sagaz.core.exceptions import SagaDefinitionError, SagaFailedError, SagaTimeoutError
+from sagaz.core.exceptions import (
+    SagaCancelledError,
+    SagaDefinitionError,
+    SagaFailedError,
+    SagaTimeoutError,
+)
 from sagaz.core.listeners._notify import DEFAULT_LISTENER_TIMEOUT, Listeners, notify
 from sagaz.core.logger import get_logger
 from sagaz.core.tenant import capped_retries, capped_timeout
@@ -112,32 +119,18 @@ class ExecutionEngine(
     async def _drive(self, name: str, body: Callable[[], Awaitable[None]]) -> dict[str, Any]:
         """Run *body* (the steps), then end the run: completed, or failed and compensated.
 
-        Shared by a run and a forward resume (#716), so both end the same way.
+        Shared by a run and a forward resume (#716), so both end the same way. A
+        cancelled run compensates too, then raises ``CancelledError`` (#969); a
+        cancellation does not interrupt the compensation.
         """
         try:
             await body()
+        except asyncio.CancelledError:
+            cancelled = SagaCancelledError(f"saga '{name}' was cancelled")
+            await uninterrupted(self._end_failed(name, cancelled))
+            raise
         except Exception as e:
-            await self._record_compensation_started(e)  # none before a stop (#720)
-            await self._snapshot("failed", self._failed_step or "")  # before compensating
-            await self._chart_failed()
-            await self._roll_back()  # not when the saga waits to be recovered forward (#570)
-            await self._chart_compensation_done()
-            await self._record_outcome(e)
-            failure = SagaFailedError(
-                self.saga._saga_id,
-                name,
-                self._failure_status(),  # FAILED when a compensation failed
-                self._failed_step,
-                e,
-                self._compensation_errors,
-            )
-            failure.__cause__ = e
-            self._note_unrecorded(failure)
-            # Listeners get the SagaFailedError: its status says rolled back or failed (#551).
-            await self._notify_listeners(
-                "on_saga_failed", name, self.saga._saga_id, self.saga._context, failure
-            )
-            await self._persist_outcome(self._failure_status(), e)
+            failure = await uninterrupted(self._end_failed(name, e))
             raise failure from e
 
         # Every step succeeded: only a step's failure compensates. A failure to save
@@ -151,6 +144,31 @@ class ExecutionEngine(
         )
         await self._persist(SagaStatus.COMPLETED)
         return public_context(self.saga._context)
+
+    async def _end_failed(self, name: str, e: Exception) -> SagaFailedError:
+        """Compensate a failed run, record and store its outcome: the error to raise."""
+        await self._record_compensation_started(e)  # none before a stop (#720)
+        await self._snapshot("failed", self._failed_step or "")  # before compensating
+        await self._chart_failed()
+        await self._roll_back()  # not when the saga waits to be recovered forward (#570)
+        await self._chart_compensation_done()
+        await self._record_outcome(e)
+        failure = SagaFailedError(
+            self.saga._saga_id,
+            name,
+            self._failure_status(),  # FAILED when a compensation failed
+            self._failed_step,
+            e,
+            self._compensation_errors,
+        )
+        failure.__cause__ = e
+        self._note_unrecorded(failure)
+        # Listeners get the SagaFailedError: its status says rolled back or failed (#551).
+        await self._notify_listeners(
+            "on_saga_failed", name, self.saga._saga_id, self.saga._context, failure
+        )
+        await self._persist_outcome(self._failure_status(), e)
+        return failure
 
     def _initialize_run(self, initial_context: dict[str, Any], saga_id: str | None) -> None:
         if saga_id is not None:  # "" would get a new id: the caller expects this one (#729)
@@ -185,6 +203,8 @@ class ExecutionEngine(
     async def _execute_all_levels(self) -> None:
         """Execute steps level by level, saving the progress after each level (#534).
 
+        Under the step chart, each step's start and end are saved instead (#967).
+
         A resumed run (#716) leaves out the steps it passes over: completed or skipped.
         """
         passed = self._passed
@@ -194,7 +214,7 @@ class ExecutionEngine(
         levels = [level for level in order if level]
         for index, level in enumerate(levels):
             await self._execute_level(level)
-            if index < len(levels) - 1:  # the last level's state is saved as COMPLETED
+            if index < len(levels) - 1 and self._chart is None:  # the last: saved COMPLETED
                 await self._persist(SagaStatus.EXECUTING, "progress")
 
     def _get_saga_name(self) -> str:
@@ -244,7 +264,7 @@ class ExecutionEngine(
         await self._call_hook(step.on_enter, self.saga._context, step.step_id)
 
         self._ledger.started(step.step_id)
-        await self._chart_step(step.step_id, "start")
+        await self._chart_start(step.step_id)  # stored as executing, under the step chart
         await self._snapshot("before", step.step_id)
         # Per attempt; the config's default when the step sets none (ADR-020 caps it).
         timeout = self._step_timeout(step)
@@ -279,6 +299,8 @@ class ExecutionEngine(
             if step.pivot:
                 await self._chart_taint(self.saga._propagate_taint_from_pivot(step.step_id))
                 logger.info(f"Pivot step '{step.step_id}' completed - ancestors are now tainted")
+
+            await self._chart_saved(step.step_id)  # under the step chart (#967)
 
             await self._record(
                 StepExecuted,

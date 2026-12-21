@@ -19,6 +19,14 @@ class SagaTimeoutError(SagaError, TimeoutError):
     """A saga step timed out (also a ``TimeoutError``, which it was before 2.4)."""
 
 
+class SagaCancelledError(SagaError):
+    """The task awaiting ``Saga.run()`` was cancelled (#969).
+
+    It is the cause of the ``SagaFailedError`` the listeners and the saga's log get; the
+    caller of ``run()`` gets ``asyncio.CancelledError``, once the saga compensated.
+    """
+
+
 class SagaExecutionError(SagaError):
     """Error during saga execution"""
 

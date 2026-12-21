@@ -196,7 +196,8 @@ class TestInDoubt:
         await asyncio.sleep(0.05)
         with pytest.raises(SagaFailedError) as raised:  # the first is still in the step
             await Charge(config=config(storage)).run({"order_id": "o-1"})
-        assert isinstance(raised.value.__cause__, StepInDoubtError)
+        cause = raised.value.__cause__
+        assert isinstance(cause, StepInDoubtError), (cause, getattr(cause, "__cause__", None))
         release.set()
         await first
         assert calls == ["charge"]

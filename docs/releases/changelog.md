@@ -7,6 +7,66 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.7.1] - 2026-12-21
+
+Saga reliability fixes: a step running at a crash is reported as in doubt, a cancelled
+saga compensates in both engines, and a RabbitMQ setting that was ignored takes effect.
+
+**Behaviour changes to check before upgrading**
+
+- **A cancelled `run()` waits for its compensations (#969).** Cancelling the task that
+  awaits `Saga.run()`, as a shutdown or an `asyncio.timeout` does, now compensates what
+  completed before `CancelledError` (or `TimeoutError`) is raised, and no further
+  cancellation interrupts the compensations. A shutdown can take as long as they do,
+  within their own timeouts.
+- **A cancelled classic `Saga.execute()` waits for its compensations too (#988).**
+- **`RabbitMQBrokerConfig.heartbeat` takes effect (#964)**, on the outbox broker's
+  connection; before, the library's default applied.
+- **`ComplianceConfig.retention_days` warns when set (#964):** it never did anything, and
+  is removed in 3.0.
+- **Twice as many saves with the step chart (#967).** With `use_step_statechart`, a run
+  saves its state when each step starts and completes, instead of after each level: about
+  1 ms more per step on SQLite and PostgreSQL. A start that cannot be saved fails the step
+  before its action runs.
+
+### Deprecated
+
+- **`ComplianceConfig.retention_days` (#964).** Nothing ever deleted data after it. It
+  is kept until 3.0, and a value other than the default warns. Snapshots expire by
+  `ReplayConfig.retention_days`.
+
+### Fixed
+
+- **A cancelled classic `Saga.execute()` compensates (#988).** The deprecated imperative
+  engine had the bug #969 fixed in `sagaz.Saga`: cancelled during a step it compensated
+  nothing, and cancelled during a compensation it left it unfinished, in `executing` or
+  `compensating`. It now compensates what completed, parallel steps of a cancelled batch
+  included, where no cancellation interrupts it, then raises `CancelledError`. The
+  execution graph's compensation runner no longer takes a `SystemExit` or
+  `KeyboardInterrupt` from a compensation for a compensated step.
+- **`RabbitMQBrokerConfig.heartbeat` takes effect (#964).** The outbox's RabbitMQ broker
+  validated it and connected with the library's heartbeat instead.
+- **A step running at a crash is in doubt (#967).** With the step chart and a storage, a
+  step is now stored as `executing` before its action is called, and again when it
+  completes. Before, the stored state said `pending` for the step that was running, so
+  `in_doubt_steps()` missed it and `resume_compensation()` ended the saga `rolled_back`
+  with no warning. If the start cannot be saved, the step fails without running. Cost:
+  two saves per step instead of one per level, about 1 ms per step on SQLite and
+  PostgreSQL.
+- **A cancelled `run()` compensates (#969).** Cancelling the task that awaits
+  `Saga.run()` left the saga half done and stored as `executing`: nothing was compensated
+  when it was cancelled during a step, and a compensation it interrupted was not finished.
+  The saga now compensates what completed, stores its outcome and notifies the listeners
+  (`SagaFailedError` caused by the new `SagaCancelledError`), then `run()` raises
+  `CancelledError`, or `TimeoutError` under an `asyncio.timeout`. No cancellation
+  interrupts the compensations, so a cancelled `run()`, and the shutdown that cancelled
+  it, now waits for them.
+- **An interruption during a compensation is no longer taken for success (#969).** A
+  `KeyboardInterrupt` or `SystemExit` raised by a compensation that runs in parallel with
+  others was dropped: the saga went on and was stored `rolled_back`. It now stops the
+  compensation and reaches the caller, and the stored state lets
+  `resume_compensation()` finish it.
+
 ## [2.7.0] - 2026-12-20
 
 Choreography protocol and forward recovery. A choreography is declared once, as data: its

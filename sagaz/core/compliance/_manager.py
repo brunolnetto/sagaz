@@ -20,6 +20,9 @@ if TYPE_CHECKING:
     from sagaz.core.storage.interfaces.snapshot import SnapshotStorage
 
 
+_RETENTION_DAYS = 2555  # the default of the deprecated ComplianceConfig.retention_days
+
+
 @dataclass
 class ComplianceConfig:
     """Configuration for compliance features"""
@@ -32,7 +35,9 @@ class ComplianceConfig:
 
     # GDPR
     enable_gdpr: bool = False
-    retention_days: int = 2555  # 7 years default for compliance
+    #: Deprecated (#964) and ignored, removed in 3.0: nothing deletes data after it.
+    #: Snapshots expire by ``ReplayConfig.retention_days``.
+    retention_days: int = _RETENTION_DAYS
 
     # Access control
     enable_access_control: bool = False
@@ -45,6 +50,16 @@ class ComplianceConfig:
     def __post_init__(self) -> None:
         """Refuse an invalid setting, naming the field (#730)."""
         _checks.number("ComplianceConfig.retention_days", self.retention_days, integer=True)
+        if self.retention_days != _RETENTION_DAYS:
+            import warnings
+
+            warnings.warn(
+                "ComplianceConfig.retention_days is deprecated, ignored, and will be removed in "
+                "3.0: nothing deletes data after it. Snapshots expire by "
+                "ReplayConfig.retention_days",
+                DeprecationWarning,
+                stacklevel=3,
+            )
         if self.enable_encryption:
             if not self.encryption_key:
                 msg = "ComplianceConfig.encryption_key is required when enable_encryption is True"

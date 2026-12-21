@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING, Any
 
+from sagaz.core._cancellation import raise_interruption
 from sagaz.core.events import StepCompensated, StepCompensationFailed
 from sagaz.core.logger import get_logger
 
@@ -62,8 +63,11 @@ class _EngineCompensationMixin:
 
             if compensable_steps:
                 tasks = [self._execute_compensation(step_id) for step_id in compensable_steps]
-                # Execute compensations in parallel, don't fail on individual errors
-                await asyncio.gather(*tasks, return_exceptions=True)
+                # In parallel: each logs its own error, and the others still run. An
+                # interruption that is not an error (SystemExit, KeyboardInterrupt) ends
+                # the compensation, instead of passing for a compensated step (#969).
+                results = await asyncio.gather(*tasks, return_exceptions=True)
+                raise_interruption(results)
 
         if skipped_count > 0:
             logger.info(f"Pivot-aware compensation: skipped {skipped_count} tainted/pivot steps")

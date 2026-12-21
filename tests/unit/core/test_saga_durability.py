@@ -144,7 +144,9 @@ class TestSagaIdRunsOnce:
             return_exceptions=True,
         )
         refused = [r for r in results if isinstance(r, SagaAlreadyExistsError)]
-        assert (len(refused), calls.count("charge")) == (3, 1)
+        # Each result, with its causes: a rare failure on CI's Python 3.12 left one unknown.
+        shown = [(r, getattr(r, "__cause__", None)) for r in results]
+        assert (len(refused), calls.count("charge")) == (3, 1), shown
 
     async def test_an_explicit_rerun_runs_again(self):
         calls: list[str] = []

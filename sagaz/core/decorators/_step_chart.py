@@ -5,8 +5,11 @@ With ``use_step_statechart`` on (a ``Saga`` argument, a class attribute, or
 imperative ``Saga`` (``sagaz.core.execution.step_statechart``): one region per
 step, a ``tainted`` state for the ancestors of a completed pivot, and pivot
 regions the chart refuses to compensate. The configuration is persisted with
-the saga state, and after each compensated step as a checkpoint, so
-:meth:`Saga.resume_compensation` can finish an interrupted compensation.
+the saga state: when a step starts, before its action is called, and when it
+completes (#967), so a crash leaves the step that was running ``executing``, in
+:meth:`Saga.in_doubt_steps`, and its parallel steps that completed undoable; and
+after each compensated step as a checkpoint, so :meth:`Saga.resume_compensation` can finish
+an interrupted compensation.
 With the flag off nothing is sent or stored, as before.
 """
 
@@ -160,6 +163,28 @@ class _EngineStepChartMixin:
         chart = self._chart
         if chart is not None:
             await chart.send(f"s{chart.step_names.index(step_id)}__{event}")
+
+    async def _chart_start(self, step_id: str) -> None:
+        """The step starts: stored as ``executing`` before its action is called (#967).
+
+        If the state cannot be saved, the step fails without running (see
+        ``SagaConfig.tolerate_persistence_errors``): after a crash, the stored state
+        could not tell that it may have taken effect.
+        """
+        await self._chart_step(step_id, "start")
+        if self._chart is None:
+            return
+        try:
+            await self._persist(SagaStatus.EXECUTING, f"start of step {step_id}")
+        except BaseException as error:
+            self._ledger.finished(step_id, error)
+            await self._chart_step(step_id, "fail")
+            raise
+
+    async def _chart_saved(self, step_id: str) -> None:
+        """The step completed: stored, so its parallel steps' crash still undoes it (#967)."""
+        if self._chart is not None:
+            await self._persist(SagaStatus.EXECUTING, f"end of step {step_id}")
 
     async def _chart_taint(self, step_ids: set[str]) -> None:
         states = self._chart_step_states()
