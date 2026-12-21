@@ -33,6 +33,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   analytics, CDC readers, visualization) to v2.7.0 or later: an older reader fails on a
   `recovery` row. Rows written as `business` by v2.7.x still read as recovery events.
 
+### Added
+
+- **`wait_until_running()` in `sagaz.integrations.cdc.debezium_connect` (#998).** It waits
+  until the Debezium connector and its tasks run, and returns their status. Right after
+  `register_connector()`, Kafka Connect can answer 404 for the status: reading it once with
+  `connector_status()` then raised `CDCError`, as the documented example did and as the
+  Debezium integration tests did on CI. It waits through that, and raises `CDCError` with
+  the last status after `timeout` seconds.
+
 ## [2.7.1] - 2026-12-21
 
 Saga reliability fixes: a step running at a crash is reported as in doubt, a cancelled
