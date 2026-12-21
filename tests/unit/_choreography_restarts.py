@@ -35,9 +35,19 @@ class Database:
     tracker_url: str | None  # None: the tracker reads the unified log
 
     @asynccontextmanager
-    async def process(self, shop: Shop, **engine: Any) -> AsyncIterator[Process]:
+    async def process(
+        self, shop: Shop, *, relays: bool = True, **engine: Any
+    ) -> AsyncIterator[Process]:
+        """A process on this database; with ``relays=False``, it leaves the outbox alone.
+
+        Each process here has a bus of its own, where replicas share a broker. Two that
+        relayed one unified log's outbox would split its events between their buses, out
+        of order: one relay per outbox, as #920 documents.
+        """
         backend, close = await self.open()
         desk = Process(shop, **backend, **engine)
+        if not relays:
+            desk.engine.relay = None
         if self.tracker_url is None:
             async with desk:
                 yield desk
@@ -186,7 +196,7 @@ class RestartScenarios:
 class ReplicaScenarios:
     async def test_a_replica_answers_the_stop_of_another(self, database):
         ours, theirs = shop(), shop()
-        async with database.process(ours) as one, database.process(theirs) as other:
+        async with database.process(ours) as one, database.process(theirs, relays=False) as other:
             await one.begin()
             await one.stopped(other)
             await other.operate(data_update={"carrier": "backup"})
@@ -196,7 +206,7 @@ class ReplicaScenarios:
 
     async def test_of_two_requests_on_two_replicas_one_wins(self, database):
         ours, theirs = shop(), shop()
-        async with database.process(ours) as one, database.process(theirs) as other:
+        async with database.process(ours) as one, database.process(theirs, relays=False) as other:
             await one.begin()
             await one.stopped(other)
             stop = await one.open_stop()
@@ -225,7 +235,7 @@ class ReplicaScenarios:
             assert len(ours.shipped) + len(theirs.shipped) == 2  # the failure and one rerun
 
     async def test_no_replica_expires_the_deadline_of_a_stop(self, database):
-        async with database.process(shop()) as one, database.process(shop()) as other:
+        async with database.process(shop()) as one, database.process(shop(), relays=False) as other:
             await one.begin(deadline=60.0)
             await one.stopped(other)
             await one.suspended(other)
