@@ -4,7 +4,7 @@ Where Sagaz is and where it goes next. The release ordering, entry conditions
 and gates live in the [release plan](https://github.com/brunolnetto/sagaz/blob/develop/project/planning/release-plan.md); this page
 summarizes it.
 
-> **Latest release**: v2.7.1 (2026-12-21) | **In development**: v2.8.0, 3.0 Preparation | **Next**: v2.9.0, Orchestration Resilience
+> **Latest release**: v2.8.0 (2026-12-21) | **In development**: v2.9.0, Orchestration Resilience | **Next**: v2.10.0, Choreography Map, Joins, Signing & Nesting
 
 ---
 
@@ -43,15 +43,11 @@ Sagaz competes with AWS Step Functions, Temporal, and Azure Durable Functions by
 | v2.6.2 | 11c | Deployment templates & fixes | `sagaz init` copies templates that exist; templates for five more topologies, each brought up in CI with a saga run through it; a topology reference of the services each needs; a compensated in-flight choreography handler undone; `sagaz.core` without upward imports or cycles |
 | v2.7.0 | 12 | Choreography protocol & forward recovery | A choreography declared once, with a checked event graph, enforced roles and versions; resuming or resolving a stopped saga, orchestrated or choreographed, by API or CLI; a saga's events in order from the outbox; snapshots encrypted at rest |
 | v2.7.1 | 12b | Saga reliability fixes | A step running at a crash is reported as in doubt; a cancelled saga compensates before it raises `CancelledError`; the RabbitMQ outbox heartbeat takes effect |
+| v2.8.0 | 12c | 3.0 preparation | Deprecated CLI spellings and import paths warn; `sagaz migrate unify` reads in batches, checks its copy and can be rerun; the ADR-041 phase 5 cutover and the public class names inventoried, with the decisions 3.0 needs |
 
 Details for each release are in the [changelog](changelog.md).
 
-## In development: v2.8.0, 3.0 Preparation
-
-What must land before 3.0 removes the deprecated APIs
-([milestone](https://github.com/brunolnetto/sagaz/milestone/29)).
-
-## Next: v2.9.0, Orchestration Resilience
+## In development: v2.9.0, Orchestration Resilience
 
 Orchestrated sagas that recover without a person where they can, and wait for one where
 they cannot ([milestone](https://github.com/brunolnetto/sagaz/milestone/32)).
@@ -62,7 +58,7 @@ they cannot ([milestone](https://github.com/brunolnetto/sagaz/milestone/32)).
 | Failures and crashes | Compensating a step that started but did not complete ([#968](https://github.com/brunolnetto/sagaz/issues/968)); a worker that resumes interrupted sagas ([#971](https://github.com/brunolnetto/sagaz/issues/971)); waiting for a person before a pivot ([#974](https://github.com/brunolnetto/sagaz/issues/974)) |
 | Triggers | A rate limit shared by all replicas ([#972](https://github.com/brunolnetto/sagaz/issues/972)); a concurrency limit that holds under a burst ([#976](https://github.com/brunolnetto/sagaz/issues/976)) |
 
-## Planned: v2.10.0, Choreography Map, Joins, Signing & Nesting
+## Next: v2.10.0, Choreography Map, Joins, Signing & Nesting
 
 Four independent fronts, moved from v2.7.0; each may ship on its own
 when it is ready ([milestone](https://github.com/brunolnetto/sagaz/milestone/33)).
@@ -74,6 +70,18 @@ when it is ready ([milestone](https://github.com/brunolnetto/sagaz/milestone/33)
 | Signed events | A participant that cannot be impersonated ([#672](https://github.com/brunolnetto/sagaz/issues/672)) |
 | Composition | A saga as a node of a choreography or of another saga ([#677](https://github.com/brunolnetto/sagaz/issues/677)) |
 | Performance | Step listeners through the bounded dispatch ([#851](https://github.com/brunolnetto/sagaz/issues/851)); each partition's events only, on Redis and RabbitMQ ([#855](https://github.com/brunolnetto/sagaz/issues/855)) |
+
+## Planned: v2.11.0, Deployment Topologies
+
+Each deployment topology with the services it needs and no more, a template, a
+demonstration and an end-to-end CI run
+([milestone](https://github.com/brunolnetto/sagaz/milestone/34)).
+
+| Theme | Issues |
+|-------|--------|
+| Topologies | Necessary and sufficient services, templates, demos and end-to-end CI ([#862](https://github.com/brunolnetto/sagaz/issues/862)) |
+| Demonstrations | A demonstration per deployment topology ([#865](https://github.com/brunolnetto/sagaz/issues/865)) |
+| HA preset | Partitioning SQL that runs and matches sagaz's tables ([#881](https://github.com/brunolnetto/sagaz/issues/881)) |
 
 ## Later: v3.0.0, Removals
 

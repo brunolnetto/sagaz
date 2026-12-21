@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.8.0] - 2026-12-21
+
+3.0 preparation: deprecated spellings and import paths warn, the classic-to-unified
+migration handles large databases and checks its copy, the ADR-041 phase 5 cutover and the
+public class names are inventoried, and two exported types that were defined twice are
+one each.
+
+**Behaviour changes to check before upgrading**
+
+- **Recovery events go to the unified log as `recovery` (#910).** Upgrade every reader of
+  the log (trackers, analytics, CDC readers, visualization) to v2.7.0 or later first: an
+  older reader fails on a `recovery` row.
+- **`sagaz.storage.migration` and `sagaz.storage.transfer` warn on import (#775).** A test
+  suite that turns warnings into errors fails until it imports from `sagaz.core.storage`.
+- **`--saga-log` and `--store-url` print a warning to stderr (#691).** Scripts that read
+  stdout are unaffected; scripts that treat any stderr output as a failure are not.
+- **`sagaz migrate unify` checks its copy by default (#698).** It reads the old layout a
+  second time and exits with status 1 if anything is missing; `--no-verify` skips it.
+  A saga copied while it runs is not brought up to date by a second run: stop the writers
+  first.
+
 ### Deprecated
 
 - **The former spellings of the URL options warn (#691).** `--saga-log` (now
