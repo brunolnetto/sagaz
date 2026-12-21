@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.7.1] - 2026-12-21
+
+Saga reliability fixes: a step running at a crash is reported as in doubt, a cancelled
+saga compensates in both engines, and a RabbitMQ setting that was ignored takes effect.
+
+**Behaviour changes to check before upgrading**
+
+- **A cancelled `run()` waits for its compensations (#969).** Cancelling the task that
+  awaits `Saga.run()`, as a shutdown or an `asyncio.timeout` does, now compensates what
+  completed before `CancelledError` (or `TimeoutError`) is raised, and no further
+  cancellation interrupts the compensations. A shutdown can take as long as they do,
+  within their own timeouts.
+- **A cancelled classic `Saga.execute()` waits for its compensations too (#988).**
+- **`RabbitMQBrokerConfig.heartbeat` takes effect (#964)**, on the outbox broker's
+  connection; before, the library's default applied.
+- **`ComplianceConfig.retention_days` warns when set (#964):** it never did anything, and
+  is removed in 3.0.
+- **Twice as many saves with the step chart (#967).** With `use_step_statechart`, a run
+  saves its state when each step starts and completes, instead of after each level: about
+  1 ms more per step on SQLite and PostgreSQL. A start that cannot be saved fails the step
+  before its action runs.
+
 ### Deprecated
 
 - **The `sagaz.storage.*` import paths (#775).** `sagaz.storage.migration`,

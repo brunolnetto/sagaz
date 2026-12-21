@@ -4,7 +4,7 @@ Where Sagaz is and where it goes next. The release ordering, entry conditions
 and gates live in the [release plan](https://github.com/brunolnetto/sagaz/blob/develop/project/planning/release-plan.md); this page
 summarizes it.
 
-> **Latest release**: v2.7.0 (2026-12-20) | **In development**: v2.7.1, Saga Reliability Fixes | **Next**: v2.8.0, 3.0 Preparation
+> **Latest release**: v2.7.1 (2026-12-21) | **In development**: v2.8.0, 3.0 Preparation | **Next**: v2.9.0, Orchestration Resilience
 
 ---
 
@@ -42,23 +42,16 @@ Sagaz competes with AWS Step Functions, Temporal, and Azure Durable Functions by
 | v2.6.1 | 11b | Distributed correctness & reliability | Two time axes for choreography; the pivot outcomes in the stream, the log, the reports and the CLI; every alert backed by a metric; a tracker that scales; configuration checked where it is written |
 | v2.6.2 | 11c | Deployment templates & fixes | `sagaz init` copies templates that exist; templates for five more topologies, each brought up in CI with a saga run through it; a topology reference of the services each needs; a compensated in-flight choreography handler undone; `sagaz.core` without upward imports or cycles |
 | v2.7.0 | 12 | Choreography protocol & forward recovery | A choreography declared once, with a checked event graph, enforced roles and versions; resuming or resolving a stopped saga, orchestrated or choreographed, by API or CLI; a saga's events in order from the outbox; snapshots encrypted at rest |
+| v2.7.1 | 12b | Saga reliability fixes | A step running at a crash is reported as in doubt; a cancelled saga compensates before it raises `CancelledError`; the RabbitMQ outbox heartbeat takes effect |
 
 Details for each release are in the [changelog](changelog.md).
 
-## In development: v2.7.1, Saga Reliability Fixes
-
-Two fixes to orchestrated sagas
-([milestone](https://github.com/brunolnetto/sagaz/milestone/31)): a step that was
-running at a crash is stored as such, so that it is reported as in doubt
-([#967](https://github.com/brunolnetto/sagaz/issues/967)), and cancelling `run()` no longer
-skips or interrupts the compensation ([#969](https://github.com/brunolnetto/sagaz/issues/969)).
-
-## Next: v2.8.0, 3.0 Preparation
+## In development: v2.8.0, 3.0 Preparation
 
 What must land before 3.0 removes the deprecated APIs
 ([milestone](https://github.com/brunolnetto/sagaz/milestone/29)).
 
-## Planned: v2.9.0, Orchestration Resilience
+## Next: v2.9.0, Orchestration Resilience
 
 Orchestrated sagas that recover without a person where they can, and wait for one where
 they cannot ([milestone](https://github.com/brunolnetto/sagaz/milestone/32)).
