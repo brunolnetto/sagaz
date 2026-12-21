@@ -55,21 +55,25 @@ class _StepAttemptsMixin:
 
         def _get_saga_name(self) -> str: ...
 
-    def _configured(self, setting: str, default: float) -> float:
-        """A number from the saga's config, else *default*."""
-        value = _number(getattr(self.saga._config, setting, None))
-        return default if value is None else float(value)
+    @staticmethod
+    def _or(value: object, default: float) -> float:
+        """*value* if it is a number (a config may be any object, even a mock), else *default*."""
+        number = _number(value)
+        return default if number is None else float(number)
 
     def _step_delay(self, policy: RetryPolicy, attempt: int, error: BaseException) -> float:
-        cap = self._configured("retry_max_delay", _backoff.MAX_DELAY)
+        config = self.saga._config
+        cap = self._or(config.retry_max_delay if config else None, _backoff.MAX_DELAY)
         return policy.wait(attempt, error, self.saga.retry_backoff_base, cap)
 
     def _compensation_delay(self, node: CompensationNode, attempt: int) -> float:
+        config = self.saga._config
         base, cap = node.retry_backoff_base, node.retry_max_delay
         if base is None:
-            base = self._configured("compensation_backoff_base", _backoff.COMPENSATION_BASE)
+            configured = config.compensation_backoff_base if config else None
+            base = self._or(configured, _backoff.COMPENSATION_BASE)
         if cap is None:
-            cap = self._configured("compensation_max_delay", _backoff.MAX_DELAY)
+            cap = self._or(config.compensation_max_delay if config else None, _backoff.MAX_DELAY)
         return _backoff.delay(base, attempt, cap)
 
     def _step_timeout(self, step: SagaStepDefinition) -> float:
