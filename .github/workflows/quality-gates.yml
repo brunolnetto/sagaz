@@ -125,6 +125,10 @@ jobs:
         # Gates. Unused ignores fail too (warn_unused_ignores in pyproject.toml).
         run: uv run mypy sagaz/ --ignore-missing-imports
 
+      - name: Check that every config setting is read
+        # Type-aware: a read counts only through the setting's own class (#964).
+        run: uv run python scripts/check_config_fields.py
+
 # ─── Security ─────────────────────────────────────────────────────────────────
 
   security:

@@ -142,7 +142,6 @@ async def _run() -> None:
     replay_config = ReplayConfig(
         enable_snapshots=True,
         snapshot_strategy=SnapshotStrategy.BEFORE_EACH_STEP,
-        retention_days=2555,  # 7 years for financial compliance
     )
 
     transfer_context = {
