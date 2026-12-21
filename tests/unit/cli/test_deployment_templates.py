@@ -13,6 +13,7 @@ import pytest
 import yaml
 
 from sagaz.cli import _init_handlers as handlers
+from sagaz.cli._deploy_local import COPIED_DASHBOARDS as COPIED
 from sagaz.cli._setup_handlers import _execute_setup
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -95,6 +96,15 @@ class TestEveryInitModeCopiesRealFiles:
         assert {"postgres", broker} <= services
         assert ({"prometheus", "grafana"} <= services) is observability
         assert (tmp_path / "monitoring" / "prometheus.yml").is_file() is observability
+        # Grafana gets the datasource and the dashboards shipped for Kubernetes (#882).
+        dashboards = tmp_path / "monitoring" / "grafana" / "dashboards"
+        shipped = sorted(p.name for p in (RESOURCES / "k8s/monitoring/dashboards").iterdir())
+        assert sorted(p.name for p in dashboards.glob("*")) == (shipped if observability else [])
+        provisioning = tmp_path / "monitoring" / "grafana" / "provisioning"
+        assert (provisioning / "datasources" / "prometheus.yaml").is_file() is observability
+        if observability:
+            grafana = _compose(tmp_path)["services"]["grafana"]
+            assert f"./{COPIED}:/var/lib/grafana/dashboards:ro" in grafana["volumes"]
 
     @pytest.mark.parametrize("observability", [True, False])
     def test_local_ha(self, observability, tmp_path, monkeypatch):

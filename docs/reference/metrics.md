@@ -367,11 +367,10 @@ None has an alert.
 
 ## Dashboards
 
-The Grafana dashboards ship in two places with the same saga and outbox panels:
-`sagaz/deployment/resources/k8s/monitoring/dashboards/` (`main-dashboard.json`,
-`outbox-dashboard.json`; the main one adds the event store panels) and
-`sagaz/deployment/resources/local/redis/monitoring/grafana/dashboards/`
-(`grafana-dashboard-main.json`, `grafana-dashboard-outbox.json`).
+The Grafana dashboards ship once, in `sagaz/deployment/resources/k8s/monitoring/dashboards/`
+(`main-dashboard.json`, `outbox-dashboard.json`). Kubernetes loads them from a config map,
+and every local preset with Grafana mounts them; `sagaz init` copies them to
+`monitoring/grafana/dashboards` (#882).
 
 ### Main dashboard
 
