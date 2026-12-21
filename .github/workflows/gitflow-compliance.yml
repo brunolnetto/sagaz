@@ -191,16 +191,16 @@ jobs:
     name: Validate Branch Name
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    # Runs when either step below would: not a bot branch, or not a bot actor.
-    if: ${{ github.event_name == 'pull_request' && ((!startsWith(github.head_ref, 'dependabot/') && !startsWith(github.head_ref, 'renovate/')) || (!startsWith(github.actor, 'dependabot') && github.actor != 'renovate[bot]' && github.actor != 'github-actions[bot]')) }}
+    # Dependency updates are exempt: a PR that Dependabot or Renovate opened, from its own
+    # branch. The author decides, not github.actor, which is whoever triggered the run (a
+    # re-run, an edit); both together, so naming a branch dependabot/... exempts nothing.
+    if: ${{ github.event_name == 'pull_request' && !((github.event.pull_request.user.login == 'dependabot[bot]' && startsWith(github.head_ref, 'dependabot/')) || (github.event.pull_request.user.login == 'renovate[bot]' && startsWith(github.head_ref, 'renovate/'))) }}
     env:
       HEAD: ${{ github.head_ref }}
       BASE: ${{ github.base_ref }}
 
     steps:
       - name: Validate the branch flow
-        # Skipped for Dependabot and Renovate branches.
-        if: ${{ !startsWith(github.head_ref, 'dependabot/') && !startsWith(github.head_ref, 'renovate/') }}
         run: |
           echo "Head branch: $HEAD"
           echo "Base branch: $BASE"
@@ -220,8 +220,6 @@ jobs:
           echo "✅ Branch '$HEAD' follows the naming convention."
 
       - name: Check the branch naming convention
-        # Skipped for bot PRs, whose branch names may be generated.
-        if: ${{ !startsWith(github.actor, 'dependabot') && github.actor != 'renovate[bot]' && github.actor != 'github-actions[bot]' }}
         run: |
           branch="$HEAD"
 
@@ -251,7 +249,10 @@ jobs:
     name: Validate PR Title Format
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    if: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'dependabot/') && !startsWith(github.head_ref, 'renovate/') }}
+    # Dependency updates are exempt: a PR that Dependabot or Renovate opened, from its own
+    # branch. The author decides, not github.actor, which is whoever triggered the run (a
+    # re-run, an edit); both together, so naming a branch dependabot/... exempts nothing.
+    if: ${{ github.event_name == 'pull_request' && !((github.event.pull_request.user.login == 'dependabot[bot]' && startsWith(github.head_ref, 'dependabot/')) || (github.event.pull_request.user.login == 'renovate[bot]' && startsWith(github.head_ref, 'renovate/'))) }}
     steps:
       - name: Validate PR title follows conventional commit format
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -286,7 +287,10 @@ jobs:
     name: Validate PR Description
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    if: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'dependabot/') && !startsWith(github.head_ref, 'renovate/') }}
+    # Dependency updates are exempt: a PR that Dependabot or Renovate opened, from its own
+    # branch. The author decides, not github.actor, which is whoever triggered the run (a
+    # re-run, an edit); both together, so naming a branch dependabot/... exempts nothing.
+    if: ${{ github.event_name == 'pull_request' && !((github.event.pull_request.user.login == 'dependabot[bot]' && startsWith(github.head_ref, 'dependabot/')) || (github.event.pull_request.user.login == 'renovate[bot]' && startsWith(github.head_ref, 'renovate/'))) }}
     steps:
       - name: Validate PR description sections
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -321,7 +325,10 @@ jobs:
     name: Require Issue Reference
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    if: ${{ github.event_name == 'pull_request' && !startsWith(github.head_ref, 'dependabot/') && !startsWith(github.head_ref, 'renovate/') }}
+    # Dependency updates are exempt: a PR that Dependabot or Renovate opened, from its own
+    # branch. The author decides, not github.actor, which is whoever triggered the run (a
+    # re-run, an edit); both together, so naming a branch dependabot/... exempts nothing.
+    if: ${{ github.event_name == 'pull_request' && !((github.event.pull_request.user.login == 'dependabot[bot]' && startsWith(github.head_ref, 'dependabot/')) || (github.event.pull_request.user.login == 'renovate[bot]' && startsWith(github.head_ref, 'renovate/'))) }}
     steps:
       - name: Check PR description for issue reference (if required by PR type)
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
@@ -379,8 +386,10 @@ jobs:
     runs-on: ubuntu-latest
     name: Validate Commit Messages
     timeout-minutes: 5
-    # Skip commit validation for bot PRs since they don't follow conventional format
-    if: ${{ github.event_name == 'pull_request' && !startsWith(github.actor, 'dependabot') && github.actor != 'renovate[bot]' && github.actor != 'github-actions[bot]' }}
+    # Dependency updates are exempt: a PR that Dependabot or Renovate opened, from its own
+    # branch. The author decides, not github.actor, which is whoever triggered the run (a
+    # re-run, an edit); both together, so naming a branch dependabot/... exempts nothing.
+    if: ${{ github.event_name == 'pull_request' && !((github.event.pull_request.user.login == 'dependabot[bot]' && startsWith(github.head_ref, 'dependabot/')) || (github.event.pull_request.user.login == 'renovate[bot]' && startsWith(github.head_ref, 'renovate/'))) }}
     env:
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
@@ -400,10 +409,9 @@ jobs:
         run: npm ci
 
       - name: Lint commit messages in PR
-        # Merge commits are ignored by commitlint.config.cjs. Dependabot and Renovate
-        # branches, the develop -> main promotion and release/* branches carry commits
-        # that were linted on their way in, or that bots wrote.
-        if: ${{ !startsWith(github.head_ref, 'dependabot/') && !startsWith(github.head_ref, 'renovate/') && !(github.head_ref == 'develop' && github.base_ref == 'main') && !startsWith(github.head_ref, 'release/') }}
+        # Merge commits are ignored by commitlint.config.cjs. The develop -> main promotion
+        # and release/* branches carry commits that were linted on their way in.
+        if: ${{ !(github.head_ref == 'develop' && github.base_ref == 'main') && !startsWith(github.head_ref, 'release/') }}
         run: npx commitlint --from "$BASE_SHA" --to "$HEAD_SHA" --verbose
 
       - name: Check for empty commit messages
