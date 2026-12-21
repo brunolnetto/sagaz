@@ -68,11 +68,18 @@ async def storage(request, tmp_path) -> AsyncIterator[Any]:
         yield made
 
 
-async def inside_charge(saga: Order) -> asyncio.Task[dict[str, Any]]:
+async def inside_charge(saga: Order, storage: Any) -> asyncio.Task[dict[str, Any]]:
+    """Start a run and return once it waits in ``charge``, with ``ship`` stored completed."""
     run = asyncio.create_task(saga.run({}, saga_id="o-1"))
     async with asyncio.timeout(5):
         await saga.inside.wait()
-    await asyncio.sleep(0.01)  # ship, its parallel step, completes meanwhile
+        # ship, the parallel step, completes meanwhile: wait for its save, not a fixed
+        # time, which a slow CI runner outlasted (it then showed ship in doubt too).
+        while {"name": "ship", "status": "completed"} not in [
+            {"name": step["name"], "status": step["status"]}
+            for step in (await storage.load_saga_state("o-1") or {}).get("steps", [])
+        ]:
+            await asyncio.sleep(0.005)
     return run
 
 
@@ -85,7 +92,7 @@ class TestWhatACrashLeaves:
     async def test_the_running_step_is_in_doubt(self, storage):
         config = SagaConfig(storage=storage, use_step_statechart=True)
         saga = Order(config=config)
-        run = await inside_charge(saga)
+        run = await inside_charge(saga, storage)
         other = Order(config=config)
         assert await other.pending_compensations("o-1") == ["ship", "reserve"]
         assert other.get_step_states() == {
@@ -99,7 +106,7 @@ class TestWhatACrashLeaves:
     async def test_a_resumed_compensation_leaves_it_alone(self, storage, caplog):
         config = SagaConfig(storage=storage, use_step_statechart=True)
         saga = Order(config=config)
-        run = await inside_charge(saga)
+        run = await inside_charge(saga, storage)
         other = Order(config=config)
         with caplog.at_level(logging.WARNING):
             assert (await other.resume_compensation("o-1")).value == "rolled_back"
@@ -111,7 +118,7 @@ class TestWhatACrashLeaves:
     async def test_the_stored_state_moves_on_when_it_completes(self, storage):
         config = SagaConfig(storage=storage, use_step_statechart=True)
         saga = Order(config=config)
-        await end(saga, await inside_charge(saga))
+        await end(saga, await inside_charge(saga, storage))
         assert (await storage.load_saga_state("o-1"))["status"] == "completed"
 
 

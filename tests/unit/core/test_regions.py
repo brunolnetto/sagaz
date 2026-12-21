@@ -302,7 +302,11 @@ class TestWorker:
 
         worker = RegionalWorker("eu-west-1", Flaky(), heartbeat_interval=0.01)
         await worker.start()
-        await asyncio.sleep(0.08)
+        # Wait for the beat after the failure, not a fixed time: a slow CI runner
+        # fitted only three beats in the 80 ms this test used to sleep.
+        async with asyncio.timeout(5):
+            while Flaky.beats < 4:
+                await asyncio.sleep(0.01)
         await worker.stop()
         assert Flaky.beats >= 4  # kept beating after the failure
         assert "Region eu-west-1: heartbeat failed" in caplog.text
