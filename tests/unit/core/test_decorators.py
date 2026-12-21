@@ -939,12 +939,12 @@ class TestDecoratorsMissingBranches:
             async def x(self, ctx):
                 return {}
 
-        saga = TinySaga()
-        saga._initialize_run({}, None)
-        saga._register_compensations()
+        engine = TinySaga()._engine(False)
+        engine._initialize_run({}, None)
+        engine._register_compensations()
 
-        # Call _execute_level with empty list
-        await saga._execute_level([])  # Should return immediately without error
+        await engine._execute_level([])  # returns at once
+        assert engine.completed_steps == []
 
     # ---- 1096: _execute_compensation with no compensation info ----
 
@@ -959,12 +959,12 @@ class TestDecoratorsMissingBranches:
             async def x(self, ctx):
                 return {}
 
-        saga = TinySaga()
-        saga._initialize_run({}, None)
-        saga._register_compensations()
+        engine = TinySaga()._engine(False)
+        engine._initialize_run({}, None)
+        engine._register_compensations()
 
-        # "x" has no compensation registered → should return without error
-        await saga._execute_compensation("x")
+        # "x" has no compensation registered: nothing to run, no error
+        await engine._execute_compensation("x")
 
     # ---- 1100-1101: compensation for tainted step is skipped ----
 
@@ -981,18 +981,20 @@ class TestDecoratorsMissingBranches:
 
             @compensate("x")
             async def comp_x(self, ctx):
-                msg = "Should not be called for tainted step"
-                raise AssertionError(msg)
+                calls.append("comp_x")
 
+        calls: list[str] = []
         saga = TinySaga()
-        saga._initialize_run({}, None)
-        saga._register_compensations()
-
-        # Mark "x" as tainted
+        engine = saga._engine(False)
+        engine._initialize_run({}, None)
+        engine._register_compensations()
         saga._tainted_steps.add("x")
 
-        # Should not call comp_x
-        await saga._execute_compensation("x")
+        await engine._execute_compensation("x")
+        assert calls == []
+        saga._tainted_steps.clear()
+        await engine._execute_compensation("x")  # untainted, it runs
+        assert calls == ["comp_x"]
 
 
 class TestCoreDecoratorsBranches:

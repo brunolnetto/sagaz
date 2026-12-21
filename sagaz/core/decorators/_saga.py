@@ -5,7 +5,6 @@ from collections.abc import Awaitable, Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from sagaz.core.decorators._collection import DecoratorCollectionManager
-from sagaz.core.decorators._compat import _DecoratorCompatMixin
 from sagaz.core.decorators._deadline import Deadline, deadline_seconds
 from sagaz.core.decorators._execution import ExecutionEngine
 from sagaz.core.decorators._forward import recovery_handler
@@ -45,7 +44,6 @@ class Saga(
     _DecoratorForwardResumeMixin,
     _DecoratorRecoveryApiMixin,
     _DecoratorSnapshotMixin,
-    _DecoratorCompatMixin,
 ):
     """
     Base class for declarative saga definitions.
