@@ -232,7 +232,10 @@ When the PR is **completely self-contained** and does NOT relate to any issue:
 ### Category 10: Renovate/Dependabot PRs
 **Issue Requirement**: ❌ **NEVER REQUIRED**
 - Dependency update bot PRs are exempt
-- Workflow automatically skips validation for `dependabot/` and `renovate/` branches
+- The GitFlow Compliance checks (branch name, PR title, description, issue reference, commit
+  messages) are skipped for a PR that Dependabot or Renovate opened from its own `dependabot/`
+  or `renovate/` branch. The PR's author decides, not who triggered the run, and both must
+  hold: a person's branch named `dependabot/...` is checked as usual
 - Exception: Create issue for tracking major breaking changes separately
 
 ---
