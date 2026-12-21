@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from sagaz.core.storage.core.errors import ConcurrencyError as StorageConcurrencyError
-from sagaz.core.storage.core.errors import StorageError
 
 
 class ConcurrencyError(StorageConcurrencyError, RuntimeError):
@@ -14,9 +13,10 @@ class ConcurrencyError(StorageConcurrencyError, RuntimeError):
     """
 
     def __init__(self, message: str = "Concurrent modification detected") -> None:
-        # The message alone: the storage error's details would change str() and the
-        # messages shown to operators.
-        StorageError.__init__(self, message)
+        super().__init__(message)
+        # The message alone: the storage error's empty details would change str() and
+        # the messages shown to operators.
+        self.details = {}
 
 
 class NotAwaitingRecoveryError(ConcurrencyError):
