@@ -184,7 +184,7 @@ class TestReader:
 
 
 def test_the_cli_needs_a_postgresql_log_for_cdc():
-    args = ["analytics", "export", "--saga-log", "memory://", "--to", "fluss://f:9123", "--cdc"]
+    args = ["analytics", "export", "--saga-log-url", "memory://", "--to", "fluss://f:9123", "--cdc"]
     result = CliRunner().invoke(cli, [*args, "--once"])
     assert result.exit_code != 0
     assert "PostgreSQL saga log" in result.output

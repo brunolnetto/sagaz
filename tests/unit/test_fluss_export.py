@@ -417,7 +417,14 @@ class TestCli:
         asyncio.run(record())
         fake = FakeFluss()
         monkeypatch.setattr("sagaz.integrations.fluss.importlib.import_module", lambda _: fake)
-        args = ["analytics", "export", "--saga-log", f"sqlite://{path}", "--to", "fluss://f:9123"]
+        args = [
+            "analytics",
+            "export",
+            "--saga-log-url",
+            f"sqlite://{path}",
+            "--to",
+            "fluss://f:9123",
+        ]
         result = CliRunner().invoke(cli, [*args, "--once", "--freshness", "1min"])
         assert result.exit_code == 0, result.output
         assert "Exported 5 events to fluss://f:9123" in result.output
@@ -427,7 +434,7 @@ class TestCli:
         assert fake.created[1][2].properties["table.datalake.freshness"] == "1min"
 
     def test_export_needs_a_fluss_target(self, tmp_path):
-        args = ["analytics", "export", "--saga-log", "memory://", "--to", "kafka://k:9092"]
+        args = ["analytics", "export", "--saga-log-url", "memory://", "--to", "kafka://k:9092"]
         result = CliRunner().invoke(cli, args)
         assert result.exit_code != 0
         assert "fluss://host:port" in result.output
@@ -440,7 +447,7 @@ class TestCli:
             raise asyncio.CancelledError
 
         monkeypatch.setattr(asyncio.Event, "wait", interrupt)
-        args = ["analytics", "export", "--saga-log", "memory://", "--to", "fluss://f:9123"]
+        args = ["analytics", "export", "--saga-log-url", "memory://", "--to", "fluss://f:9123"]
         result = CliRunner().invoke(cli, args)
         assert result.exit_code == 0, result.output
         assert "Exported 0 events" in result.output

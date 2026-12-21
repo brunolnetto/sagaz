@@ -33,7 +33,7 @@ def invoke(*args):
 
 
 def test_timeline(store_url):
-    result = invoke("bad", "--store-url", store_url)
+    result = invoke("bad", "--event-store-url", store_url)
     assert result.exit_code == 0, result.output
     lines = result.output.splitlines()
     assert lines[0] == "Saga bad (order, tenant default): rolled_back"
@@ -44,8 +44,8 @@ def test_timeline(store_url):
 
 
 def test_tenant_and_json(store_url):
-    assert invoke("ok", "--store-url", store_url).exit_code == 1  # other tenant
-    result = invoke("ok", "--store-url", store_url, "--tenant", "acme", "--json")
+    assert invoke("ok", "--event-store-url", store_url).exit_code == 1  # other tenant
+    result = invoke("ok", "--event-store-url", store_url, "--tenant", "acme", "--json")
     assert result.exit_code == 0, result.output
     document = json.loads(result.output)
     assert [e["sequence"] for e in document["events"]] == [1, 2, 3, 4]
@@ -53,7 +53,7 @@ def test_tenant_and_json(store_url):
 
 
 def test_unknown_saga(store_url):
-    result = invoke("missing", "--store-url", store_url)
+    result = invoke("missing", "--event-store-url", store_url)
     assert result.exit_code == 1
     assert "No events for saga 'missing'" in result.output
 

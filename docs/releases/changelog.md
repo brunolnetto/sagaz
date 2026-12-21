@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Deprecated
 
+- **The former spellings of the URL options warn (#691).** `--saga-log` (now
+  `--saga-log-url`, on `sagaz analytics export`, `sagaz choreography status` and `list`,
+  `sagaz monitor` and `sagaz saga list`) and `--store-url` (now `--event-store-url`, on
+  `sagaz event-log`) still work, and print a warning to stderr naming the new spelling,
+  so scripts that use them find out before 3.0 removes them. The new spellings and the
+  `SAGAZ_*_URL` variables are silent, and stdout is unchanged. When both spellings are
+  given, the new one wins.
 - **The `sagaz.storage.*` import paths (#775).** `sagaz.storage.migration`,
   `sagaz.storage.transfer` and `sagaz.storage.transfer.service`, left from the move of
   `sagaz.storage` under `sagaz.core`, now warn and are removed in 3.0. Import from

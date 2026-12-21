@@ -156,7 +156,7 @@ class TestCli:
             env={"SAGAZ_SAGA_LOG_URL": None, "SAGAZ_STORAGE_URL": None},
         )
         assert result.exit_code != 0
-        assert "--saga-log" in result.output
+        assert "--saga-log-url" in result.output
 
     def test_without_gradio(self, monkeypatch):
         import importlib.util
@@ -167,7 +167,9 @@ class TestCli:
             "find_spec",
             lambda name, *a: None if name == "gradio" else real(name, *a),
         )
-        result = CliRunner().invoke(cli, ["monitor", "--ui", "gradio", "--saga-log", "memory://"])
+        result = CliRunner().invoke(
+            cli, ["monitor", "--ui", "gradio", "--saga-log-url", "memory://"]
+        )
         assert result.exit_code != 0
         assert "sagaz[gradio]" in result.output
 
@@ -181,7 +183,7 @@ class TestCli:
             "monitor",
             "--ui",
             "gradio",
-            "--saga-log",
+            "--saga-log-url",
             "memory://",
             "--port",
             "7861",
