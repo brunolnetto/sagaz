@@ -5,16 +5,11 @@ Defines the interface for handling parallel step failures in DAG sagas.
 """
 
 from abc import ABC, abstractmethod
-from enum import Enum
 from typing import Any
 
-
-class ParallelFailureStrategy(Enum):
-    """Strategy for handling failures in parallel execution"""
-
-    FAIL_FAST = "fail_fast"  # Cancel others immediately
-    WAIT_ALL = "wait_all"  # Let all finish, then compensate
-    FAIL_FAST_WITH_GRACE = "fail_fast_grace"  # Cancel new, wait for in-flight
+# The one enum, from sagaz.core.types: this module defined a second one with the same
+# members, which SagaConfig refused (#692).
+from sagaz.core.types import ParallelFailureStrategy as ParallelFailureStrategy
 
 
 class ParallelExecutionStrategy(ABC):

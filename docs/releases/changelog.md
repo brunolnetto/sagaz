@@ -23,6 +23,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`sagaz.core.strategies.ParallelFailureStrategy` works in `SagaConfig`, and
+  `sagaz.core.storage.ConcurrencyError` catches saga log conflicts (#1015).** The first
+  was a second enum with the same members, which `SagaConfig` refused with a `TypeError`;
+  it is now the `sagaz.core.types` enum. The second was never raised: conflicts come
+  from `sagaz.core.storage.saga_log.ConcurrencyError`, which now derives from it as
+  well. It is still a `RuntimeError`, and its message is unchanged.
 - **A storage first used by several tasks at once opens one connection (#999).** Each
   concurrent first caller of `SQLiteSagaStorage` or `SQLiteOutboxStorage` opened its own
   connection: all but one were never closed, and their simultaneous schema setups could
