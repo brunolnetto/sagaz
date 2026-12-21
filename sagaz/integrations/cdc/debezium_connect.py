@@ -9,11 +9,14 @@ API (``PUT /connectors/<name>/config``, idempotent)::
 
     config = outbox_connector_config({"database.hostname": "db", "database.password": pw})
     await register_connector("http://connect:8083", config)
+    await wait_until_running("http://connect:8083")
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
+import time
 from collections.abc import Mapping
 from importlib import resources
 from typing import Any
@@ -95,13 +98,19 @@ async def connector_status(
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> dict[str, Any]:
     """The connector's state and its tasks' (``GET /connectors/<name>/status``)."""
+    response = await _get_status(connect_url, name, timeout, transport)
+    return _json_or_raise(response, f"report connector {name!r}")
+
+
+async def _get_status(
+    connect_url: str, name: str, timeout: float, transport: httpx.AsyncBaseTransport | None
+) -> httpx.Response:
     try:
         async with _client(connect_url, timeout, transport) as client:
-            response = await client.get(f"/connectors/{name}/status")
+            return await client.get(f"/connectors/{name}/status")
     except httpx.HTTPError as exc:
         msg = f"cannot reach Kafka Connect at {connect_url}: {exc}"
         raise CDCError(msg) from exc
-    return _json_or_raise(response, f"report connector {name!r}")
 
 
 def is_running(status: Mapping[str, Any]) -> bool:
@@ -112,3 +121,36 @@ def is_running(status: Mapping[str, Any]) -> bool:
         and bool(tasks)
         and all(task.get("state") == "RUNNING" for task in tasks)
     )
+
+
+async def wait_until_running(
+    connect_url: str,
+    *,
+    name: str = CONNECTOR_NAME,
+    timeout: float = 60.0,
+    interval: float = 1.0,
+    request_timeout: float = 10.0,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> dict[str, Any]:
+    """Wait until connector ``name`` and all its tasks run, and return its status.
+
+    Kafka Connect accepts a registration before it has a status for the connector,
+    and answers 404 meanwhile: like any state other than ``RUNNING``, that means "not
+    yet". Raises :class:`CDCError` with the last status if the connector is not running
+    within ``timeout`` seconds, or if Kafka Connect cannot be reached.
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        response = await _get_status(connect_url, name, request_timeout, transport)
+        status = (
+            None
+            if response.status_code == 404
+            else _json_or_raise(response, f"report connector {name!r}")
+        )
+        if status is not None and is_running(status):
+            return status
+        if time.monotonic() >= deadline:
+            last = "no status yet" if status is None else status
+            msg = f"connector {name!r} is not running after {timeout}s: {last}"
+            raise CDCError(msg)
+        await asyncio.sleep(interval)

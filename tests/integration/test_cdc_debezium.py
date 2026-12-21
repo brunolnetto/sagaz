@@ -28,10 +28,9 @@ from sagaz.core.tenant import tenant_scope
 from sagaz.integrations.cdc import CDCChange
 from sagaz.integrations.cdc.debezium import DebeziumKafkaSource
 from sagaz.integrations.cdc.debezium_connect import (
-    connector_status,
-    is_running,
     outbox_connector_config,
     register_connector,
+    wait_until_running,
 )
 
 pytestmark = [pytest.mark.integration, pytest.mark.slow]
@@ -140,21 +139,23 @@ async def _prepare(stack: CDCStack, postgres) -> None:
     )
     await register_connector(stack.connect_url, config)
 
+    # Kafka Connect may have no status for the connector yet (404): this waits through it.
+    status = await wait_until_running(stack.connect_url, timeout=STARTUP_TIMEOUT, interval=2)
+
     # snapshot.mode=no_data: only rows committed after the slot exists are captured.
     deadline = time.monotonic() + STARTUP_TIMEOUT
     conn = await asyncpg.connect(stack.postgres_url)
     try:
         while time.monotonic() < deadline:
-            status = await connector_status(stack.connect_url)
             active = await conn.fetchval(
                 "SELECT active FROM pg_replication_slots WHERE slot_name = $1", SLOT
             )
-            if is_running(status) and active:
+            if active:
                 return
             await asyncio.sleep(2)
     finally:
         await conn.close()
-    msg = f"Debezium connector did not start streaming: {status}"
+    msg = f"Debezium connector runs but its replication slot is not active: {status}"
     raise TimeoutError(msg)
 
 
