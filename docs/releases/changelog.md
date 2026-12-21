@@ -28,6 +28,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A compensation that covers a step that started (#968).** `@compensate("charge",
+  when="started")`, and `add_step(compensation_when="started")`, undoes a step once an
+  attempt ran, also when it raised, timed out, or was cancelled by a deadline or a parallel
+  failure: the card was charged and the reply was lost. It runs in the usual dependency
+  order, including after a crash, where `resume_compensation()` undoes such a step left
+  `executing` instead of reporting it in doubt. A pivot that failed is undone too, since it
+  did not complete. A step forward recovery skipped, or whose idempotency key was in doubt,
+  is not. The default, `when="completed"`, is unchanged.
 - **A retry policy for steps (#973).** `@action(retry=RetryPolicy(...))`, and
   `add_step(retry=)`, sets a step's `max_retries`, backoff `base`, `max_delay`, the error
   types that are `permanent`, and a slow phase (`fast_retries` quick retries, then one every

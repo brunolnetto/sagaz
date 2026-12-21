@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Protocol
 
+from sagaz.core.decorators._steps import STARTED
 from sagaz.core.exceptions import SagaPersistenceError
 from sagaz.core.execution.step_statechart import (
     build_step_statechart,
@@ -35,6 +36,7 @@ if TYPE_CHECKING:
 logger = get_logger("sagaz.core.decorators")
 
 _UNDOABLE = ("completed", "compensating")  # what a resumed compensation may still undo
+_STARTED = ("failed", "executing")  # a covered step in these is undone too (#968)
 
 
 class _ResumeEngine(Protocol):
@@ -48,6 +50,16 @@ def _chart_class(steps: list[SagaStepDefinition]) -> Any:
     return build_step_statechart(
         tuple(step.step_id for step in steps),
         frozenset(step.step_id for step in steps if step.pivot),
+        covering_starts(steps),
+    )
+
+
+def covering_starts(steps: list[SagaStepDefinition]) -> frozenset[str]:
+    """The steps whose compensation undoes them once they started (#968)."""
+    return frozenset(
+        step.step_id
+        for step in steps
+        if step.compensation_fn is not None and step.compensation_when == STARTED
     )
 
 
@@ -137,7 +149,18 @@ class _EngineStepChartMixin:
 
     @property
     def completed_steps(self) -> list[str]:
-        return [n for n, s in self._chart_step_states().items() if s in ("completed", "tainted")]
+        """The steps a compensation would undo: completed, or started and covered (#968)."""
+        executed = set(self.saga._compensation_graph.executed_steps)
+        return [
+            name
+            for name, state in self._chart_step_states().items()
+            if state in ("completed", "tainted")
+            or (state in _STARTED and name in executed and name in self._covered)
+        ]
+
+    @property
+    def _covered(self) -> frozenset[str]:
+        return covering_starts(self.saga._steps)
 
     @property
     def _chart(self) -> Any:
@@ -194,7 +217,8 @@ class _EngineStepChartMixin:
 
     async def _chart_compensating(self, step_id: str) -> None:
         """A compensation starts (the chart refuses it for a pivot or a tainted step)."""
-        if self._chart_step_states().get(step_id) in ("completed", "tainted"):
+        state = self._chart_step_states().get(step_id)
+        if state in ("completed", "tainted") or (state in _STARTED and step_id in self._covered):
             await self._chart_step(step_id, "compensate")
 
     async def _chart_compensation_failed(self, step_id: str) -> None:
@@ -262,7 +286,7 @@ class _EngineStepChartMixin:
         self._ledger.restore(state.get("steps") or [])
         self._register_compensations()
         await self._restore_chart(list(state["configuration"]))
-        doubt = self.saga.in_doubt_steps()
+        doubt = [s for s in self.saga.in_doubt_steps() if s not in self._covered]
         if doubt:
             logger.warning(f"Saga {saga_id}: steps in doubt, not compensated: {doubt}")
         await self._open_recorder(self._get_saga_name())
@@ -327,9 +351,10 @@ class _EngineStepChartMixin:
         await chart.activate_initial_state()
         self.saga._state_chart = chart
         graph = self.saga._compensation_graph
+        covered = self._covered
         for step_id, state in self._chart_step_states().items():
             step = self.saga._step_registry[step_id]
-            if state in (*_UNDOABLE, "tainted"):
+            if state in (*_UNDOABLE, "tainted") or (state in _STARTED and step_id in covered):
                 graph.mark_step_executed(step_id)
             if state == "tainted":
                 self.saga._tainted_steps.add(step_id)

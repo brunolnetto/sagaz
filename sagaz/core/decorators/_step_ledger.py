@@ -20,6 +20,8 @@ class StepLedger:
 
     def __init__(self, step_order: list[str]) -> None:
         self._order = step_order
+        #: Steps whose action ran at least once in this run (#968).
+        self._attempted: set[str] = set()
         self._records: dict[str, dict[str, Any]] = {}
         self._clocks: dict[str, float] = {}
 
@@ -38,9 +40,14 @@ class StepLedger:
 
     def attempted(self, step_id: str, attempt: int) -> None:
         """Record that ``attempt`` (0 for the first) of the step is running."""
+        self._attempted.add(step_id)
         record = self._records.get(step_id)
         if record is not None:
             record["retry_count"] = attempt
+
+    def was_attempted(self, step_id: str) -> bool:
+        """Whether the step's action ran in this run (a key in doubt never runs it)."""
+        return step_id in self._attempted
 
     def finished(self, step_id: str, error: BaseException | None = None) -> None:
         record = self._records.get(step_id)

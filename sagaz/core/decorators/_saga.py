@@ -18,6 +18,7 @@ from sagaz.core.decorators._steps import (
     SagaStepDefinition,
     StepKey,
     check_retry,
+    check_when,
 )
 from sagaz.core.decorators._validation import check_class_attributes, check_step_arguments
 from sagaz.core.decorators._visualization import _DecoratorVisualizationMixin
@@ -200,6 +201,7 @@ class Saga(
         compensation_backoff_base: float | None = None,
         compensation_max_delay: float | None = None,
         retry: RetryPolicy | None = None,
+        compensation_when: str = "completed",
     ) -> "Saga":
         """
         Add a step programmatically (imperative mode).
@@ -224,6 +226,7 @@ class Saga(
             compensation_backoff_base, compensation_max_delay: As ``@compensate``'s
                 ``retry_backoff_base`` and ``retry_max_delay`` (#970).
             retry: As for ``@action``: a ``RetryPolicy`` (#973).
+            compensation_when: As ``@compensate(when=)`` (#968).
 
         Returns:
             Self for method chaining
@@ -271,6 +274,7 @@ class Saga(
         )
 
         check_retry(f"step {name!r}", retry, max_retries)
+        check_when(f"step {name!r}: compensation", compensation_when)
 
         # Check for duplicate step name
         if name in self._step_registry:
@@ -297,6 +301,7 @@ class Saga(
             idempotency_key=idempotency_key,
             pivot=pivot,
             retry=retry,
+            compensation_when=compensation_when,
         )
 
         self._steps.append(step_def)
