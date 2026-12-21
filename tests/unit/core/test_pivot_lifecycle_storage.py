@@ -32,8 +32,8 @@ from sagaz.core.storage.saga_log import (
     Transaction,
     _model,
     choreography_kind,
-    migrate,
 )
+from sagaz.core.storage.saga_log import _migrate_rows as migrate_rows
 from sagaz.core.storage.saga_log.event_store import SagaLogEventStore
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
 
@@ -162,15 +162,15 @@ class TestPivotKind:
     def test_writers_keep_writing_business_in_this_release(self):
         assert _model.PIVOT_NOTICE_KIND == EventKind.BUSINESS
         assert to_log_event(Event(PIVOTED, {}, saga_id="t-1")).kind == EventKind.BUSINESS
-        assert migrate._tracked_events("t-1", {"events": [{"event_type": PIVOTED}]})[0].kind == (
-            EventKind.BUSINESS
-        )
+        assert migrate_rows.tracked_events("t-1", {"events": [{"event_type": PIVOTED}]})[
+            0
+        ].kind == (EventKind.BUSINESS)
 
     def test_writers_write_pivot_when_switched(self, monkeypatch):
         monkeypatch.setattr(_model, "PIVOT_NOTICE_KIND", EventKind.PIVOT)
         assert to_log_event(Event(PIVOTED, {}, saga_id="t-1")).kind == EventKind.PIVOT
         assert to_log_event(Event("order.placed", {}, saga_id="t-1")).kind == EventKind.BUSINESS
-        tracked = migrate._tracked_events("t-1", {"events": [{"event_type": PIVOTED}]})
+        tracked = migrate_rows.tracked_events("t-1", {"events": [{"event_type": PIVOTED}]})
         assert tracked[0].kind == EventKind.PIVOT
 
     @pytest.mark.parametrize("kind", [EventKind.BUSINESS, EventKind.PIVOT])
@@ -194,8 +194,8 @@ class TestPivotKind:
 
 class TestMigrate:
     def test_partially_committed_is_finished_and_forward_recovery_is_not(self):
-        assert "partially_committed" in migrate.FINISHED
-        assert "forward_recovery" not in migrate.FINISHED
+        assert "partially_committed" in migrate_rows.FINISHED
+        assert "forward_recovery" not in migrate_rows.FINISHED
 
     def test_the_status_of_a_copied_stream(self):
         def stream(last: str) -> list[LogEvent]:
@@ -204,19 +204,19 @@ class TestMigrate:
                 LogEvent("s-1", last, EventKind.LIFECYCLE),
             ]
 
-        assert migrate._status_from(stream("SagaPartiallyCommitted")) == "partially_committed"
-        assert migrate._status_from(stream("SagaStoppedForRecovery")) == "forward_recovery"
+        assert migrate_rows.status_from(stream("SagaPartiallyCommitted")) == "partially_committed"
+        assert migrate_rows.status_from(stream("SagaStoppedForRecovery")) == "forward_recovery"
 
     def test_classic_records_keep_their_status(self):
         at = datetime(2026, 1, 1, tzinfo=UTC)
         for status, ended in (("partially_committed", True), ("forward_recovery", False)):
             record = {"saga_id": "s-1", "status": status, "created_at": at, "updated_at": at}
-            transaction = migrate._orchestrated(record).transaction
+            transaction = migrate_rows.orchestrated(record).transaction
             assert transaction is not None
             assert transaction.status == status
             assert (transaction.ended_at is not None) is ended
 
     def test_a_flow_is_named_by_its_first_business_event_not_a_pivot_notice(self):
         events = [notice(EventKind.BUSINESS), LogEvent("t-1", "order.placed", EventKind.BUSINESS)]
-        transaction = migrate._flow_transaction("t-1", "executing", events)
+        transaction = migrate_rows.flow_transaction("t-1", "executing", events)
         assert transaction.flow == "order.placed"

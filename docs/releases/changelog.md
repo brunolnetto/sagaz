@@ -38,6 +38,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`sagaz migrate unify` reads in batches, checks its copy and can be run again after a
+  failure (#698).** It read every old table, and every saga, into memory before copying.
+  Now each table is read `--batch-size` rows at a time (1000 by default): through a
+  read-only cursor on PostgreSQL, a page per query on SQLite. Each saga's event stream is
+  still copied whole. Progress goes to stderr. After copying, it reads the old layout
+  again and looks each item up in the log, and exits with status 1 if any is missing
+  (`--no-verify` skips this). A run that stopped part way is finished by running it again.
+  In Python, `unify()` takes `open_old_tables(url, batch_size)` (a mapping of rows still
+  works) and a `progress=` callback, and `check()` reports what the log misses.
+  `SQLiteSagaStorage.export_all()` reads a page at a time, so writes to the same file
+  while it iterates are not locked out.
 - **Choreographed recovery events are written with the `recovery` log kind (#910).** The
   six forward recovery events (`choreography.stopped`, `resume`, `resolve`, `resumed`,
   `resolved`, `recovery_refused`) go to the unified log as `recovery` instead of

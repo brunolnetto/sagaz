@@ -65,6 +65,10 @@ from sagaz.core.types import SagaStatus, SagaStepStatus
 logger = logging.getLogger(__name__)
 
 
+#: Records ``export_all`` reads per query.
+EXPORT_PAGE = 500
+
+
 class SQLiteSagaStorage(_SQLiteSagaMaintenanceMixin, SagaStorage):
     """
     SQLite-based saga storage.
@@ -346,16 +350,28 @@ class SQLiteSagaStorage(_SQLiteSagaMaintenanceMixin, SagaStorage):
                 break
 
     async def export_all(self) -> AsyncIterator[dict[str, Any]]:
-        """Export all records of the current scope, each with its ``tenant_id``."""
+        """Export all records of the current scope, each with its ``tenant_id``.
+
+        Read a page at a time, with no statement open between pages: a caller writing
+        to the same file while it iterates (``sagaz migrate unify``) is not locked out.
+        """
         conn = await self._get_connection()
         clause, params = tenant_filter()
-        cursor = await conn.execute(
-            f"SELECT * FROM sagas WHERE 1=1{clause} ORDER BY saga_id, tenant_id",  # nosec B608 - only constant SQL fragments are interpolated; values are bound parameters
-            params,
-        )
-
-        async for row in cursor:
-            yield self._row_to_dict(row)
+        after: tuple[str, str] | None = None
+        while True:
+            keyset = "" if after is None else " AND (saga_id, tenant_id) > (?, ?)"
+            cursor = await conn.execute(
+                f"SELECT * FROM sagas WHERE 1=1{clause}{keyset} "  # nosec B608 - only constant SQL fragments are interpolated; values are bound parameters
+                "ORDER BY saga_id, tenant_id LIMIT ?",
+                [*params, *(after or ()), EXPORT_PAGE],
+            )
+            rows = list(await cursor.fetchall())
+            await cursor.close()
+            for row in rows:
+                yield self._row_to_dict(row)
+            if len(rows) < EXPORT_PAGE:
+                return
+            after = (rows[-1]["saga_id"], rows[-1]["tenant_id"])
 
     async def import_record(self, record: dict[str, Any]) -> None:
         """Import a single record from transfer, into the record's own tenant."""
