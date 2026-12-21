@@ -21,8 +21,8 @@ async def test_sqlite_to_postgresql_migration_preserves_saga_and_outbox_records(
 
     from sagaz.core.outbox.types import OutboxEvent, OutboxStatus
     from sagaz.core.storage.manager import StorageManager
+    from sagaz.core.storage.migration import SagaStorageMigrator
     from sagaz.core.types import SagaStatus
-    from sagaz.storage.migration import SagaStorageMigrator
 
     postgres_url = isolated_postgres_url
     sqlite_path = tmp_path / "source.sqlite"
