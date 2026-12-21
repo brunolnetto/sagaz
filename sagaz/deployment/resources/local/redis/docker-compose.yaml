@@ -48,12 +48,11 @@ services:
       - GF_AUTH_ANONYMOUS_ENABLED=true
       - GF_AUTH_ANONYMOUS_ORG_ROLE=Admin
     volumes:
-      # Auto-provision Prometheus datasource
-      - ./monitoring/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources
-      # Auto-provision dashboard provider
-      - ./monitoring/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards
-      # Dashboard JSON files
-      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards
+      # The Prometheus datasource and the dashboard provider.
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      # The sagaz dashboards shipped under k8s/monitoring/, mounted, not copied.
+      # `sagaz init` copies them to ./monitoring/grafana/dashboards instead.
+      - ../../k8s/monitoring/dashboards:/var/lib/grafana/dashboards:ro
     ports:
       - "3000:3000"
     depends_on:

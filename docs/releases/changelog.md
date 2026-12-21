@@ -14,6 +14,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `sagaz.storage` under `sagaz.core`, now warn and are removed in 3.0. Import from
   `sagaz.core.storage.migration` and `sagaz.core.storage.transfer` instead.
 
+### Fixed
+
+- **Grafana opens with the sagaz dashboards in the Kafka, RabbitMQ and Redis presets
+  (#882).** The `local/kafka` and `local/rabbitmq` presets started Grafana with no
+  datasource and no dashboards. The `local/redis` one shipped an old copy of the dashboards,
+  without the event store panels. All three now mount the dashboards of
+  `k8s/monitoring/dashboards` with a provisioned Prometheus datasource, as the HA preset
+  does, and `sagaz init` copies them.
+
 ## [2.7.1] - 2026-12-21
 
 Saga reliability fixes: a step running at a crash is reported as in doubt, a cancelled
