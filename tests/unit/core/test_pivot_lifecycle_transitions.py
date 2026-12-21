@@ -20,8 +20,8 @@ from sagaz.core.storage.saga_log import (
     InMemorySagaLogStore,
     SagaLogStore,
     Transaction,
-    migrate,
 )
+from sagaz.core.storage.saga_log import _migrate_rows as migrate_rows
 from sagaz.core.storage.saga_log import event_store as adapter
 from sagaz.core.storage.saga_log.event_store import SagaLogEventStore
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
@@ -155,7 +155,7 @@ class TestTheContractReadsAsTheCode:
         assert ended == adapter._ENDED
         assert ended == projection_module.ENDED
         assert ended == set(choreography_status.ENDED)
-        assert ended == migrate.FINISHED - {"compensated"}  # the 1.x name, still read
+        assert ended == migrate_rows.FINISHED - {"compensated"}  # the 1.x name, still read
         open_statuses = {s for s, is_ended in statuses().items() if not is_ended}
         stopped = open_statuses - {"executing", "compensating"}
         assert stopped == adapter._STOPPED  # open, but the context is written
