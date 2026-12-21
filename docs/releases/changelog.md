@@ -24,6 +24,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with no warning. If the start cannot be saved, the step fails without running. Cost:
   two saves per step instead of one per level, about 1 ms per step on SQLite and
   PostgreSQL.
+- **A cancelled `run()` compensates (#969).** Cancelling the task that awaits
+  `Saga.run()` left the saga half done and stored as `executing`: nothing was compensated
+  when it was cancelled during a step, and a compensation it interrupted was not finished.
+  The saga now compensates what completed, stores its outcome and notifies the listeners
+  (`SagaFailedError` caused by the new `SagaCancelledError`), then `run()` raises
+  `CancelledError`, or `TimeoutError` under an `asyncio.timeout`. No cancellation
+  interrupts the compensations, so a cancelled `run()`, and the shutdown that cancelled
+  it, now waits for them.
+- **An interruption during a compensation is no longer taken for success (#969).** A
+  `KeyboardInterrupt` or `SystemExit` raised by a compensation that runs in parallel with
+  others was dropped: the saga went on and was stored `rolled_back`. It now stops the
+  compensation and reaches the caller, and the stored state lets
+  `resume_compensation()` finish it.
 
 ## [2.7.0] - 2026-12-20
 

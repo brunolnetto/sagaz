@@ -31,6 +31,7 @@ from sagaz.core.decorators import (
 )
 from sagaz.core.exceptions import (
     MissingDependencyError,
+    SagaCancelledError,
     SagaCompensationError,
     SagaError,
     SagaExecutionError,
@@ -94,6 +95,7 @@ __all__ = [
     "ReplayStatus",
     "S3ExternalStorage",
     "Saga",
+    "SagaCancelledError",
     "SagaCompensationError",
     "SagaConfig",
     "SagaContext",

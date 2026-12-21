@@ -62,7 +62,15 @@ class TestPivotStates:
 # -- declarative sagas ----------------------------------------------------------------
 
 
-def order_saga(calls, seen, *, fail="ship", pivot=False, bad_undo=(), hang_undo=None):
+class ProcessDied(BaseException):
+    """The process running the saga dies: nothing after it runs, nothing more is stored.
+
+    A ``BaseException``, so the engine neither handles it nor compensates on it. A
+    cancellation no longer simulates a death: a cancelled run compensates (#969).
+    """
+
+
+def order_saga(calls, seen, *, fail="ship", pivot=False, bad_undo=(), die_in_undo=None):
     """reserve -> charge (pivot?) -> notify -> ship."""
 
     class Order(Saga):
@@ -91,8 +99,8 @@ def order_saga(calls, seen, *, fail="ship", pivot=False, bad_undo=(), hang_undo=
         async def _undo(self, name):
             seen[f"undo:{name}"] = self.get_step_states()
             calls.append(f"undo:{name}")
-            if name == hang_undo:
-                await asyncio.Event().wait()
+            if name == die_in_undo:
+                raise ProcessDied
             if name in bad_undo:
                 msg = f"cannot undo {name}"
                 raise RuntimeError(msg)
@@ -194,17 +202,11 @@ class TestDeclarative:
 
 class TestResume:
     async def interrupted(self, pivot=False):
-        """A run cancelled while compensating reserve, after notify and charge were."""
+        """A run whose process dies while compensating reserve, after notify and charge were."""
         storage = InMemorySagaStorage()
-        saga = order_saga([], {}, pivot=pivot, hang_undo="reserve")(config=config(storage))
-        task = asyncio.create_task(saga.run({"order": 7}, saga_id="o-9"))
-        for _ in range(200):
-            await asyncio.sleep(0.005)
-            if saga.get_step_states().get("reserve") == "compensating":
-                break
-        task.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await task
+        saga = order_saga([], {}, pivot=pivot, die_in_undo="reserve")(config=config(storage))
+        with pytest.raises(ProcessDied):
+            await saga.run({"order": 7}, saga_id="o-9")
         return storage
 
     async def test_a_compensation_resumes_from_its_last_checkpoint(self):

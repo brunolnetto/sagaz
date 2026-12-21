@@ -73,6 +73,7 @@ from sagaz.core.exceptions import (
     MissingDependencyError,
     ParallelPivotsWarning,
     SagaAlreadyExistsError,
+    SagaCancelledError,
     SagaCompensationError,
     SagaDefinitionError,
     SagaError,
@@ -212,6 +213,7 @@ __all__ = [
     # =========================================================================
     "Saga",
     "SagaAlreadyExistsError",
+    "SagaCancelledError",
     "SagaCompensationContext",
     "SagaCompensationError",
     "SagaConfig",
