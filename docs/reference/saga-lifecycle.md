@@ -632,8 +632,9 @@ Designed in [ADR-045](../architecture/adr/adr-045-choreography-forward-recovery.
   and the changes are recorded as `TransactionStatusChanged` entries like the others. A
   choreographed transaction in `forward_recovery` counts in `sagaz_saga_needs_attention`,
   under the saga name `choreography`, as an orchestrated saga does.
-- **The new events are of the log kind `recovery`:** v2.7.0 reads it and keeps writing
-  `business`; v2.8.0 writes it, as for the `pivot` kind ([Upgrading](#upgrading)). The
+- **The new events are of the log kind `recovery`:** v2.7.0 reads it and kept writing
+  `business`; v2.8.0 writes it (#910), as for the `pivot` kind ([Upgrading](#upgrading)).
+  Rows written as `business` before still read as recovery events. The
   read rule, the constant (`saga_log._model.RECOVERY_KIND`, `EventKind.RECOVERY`,
   `LogEvent.is_recovery_event`) and the [migration](#the-postgresql-migration) are in
   (#904), with the participant state's stops, the claim on their answer and the deadline

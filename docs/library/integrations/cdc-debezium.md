@@ -117,10 +117,9 @@ overrides and creates or updates the connector with
 
 ```python
 from sagaz.integrations.cdc.debezium_connect import (
-    connector_status,
-    is_running,
     outbox_connector_config,
     register_connector,
+    wait_until_running,
 )
 
 config = outbox_connector_config(
@@ -134,8 +133,14 @@ config = outbox_connector_config(
     }
 )
 await register_connector("http://connect:8083", config)  # name defaults to "sagaz-outbox"
-assert is_running(await connector_status("http://connect:8083"))
+status = await wait_until_running("http://connect:8083", timeout=60)
 ```
+
+`wait_until_running()` polls `GET /connectors/<name>/status` until the connector
+and all its tasks are `RUNNING`, and returns that status. Right after
+registration Kafka Connect may answer 404 (no status yet); it waits through
+that, and raises `CDCError` with the last status after `timeout` seconds.
+`connector_status()` reads the status once, and `is_running()` checks one.
 
 Overrides are converted to strings (`True` becomes `"true"`), and `None`
 removes a key. Errors (Connect unreachable, configuration rejected) raise

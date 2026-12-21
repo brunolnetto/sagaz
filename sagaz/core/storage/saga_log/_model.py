@@ -67,9 +67,10 @@ RECOVERY_EVENTS = frozenset(
 
 #: The kind writers give the :data:`RECOVERY_EVENTS`, rolled out as ``pivot`` was: a
 #: reader older than v2.7.0 fails on ``recovery`` (``EventKind(row["kind"])``), so v2.7.0
-#: reads it and keeps writing ``business``, and v2.8.0 writes ``EventKind.RECOVERY``
-#: (#910). Readers classify by event type whatever was written (:func:`is_recovery_event`).
-RECOVERY_KIND: EventKind = EventKind.BUSINESS
+#: read it and kept writing ``business``, and v2.8.0 writes ``EventKind.RECOVERY``
+#: (#910). Readers classify by event type whatever was written (:func:`is_recovery_event`),
+#: so the rows of v2.7.0 still read as recovery events.
+RECOVERY_KIND: EventKind = EventKind.RECOVERY
 
 _CONTROL_KINDS = {
     "choreography.compensate": EventKind.COMPENSATE,
