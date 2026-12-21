@@ -504,9 +504,10 @@ MIT License - see [LICENSE](https://github.com/brunolnetto/sagaz/blob/main/LICEN
 
 ## Project Status
 
-**Current Version**: 2.7.0 (December 2026)
+**Current Version**: 2.7.1 (December 2026)
 
 **Recent releases:**
+- **v2.7.1** - Saga reliability fixes: a step running at a crash is reported as in doubt, and a cancelled saga compensates before it raises `CancelledError`, in both engines.
 - **v2.7.0** - Choreography protocol and forward recovery: a choreography declared once, checked, enforced and versioned; a person resumes or resolves a saga, orchestrated or choreographed, that stopped after a pivot, from Python or the CLI; a saga's events leave the outbox in order; snapshots encrypted at rest. Several behaviour changes; see the changelog.
 - **v2.6.2** - Deployment templates and fixes: `sagaz init` copies templates that exist, local templates for the outbox, CDC, choreography, multi-region and observability topologies, every local template brought up in CI with a saga run through it, a deployment topology reference, a choreography handler compensated while it runs is undone, `PrometheusMetrics()` exports through the default registry, and `sagaz.core` free of upward imports and import cycles
 - **v2.6.1** - Distributed correctness and reliability: the two time axes of choreography (event time, recording time, deadlines with allowed lateness), the pivot outcomes in the event stream, the unified log, the projections, the reports and the CLI, alerts that all query emitted metrics, a choreography tracker that scales with transactions and events, and configuration and definitions checked where they are written. Several behaviour changes; see the changelog.
