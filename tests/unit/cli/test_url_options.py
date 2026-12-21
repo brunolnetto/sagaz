@@ -75,7 +75,9 @@ def test_both_names_set_the_same_option(path, new, old):
 def test_the_former_name_warns_on_stderr(path, new, old, capsys):
     parse(path, [old, URL])
     out, err = capsys.readouterr()
-    assert f"Warning: {old} is a former spelling of {new}, removed in 3.0; use {new} instead." in err
+    assert (
+        f"Warning: {old} is a former spelling of {new}, removed in 3.0; use {new} instead." in err
+    )
     assert out == ""
 
 
