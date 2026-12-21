@@ -98,8 +98,10 @@ class Process(Desk):
         await until(stopped, self, *others)
 
     async def reaches(self, status: str, *others: Process) -> None:
+        """Until a process's tracker says *status*: each sees only its own bus's events."""
+
         async def reached() -> bool:
-            return await self.status() == status
+            return any([await p.status() == status for p in (self, *others)])
 
         await until(reached, self, *others)
 
