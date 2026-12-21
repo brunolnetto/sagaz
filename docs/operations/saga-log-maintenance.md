@@ -53,17 +53,20 @@ check; `--dry-run` copies nothing and checks nothing.
 
 A run that stops part way (the process killed, the database unreachable) leaves the
 old tables as they were, and what it copied consistent: each transaction is written
-with its activities and events in one write. Run it again with the same arguments. What
-the first run copied is skipped or rewritten with the same values, the rest is copied,
-and the check confirms the result.
+with its activities and events in one write. Run it again with the same arguments, with
+the writers still stopped. What the first run copied is skipped or rewritten with the
+same values, the rest is copied, and the check confirms the result.
 
 ### Before and after
 
 - **Back up the database first.** `unify` does not change the old tables, but nothing
   takes the unified tables back to their state before it ran. To undo a migration,
   restore the backup.
-- Stop the processes that write the old layout while it runs: rows they add after a
-  table was read are not copied. Running it again afterwards copies them.
+- Stop the processes that write the old layout while it runs, or let the running sagas
+  finish while no new ones start. A saga copied while it runs keeps its status and
+  events as of the copy: running `unify` again copies new sagas, but does not update
+  one it already copied (the transaction is inserted once, and its log is only filled
+  while empty).
 - Switch the processes to `storage_layout="unified"` once the check passes. The old
   tables can be kept, read-only, until you no longer need them.
 
