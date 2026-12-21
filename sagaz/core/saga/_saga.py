@@ -15,8 +15,9 @@ if TYPE_CHECKING:
     from sagaz.core.storage.interfaces.snapshot import SnapshotStorage
     from sagaz.core.storage.saga_log import SagaLogStore
 
+from sagaz.core._cancellation import uninterrupted
 from sagaz.core.context import SagaContext
-from sagaz.core.exceptions import SagaExecutionError
+from sagaz.core.exceptions import SagaCancelledError, SagaExecutionError
 from sagaz.core.execution.state_machine import SagaStateMachine
 from sagaz.core.saga._compensation import _SagaCompensationMixin
 from sagaz.core.saga._dag import DAGExecutor
@@ -251,8 +252,14 @@ class Saga(
             except SagaExecutionError:
                 raise
 
+            except asyncio.CancelledError:
+                # Compensated where no cancellation interrupts it, then raised (#988).
+                cancelled = SagaCancelledError(f"saga '{self.name}' was cancelled")
+                await uninterrupted(self._handle_execution_failure(cancelled, start_time))
+                raise
+
             except Exception as e:
-                return await self._handle_execution_failure(e, start_time)
+                return await uninterrupted(self._handle_execution_failure(e, start_time))
 
             finally:
                 self._executing = False

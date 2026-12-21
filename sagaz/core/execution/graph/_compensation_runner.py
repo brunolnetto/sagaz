@@ -4,6 +4,7 @@ import asyncio
 import time
 from typing import TYPE_CHECKING, Any
 
+from sagaz.core._cancellation import raise_interruption
 from sagaz.core.execution.graph._exceptions import CircularDependencyError
 from sagaz.core.execution.graph._tracker import _CompensationTracker
 from sagaz.core.execution.graph._types import (
@@ -186,6 +187,7 @@ class _GraphCompensationMixin:
 
         # Use return_exceptions=True to allow some to fail without cancelling others
         executed_results = await asyncio.gather(*coroutines, return_exceptions=True)
+        raise_interruption(executed_results)  # SystemExit is no compensated step (#988)
 
         results = {}
         for step_id, result in zip(keys, executed_results, strict=False):
