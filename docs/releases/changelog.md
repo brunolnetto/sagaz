@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Deprecated
+
+- **The `sagaz.storage.*` import paths (#775).** `sagaz.storage.migration`,
+  `sagaz.storage.transfer` and `sagaz.storage.transfer.service`, left from the move of
+  `sagaz.storage` under `sagaz.core`, now warn and are removed in 3.0. Import from
+  `sagaz.core.storage.migration` and `sagaz.core.storage.transfer` instead.
+
 ### Fixed
 
 - **A storage first used by several tasks at once opens one connection (#999).** Each
@@ -15,6 +22,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fail a save with `database is locked`. Concurrent `PostgreSQLOutboxStorage.initialize()`
   calls likewise created a pool each. Now they wait for the first, and a pool whose schema
   fails is closed.
+- **Grafana opens with the sagaz dashboards in the Kafka, RabbitMQ and Redis presets
+  (#882).** The `local/kafka` and `local/rabbitmq` presets started Grafana with no
+  datasource and no dashboards. The `local/redis` one shipped an old copy of the dashboards,
+  without the event store panels. All three now mount the dashboards of
+  `k8s/monitoring/dashboards` with a provisioned Prometheus datasource, as the HA preset
+  does, and `sagaz init` copies them.
 
 ### Changed
 
