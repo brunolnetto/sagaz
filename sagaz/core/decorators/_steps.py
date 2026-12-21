@@ -17,9 +17,21 @@ from typing import Any, TypeVar
 import sagaz.core._checks as _checks
 from sagaz.core.exceptions import SagaDefinitionError
 from sagaz.core.execution.graph import CompensationType
+from sagaz.core.retry import RetryPolicy
 
 #: A step's idempotency key (#569): a format string over the saga context, or a function of it.
 StepKey = str | Callable[[dict[str, Any]], str]
+
+
+def check_retry(where: str, retry: object, max_retries: object) -> None:
+    """Refuse a ``retry=`` that is no ``RetryPolicy``, or a second ``max_retries`` (#973)."""
+    _checks.instance(
+        f"{where}: retry", retry, RetryPolicy, optional=True, error=SagaDefinitionError
+    )
+    if isinstance(retry, RetryPolicy) and retry.max_retries is not None and max_retries is not None:
+        msg = f"{where}: give max_retries or retry=RetryPolicy(max_retries=...), not both"
+        raise SagaDefinitionError(msg)
+
 
 # Type for saga step functions
 F = TypeVar("F", bound=Callable[..., Awaitable[Any]])
@@ -56,9 +68,12 @@ class StepMetadata:
     idempotency_key: StepKey | None = None
     """What makes the step's effect unique (#569): a format string filled from the saga
     context, or a function of the context. Per tenant, a key runs once across sagas."""
+    retry: RetryPolicy | None = None
+    """How the step is retried (#973); None: backoff, permanent errors and retry_after."""
 
     def __post_init__(self) -> None:
         """Refuse what cannot be right where the step is declared (#729)."""
+        check_retry(f"step {self.name!r}", self.retry, self.max_retries)
         error = SagaDefinitionError
         _checks.text("a step's name", self.name, error=error)
         where = f"step {self.name!r}:"
@@ -118,6 +133,7 @@ def step(
     pivot: bool = False,
     region: str | None = None,
     idempotency_key: StepKey | None = None,
+    retry: RetryPolicy | None = None,
 ) -> Callable[[F], F]:
     """
     Decorator to mark a method as a saga step.
@@ -146,6 +162,8 @@ def step(
                tenant, a key runs once across sagas: a later step with it reuses the
                stored result, and one held by an unfinished run fails with
                ``StepInDoubtError``.
+        retry: A ``RetryPolicy`` (#973): errors not to retry, a slow phase, the waits.
+               Its ``max_retries`` and *max_retries* cannot both be given.
 
     Example:
         >>> class OrderSaga(Saga):
@@ -176,6 +194,7 @@ def step(
             pivot=pivot,
             region=region,
             idempotency_key=idempotency_key,
+            retry=retry,
         )
         return func
 
@@ -348,3 +367,5 @@ class SagaStepDefinition:
     """Region whose workers run this step and its compensation; None = local."""
     idempotency_key: StepKey | None = None
     """What makes the step's effect unique per tenant, across sagas (#569)."""
+    retry: RetryPolicy | None = None
+    """How the step is retried (#973)."""

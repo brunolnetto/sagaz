@@ -111,6 +111,7 @@ class DecoratorCollectionManager:
             pivot=meta.pivot,
             region=meta.region,
             idempotency_key=meta.idempotency_key,
+            retry=meta.retry,
         )
         if meta.name in self.saga._step_registry:
             msg = f"two steps are named {meta.name!r}: step names must be unique"

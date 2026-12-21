@@ -17,11 +17,13 @@ from sagaz.core.decorators._step_chart import _DecoratorStepChartMixin
 from sagaz.core.decorators._steps import (
     SagaStepDefinition,
     StepKey,
+    check_retry,
 )
 from sagaz.core.decorators._validation import check_class_attributes, check_step_arguments
 from sagaz.core.decorators._visualization import _DecoratorVisualizationMixin
 from sagaz.core.execution.graph import SagaExecutionGraph
 from sagaz.core.logger import get_logger
+from sagaz.core.retry import RetryPolicy
 from sagaz.core.tenant import (
     TenantContext,
     ensure_tenant_context_matches,
@@ -197,6 +199,7 @@ class Saga(
         forward_recovery: Callable[[dict[str, Any], Exception], Any] | None = None,
         compensation_backoff_base: float | None = None,
         compensation_max_delay: float | None = None,
+        retry: RetryPolicy | None = None,
     ) -> "Saga":
         """
         Add a step programmatically (imperative mode).
@@ -220,6 +223,7 @@ class Saga(
                 asked when this step fails after a completed pivot: ``@forward_recovery``.
             compensation_backoff_base, compensation_max_delay: As ``@compensate``'s
                 ``retry_backoff_base`` and ``retry_max_delay`` (#970).
+            retry: As for ``@action``: a ``RetryPolicy`` (#973).
 
         Returns:
             Self for method chaining
@@ -266,6 +270,8 @@ class Saga(
             },
         )
 
+        check_retry(f"step {name!r}", retry, max_retries)
+
         # Check for duplicate step name
         if name in self._step_registry:
             msg = f"Step '{name}' already exists in this saga"
@@ -290,6 +296,7 @@ class Saga(
             region=region,
             idempotency_key=idempotency_key,
             pivot=pivot,
+            retry=retry,
         )
 
         self._steps.append(step_def)
