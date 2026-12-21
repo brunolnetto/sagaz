@@ -1,4 +1,6 @@
-"""A cancelled ``run()`` compensates before it raises ``CancelledError`` (#969).
+"""A cancelled saga compensates before it raises ``CancelledError`` (#969, #988).
+
+Shared by both engines: ``Saga.run()`` and the classic ``Saga.execute()``.
 
 Cancelling the task that awaits ``saga.run()`` (a client that disconnects, a shutdown,
 an ``asyncio.timeout`` around it) stops the steps still running, as a failure would. The
@@ -15,7 +17,7 @@ cancellation interrupted did not complete, so it is not compensated.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Coroutine
+from collections.abc import Coroutine, Iterable
 from typing import Any, TypeVar
 
 T = TypeVar("T")
@@ -42,3 +44,15 @@ async def uninterrupted(work: Coroutine[Any, Any, T]) -> T:
     if cancelled:
         raise asyncio.CancelledError
     return result
+
+
+def raise_interruption(results: Iterable[object]) -> None:
+    """Raise the first of *results* that is a ``BaseException`` but not an ``Exception``.
+
+    For ``gather(..., return_exceptions=True)`` over compensations: an error is logged and
+    the others go on, but ``SystemExit`` or ``KeyboardInterrupt`` must end the
+    compensation, not pass for a compensated step (#969).
+    """
+    for result in results:
+        if isinstance(result, BaseException) and not isinstance(result, Exception):
+            raise result

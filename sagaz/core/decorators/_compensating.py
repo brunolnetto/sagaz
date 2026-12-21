@@ -9,12 +9,11 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING, Any
 
+from sagaz.core._cancellation import raise_interruption
 from sagaz.core.events import StepCompensated, StepCompensationFailed
 from sagaz.core.logger import get_logger
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-
     from sagaz.core.decorators import Saga
     from sagaz.core.decorators._idempotency import StepKeys
     from sagaz.core.decorators._step_ledger import StepLedger
@@ -68,7 +67,7 @@ class _EngineCompensationMixin:
                 # interruption that is not an error (SystemExit, KeyboardInterrupt) ends
                 # the compensation, instead of passing for a compensated step (#969).
                 results = await asyncio.gather(*tasks, return_exceptions=True)
-                _raise_interruption(results)
+                raise_interruption(results)
 
         if skipped_count > 0:
             logger.info(f"Pivot-aware compensation: skipped {skipped_count} tainted/pivot steps")
@@ -125,10 +124,3 @@ class _EngineCompensationMixin:
                 error_type=type(e).__name__,
                 error_message=str(e) or type(e).__name__,
             )
-
-
-def _raise_interruption(results: Sequence[object]) -> None:
-    """Raise the first result that is a ``BaseException`` but not an ``Exception``."""
-    for result in results:
-        if isinstance(result, BaseException) and not isinstance(result, Exception):
-            raise result

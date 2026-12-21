@@ -8,6 +8,7 @@ Handles:
 - Strategy-based parallel failure handling
 """
 
+import asyncio
 import logging
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
@@ -208,6 +209,10 @@ class DAGExecutor:
 
         try:
             await strategy.execute_parallel_steps(batch_executors)
+        except asyncio.CancelledError:
+            # The saga is cancelled: the steps that completed are compensated (#988).
+            self._mark_completed_executors(batch_executors)
+            raise
         except Exception as batch_error:
             logger.error(f"Batch {batch_idx + 1} failed: {batch_error}")
             self._mark_completed_executors(batch_executors)
