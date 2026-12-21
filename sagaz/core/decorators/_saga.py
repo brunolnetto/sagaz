@@ -195,6 +195,8 @@ class Saga(
         idempotency_key: StepKey | None = None,
         pivot: bool = False,
         forward_recovery: Callable[[dict[str, Any], Exception], Any] | None = None,
+        compensation_backoff_base: float | None = None,
+        compensation_max_delay: float | None = None,
     ) -> "Saga":
         """
         Add a step programmatically (imperative mode).
@@ -216,6 +218,8 @@ class Saga(
             pivot: As for ``@action``: a point of no return (#678).
             forward_recovery: ``handler(ctx, error)`` returning a ``RecoveryAction``,
                 asked when this step fails after a completed pivot: ``@forward_recovery``.
+            compensation_backoff_base, compensation_max_delay: As ``@compensate``'s
+                ``retry_backoff_base`` and ``retry_max_delay`` (#970).
 
         Returns:
             Self for method chaining
@@ -256,6 +260,10 @@ class Saga(
                 "max_retries": max_retries,
                 "compensation_max_retries": compensation_max_retries,
             },
+            waits={
+                "compensation_backoff_base": compensation_backoff_base,
+                "compensation_max_delay": compensation_max_delay,
+            },
         )
 
         # Check for duplicate step name
@@ -275,6 +283,8 @@ class Saga(
             timeout_seconds=timeout_seconds,
             compensation_timeout_seconds=compensation_timeout_seconds,
             compensation_max_retries=compensation_max_retries,
+            compensation_backoff_base=compensation_backoff_base,
+            compensation_max_delay=compensation_max_delay,
             max_retries=max_retries,
             description=description or f"Execute {name}",
             region=region,
