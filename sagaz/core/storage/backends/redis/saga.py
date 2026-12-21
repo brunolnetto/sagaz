@@ -19,6 +19,7 @@ from sagaz.core.storage._tenancy import TENANT_FIELD, write_tenant
 from sagaz.core.storage._tenant_records import record_tenant_scope
 from sagaz.core.storage.backends.redis._saga_maintenance import _RedisSagaMaintenanceMixin
 from sagaz.core.storage.backends.redis._saga_query import _RedisSagaQueryMixin
+from sagaz.core.storage.backends.redis._trigger_slots import RedisTriggerSlots
 from sagaz.core.storage.base import (
     SagaNotFoundError,
     SagaStorage,
@@ -43,7 +44,9 @@ else:
         redis = None
 
 
-class RedisSagaStorage(_RedisSagaQueryMixin, _RedisSagaMaintenanceMixin, SagaStorage):
+class RedisSagaStorage(
+    RedisTriggerSlots, _RedisSagaQueryMixin, _RedisSagaMaintenanceMixin, SagaStorage
+):
     """
     Redis implementation of saga storage
 

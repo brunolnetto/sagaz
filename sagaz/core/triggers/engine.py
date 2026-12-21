@@ -3,17 +3,19 @@ import uuid
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
+import sagaz.core.triggers._limits as _limits
 from sagaz.core.config import get_config
 from sagaz.core.exceptions import (
     IdempotencyKeyMissingInPayloadError,
 )
 from sagaz.core.logger import get_logger
+from sagaz.core.triggers._limits import Held
 from sagaz.core.triggers.decorators import TriggerMetadata
 from sagaz.core.triggers.registry import RegisteredTrigger, TriggerRegistry
-from sagaz.core.types import SagaStatus
 
 if TYPE_CHECKING:
     from sagaz.core.storage.base import SagaStorage
+    from sagaz.core.storage.interfaces._trigger_slots import TriggerSlots
 
 logger = get_logger(__name__)
 
@@ -98,14 +100,15 @@ class TriggerEngine:
             if not is_new:
                 return saga_id
 
-            # 4. Check concurrency
-            if not await self._is_concurrency_allowed(metadata, saga_class):
+            # 4. The limits (#972, #976): wait for the rate, take a concurrency slot
+            admitted, held = await self._admit(trigger)
+            if not admitted:
                 return None
 
             # 5. Run saga
             if context is None:
                 context = {}
-            await self._run_saga(saga_class, saga_id, context)
+            await self._run_saga(saga_class, saga_id, context, held)
             return saga_id
 
         except Exception as e:
@@ -184,21 +187,15 @@ class TriggerEngine:
 
         return (saga_id, True)
 
-    async def _is_concurrency_allowed(
-        self, metadata: TriggerMetadata, saga_class: type[Any]
-    ) -> bool:
-        """Check if concurrency limit allows execution."""
-        if not metadata.max_concurrent:
-            return True
-
-        name = getattr(saga_class, "saga_name", None) or saga_class.__name__
-        allowed = await self._check_concurrency(name, metadata.max_concurrent)
-
-        if not allowed:
-            logger.warning(
-                f"Concurrency limit ({metadata.max_concurrent}) reached for {saga_class.__name__}. Skipping."
-            )
-        return allowed
+    async def _admit(self, trigger: RegisteredTrigger) -> tuple[bool, Held | None]:
+        """Wait for the trigger's rate and take its slot; ``(False, None)`` if refused."""
+        store: TriggerSlots = self.storage or _limits.per_process_store()
+        key = f"{trigger.saga_class.__name__}.{trigger.method_name}"
+        try:
+            await _limits.wait_for_rate(store, key, trigger.metadata)
+            return True, await _limits.take_slot(store, key, trigger.metadata)
+        except _limits.Refused:
+            return False, None
 
     async def _run_transformer(
         self, saga_class: type[Any], method_name: str, payload: object
@@ -282,22 +279,9 @@ class TriggerEngine:
             logger.warning(f"Storage error during idempotency check: {e}")
             return False
 
-    async def _check_concurrency(self, saga_name: str, max_concurrent: int) -> bool:
-        """Check if concurrency limit allows new saga."""
-        if not self.storage:
-            return True
-
-        try:
-            running = await self.storage.list_sagas(
-                saga_name=saga_name, status=SagaStatus.EXECUTING
-            )
-            current_count = len(running) if running else 0
-            return current_count < max_concurrent
-        except Exception as e:
-            logger.warning(f"Storage error during concurrency check: {e}")
-            return True
-
-    async def _run_saga(self, saga_class: type[Any], saga_id: str, context: dict) -> None:
+    async def _run_saga(
+        self, saga_class: type[Any], saga_id: str, context: dict, held: Held | None = None
+    ) -> None:
         """Create and run saga instance in background.
 
         Uses create_task to run the saga asynchronously so that:
@@ -306,8 +290,16 @@ class TriggerEngine:
         3. Multiple events can be processed in parallel
         """
         saga_instance = saga_class()
+
+        async def run() -> object:
+            try:
+                return await saga_instance.run(context, saga_id=saga_id)
+            finally:
+                if held is not None:  # the slot is given back however the saga ends
+                    await held.release()
+
         # Run in background - don't await completion
-        task = asyncio.create_task(saga_instance.run(context, saga_id=saga_id))
+        task = asyncio.create_task(run())
         self._background_tasks.add(task)
 
         def _handle_task_done(t: asyncio.Task[Any]) -> None:

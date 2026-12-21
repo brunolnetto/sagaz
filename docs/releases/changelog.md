@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`@trigger(rate_limit=)` is enforced, and `max_concurrent` holds when events arrive
+  together (#972, #976).** `rate_limit` was stored and never read: twenty events with
+  `rate_limit=1` started twenty sagas within 7 ms. `max_concurrent` counted the running
+  sagas and then started one, so ten events fired together with `max_concurrent=1` ran ten.
+  Both now go through one atomic operation of the saga storage, shared by every process on
+  it (PostgreSQL, SQLite, Redis; the in-memory storage limits its own process). An event
+  over `max_concurrent` is skipped; one over `rate_limit` waits for its turn, up to
+  `rate_limit_max_wait` seconds (60), and is refused past it. A concurrency slot is given
+  back when its saga ends, or when its process died and the lease expired, and counts only
+  that trigger's sagas, not the whole saga class. **When the storage fails, the limits now
+  hold** instead of letting the event through. A custom storage without the new operations
+  is limited per process, with a warning. Zero and negative limits are refused when the
+  trigger is declared.
+
 ## [2.8.0] - 2026-12-21
 
 3.0 preparation: deprecated spellings and import paths warn, the classic-to-unified

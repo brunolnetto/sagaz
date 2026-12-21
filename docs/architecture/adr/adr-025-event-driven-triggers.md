@@ -289,11 +289,20 @@ async def process(self, ctx):
 @trigger(
     source="rabbitmq",  # Works with any broker: kafka, redis, rabbitmq, sqs
     queue="events",
-    max_concurrent_sagas=100,  # Max 100 sagas executing simultaneously
-    rate_limit_per_second=10   # Start at most 10 sagas/second
+    max_concurrent=100,  # At most 100 of this trigger's sagas running at once
+    rate_limit=10,       # Start at most 10 sagas per second
 )
 def on_event(self, event): ...
 ```
+
+As implemented (v2.9.0, #972, #976): both limits are shared by every process on the saga
+storage, through atomic storage operations (PostgreSQL, SQLite, Redis; the in-memory
+storage limits its own process). An event over `max_concurrent` is skipped and logged;
+an event over `rate_limit` waits for its turn, up to `rate_limit_max_wait` seconds (60),
+and is refused past it. A concurrency slot is held under a lease the running process
+renews, so a slot whose process died frees itself. When the storage fails, the limits
+hold: the event starts no saga. Semantic concurrency and the backpressure strategies
+below are not implemented.
 
 ### Semantic Concurrency Control
 
