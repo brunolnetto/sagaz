@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Choreographed recovery events are written with the `recovery` log kind (#910).** The
+  six forward recovery events (`choreography.stopped`, `resume`, `resolve`, `resumed`,
+  `resolved`, `recovery_refused`) go to the unified log as `recovery` instead of
+  `business`, as ADR-045 planned, so the business analytics no longer count operator
+  decisions as participant work. **Upgrade every reader of the log first** (trackers,
+  analytics, CDC readers, visualization) to v2.7.0 or later: an older reader fails on a
+  `recovery` row. Rows written as `business` by v2.7.x still read as recovery events.
+
 ### Deprecated
 
 - **`ComplianceConfig.retention_days` (#964).** Nothing ever deleted data after it. It

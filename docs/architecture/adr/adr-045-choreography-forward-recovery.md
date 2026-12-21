@@ -310,9 +310,9 @@ in `sagaz/core/storage/saga_log/_model.py`):
    the read rule. Readers accept `recovery` and classify the six events by event type,
    whatever kind was written. Writers keep writing `business` (`RECOVERY_KIND =
    EventKind.BUSINESS`).
-2. **v2.8.0** writes `recovery` (`RECOVERY_KIND = EventKind.RECOVERY`). Its changelog says
-   to upgrade every reader (trackers, analytics, CDC readers, visualization) to v2.7.0 or
-   later first.
+2. **v2.8.0** writes `recovery` (`RECOVERY_KIND = EventKind.RECOVERY`, #910). Its changelog
+   says to upgrade every reader (trackers, analytics, CDC readers, visualization) to v2.7.0
+   or later first.
 
 - *Why not `business`:* the business counts (`CHOREOGRAPHY_PARTICIPANTS`,
   `CHOREOGRAPHY_HOP_LATENCY`) would count operator decisions as participant work; the
