@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Compensations wait longer between retries, and no wait exceeds 30 seconds (#970).** A
+  failing compensation waited 10, 20 and 40 ms between its 3 retries, the steps' backoff, so
+  an outage of a tenth of a second left effects for a person to undo. It now waits 0.5, 1
+  and 2 seconds. A saga whose compensations keep failing takes about 3.5 s longer to end
+  `failed`. Steps keep their 10 ms base. Every wait, of a step or a compensation, in
+  `sagaz.Saga` and in choreography, is capped at 30 s; before, the delay doubled with no
+  limit. The deprecated classic `sagaz.core.saga.Saga` is unchanged. Set them in
+  `SagaConfig` (`compensation_backoff_base`, `compensation_max_delay`, `retry_max_delay`, or
+  the `SAGAZ_*` variables), per compensation with `@compensate(retry_backoff_base=,
+  retry_max_delay=)` or `add_step(compensation_backoff_base=, compensation_max_delay=)`,
+  and on a `ChoreographyEngine(compensation_backoff_base=)`.
+
 ## [2.8.0] - 2026-12-21
 
 3.0 preparation: deprecated spellings and import paths warn, the classic-to-unified

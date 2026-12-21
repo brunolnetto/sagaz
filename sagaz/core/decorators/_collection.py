@@ -154,6 +154,8 @@ class DecoratorCollectionManager:
         # No need to set step.compensation_depends_on - it's ignored
         step.compensation_type = meta.compensation_type
         step.compensation_timeout_seconds = meta.timeout_seconds
+        step.compensation_backoff_base = meta.retry_backoff_base
+        step.compensation_max_delay = meta.retry_max_delay
         step.on_compensate = meta.on_compensate
 
     def _collect_forward_recovery_handlers(self) -> None:

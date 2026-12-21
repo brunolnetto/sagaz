@@ -97,20 +97,20 @@ class ChoreographyEngine(Operator):
     deadline_poll_interval / deadline_lease:
         How often expired deadlines (``begin(..., deadline=...)``) are checked,
         and for how long a replica's claim on one holds (seconds, #449).
-    default_max_retries / default_timeout / retry_backoff_base:
+    default_max_retries / default_timeout / retry_backoff_base / compensation_backoff_base:
         For a handler that does not set ``max_retries`` / ``timeout_seconds``: it runs
         ``default_max_retries + 1`` times at most (3 retries), each attempt under
         ``default_timeout`` seconds (60; ``None`` for no limit), waiting
-        ``retry_backoff_base * 2**n`` seconds between attempts (#561), as an
-        orchestrated step does. Since 2.6.0; before, a handler ran once. A handler
-        with a non-idempotent external effect should set ``max_retries=0``.
+        ``retry_backoff_base * 2**n`` seconds between attempts (#561), at most 30, as an
+        orchestrated step does. A handler with a non-idempotent effect should set
+        ``max_retries=0``. *compensation_backoff_base* is a compensation's first wait,
+        0.5 s when ``None``, so its retries outlast a short outage (#970).
     delivery_lease:
         How long a delivery stays reserved while its handler runs (seconds, #561).
         If the process dies meanwhile, the broker's redelivery is handled once
         the reservation expired; a duplicate arriving before is dropped. Default
         ``None``: long enough for all the handler's attempts (``(max_retries + 1)
-        * timeout`` plus the backoffs and a minute), or an hour for a handler
-        without a timeout. When given, it is the reservation of every delivery.
+        * timeout`` plus the backoffs and a minute), or an hour without a timeout.
     listeners:
         ``SagaListener`` instances (``LoggingSagaListener``, ``MetricsSagaListener``,
         your own) told what each registered participant does (#563): its steps
@@ -183,6 +183,7 @@ class ChoreographyEngine(Operator):
         default_timeout: float | None = DEFAULT_TIMEOUT,
         delivery_lease: float | None = None,
         retry_backoff_base: float = DEFAULT_RETRY_BACKOFF_BASE,
+        compensation_backoff_base: float | None = None,
         listeners: Iterable[SagaListener] = (),
         listener_timeout: float | None = DEFAULT_LISTENER_TIMEOUT,
         tenant_registry: TenantRegistry | None = None,
@@ -202,9 +203,8 @@ class ChoreographyEngine(Operator):
         self.choreography, self._completion_events = _roles.completion_events(
             choreography, completion_events
         )
-        defaults = RetryDefaults(
-            default_max_retries, default_timeout, retry_backoff_base, delivery_lease
-        )
+        retries = (default_max_retries, default_timeout, retry_backoff_base, delivery_lease)
+        defaults = RetryDefaults(*retries, compensation_backoff_base)
         self._bus = bus
         self._tenancy = Tenancy(tenant_registry)
         self._listeners = Listeners(listeners, listener_timeout)

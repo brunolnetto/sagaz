@@ -28,7 +28,6 @@ from typing import Protocol
 import sagaz.choreography._stamp as _stamp
 from sagaz.choreography._attempts import (
     DEFAULT_MAX_RETRIES,
-    DEFAULT_RETRY_BACKOFF_BASE,
     DEFAULT_TIMEOUT,
 )
 from sagaz.choreography._compensation import count, undo_action
@@ -42,10 +41,10 @@ logger = logging.getLogger("sagaz.choreography")
 #: ``outcome``s of ``sagaz_choreography_compensations_total`` for an action undone late.
 UNDONE_LATE, FAILED_LATE, KEPT_LATE = "undone_late", "failed_late", "kept_late"
 #: A participant's retry settings for a late undo until an engine gives it its own.
-DEFAULT_UNDO: tuple[int, float | None, float] = (
+DEFAULT_UNDO: tuple[int, float | None, float | None] = (
     DEFAULT_MAX_RETRIES,
     DEFAULT_TIMEOUT,
-    DEFAULT_RETRY_BACKOFF_BASE,
+    None,  # a compensation's default base (#970)
 )
 
 
@@ -53,7 +52,7 @@ class Late(Participant, Protocol):
     """What a late undo reads of a ``ChoreographedSaga`` (no import: no cycle)."""
 
     #: The engine's ``(max_retries, timeout_seconds, retry_backoff_base)`` for compensations.
-    _undo_defaults: tuple[int, float | None, float]
+    _undo_defaults: tuple[int, float | None, float | None]
 
 
 async def remember_or_undo(saga: Late, event: Event) -> None:

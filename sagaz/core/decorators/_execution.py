@@ -198,6 +198,8 @@ class ExecutionEngine(
                     compensation_type=step_def.compensation_type,
                     max_retries=capped_retries(step_def.compensation_max_retries),
                     timeout_seconds=capped_timeout(step_def.compensation_timeout_seconds),
+                    retry_backoff_base=step_def.compensation_backoff_base,
+                    retry_max_delay=step_def.compensation_max_delay,
                 )
 
     async def _execute_all_levels(self) -> None:

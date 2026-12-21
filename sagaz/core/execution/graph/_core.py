@@ -56,6 +56,8 @@ class SagaExecutionGraph(_GraphOrderingMixin, _GraphCompensationMixin):
         description: str | None = None,
         max_retries: int = 3,
         timeout_seconds: float = 30.0,
+        retry_backoff_base: float | None = None,
+        retry_max_delay: float | None = None,
     ) -> None:
         """
         Register a compensation action for a step.
@@ -74,6 +76,8 @@ class SagaExecutionGraph(_GraphOrderingMixin, _GraphCompensationMixin):
             description: Optional description for logging
             max_retries: Max retry attempts (default: 3)
             timeout_seconds: Execution timeout (default: 30s)
+            retry_backoff_base, retry_max_delay: The waits between retries (#970);
+                None leaves them to the runner's defaults
 
         Example (context-only):
             >>> async def refund_payment(ctx):
@@ -105,6 +109,8 @@ class SagaExecutionGraph(_GraphOrderingMixin, _GraphCompensationMixin):
             description=description or f"Compensate {step_id}",
             max_retries=max_retries,
             timeout_seconds=timeout_seconds,
+            retry_backoff_base=retry_backoff_base,
+            retry_max_delay=retry_max_delay,
         )
         self.nodes[step_id] = node
 

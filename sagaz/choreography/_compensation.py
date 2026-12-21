@@ -45,7 +45,7 @@ async def compensate_all(
     *,
     max_retries: int,
     timeout_seconds: float | None,
-    retry_backoff_base: float,
+    retry_backoff_base: float | None,
 ) -> tuple[list[str], list[str], list[str]]:
     """Undo, newest first, what *saga* did in *correlation_id*.
 
@@ -74,7 +74,7 @@ async def undo_action(
     *,
     max_retries: int,
     timeout_seconds: float | None,
-    retry_backoff_base: float,
+    retry_backoff_base: float | None,
 ) -> bool:
     """Run *saga*'s compensation of *original*, with its own retry policy where it set one."""
     own_retries, own_timeout = saga._undo_policies.get(original.event_type, (None, None))
@@ -97,7 +97,7 @@ async def run_compensation(
     *,
     max_retries: int,
     timeout_seconds: float | None,
-    retry_backoff_base: float,
+    retry_backoff_base: float | None,
 ) -> bool:
     """Undo what *participant* did on *original*: True if the compensation ran.
 

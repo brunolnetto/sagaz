@@ -86,6 +86,21 @@ class CompensationMetadata:
     description: str | None = None
     # Lifecycle hook for compensation
     on_compensate: OnCompensateHook | None = None
+    retry_backoff_base: float | None = None
+    """First wait between retries; None: ``SagaConfig.compensation_backoff_base`` (#970)."""
+    retry_max_delay: float | None = None
+    """Longest wait between retries; None: ``SagaConfig.compensation_max_delay`` (#970)."""
+
+    def __post_init__(self) -> None:
+        """Refuse a wait that cannot be right where the compensation is declared (#970)."""
+        for setting in ("retry_backoff_base", "retry_max_delay"):
+            _checks.number(
+                f"@compensate({self.for_step!r}): {setting}",
+                getattr(self, setting),
+                inclusive=True,
+                optional=True,
+                error=SagaDefinitionError,
+            )
 
 
 def step(
@@ -174,6 +189,8 @@ def compensate(
     max_retries: int = 3,
     description: str | None = None,
     on_compensate: OnCompensateHook | None = None,
+    retry_backoff_base: float | None = None,
+    retry_max_delay: float | None = None,
 ) -> Callable[[F], F]:
     """
     Decorator to mark a method as compensation for a step.
@@ -191,6 +208,10 @@ def compensate(
         max_retries: Maximum retry attempts (default: 3)
         description: Human-readable description
         on_compensate: Hook called when compensation runs (ctx, step_name) -> None
+        retry_backoff_base: First wait between retries, doubled after each; default
+            ``SagaConfig.compensation_backoff_base`` (0.5 s) (#970)
+        retry_max_delay: Longest wait between retries; default
+            ``SagaConfig.compensation_max_delay`` (30 s)
 
     Example:
         >>> @compensate("charge_payment", on_compensate=publish_refund_event)
@@ -207,6 +228,8 @@ def compensate(
             max_retries=max_retries,
             description=description or f"Compensate {for_step}",
             on_compensate=on_compensate,
+            retry_backoff_base=retry_backoff_base,
+            retry_max_delay=retry_max_delay,
         )
         return func
 
@@ -304,6 +327,10 @@ class SagaStepDefinition:
     compensation_timeout_seconds: float = 30.0
     compensation_max_retries: int = 3
     """Retries of a failing compensation (``@compensate(max_retries=)``), with backoff."""
+    compensation_backoff_base: float | None = None
+    """None: ``SagaConfig.compensation_backoff_base`` (#970)."""
+    compensation_max_delay: float | None = None
+    """None: ``SagaConfig.compensation_max_delay`` (#970)."""
     max_retries: int | None = None
     """None: ``SagaConfig.default_max_retries`` (3 unless configured)."""
     description: str | None = None

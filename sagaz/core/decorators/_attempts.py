@@ -2,9 +2,13 @@
 
 A step runs ``max_retries + 1`` times at most, each attempt under its timeout,
 with exponential backoff between attempts (``Saga.retry_backoff_base * 2**n``
-seconds), like the imperative engine. A step that sets neither falls back to
-``SagaConfig.default_timeout`` and ``SagaConfig.default_max_retries``; a tenant
-quota may lower both (ADR-020). Cancellation is never retried.
+seconds, never more than ``SagaConfig.retry_max_delay``). A step that sets neither
+falls back to ``SagaConfig.default_timeout`` and ``SagaConfig.default_max_retries``;
+a tenant quota may lower both (ADR-020). Cancellation is never retried.
+
+A compensation's waits start from a longer base of their own (#970):
+``@compensate(retry_backoff_base=, retry_max_delay=)``, else
+``SagaConfig.compensation_backoff_base`` and ``compensation_max_delay``.
 """
 
 from __future__ import annotations
@@ -12,6 +16,7 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING, Any
 
+import sagaz.core._backoff as _backoff
 from sagaz.core.logger import get_logger
 from sagaz.core.tenant import capped_retries, capped_timeout
 
@@ -19,6 +24,7 @@ if TYPE_CHECKING:
     from sagaz.core.decorators import Saga, SagaStepDefinition
     from sagaz.core.decorators._idempotency import StepKeys
     from sagaz.core.decorators._step_ledger import StepLedger
+    from sagaz.core.execution.graph import CompensationNode
 
 logger = get_logger("sagaz.core.decorators")
 
@@ -46,6 +52,23 @@ class _StepAttemptsMixin:
 
         async def _run_compensation(self, step_id: str, fallback: Any) -> Any: ...
 
+    def _configured(self, setting: str, default: float) -> float:
+        """A number from the saga's config, else *default*."""
+        value = _number(getattr(self.saga._config, setting, None))
+        return default if value is None else float(value)
+
+    def _step_delay(self, attempt: int) -> float:
+        cap = self._configured("retry_max_delay", _backoff.MAX_DELAY)
+        return _backoff.delay(self.saga.retry_backoff_base, attempt, cap)
+
+    def _compensation_delay(self, node: CompensationNode, attempt: int) -> float:
+        base, cap = node.retry_backoff_base, node.retry_max_delay
+        if base is None:
+            base = self._configured("compensation_backoff_base", _backoff.COMPENSATION_BASE)
+        if cap is None:
+            cap = self._configured("compensation_max_delay", _backoff.MAX_DELAY)
+        return _backoff.delay(base, attempt, cap)
+
     def _step_timeout(self, step: SagaStepDefinition) -> float:
         """The step's timeout, else the config's default, capped by the tenant's quota."""
         if step.timeout_seconds is not None:
@@ -71,7 +94,7 @@ class _StepAttemptsMixin:
             except Exception as error:  # asyncio.CancelledError is not an Exception
                 if attempt == attempts - 1:
                     raise
-                delay = self.saga.retry_backoff_base * (2**attempt)
+                delay = self._step_delay(attempt)
                 logger.warning(
                     f"Step '{step.step_id}' failed (attempt {attempt + 1}/{attempts}): "
                     f"{type(error).__name__}: {error}; retrying in {delay:g}s"
@@ -96,8 +119,8 @@ class _StepAttemptsMixin:
     async def _attempt_compensation(self, step_id: str, node: Any) -> None:
         """Run a compensation until an attempt succeeds (#550): ``max_retries + 1`` at most.
 
-        Each attempt runs under the compensation's timeout, with the same backoff as
-        steps; the last attempt's error is raised. Cancellation is never retried.
+        Each attempt runs under the compensation's timeout, with the compensation's own
+        backoff (#970); the last attempt's error is raised. Cancellation is never retried.
         """
         attempts = int(node.max_retries) + 1
         for attempt in range(attempts):
@@ -110,7 +133,7 @@ class _StepAttemptsMixin:
             except Exception as error:
                 if attempt == attempts - 1:
                     raise
-                delay = self.saga.retry_backoff_base * (2**attempt)
+                delay = self._compensation_delay(node, attempt)
                 logger.warning(
                     f"Compensation of '{step_id}' failed (attempt {attempt + 1}/{attempts}): "
                     f"{type(error).__name__}: {error}; retrying in {delay:g}s"
