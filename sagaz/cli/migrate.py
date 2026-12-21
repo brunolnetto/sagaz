@@ -10,12 +10,14 @@ See sagaz.core.storage.transfer for the underlying transfer service.
 from __future__ import annotations
 
 import asyncio
+import sys
+from collections.abc import Mapping
 
 import click
 
 from sagaz.core.storage import create_storage_manager
+from sagaz.core.storage.migration import SagaStorageMigrator
 from sagaz.core.tenant import system_scope
-from sagaz.storage.migration import SagaStorageMigrator
 
 
 @click.group("migrate")
@@ -127,28 +129,65 @@ def migrate_status(source: str) -> None:
     help="Saga log URL to write to (default: the source database).",
 )
 @click.option("--dry-run", is_flag=True, default=False, help="Count, do not write.")
-def migrate_unify(source: str, target: str | None, dry_run: bool) -> None:
+@click.option(
+    "--batch-size",
+    type=click.IntRange(min=1),
+    default=1000,
+    show_default=True,
+    help="Rows read from each old table per query.",
+)
+@click.option(
+    "--verify/--no-verify",
+    default=True,
+    show_default=True,
+    help="After copying, check that everything is in the log; exit 1 if not.",
+)
+def migrate_unify(
+    source: str, target: str | None, dry_run: bool, batch_size: int, verify: bool
+) -> None:
     """Copy the classic storage layout into the unified saga log (ADR-041).
 
     Reads sagas and steps, the tracker's choreography records, the event store,
-    choreography participant state, consumer inboxes and snapshots. The old
-    tables are not changed, and running it again adds nothing.
+    choreography participant state, consumer inboxes and snapshots, a batch at a time.
+    The old tables are not changed. Running it again adds nothing, so a run that
+    stopped part way is finished by running it again. Progress goes to stderr.
     """
     from sagaz.core.storage.saga_log import create_saga_log_store
-    from sagaz.core.storage.saga_log.migrate import read_old_tables, unify
+    from sagaz.core.storage.saga_log.migrate import check, open_old_tables, unify
 
-    async def _run() -> None:
-        old_tables = await read_old_tables(source)
+    def progress(kind: str, count: int) -> None:
+        click.echo(f"  ... {kind}: {count}", err=True)
+
+    async def _run() -> int:
+        old_tables = open_old_tables(source, batch_size)
         async with (
             create_storage_manager(url=source) as manager,
             create_saga_log_store(target or source) as log,
         ):
-            report = await unify(manager.saga, log, old_tables, dry_run=dry_run)
-        verb = "Would copy" if dry_run else "Copied"
-        click.echo(f"{verb} into the unified saga log ({target or source}):")
-        for kind, count in sorted(report.counts.items()):
-            click.echo(f"  {kind}: {count}")
-        if not report.counts:
-            click.echo("  nothing to migrate")
+            report = await unify(manager.saga, log, old_tables, dry_run=dry_run, progress=progress)
+            _print_report(report.counts, dry_run, target or source)
+            if dry_run or not verify:
+                return 0
+            missing = await check(manager.saga, log, old_tables)
+        return _print_check(missing)
 
-    asyncio.run(_run())
+    sys.exit(asyncio.run(_run()))
+
+
+def _print_report(counts: Mapping[str, int], dry_run: bool, where: str) -> None:
+    click.echo(f"{'Would copy' if dry_run else 'Copied'} into the unified saga log ({where}):")
+    for kind, count in sorted(counts.items()):
+        click.echo(f"  {kind}: {count}")
+    if not counts:
+        click.echo("  nothing to migrate")
+
+
+def _print_check(missing: Mapping[str, int]) -> int:
+    if not missing:
+        click.echo("Checked: every item is in the unified saga log.")
+        return 0
+    click.echo("Missing from the unified saga log after the copy:", err=True)
+    for kind, count in sorted(missing.items()):
+        click.echo(f"  {kind}: {count}", err=True)
+    click.echo("Run it again to finish the copy; the old tables are untouched.", err=True)
+    return 1

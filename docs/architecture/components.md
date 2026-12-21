@@ -58,7 +58,7 @@ On construction the saga collects its steps and builds a `SagaExecutionGraph` fr
 `depends_on`. A run is carried out by an execution engine (`_execution.py` and its mixins):
 
 - **Levels.** Steps whose dependencies completed run together; a parallel level follows
-  its `ParallelFailureStrategy` (`sagaz.core.strategies`: fail fast, wait for all, or fail
+  its `ParallelFailureStrategy` (`sagaz.core.types`: fail fast, wait for all, or fail
   fast with a grace period).
 - **Attempts.** Each step runs with its retries, backoff and timeout; a saga-level
   deadline bounds the whole run.
@@ -130,7 +130,7 @@ The statuses and their transitions are in the
 | `manager.py`, `factory.py` | `StorageManager` (`create_storage_manager(url)`): one facade for saga and outbox storage, on one backend or two ([ADR-016](adr/adr-016-unified-storage-layer.md)); `create_storage()` for saga storage alone |
 | `event_store/` | `SagaEventStore` (memory, SQLite, PostgreSQL) and the recorder: an opt-in history of a saga's lifecycle events, with snapshots ([ADR-033](adr/adr-033-event-sourcing-integration.md)) |
 | `saga_log/` | The unified saga log, `SagaLogStore` on memory, SQLite and PostgreSQL ([ADR-041](adr/adr-041-unified-saga-log.md)); see below |
-| `transfer/` | `TransferService`: copying saga and outbox data between backends. `sagaz.storage.transfer` re-exports it, and `SagaStorageMigrator` (`sagaz.storage.migration`) wraps it for `sagaz migrate` |
+| `transfer/` | `TransferService`: copying saga and outbox data between backends. `SagaStorageMigrator` (`sagaz.core.storage.migration`) wraps it for `sagaz migrate`. The former paths `sagaz.storage.transfer` and `sagaz.storage.migration` are deprecated, removed in 3.0 (#775) |
 | `core/` | Shared errors, serialization, health checks and connection management |
 
 ### The unified saga log

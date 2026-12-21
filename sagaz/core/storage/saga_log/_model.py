@@ -8,6 +8,12 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
+# Re-exported: callers import them from here.
+from sagaz.core.storage.saga_log._errors import ConcurrencyError as ConcurrencyError
+from sagaz.core.storage.saga_log._errors import (
+    NotAwaitingRecoveryError as NotAwaitingRecoveryError,
+)
+
 
 def _now() -> datetime:
     return datetime.now(UTC)
@@ -67,9 +73,10 @@ RECOVERY_EVENTS = frozenset(
 
 #: The kind writers give the :data:`RECOVERY_EVENTS`, rolled out as ``pivot`` was: a
 #: reader older than v2.7.0 fails on ``recovery`` (``EventKind(row["kind"])``), so v2.7.0
-#: reads it and keeps writing ``business``, and v2.8.0 writes ``EventKind.RECOVERY``
-#: (#910). Readers classify by event type whatever was written (:func:`is_recovery_event`).
-RECOVERY_KIND: EventKind = EventKind.BUSINESS
+#: read it and kept writing ``business``, and v2.8.0 writes ``EventKind.RECOVERY``
+#: (#910). Readers classify by event type whatever was written (:func:`is_recovery_event`),
+#: so the rows of v2.7.0 still read as recovery events.
+RECOVERY_KIND: EventKind = EventKind.RECOVERY
 
 _CONTROL_KINDS = {
     "choreography.compensate": EventKind.COMPENSATE,
@@ -94,18 +101,6 @@ def choreography_kind(event_type: str) -> EventKind:
 class SnapshotKind(StrEnum):
     PROJECTION = "projection"  # ADR-033 snapshot + tail
     REPLAY = "replay"  # ADR-024 replay / time travel
-
-
-class ConcurrencyError(RuntimeError):
-    """A transaction changed since it was read (``expected_version`` mismatch)."""
-
-
-class NotAwaitingRecoveryError(ConcurrencyError):
-    """A resume or a resolution of a transaction that is not in ``forward_recovery`` (#715).
-
-    Another operator resumed or resolved it first, or it never stopped for forward
-    recovery. Nothing was written.
-    """
 
 
 #: The lifecycle event recording a choreographed transaction's status change

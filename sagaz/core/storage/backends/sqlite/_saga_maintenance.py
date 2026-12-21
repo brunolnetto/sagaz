@@ -8,11 +8,12 @@ from typing import TYPE_CHECKING, Any
 from sagaz.core.storage._reserved import RESERVED_SAGA_LIKE
 from sagaz.core.storage._saga_attention import WAITING_STATUSES_SQL, SagaAttentionRow
 from sagaz.core.storage._saga_idle import ACTIVE_STATUSES_SQL, SagaIdleRow
+from sagaz.core.storage.backends.sqlite._lazy_connection import LazyConnectionMixin
 from sagaz.core.storage.backends.sqlite._saga_schema import tenant_filter
 from sagaz.core.types import SagaStatus
 
 if TYPE_CHECKING:
-    import aiosqlite
+    pass
 
 # One aggregate over the active sagas, served by idx_sagas_active (a partial index on
 # them). ``updated_at`` is an ISO-8601 UTC string, so it compares as text.
@@ -35,14 +36,8 @@ _ATTENTION_SUMMARY = f"""
 """  # nosec B608 - only constant SQL fragments are interpolated; values are bound parameters
 
 
-class _SQLiteSagaMaintenanceMixin:
+class _SQLiteSagaMaintenanceMixin(LazyConnectionMixin):
     """Status counters, retention cleanup and health probing."""
-
-    db_path: str
-
-    if TYPE_CHECKING:
-
-        async def _get_connection(self) -> aiosqlite.Connection: ...
 
     async def get_saga_statistics(self) -> dict[str, Any]:
         """Get statistics about stored sagas."""

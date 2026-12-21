@@ -187,7 +187,11 @@ class TestInitMonitoring:
 
         with patch("sagaz.cli._deploy_local._copy_dir_resource") as mock_dir:
             _init_monitoring("redis", False)
-            mock_dir.assert_called_once_with("local/redis/monitoring", "monitoring")
+            assert mock_dir.call_args_list == [
+                call("local/redis/monitoring", "monitoring"),
+                # Every preset's Grafana gets the shipped dashboards (#882).
+                call("k8s/monitoring/dashboards", "monitoring/grafana/dashboards", required=True),
+            ]
 
 
 # ---------------------------------------------------------------------------

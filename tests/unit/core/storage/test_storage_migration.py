@@ -1,5 +1,5 @@
 """
-Unit tests for sagaz.storage.migration — SagaStorageMigrator facade.
+Unit tests for sagaz.core.storage.migration — SagaStorageMigrator facade.
 """
 
 from __future__ import annotations
@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from sagaz.storage.migration import MigrationResult, SagaStorageMigrator, VerificationResult
+from sagaz.core.storage.migration import MigrationResult, SagaStorageMigrator, VerificationResult
 
 _TRANSFER_DATA_PATH = "sagaz.core.storage.migration.transfer_data"
 

@@ -1,0 +1,10 @@
+apiVersion: 1
+
+# The preset's Prometheus (see ../../../prometheus.yml).
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true

@@ -162,6 +162,8 @@ class TestConfiguration:
             return saga.saga_id
 
         saga_id = asyncio.run(record())
-        result = CliRunner().invoke(cli, ["event-log", saga_id, "--store-url", f"sqlite://{path}"])
+        result = CliRunner().invoke(
+            cli, ["event-log", saga_id, "--event-store-url", f"sqlite://{path}"]
+        )
         assert result.exit_code == 0, result.output
         assert result.output.splitlines()[0].endswith("(order, tenant default): rolled_back")

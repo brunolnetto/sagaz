@@ -7,6 +7,92 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.8.0] - 2026-12-21
+
+3.0 preparation: deprecated spellings and import paths warn, the classic-to-unified
+migration handles large databases and checks its copy, the ADR-041 phase 5 cutover and the
+public class names are inventoried, and two exported types that were defined twice are
+one each.
+
+**Behaviour changes to check before upgrading**
+
+- **Recovery events go to the unified log as `recovery` (#910).** Upgrade every reader of
+  the log (trackers, analytics, CDC readers, visualization) to v2.7.0 or later first: an
+  older reader fails on a `recovery` row.
+- **`sagaz.storage.migration` and `sagaz.storage.transfer` warn on import (#775).** A test
+  suite that turns warnings into errors fails until it imports from `sagaz.core.storage`.
+- **`--saga-log` and `--store-url` print a warning to stderr (#691).** Scripts that read
+  stdout are unaffected; scripts that treat any stderr output as a failure are not.
+- **`sagaz migrate unify` checks its copy by default (#698).** It reads the old layout a
+  second time and exits with status 1 if anything is missing; `--no-verify` skips it.
+  A saga copied while it runs is not brought up to date by a second run: stop the writers
+  first.
+
+### Deprecated
+
+- **The former spellings of the URL options warn (#691).** `--saga-log` (now
+  `--saga-log-url`, on `sagaz analytics export`, `sagaz choreography status` and `list`,
+  `sagaz monitor` and `sagaz saga list`) and `--store-url` (now `--event-store-url`, on
+  `sagaz event-log`) still work, and print a warning to stderr naming the new spelling,
+  so scripts that use them find out before 3.0 removes them. The new spellings and the
+  `SAGAZ_*_URL` variables are silent, and stdout is unchanged. When both spellings are
+  given, the new one wins.
+- **The `sagaz.storage.*` import paths (#775).** `sagaz.storage.migration`,
+  `sagaz.storage.transfer` and `sagaz.storage.transfer.service`, left from the move of
+  `sagaz.storage` under `sagaz.core`, now warn and are removed in 3.0. Import from
+  `sagaz.core.storage.migration` and `sagaz.core.storage.transfer` instead.
+
+### Fixed
+
+- **`sagaz.core.strategies.ParallelFailureStrategy` works in `SagaConfig`, and
+  `sagaz.core.storage.ConcurrencyError` catches saga log conflicts (#1015).** The first
+  was a second enum with the same members, which `SagaConfig` refused with a `TypeError`;
+  it is now the `sagaz.core.types` enum. The second was never raised: conflicts come
+  from `sagaz.core.storage.saga_log.ConcurrencyError`, which now derives from it as
+  well. It is still a `RuntimeError`, and its message is unchanged.
+- **A storage first used by several tasks at once opens one connection (#999).** Each
+  concurrent first caller of `SQLiteSagaStorage` or `SQLiteOutboxStorage` opened its own
+  connection: all but one were never closed, and their simultaneous schema setups could
+  fail a save with `database is locked`. Concurrent `PostgreSQLOutboxStorage.initialize()`
+  calls likewise created a pool each. Now they wait for the first, and a pool whose schema
+  fails is closed.
+- **Grafana opens with the sagaz dashboards in the Kafka, RabbitMQ and Redis presets
+  (#882).** The `local/kafka` and `local/rabbitmq` presets started Grafana with no
+  datasource and no dashboards. The `local/redis` one shipped an old copy of the dashboards,
+  without the event store panels. All three now mount the dashboards of
+  `k8s/monitoring/dashboards` with a provisioned Prometheus datasource, as the HA preset
+  does, and `sagaz init` copies them.
+
+### Changed
+
+- **`sagaz migrate unify` reads in batches, checks its copy and can be run again after a
+  failure (#698).** It read every old table, and every saga, into memory before copying.
+  Now each table is read `--batch-size` rows at a time (1000 by default): through a
+  read-only cursor on PostgreSQL, a page per query on SQLite. Each saga's event stream is
+  still copied whole. Progress goes to stderr. After copying, it reads the old layout
+  again and looks each item up in the log, and exits with status 1 if any is missing
+  (`--no-verify` skips this). A run that stopped part way is finished by running it again.
+  In Python, `unify()` takes `open_old_tables(url, batch_size)` (a mapping of rows still
+  works) and a `progress=` callback, and `check()` reports what the log misses.
+  `SQLiteSagaStorage.export_all()` reads a page at a time, so writes to the same file
+  while it iterates are not locked out.
+- **Choreographed recovery events are written with the `recovery` log kind (#910).** The
+  six forward recovery events (`choreography.stopped`, `resume`, `resolve`, `resumed`,
+  `resolved`, `recovery_refused`) go to the unified log as `recovery` instead of
+  `business`, as ADR-045 planned, so the business analytics no longer count operator
+  decisions as participant work. **Upgrade every reader of the log first** (trackers,
+  analytics, CDC readers, visualization) to v2.7.0 or later: an older reader fails on a
+  `recovery` row. Rows written as `business` by v2.7.x still read as recovery events.
+
+### Added
+
+- **`wait_until_running()` in `sagaz.integrations.cdc.debezium_connect` (#998).** It waits
+  until the Debezium connector and its tasks run, and returns their status. Right after
+  `register_connector()`, Kafka Connect can answer 404 for the status: reading it once with
+  `connector_status()` then raised `CDCError`, as the documented example did and as the
+  Debezium integration tests did on CI. It waits through that, and raises `CDCError` with
+  the last status after `timeout` seconds.
+
 ## [2.7.1] - 2026-12-21
 
 Saga reliability fixes: a step running at a crash is reported as in doubt, a cancelled
