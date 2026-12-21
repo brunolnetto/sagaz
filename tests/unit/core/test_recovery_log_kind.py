@@ -1,7 +1,7 @@
 """The ``recovery`` log kind of a choreography's forward recovery (#665, ADR-045 section 4).
 
 Rolled out as ``pivot`` was (#720): v2.7.0 reads ``recovery`` and classifies the six
-events by event type, and writers keep ``business`` (``RECOVERY_KIND``) until v2.8.0.
+events by event type, and kept writing ``business``; v2.8.0 writes ``recovery`` (#910).
 The PostgreSQL migration is in tests/integration/test_choreography_stops_postgresql.py.
 """
 
@@ -52,21 +52,18 @@ class TestTheKind:
         assert RECOVERY_EVENTS == SIX
         assert EventKind("recovery") == EventKind.RECOVERY
 
-    def test_writers_keep_writing_business_in_v2_7(self):
-        assert _model.RECOVERY_KIND == EventKind.BUSINESS
+    def test_writers_write_recovery_from_v2_8(self):
+        """The live log and ``migrate`` alike (#910)."""
+        assert _model.RECOVERY_KIND == EventKind.RECOVERY
         for event_type in SIX:
-            assert choreography_kind(event_type) == EventKind.BUSINESS
-            assert to_log_event(Event(event_type, {}, saga_id="t-1")).kind == EventKind.BUSINESS
+            assert choreography_kind(event_type) == EventKind.RECOVERY
+            assert to_log_event(Event(event_type, {}, saga_id="t-1")).kind == EventKind.RECOVERY
         tracked = migrate._tracked_events(
             "t-1", {"events": [{"event_type": "choreography.stopped"}]}
         )
-        assert tracked[0].kind == EventKind.BUSINESS
+        assert tracked[0].kind == EventKind.RECOVERY
 
-    def test_writers_write_recovery_when_switched(self, monkeypatch):
-        """#910 (v2.8.0) flips the one constant."""
-        monkeypatch.setattr(_model, "RECOVERY_KIND", EventKind.RECOVERY)
-        for event_type in SIX:
-            assert to_log_event(Event(event_type, {}, saga_id="t-1")).kind == EventKind.RECOVERY
+    def test_the_other_kinds_do_not_change(self):
         assert choreography_kind(PIVOT_NOTICE) == _model.PIVOT_NOTICE_KIND
         assert choreography_kind("order.placed") == EventKind.BUSINESS
         assert choreography_kind("choreography.compensate") == EventKind.COMPENSATE
@@ -96,3 +93,22 @@ class TestTheReadRule:
         for event_type in SIX:
             assert _kind(event_type) == "recovery"
         assert _kind("order.placed") == "business"
+
+
+async def test_a_live_stop_is_stored_with_the_recovery_kind(tmp_path):
+    """The column itself, as a v2.7.0 reader finds it: it reads ``recovery`` (#910)."""
+    import sqlite3
+
+    from tests.unit.test_choreography_resume_resolve import Desk
+    from tests.unit.test_choreography_stop_notice import stopping
+
+    path = tmp_path / "log.db"
+    async with SQLiteSagaLogStore(str(path)) as store, Desk(stopping(), saga_log=store) as desk:
+        await desk.begin()
+        assert await desk.status() == "forward_recovery"
+        read = {e.event_type: e for e in await store.events("t-1")}
+    assert read["choreography.stopped"].classified_kind == EventKind.RECOVERY
+    with sqlite3.connect(path) as db:
+        rows = dict(db.execute("SELECT event_type, kind FROM saga_log_event"))
+    assert rows["choreography.stopped"] == "recovery"
+    assert rows["order.created"] == "business"
