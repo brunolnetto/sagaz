@@ -34,7 +34,6 @@ from sagaz.core.exceptions import MissingDependencyError
 from sagaz.core.outbox.types import OutboxEvent, OutboxStatus
 from sagaz.core.storage._outbox_tenancy import resolve_event_tenant
 from sagaz.core.storage.backends.sqlite._outbox_base import own_connection_only
-from sagaz.core.storage.backends.sqlite._lazy_connection import LazyConnectionMixin
 from sagaz.core.storage.backends.sqlite._outbox_dlq import SQLiteOutboxDeadLetterMixin
 from sagaz.core.storage.backends.sqlite._outbox_rows import SQLiteOutboxRowMappingMixin
 from sagaz.core.storage.backends.sqlite._outbox_schema import SQLiteOutboxSchemaMixin
@@ -61,7 +60,6 @@ class SQLiteOutboxStorage(
     SQLiteOutboxDeadLetterMixin,
     SQLiteOutboxTransferMixin,
     SQLiteOutboxRowMappingMixin,
-    LazyConnectionMixin,
     OutboxStorage,
 ):
     """

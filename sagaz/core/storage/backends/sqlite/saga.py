@@ -53,7 +53,6 @@ from sagaz.core.exceptions import MissingDependencyError
 from sagaz.core.storage import _checks as checks
 from sagaz.core.storage._tenancy import TENANT_FIELD, write_tenant
 from sagaz.core.storage._tenant_records import record_tenant_scope
-from sagaz.core.storage.backends.sqlite._lazy_connection import LazyConnectionMixin
 from sagaz.core.storage.backends.sqlite._saga_maintenance import _SQLiteSagaMaintenanceMixin
 from sagaz.core.storage.backends.sqlite._saga_schema import init_saga_schema, tenant_filter
 from sagaz.core.storage.base import SagaStorage
@@ -66,7 +65,7 @@ from sagaz.core.types import SagaStatus, SagaStepStatus
 logger = logging.getLogger(__name__)
 
 
-class SQLiteSagaStorage(LazyConnectionMixin, _SQLiteSagaMaintenanceMixin, SagaStorage):
+class SQLiteSagaStorage(_SQLiteSagaMaintenanceMixin, SagaStorage):
     """
     SQLite-based saga storage.
 
