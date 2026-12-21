@@ -90,6 +90,10 @@ class SQLiteSagaStorage(LazyConnectionMixin, _SQLiteSagaMaintenanceMixin, SagaSt
         ...     )
     """
 
+    async def _get_connection(self):
+        """Resolve base-class conflict explicitly: use LazyConnectionMixin behavior."""
+        return await LazyConnectionMixin._get_connection(self)
+
     def __init__(self, db_path: str = ":memory:") -> None:
         """
         Initialize SQLite saga storage.
