@@ -141,6 +141,7 @@ class TestStoppedForRecovery:
             "reason": "manual_intervention",
             "attempts": 1,
             "duration_ms": last.payload["duration_ms"],
+            "reversible": False,
             "saga_name": "order",
             "metadata": {},
         }

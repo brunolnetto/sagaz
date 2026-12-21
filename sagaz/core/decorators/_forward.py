@@ -14,6 +14,11 @@ The step's ``@forward_recovery`` handler decides, as ``handler(ctx, error)`` ret
   and a value that is no ``RecoveryAction`` end the same way.
 - ``COMPENSATE_PIVOT``: roll everything back, the pivot and its ancestors included.
 
+A handler declared with ``before_pivot=True`` is also asked when no pivot completed
+before the step (#974). The saga can still be undone there, so ``SKIP`` and
+``COMPENSATE_PIVOT`` are no usable answer: the saga stops, and a person resumes it,
+resolves it or has it compensated (``Saga.compensate_stopped``).
+
 Without a handler, the saga compensates what is still reversible and ends in
 ``PARTIALLY_COMMITTED``: the pivot and its ancestors stay done.
 """
@@ -34,6 +39,8 @@ from sagaz.core.logger import get_logger
 logger = get_logger("sagaz.core.decorators")
 
 _RETRY = (RecoveryAction.RETRY, RecoveryAction.RETRY_WITH_ALTERNATE)
+#: Answers that only make sense once a pivot completed (#974).
+_AFTER_A_PIVOT = (RecoveryAction.SKIP, RecoveryAction.COMPENSATE_PIVOT)
 
 
 class _Step(Protocol):
@@ -89,6 +96,8 @@ class _ForwardRecoveryMixin:
     _stop_attempts: int = 0
     #: Identifies this stop: the classic storage's claim of a decision on it is keyed by it.
     _stop_id: str = ""
+    #: The stop came before any pivot completed: the saga can still be undone (#974).
+    _stop_reversible: bool = False
 
     if TYPE_CHECKING:
         saga: Any
@@ -120,9 +129,10 @@ class _ForwardRecoveryMixin:
                 return await self._attempt_keyed(step)
             except Exception as error:
                 runs += self._step_retries(step) + 1  # an attempt raises after its last retry
-                if handler is None or not self._after_completed_pivot(step):
+                reversible = not self._after_completed_pivot(step)
+                if handler is None or not self._asked(handler, reversible):
                     raise
-                action = await self._ask(handler, step.step_id, error)
+                action = await self._answer(handler, step.step_id, error, reversible)
                 limit = handler._saga_forward_recovery_meta.max_retries
                 if action in _RETRY and retries < limit:
                     retries += 1
@@ -134,7 +144,27 @@ class _ForwardRecoveryMixin:
                     self._compensate_pivots = True
                 else:  # MANUAL_INTERVENTION, retries that ran out, or no usable answer
                     self._stop(step.step_id, action, runs)
+                    self._stop_reversible = reversible
                 raise
+
+    @staticmethod
+    def _asked(handler: _Handler, reversible: bool) -> bool:
+        """Whether *handler* decides: after a pivot, or before one if it opted in (#974)."""
+        return not reversible or handler._saga_forward_recovery_meta.before_pivot
+
+    async def _answer(
+        self, handler: _Handler, step_id: str, error: Exception, reversible: bool
+    ) -> RecoveryAction | None:
+        """The handler's answer; before a pivot, SKIP and COMPENSATE_PIVOT are none (#974)."""
+        action = await self._ask(handler, step_id, error)
+        if reversible and action in _AFTER_A_PIVOT:
+            logger.error(
+                f"Forward recovery handler of '{step_id}' returned {action.name} before any "
+                "pivot completed: the saga stops for a person"
+            )
+            self._stop_reason = "invalid_answer"
+            return None
+        return action
 
     def _stop(self, step_id: str, action: RecoveryAction | None, runs: int) -> None:
         """Stop for a person: *step_id* needs forward recovery after *runs* runs."""

@@ -6,7 +6,9 @@ docs/reference/saga-lifecycle.md, "Forward recovery: resume and resolve":
 - :meth:`pending_steps` lists them, without running anything;
 - :meth:`continue_resumed` goes on with a resumed run a process stop interrupted (#718);
 - :meth:`resolve` settles the saga as ``completed`` or ``partially_committed``
-  (``SagaResolved``), without running anything.
+  (``SagaResolved``), without running anything;
+- :meth:`compensate_stopped` undoes a saga stopped before any pivot completed
+  (``CompensationStarted`` with ``ordered_by``, #974).
 
 They wrap the engine of #716 (:mod:`._resume`) and :mod:`._resolve`. Each runs in the
 ambient tenant scope, or as ``tenant=``. One operator wins: the unified saga log's guard
@@ -21,9 +23,11 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
+import sagaz.core.decorators._compensate_stopped as _ordered
 import sagaz.core.decorators._recovery_claim as _claim
 import sagaz.core.decorators._resolve as _resolve
 from sagaz.core.tenant import TenantContext, resolve_tenant, tenant_execution, tenant_scope
+from sagaz.core.types import SagaStatus
 
 if TYPE_CHECKING:
     from sagaz.core.events import SagaResolved
@@ -51,6 +55,15 @@ class _DecoratorRecoveryApiMixin:
         async def _pending_steps(self, saga_id: str) -> list[str]: ...
 
         async def _continue_resumed(self, saga_id: str) -> dict[str, Any]: ...
+
+        async def _compensate_stopped(
+            self,
+            saga_id: str,
+            *,
+            ordered_by: str,
+            note: str = "",
+            fence: Callable[[], Awaitable[None]] | None = None,
+        ) -> SagaStatus: ...
 
     async def resume_forward(
         self,
@@ -187,6 +200,44 @@ class _DecoratorRecoveryApiMixin:
                 required=required,
                 claim_lease=self._claim_lease(),
             )
+
+    async def compensate_stopped(
+        self,
+        saga_id: str,
+        *,
+        ordered_by: str,
+        note: str = "",
+        tenant: TenantContext | str | None = None,
+    ) -> SagaStatus:
+        """Compensate *saga_id*, stopped in ``forward_recovery`` before any pivot (#974).
+
+        For a saga that a handler declared with ``before_pivot=True`` stopped: its
+        completed steps are compensated, as when a run fails. ``CompensationStarted`` is
+        recorded first, with ``ordered_by`` and ``note``.
+
+        Returns:
+            The final status: ``ROLLED_BACK``, or ``FAILED`` if a compensation failed.
+
+        Raises:
+            NotAwaitingRecoveryError: the saga is not in ``forward_recovery``, or another
+                operator resumed, resolved or compensated it first.
+            ValueError: a pivot completed (resume or resolve the saga instead), an empty
+                ``ordered_by``, or no stored state for the saga. Nothing is recorded.
+        """
+        _ordered.check_ordered_by(ordered_by)
+        async with self._recovery_scope(tenant, admit=True):
+            storage = self._claimed_storage()
+            if storage is None:  # the unified saga log's guard decides
+                return await self._compensate_stopped(saga_id, ordered_by=ordered_by, note=note)
+            claim = await _claim.RecoveryClaim.acquire(
+                storage, saga_id, decision="compensate", by=ordered_by, lease=self._claim_lease()
+            )
+            try:
+                return await self._compensate_stopped(
+                    saga_id, ordered_by=ordered_by, note=note, fence=claim.fence
+                )
+            finally:
+                await claim.finish()
 
     # -- the stores and the scope ---------------------------------------------------------
 

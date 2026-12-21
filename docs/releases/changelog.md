@@ -25,6 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `@forward_recovery(step, before_pivot=True)` lets a handler stop a saga before any pivot
+  completed, for an input a person can fix. The person resumes it with corrected values,
+  resolves it, or has it compensated with `Saga.compensate_stopped()` or
+  `sagaz saga compensate`. `max_wait=` bounds the wait (a `RecoveryWorker` then compensates
+  it), and `sagaz saga list` / `show` say whether a stopped saga can still be undone (#974).
 - `RecoveryWorker` finishes sagas whose process died: each run holds a lease in the saga
   storage (`SagaConfig.run_lease`, 60 s), and the worker resumes or compensates the sagas
   whose lease expired, once across workers (#971).
