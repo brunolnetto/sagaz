@@ -15,6 +15,7 @@ from sagaz.integrations.cdc.debezium_connect import (
     is_running,
     outbox_connector_config,
     register_connector,
+    wait_until_running,
 )
 
 CONNECT = "http://connect:8083/"
@@ -149,3 +150,53 @@ class TestConnectorStatus:
 )
 def test_not_running(status):
     assert not is_running(status)
+
+
+RUNNING = {"connector": {"state": "RUNNING"}, "tasks": [{"id": 0, "state": "RUNNING"}]}
+STARTING = {"connector": {"state": "RUNNING"}, "tasks": [{"id": 0, "state": "UNASSIGNED"}]}
+
+
+def answers(*responses: httpx.Response):
+    """A transport replying with ``responses`` in turn, then the last one again."""
+    replies = list(responses)
+    return transport(lambda request: replies.pop(0) if len(replies) > 1 else replies[0])
+
+
+@pytest.mark.asyncio
+class TestWaitUntilRunning:
+    async def test_waits_through_no_status_yet(self):
+        # Kafka Connect answers 404 between the registration and the first status (#998).
+        mock, requests = answers(
+            httpx.Response(404, json={"error_code": 404, "message": "No status found"}),
+            httpx.Response(200, json=STARTING),
+            httpx.Response(200, json=RUNNING),
+        )
+        status = await wait_until_running(CONNECT, interval=0, transport=mock)
+        assert status == RUNNING
+        assert len(requests) == 3
+        assert requests[0].url.path == "/connectors/sagaz-outbox/status"
+
+    async def test_gives_up_with_the_last_status(self):
+        mock, _ = answers(httpx.Response(200, json=STARTING))
+        with pytest.raises(CDCError, match="not running after 0s: .*UNASSIGNED"):
+            await wait_until_running(CONNECT, timeout=0, interval=0, transport=mock)
+
+    async def test_gives_up_when_there_is_never_a_status(self):
+        mock, _ = answers(httpx.Response(404))
+        with pytest.raises(CDCError, match="no status yet"):
+            await wait_until_running(CONNECT, timeout=0, interval=0, transport=mock)
+
+    async def test_other_refusals_raise_at_once(self):
+        mock, requests = answers(httpx.Response(500, text="boom"))
+        with pytest.raises(CDCError, match="500"):
+            await wait_until_running(CONNECT, interval=0, transport=mock)
+        assert len(requests) == 1
+
+    async def test_unreachable_connect_raises(self):
+        def refuse(request):
+            msg = "connection refused"
+            raise httpx.ConnectError(msg, request=request)
+
+        mock, _ = transport(refuse)
+        with pytest.raises(CDCError, match="cannot reach"):
+            await wait_until_running(CONNECT, transport=mock)
