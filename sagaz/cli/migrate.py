@@ -14,8 +14,8 @@ import asyncio
 import click
 
 from sagaz.core.storage import create_storage_manager
+from sagaz.core.storage.migration import SagaStorageMigrator
 from sagaz.core.tenant import system_scope
-from sagaz.storage.migration import SagaStorageMigrator
 
 
 @click.group("migrate")
