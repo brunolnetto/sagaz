@@ -11,9 +11,9 @@ import pytest
 
 from sagaz.core.storage.backends.memory.outbox import InMemoryOutboxStorage
 from sagaz.core.storage.backends.memory.saga import InMemorySagaStorage
+from sagaz.core.storage.migration import SagaStorageMigrator
 from sagaz.core.tenant import system_scope, tenant_scope
 from sagaz.core.types import SagaStatus
-from sagaz.storage.migration import SagaStorageMigrator
 
 aiosqlite = pytest.importorskip("aiosqlite")
 

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Deprecated
+
+- **The `sagaz.storage.*` import paths (#775).** `sagaz.storage.migration`,
+  `sagaz.storage.transfer` and `sagaz.storage.transfer.service`, left from the move of
+  `sagaz.storage` under `sagaz.core`, now warn and are removed in 3.0. Import from
+  `sagaz.core.storage.migration` and `sagaz.core.storage.transfer` instead.
+
 ### Fixed
 
 - **Grafana opens with the sagaz dashboards in the Kafka, RabbitMQ and Redis presets
