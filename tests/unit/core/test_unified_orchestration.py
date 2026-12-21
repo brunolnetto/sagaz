@@ -285,7 +285,7 @@ def test_event_log_reads_the_unified_layout(tmp_path):
 
     asyncio.run(record())
     result = CliRunner().invoke(
-        cli, ["event-log", "bad", "--store-url", f"sqlite://{path}", "--layout", "unified"]
+        cli, ["event-log", "bad", "--event-store-url", f"sqlite://{path}", "--layout", "unified"]
     )
     assert result.exit_code == 0, result.output
     assert result.output.splitlines()[0] == "Saga bad (order, tenant default): rolled_back"

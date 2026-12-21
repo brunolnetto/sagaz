@@ -484,7 +484,7 @@ class TestGradio:
             "sagaz.visualization.gradio.launch", lambda **kwargs: calls.update(kwargs)
         )
         monkeypatch.delenv("SAGAZ_VISUALIZATION_READ_TOKEN", raising=False)
-        args = ["monitor", "--ui", "gradio", "--saga-log", "memory://", "--no-browser"]
+        args = ["monitor", "--ui", "gradio", "--saga-log-url", "memory://", "--no-browser"]
         exposed = [*args, "--host", "0.0.0.0", "--unsafe-expose"]
 
         refused = CliRunner().invoke(cli, exposed)
