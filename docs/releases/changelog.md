@@ -7,14 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
+### Deprecated
 
-- **`wait_until_running()` in `sagaz.integrations.cdc.debezium_connect` (#998).** It waits
-  until the Debezium connector and its tasks run, and returns their status. Right after
-  `register_connector()`, Kafka Connect can answer 404 for the status: reading it once with
-  `connector_status()` then raised `CDCError`, as the documented example did and as the
-  Debezium integration tests did on CI. It waits through that, and raises `CDCError` with
-  the last status after `timeout` seconds.
+- **The `sagaz.storage.*` import paths (#775).** `sagaz.storage.migration`,
+  `sagaz.storage.transfer` and `sagaz.storage.transfer.service`, left from the move of
+  `sagaz.storage` under `sagaz.core`, now warn and are removed in 3.0. Import from
+  `sagaz.core.storage.migration` and `sagaz.core.storage.transfer` instead.
+
+### Fixed
+
+- **Grafana opens with the sagaz dashboards in the Kafka, RabbitMQ and Redis presets
+  (#882).** The `local/kafka` and `local/rabbitmq` presets started Grafana with no
+  datasource and no dashboards. The `local/redis` one shipped an old copy of the dashboards,
+  without the event store panels. All three now mount the dashboards of
+  `k8s/monitoring/dashboards` with a provisioned Prometheus datasource, as the HA preset
+  does, and `sagaz init` copies them.
 
 ### Changed
 
@@ -25,6 +32,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   decisions as participant work. **Upgrade every reader of the log first** (trackers,
   analytics, CDC readers, visualization) to v2.7.0 or later: an older reader fails on a
   `recovery` row. Rows written as `business` by v2.7.x still read as recovery events.
+
+### Added
+
+- **`wait_until_running()` in `sagaz.integrations.cdc.debezium_connect` (#998).** It waits
+  until the Debezium connector and its tasks run, and returns their status. Right after
+  `register_connector()`, Kafka Connect can answer 404 for the status: reading it once with
+  `connector_status()` then raised `CDCError`, as the documented example did and as the
+  Debezium integration tests did on CI. It waits through that, and raises `CDCError` with
+  the last status after `timeout` seconds.
 
 ## [2.7.1] - 2026-12-21
 
