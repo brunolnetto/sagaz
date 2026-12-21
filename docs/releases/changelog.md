@@ -23,6 +23,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is limited per process, with a warning. Zero and negative limits are refused when the
   trigger is declared.
 
+### Added
+
+- `RecoveryWorker` finishes sagas whose process died: each run holds a lease in the saga
+  storage (`SagaConfig.run_lease`, 60 s), and the worker resumes or compensates the sagas
+  whose lease expired, once across workers (#971).
+
 ## [2.8.0] - 2026-12-21
 
 3.0 preparation: deprecated spellings and import paths warn, the classic-to-unified

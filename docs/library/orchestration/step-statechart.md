@@ -92,6 +92,33 @@ status = await saga.resume_compensation(saga_id)     # ROLLED_BACK, or FAILED
 - **Forward re-execution:** resuming forward execution is `SagaReplay`'s job
   ([saga replay](../state/saga-replay.md)).
 
+### Recovery worker
+
+A `RecoveryWorker` finds the sagas whose process died and finishes them, so nobody has
+to call `resume_compensation()` by hand:
+
+```python
+from sagaz import RecoveryWorker
+
+worker = RecoveryWorker([OrderSaga, RefundSaga], config=config, interval=30)
+await worker.run()          # or: done = await worker.run_once()
+```
+
+- **Who runs a saga:** each run holds a lease in the saga storage, renewed every third
+  of `SagaConfig.run_lease` (60 s by default). The worker only takes a saga that is
+  executing or compensating and whose lease has expired, so a slow saga that is still
+  alive is never taken, and two workers never resume the same saga.
+- **What it does:** a forward run that `continue_resumed()` had started goes on;
+  anything else is compensated with `resume_compensation()`. Each pass returns a
+  `Recovered(saga_id, saga_name, outcome, detail)` per saga it took.
+- **Left alone:** sagas waiting for a person (`forward_recovery`), saga classes not
+  given to the worker, and every saga when the storage has no leases (a custom storage
+  without the slot operations). A saga class without `use_step_statechart` is reported
+  as `skipped`.
+- **Upgrades:** sagas started by a version before 2.9 hold no lease, so the worker may
+  take them while they run. Start the worker once every process runs 2.9.
+- **Idempotency:** the compensation that was running when the process died runs again.
+
 ### Classic engine
 
 The classic `sagaz.core.saga.Saga` (deprecated since 2.6.0: see

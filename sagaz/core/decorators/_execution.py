@@ -24,6 +24,11 @@ from sagaz.core.decorators._idempotency import StepKeys
 from sagaz.core.decorators._parallel import failure_strategy, grace_period, run_level
 from sagaz.core.decorators._regions import _RegionRoutingMixin
 from sagaz.core.decorators._resume import _EngineForwardResumeMixin
+from sagaz.core.decorators._run_lease import (
+    DEFAULT_RUN_LEASE,
+    RunLease,
+    uninterrupted_give_back,
+)
 from sagaz.core.decorators._snapshots import Snapshots, _EngineSnapshotMixin
 from sagaz.core.decorators._step_chart import _EngineStepChartMixin
 from sagaz.core.decorators._step_ledger import StepLedger
@@ -121,29 +126,41 @@ class ExecutionEngine(
 
         Shared by a run and a forward resume (#716), so both end the same way. A
         cancelled run compensates too, then raises ``CancelledError`` (#969); a
-        cancellation does not interrupt the compensation.
+        cancellation does not interrupt the compensation. The run's lease is held
+        meanwhile, so a RecoveryWorker leaves it alone while this process lives (#971).
         """
-        try:
-            await body()
-        except asyncio.CancelledError:
-            cancelled = SagaCancelledError(f"saga '{name}' was cancelled")
-            await uninterrupted(self._end_failed(name, cancelled))
-            raise
-        except Exception as e:
-            failure = await uninterrupted(self._end_failed(name, e))
-            raise failure from e
-
-        # Every step succeeded: only a step's failure compensates. A failure to save
-        # the outcome raises SagaPersistenceError for a saga that did complete; on the
-        # unified log it is recorded first, so no listener hears of a success it lacks.
-        await self._record(SagaCompleted, duration_ms=self._elapsed_ms())
-        await self._chart_succeeded()
-        await self._snapshot("completed")
-        await self._notify_listeners(
-            "on_saga_complete", name, self.saga._saga_id, self.saga._context
+        config = self.saga._config
+        seconds = config.run_lease if config else None
+        lease = RunLease(
+            self._storage(),
+            self.saga._saga_id,
+            seconds if isinstance(seconds, int | float) and seconds > 0 else DEFAULT_RUN_LEASE,
         )
-        await self._persist(SagaStatus.COMPLETED)
-        return public_context(self.saga._context)
+        await lease.take()
+        try:
+            try:
+                await body()
+            except asyncio.CancelledError:
+                cancelled = SagaCancelledError(f"saga '{name}' was cancelled")
+                await uninterrupted(self._end_failed(name, cancelled))
+                raise
+            except Exception as e:
+                failure = await uninterrupted(self._end_failed(name, e))
+                raise failure from e
+
+            # Every step succeeded: only a step's failure compensates. A failure to save
+            # the outcome raises SagaPersistenceError for a saga that did complete; on the
+            # unified log it is recorded first, so no listener hears of a success it lacks.
+            await self._record(SagaCompleted, duration_ms=self._elapsed_ms())
+            await self._chart_succeeded()
+            await self._snapshot("completed")
+            await self._notify_listeners(
+                "on_saga_complete", name, self.saga._saga_id, self.saga._context
+            )
+            await self._persist(SagaStatus.COMPLETED)
+            return public_context(self.saga._context)
+        finally:
+            await uninterrupted_give_back(lease)
 
     async def _end_failed(self, name: str, e: Exception) -> SagaFailedError:
         """Compensate a failed run, record and store its outcome: the error to raise."""
