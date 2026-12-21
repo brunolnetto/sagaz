@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A cancelled classic `Saga.execute()` compensates (#988).** The deprecated imperative
+  engine had the bug #969 fixed in `sagaz.Saga`: cancelled during a step it compensated
+  nothing, and cancelled during a compensation it left it unfinished, in `executing` or
+  `compensating`. It now compensates what completed, parallel steps of a cancelled batch
+  included, where no cancellation interrupts it, then raises `CancelledError`. The
+  execution graph's compensation runner no longer takes a `SystemExit` or
+  `KeyboardInterrupt` from a compensation for a compensated step.
 - **A step running at a crash is in doubt (#967).** With the step chart and a storage, a
   step is now stored as `executing` before its action is called, and again when it
   completes. Before, the stored state said `pending` for the step that was running, so

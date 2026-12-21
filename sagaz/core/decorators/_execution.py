@@ -12,8 +12,8 @@ from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
 import sagaz.core._checks as _checks
+from sagaz.core._cancellation import uninterrupted
 from sagaz.core.decorators._attempts import _StepAttemptsMixin
-from sagaz.core.decorators._cancellation import uninterrupted
 from sagaz.core.decorators._compensating import _EngineCompensationMixin
 from sagaz.core.decorators._context import public_context, result_problem
 from sagaz.core.decorators._deadline import within

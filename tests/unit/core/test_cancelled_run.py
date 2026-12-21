@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from sagaz import Saga, SagaConfig, action, compensate
-from sagaz.core.decorators._cancellation import uninterrupted
+from sagaz.core._cancellation import uninterrupted
 from sagaz.core.exceptions import SagaCancelledError, SagaFailedError
 from sagaz.core.storage.memory import InMemorySagaStorage
 
