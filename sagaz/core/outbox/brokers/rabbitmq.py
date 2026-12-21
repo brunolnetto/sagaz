@@ -163,6 +163,7 @@ class RabbitMQBroker(BaseBroker):
             self._connection = await aio_pika.connect_robust(
                 self.config.url,
                 timeout=self.config.connection_timeout,
+                heartbeat=self.config.heartbeat,  # validated, and ignored before 2.7.1 (#964)
             )
 
             # Create channel with publisher confirms
