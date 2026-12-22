@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.10.0] - 2026-12-22
+
+Choreography retries and joins: choreography handlers retry as orchestrated steps do,
+and a participant can wait for several events of a transaction.
+
+**Behaviour changes to check before upgrading**
+
+- **Some choreography handler errors are no longer retried (#1021).** A `PermanentError`,
+  or an error with `retryable = False`, fails the handler at once, and an error with a
+  numeric `retry_after` sets the next wait, with or without a `RetryPolicy`. Exception
+  classes of yours with such an attribute change behaviour.
+
 ### Added
 
 - **A choreography participant can wait for several events of a transaction (#629,
