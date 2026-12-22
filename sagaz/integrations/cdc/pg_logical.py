@@ -167,6 +167,7 @@ class PgLogicalSource:
             acks=self._acks,
             stopping=stopping,
             poll_interval=self.poll_interval,
+            keepalive_interval=self.feedback_interval,
             **({"mapper": self._row_mapper} if self._row_mapper else {}),
         )
         self._thread = threading.Thread(
@@ -278,6 +279,8 @@ class PgLogicalSource:
             if self._slots.acquire(timeout=self.poll_interval):
                 self._post(loop, changes)
                 return True
+            if self._stream is not None:
+                self._stream.keepalive()  # the queue is full: keep the stream open
         return False
 
     def _post(self, loop: asyncio.AbstractEventLoop, item: Any) -> None:

@@ -174,3 +174,35 @@ async def test_the_exporter_moves_concurrent_writes_once(log, log_dsn):
     finally:
         await other.close()
     assert sorted(e.event.transaction_id for e in received) == sorted(f"t-{i}" for i in range(30))
+
+
+async def test_a_reader_waiting_on_a_full_queue_keeps_its_connection(log, log_dsn):
+    """While the sink is down the reader thread waits for room in the queue; it must
+    keep answering the server, or ``wal_sender_timeout`` ends the stream (#1045)."""
+    impatient = f"{log_dsn}?options=-c%20wal_sender_timeout%3D2000"
+    name = f"it{uuid4().hex[:8]}"
+    cdc = reader(log, impatient, name)
+    cdc.source.queue_size = 1
+    cdc.source.batch_size = 2
+    cdc.source.feedback_interval = 1
+    try:
+        await cdc.read()
+        for i in range(6):
+            await write_flow(log, f"t-{i}")
+        first = await read_until(cdc, 2)
+        await asyncio.sleep(6)  # the sink is down: nothing is acknowledged
+        events = [e for b in first for e in b.events]
+        for batch in first:
+            await cdc.acknowledge(batch)
+        deadline = asyncio.get_running_loop().time() + 30
+        while len(events) < 12 and asyncio.get_running_loop().time() < deadline:
+            batch = await cdc.read()
+            events += batch.events
+            await cdc.acknowledge(batch)
+        assert len({e.event.event_id for e in events}) == 12
+        await write_flow(log, "t-after")  # the stream still delivers new commits
+        (after,) = await read_until(cdc, 2)
+        assert {e.event.transaction_id for e in after.events} == {"t-after"}
+        await cdc.acknowledge(after)
+    finally:
+        await cdc.close()

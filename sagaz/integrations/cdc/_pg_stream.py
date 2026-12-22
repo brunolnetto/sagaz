@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import select
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -91,6 +92,7 @@ class ReplicationStream:
         stopping: threading.Event,
         poll_interval: float = 0.1,
         mapper: Callable[[dict[str, Any]], Any] = event_from_row,
+        keepalive_interval: float = 10.0,
     ) -> None:
         self.cursor = cursor
         self.table = table
@@ -99,6 +101,8 @@ class ReplicationStream:
         self.acks = acks
         self.stopping = stopping
         self.poll_interval = poll_interval
+        self.keepalive_interval = keepalive_interval
+        self._last_reply = time.monotonic()
         self.decoder = PgOutputDecoder()
         self.skipped_rows = 0
         self._commit_time: datetime | None = None
@@ -121,8 +125,20 @@ class ReplicationStream:
         target = self.acks.target()
         if target > self.acks.sent:
             self.cursor.send_feedback(write_lsn=target, flush_lsn=target, force=True)
+            self._last_reply = time.monotonic()
             self.acks.sent = target
             logger.debug("Confirmed WAL up to %s", format_lsn(target))
+
+    def keepalive(self) -> None:
+        """Answer the server while not reading, as when waiting for room in the queue.
+
+        The server ends a stream it has not heard from for ``wal_sender_timeout``
+        (#1045); reading answers its keepalives, but a thread waiting on a full
+        queue does not read, so it sends a status update every interval instead.
+        """
+        if time.monotonic() - self._last_reply >= self.keepalive_interval:
+            self.cursor.send_feedback(force=True)
+            self._last_reply = time.monotonic()
 
     def handle(self, payload: bytes) -> bool:
         """Process one message; False if ``emit`` reported the stream is stopping."""
