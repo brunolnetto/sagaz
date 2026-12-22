@@ -48,6 +48,7 @@ and attention gauges are set by `SagaStallMonitor`, from storage
 | `sagaz_saga_active_count` | Gauge | `saga_name` | Sagas running in this process |
 | `sagaz_saga_step_executions_total` | Counter | `saga_name`, `step_name`, `status` | Step outcomes: `succeeded`, or `failed` after its retries (since 2.6.0) |
 | `sagaz_saga_compensation_failures_total` | Counter | `saga_name`, `step_name` | Compensations that still raised after their retries (since 2.6.0) |
+| `sagaz_step_retries_total` | Counter | `saga_name`, `step_name` | Retries of a step: attempts after one that failed, counted by the engine whatever the listeners (since 2.9.0). A step that succeeds only after retries shows here before it fails. Not renamed by `prefix` |
 | `sagaz_saga_started_total` | Counter | `saga_name` | Saga runs started, once per run; resuming a compensation is not a start |
 | `sagaz_saga_max_idle_seconds` | Gauge | `saga_name`, `status` | Seconds since the least recently updated `executing` / `compensating` saga progressed |
 | `sagaz_saga_stalled` | Gauge | `saga_name`, `status` | Active sagas with no progress for longer than `stall_after` (300 s) |

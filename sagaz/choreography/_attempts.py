@@ -1,8 +1,9 @@
 """Retries and timeouts of choreography handlers (#561).
 
 A handler runs ``max_retries + 1`` times at most, each attempt under its timeout, with
-exponential backoff between attempts (``retry_backoff_base * 2**n`` seconds), as an
-orchestrated step does. A handler that sets neither takes the engine's defaults
+exponential backoff between attempts (``retry_backoff_base * 2**n`` seconds, at most
+30 s), as an orchestrated step does. A compensation's waits start from the engine's
+``compensation_backoff_base`` (0.5 s unless set, #970). A handler that sets neither takes the engine's defaults
 (``ChoreographyEngine(default_max_retries=3, default_timeout=60.0)``). Cancellation is
 never retried.
 """
@@ -13,6 +14,8 @@ import asyncio
 import logging
 import math
 from collections.abc import Awaitable, Callable
+
+import sagaz.core._backoff as _backoff
 
 logger = logging.getLogger("sagaz.choreography")
 
@@ -26,14 +29,16 @@ async def attempt(
     *,
     max_retries: int,
     timeout_seconds: float | None,
-    retry_backoff_base: float,
+    retry_backoff_base: float | None,
     what: str,
 ) -> None:
     """Run *run* until an attempt succeeds; re-raise the last attempt's error.
 
     The current tenant's ``max_retries`` and ``max_step_duration_seconds`` cap
-    *max_retries* and *timeout_seconds* (#564), as for orchestrated steps.
+    *max_retries* and *timeout_seconds* (#564), as for orchestrated steps. A
+    *retry_backoff_base* of ``None`` is a compensation's default base (#970).
     """
+    base = _backoff.COMPENSATION_BASE if retry_backoff_base is None else retry_backoff_base
     from sagaz.core.tenant import capped_retries, capped_timeout
 
     attempts = capped_retries(max_retries) + 1
@@ -46,7 +51,7 @@ async def attempt(
         except Exception as error:  # asyncio.CancelledError is not an Exception
             if number == attempts - 1:
                 raise
-            delay = retry_backoff_base * (2**number)
+            delay = _backoff.delay(base, number)
             logger.warning(
                 "%s failed (attempt %d/%d): %s: %s; retrying in %gs",
                 what,

@@ -41,18 +41,11 @@ class SagaConfig:
         failure_strategy: What the other steps of a parallel level do when one fails:
             ``"WAIT_ALL"``, ``"FAIL_FAST"`` or ``"FAIL_FAST_WITH_GRACE"`` (default)
         failure_grace_period: Seconds ``FAIL_FAST_WITH_GRACE`` gives them to finish
+        retry_max_delay, compensation_backoff_base, compensation_max_delay: the waits
+            between retries (#970); see the fields
 
     Example:
-        >>> # Minimal config (in-memory, for development)
-        >>> config = SagaConfig()
-        >>>
-        >>> # Production config
-        >>> config = SagaConfig(
-        ...     storage=PostgreSQLSagaStorage("postgresql://..."),
-        ...     broker=KafkaBroker(bootstrap_servers="..."),
-        ...     metrics=True,
-        ...     tracing=True,
-        ... )
+        >>> config = SagaConfig(storage=PostgreSQLSagaStorage("postgresql://..."))
     """
 
     # Storage backend - defaults to in-memory
@@ -99,6 +92,13 @@ class SagaConfig:
 
     default_timeout: float = 60.0
     default_max_retries: int = 3
+    # Waits between retries double from a base and never exceed a maximum (#970). Steps
+    # start from Saga.retry_backoff_base; compensations from a longer base of their own, so
+    # their retries outlast a short outage. None: 30 s, 0.5 s and 30 s. @compensate can set
+    # the compensation's two per compensation.
+    retry_max_delay: float | None = None
+    compensation_backoff_base: float | None = None
+    compensation_max_delay: float | None = None
     # What the other steps of a parallel level do when one fails (#567): WAIT_ALL,
     # FAIL_FAST, or FAIL_FAST_WITH_GRACE, which gives them failure_grace_period seconds.
     failure_strategy: str = "FAIL_FAST_WITH_GRACE"

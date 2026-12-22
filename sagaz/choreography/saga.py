@@ -360,14 +360,14 @@ class ChoreographedSaga:
         *,
         max_retries: int = 0,
         timeout_seconds: float | None = None,
-        retry_backoff_base: float = DEFAULT_RETRY_BACKOFF_BASE,
+        retry_backoff_base: float | None = None,
     ) -> tuple[list[str], list[str]]:
         """Undo, newest first, what this participant did in *correlation_id*.
 
         Each compensation runs ``max_retries + 1`` times at most (its own
-        ``@compensate`` values take precedence, #561). Returns the event types whose
-        actions were undone and those whose compensation still raised (logged, and
-        the remaining ones still run). Actions a pivot committed are left done (#571).
+        ``@compensate`` values take precedence, #561; a ``None`` base is 0.5 s, #970).
+        Returns the event types undone and those whose compensation still raised
+        (logged; the others still run). Actions a pivot committed are left done (#571).
         """
         undone, failed, _kept = await compensate_all(
             self,

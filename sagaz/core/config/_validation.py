@@ -29,6 +29,12 @@ class Settings(Protocol):
     @property
     def default_max_retries(self) -> object: ...
     @property
+    def retry_max_delay(self) -> object: ...
+    @property
+    def compensation_backoff_base(self) -> object: ...
+    @property
+    def compensation_max_delay(self) -> object: ...
+    @property
     def failure_strategy(self) -> object: ...
     @property
     def failure_grace_period(self) -> object: ...
@@ -94,6 +100,13 @@ def _check_execution(config: Settings) -> None:
     )
     failure_strategy(config.failure_strategy)  # a name that is no strategy fails here
     _checks.number("SagaConfig.failure_grace_period", config.failure_grace_period, inclusive=True)
+    _checks.number(
+        "SagaConfig.retry_max_delay", config.retry_max_delay, inclusive=True, optional=True
+    )
+    for setting in ("compensation_backoff_base", "compensation_max_delay"):
+        _checks.number(
+            f"SagaConfig.{setting}", getattr(config, setting), inclusive=True, optional=True
+        )
     _checks.number("SagaConfig.listener_timeout", config.listener_timeout, optional=True)
     _checks.number("SagaConfig.recovery_claim_lease", config.recovery_claim_lease)
 

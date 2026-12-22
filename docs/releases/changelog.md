@@ -7,6 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A compensation that covers a step that started (#968).** `@compensate("charge",
+  when="started")`, and `add_step(compensation_when="started")`, undoes a step once an
+  attempt ran, also when it raised, timed out, or was cancelled by a deadline or a parallel
+  failure: the card was charged and the reply was lost. It runs in the usual dependency
+  order, including after a crash, where `resume_compensation()` undoes such a step left
+  `executing` instead of reporting it in doubt. A pivot that failed is undone too, since it
+  did not complete. A step forward recovery skipped, or whose idempotency key was in doubt,
+  is not. The default, `when="completed"`, is unchanged.
+- **A retry policy for steps (#973).** `@action(retry=RetryPolicy(...))`, and
+  `add_step(retry=)`, sets a step's `max_retries`, backoff `base`, `max_delay`, the error
+  types that are `permanent`, and a slow phase (`fast_retries` quick retries, then one every
+  `slow_interval` seconds). A permanent error fails the step at once: the saga compensates,
+  or asks the step's forward recovery handler. Each retry counts in
+  `sagaz_step_retries_total{saga_name, step_name}`. `RetryPolicy` and `PermanentError` are
+  exported from `sagaz`. Choreography handlers are tracked in #1021.
+
+### Changed
+
+- **Some errors are no longer retried, and some set their own wait (#973).** With or without
+  a `RetryPolicy`, a step that raises a `PermanentError`, or an error with
+  `retryable = False`, fails at once instead of using its retries. An error with a
+  numeric `retry_after` attribute sets the next wait to that many seconds (at most
+  `retry_max_delay`), instead of the backoff.
+- **Compensations wait longer between retries, and no wait exceeds 30 seconds (#970).** A
+  failing compensation waited 10, 20 and 40 ms between its 3 retries, the steps' backoff, so
+  an outage of a tenth of a second left effects for a person to undo. It now waits 0.5, 1
+  and 2 seconds. A saga whose compensations keep failing takes about 3.5 s longer to end
+  `failed`. Steps keep their 10 ms base. Every wait, of a step or a compensation, in
+  `sagaz.Saga` and in choreography, is capped at 30 s; before, the delay doubled with no
+  limit. The deprecated classic `sagaz.core.saga.Saga` is unchanged. Set them in
+  `SagaConfig` (`compensation_backoff_base`, `compensation_max_delay`, `retry_max_delay`, or
+  the `SAGAZ_*` variables), per compensation with `@compensate(retry_backoff_base=,
+  retry_max_delay=)` or `add_step(compensation_backoff_base=, compensation_max_delay=)`,
+  and on a `ChoreographyEngine(compensation_backoff_base=)`.
+
 ### Fixed
 
 - **`@trigger(rate_limit=)` is enforced, and `max_concurrent` holds when events arrive

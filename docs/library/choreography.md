@@ -123,7 +123,9 @@ whatever fields you set.
 
 A handler that raises is retried, as an orchestrated step is: it runs up to 4 times
 (3 retries), each attempt limited to 60 seconds, with exponential backoff between
-attempts. Set them per handler, or for every handler on the engine:
+attempts, never more than 30 seconds apart. A compensation's waits start at 0.5 s
+(`ChoreographyEngine(compensation_backoff_base=)`), so its retries outlast a short
+outage. Set them per handler, or for every handler on the engine:
 
 ```python
 @on_event("inventory.reserved", max_retries=5, timeout_seconds=10)
