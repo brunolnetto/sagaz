@@ -504,9 +504,10 @@ MIT License - see [LICENSE](https://github.com/brunolnetto/sagaz/blob/main/LICEN
 
 ## Project Status
 
-**Current Version**: 2.8.0 (December 2026)
+**Current Version**: 2.9.0 (December 2026)
 
 **Recent releases:**
+- **v2.9.0** - Orchestration resilience: a retry policy for steps, longer and capped compensation retries, compensations for steps that started, a worker that finishes sagas whose process died, a person deciding before a pivot, and trigger limits shared by every replica.
 - **v2.8.0** - 3.0 preparation: deprecated CLI spellings and import paths warn, `sagaz migrate unify` reads in batches and checks its copy, and the 3.0 cutover and public class names are inventoried.
 - **v2.7.1** - Saga reliability fixes: a step running at a crash is reported as in doubt, and a cancelled saga compensates before it raises `CancelledError`, in both engines.
 - **v2.7.0** - Choreography protocol and forward recovery: a choreography declared once, checked, enforced and versioned; a person resumes or resolves a saga, orchestrated or choreographed, that stopped after a pivot, from Python or the CLI; a saga's events leave the outbox in order; snapshots encrypted at rest. Several behaviour changes; see the changelog.

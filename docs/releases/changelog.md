@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.9.0] - 2026-12-21
+
+Orchestration resilience: steps retry by policy and give up at once on errors that will
+not go away, compensations wait longer between retries, a compensation can cover a step
+that started, a worker finishes sagas whose process died, a person can decide on a saga
+before its pivot, and trigger limits hold across every replica.
+
+**Behaviour changes to check before upgrading**
+
+- **Compensations retry more slowly (#970).** A failing compensation now waits 0.5, 1 and
+  2 seconds between its retries instead of 10, 20 and 40 ms, and every wait of a step or a
+  compensation is capped at 30 s. A saga whose compensations keep failing ends `failed`
+  about 3.5 s later. Set `SagaConfig.compensation_backoff_base` to restore the old pace.
+- **Some step errors are no longer retried (#973).** A `PermanentError`, or an error with
+  `retryable = False`, fails the step at once; an error with a numeric `retry_after` sets
+  the next wait. Exception classes of yours with such an attribute change behaviour.
+- **`@trigger` limits are enforced through the saga storage (#972, #976).** `rate_limit`,
+  ignored before, now delays or refuses events. `max_concurrent` counts that trigger's
+  sagas, not the whole saga class, across every process on the storage. When the storage
+  fails, the event is held instead of let through. PostgreSQL gains the table
+  `sagaz_trigger_slots`, created on first use; SQLite and Redis keep their slots beside
+  the sagas. A custom `SagaStorage` without the new operations is limited per process,
+  with a warning.
+- **Every orchestrated run holds a lease in the saga storage (#971)**, written when it
+  starts, renewed every third of `SagaConfig.run_lease` (60 s) and released when it ends.
+  Start a `RecoveryWorker` only once every process runs 2.9: runs started by older
+  versions hold no lease, so a worker would take them while they run.
+- **New event fields (#974).** `SagaStoppedForRecovery.reversible`, and
+  `CompensationStarted.ordered_by` and `note`. Readers of earlier versions ignore them.
+
 ### Added
 
 - **Wait for a person before a pivot (#974).** `@forward_recovery(step, before_pivot=True)`
