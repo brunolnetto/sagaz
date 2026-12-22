@@ -371,7 +371,7 @@ def test_each_job_syncs_its_python_version_groups_and_extras() -> None:
         "deployment-templates.yml:template": (
             "3.13",
             "",
-            "postgres redis kafka rabbitmq cdc prometheus tracing",
+            "postgres redis kafka rabbitmq cdc prometheus tracing schema-registry",
             "--python 3.13",
         ),
         "release.yml:build": (

@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A Redpanda template: a schema registry and partitioned trackers (#862).**
+  `local/choreography_redpanda/` runs the choreography on a four-partition topic, every
+  event checked against its schema in Redpanda's registry, with two trackers splitting
+  the partitions in one consumer group (`sagaz demo run choreography_redpanda`). The
+  choreography services take `SCHEMA_REGISTRY_URL` and `CONSUMER_NAME`.
 - **Three more local templates, each run end to end in CI (#862).**
   `local/cdc_pg_logical/` streams the outbox from PostgreSQL's WAL with no Debezium;
   `local/choreography_kafka/` runs the choreography on Kafka, with participant state and

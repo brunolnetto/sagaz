@@ -10,7 +10,11 @@ environment picks the topology (``local/choreography/`` and its siblings):
   shared by a participant's replicas (default: in memory);
 - ``SAGA_LOG_URL``: the unified saga log, for participants and tracker alike;
 - ``TRACKER_STORAGE_URL``: where the tracker saves each status without a log, a
-  ``redis://`` or ``postgresql://`` URL (default: ``REDIS_URL``).
+  ``redis://`` or ``postgresql://`` URL (default: ``REDIS_URL``);
+- ``SCHEMA_REGISTRY_URL``: on Kafka, every event is checked against its schema in
+  this registry (``PAYLOADS``);
+- ``CONSUMER_NAME``: this process's name in its consumer group, so several trackers
+  can share one group and split a Kafka topic's partitions.
 
 - **inventory** reserves stock on ``order.created`` and releases it when the
   transaction is compensated;
@@ -53,6 +57,19 @@ BUS = os.getenv("BUS", "redis")
 STATE_URL = os.getenv("STATE_URL") or None
 SAGA_LOG_URL = os.getenv("SAGA_LOG_URL") or None
 TRACKER_STORAGE_URL = os.getenv("TRACKER_STORAGE_URL") or REDIS_URL
+SCHEMA_REGISTRY_URL = os.getenv("SCHEMA_REGISTRY_URL") or None
+CONSUMER_NAME = os.getenv("CONSUMER_NAME") or None
+#: The payload schema of each business event, for a schema registry (Avro).
+ORDER: dict[str, object] = {
+    "type": "record",
+    "name": "Order",
+    "fields": [{"name": "order_id", "type": "string"}, {"name": "amount", "type": "long"}],
+}
+PAYLOADS: dict[str, str | dict[str, object]] = {
+    "order.created": ORDER,
+    "stock.reserved": ORDER,
+    "payment.charged": ORDER,
+}
 STREAM = os.getenv("STREAM", "sagaz.orders")
 #: The event that completes a transaction.
 COMPLETION = frozenset({"payment.charged"})
@@ -94,8 +111,17 @@ def bus(group: str) -> AbstractEventBus:
         from sagaz.choreography.buses.kafka import KafkaEventBusConfig
 
         kafka = replace(
-            KafkaEventBusConfig.from_env(), consumer_group=group, consumer_name=f"{group}-1"
+            KafkaEventBusConfig.from_env(),
+            consumer_group=group,
+            consumer_name=CONSUMER_NAME or f"{group}-1",
         )
+        if SCHEMA_REGISTRY_URL is not None:
+            from sagaz.integrations.schema_registry import SchemaRegistrySerializer
+
+            serializer = SchemaRegistrySerializer(
+                SCHEMA_REGISTRY_URL, PAYLOADS, envelope="choreography"
+            )
+            kafka = replace(kafka, serializer=serializer)
         return create_event_bus("kafka", kafka)
     from sagaz.choreography.buses.rabbitmq import RabbitMQEventBusConfig
 

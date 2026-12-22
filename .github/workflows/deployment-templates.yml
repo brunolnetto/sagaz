@@ -96,6 +96,7 @@ jobs:
           - choreography
           - choreography_kafka
           - choreography_rabbitmq
+          - choreography_redpanda
           - multi_region
           - observability
           - postgres
@@ -116,7 +117,7 @@ jobs:
         uses: ./.github/actions/setup-uv-env
         with:
           python-version: "3.13"
-          extras: postgres redis kafka rabbitmq cdc prometheus tracing
+          extras: postgres redis kafka rabbitmq cdc prometheus tracing schema-registry
           sync-args: --python 3.13
 
       - name: Check the compose file
