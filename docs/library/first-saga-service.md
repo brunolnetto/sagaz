@@ -151,9 +151,17 @@ class OrderSaga(Saga):
 - **Compensation is not bounded by it.** It runs to its end under its own timeouts, so the
   deadline does not cut a compensation short. A compensation that itself fails still
   ends the saga `FAILED`, with its effects left for you to resolve.
-- **A cancelled step is not compensated,** because it did not complete. If it can leave an
-  external effect half done, give the step its own shorter timeout, or an idempotency key
-  (the key then stays held, in doubt, until you check).
+- **A cancelled step is not compensated,** because it did not complete; nor is one that
+  raised or timed out. If it can leave an external effect half done, give its
+  compensation `when="started"` (below), give the step its own shorter timeout, or an
+  idempotency key (the key then stays held, in doubt, until you check).
+- **`@compensate("charge", when="started")`** undoes a step once an attempt ran, also when
+  it raised, timed out or was cancelled: the card was charged and the reply was lost.
+  Such a compensation runs in the same order as the others, must be idempotent, must do
+  nothing when the effect never happened, and cannot read the step's result: find the
+  effect from an id known beforehand, such as an idempotency key built from the context.
+  A step forward recovery skipped, or whose idempotency key was in doubt (it never ran
+  in this run), is not undone.
 - **Without one,** a saga has no time limit of its own, as before.
 
 ## 5. Test it without a database

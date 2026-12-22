@@ -32,6 +32,7 @@ from sagaz.core.decorators._run_lease import (
 from sagaz.core.decorators._snapshots import Snapshots, _EngineSnapshotMixin
 from sagaz.core.decorators._step_chart import _EngineStepChartMixin
 from sagaz.core.decorators._step_ledger import StepLedger
+from sagaz.core.decorators._steps import STARTED
 from sagaz.core.events import (
     SagaCompleted,
     SagaStarted,
@@ -215,6 +216,8 @@ class ExecutionEngine(
                     compensation_type=step_def.compensation_type,
                     max_retries=capped_retries(step_def.compensation_max_retries),
                     timeout_seconds=capped_timeout(step_def.compensation_timeout_seconds),
+                    retry_backoff_base=step_def.compensation_backoff_base,
+                    retry_max_delay=step_def.compensation_max_delay,
                 )
 
     async def _execute_all_levels(self) -> None:
@@ -270,6 +273,17 @@ class ExecutionEngine(
         finally:
             await self._call_hook(step.on_exit, self.saga._context, step.step_id)
 
+    def _cover_start(self, step: "SagaStepDefinition", error: BaseException) -> None:
+        """A step that failed after an attempt ran is undone if its compensation says so (#968).
+
+        Not one forward recovery skipped (``SKIP`` leaves the step without a compensation),
+        nor one that never ran here, such as an idempotency key left in doubt.
+        """
+        covered = step.compensation_fn is not None and step.compensation_when == STARTED
+        attempted = self._ledger.was_attempted(step.step_id)
+        if covered and attempted and not isinstance(error, StepSkippedError):
+            self.saga._compensation_graph.mark_step_executed(step.step_id)
+
     async def _execute_step_body(self, step: "SagaStepDefinition") -> None:
         """Execute a single step with lifecycle hooks and listeners."""
         saga_name = self._get_saga_name()
@@ -293,6 +307,7 @@ class ExecutionEngine(
             except BaseException as error:
                 self._ledger.finished(step.step_id, error)
                 await self._chart_step(step.step_id, "fail")
+                self._cover_start(step, error)
                 raise
             self._ledger.finished(step.step_id)
             await self._chart_step(step.step_id, "succeed")

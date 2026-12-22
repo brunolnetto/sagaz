@@ -17,6 +17,7 @@ import sagaz.choreography._arrival as _arrival
 import sagaz.choreography._control as _control
 import sagaz.choreography._recovering as _recovering
 import sagaz.choreography._stamp as _stamp
+import sagaz.core._backoff as _backoff
 import sagaz.core._checks as _checks
 from sagaz.choreography._attempts import (
     DEFAULT_MAX_RETRIES,
@@ -103,17 +104,25 @@ class RetryDefaults:
     timeout_seconds: float | None = DEFAULT_TIMEOUT
     retry_backoff_base: float = DEFAULT_RETRY_BACKOFF_BASE
     delivery_lease: float | None = None
+    compensation_backoff_base: float | None = None
+    """None: 0.5 s (#970)."""
 
     def __post_init__(self) -> None:
         _checks.number("default_max_retries", self.max_retries, inclusive=True, integer=True)
         _checks.number("default_timeout", self.timeout_seconds, optional=True)
         _checks.number("retry_backoff_base", self.retry_backoff_base, inclusive=True)
         _checks.number("delivery_lease", self.delivery_lease, optional=True)
+        _checks.number(
+            "compensation_backoff_base",
+            self.compensation_backoff_base,
+            inclusive=True,
+            optional=True,
+        )
 
     @property
-    def undo(self) -> tuple[int, float | None, float]:
-        """``(max_retries, timeout_seconds, retry_backoff_base)`` of a compensation."""
-        return self.max_retries, self.timeout_seconds, self.retry_backoff_base
+    def undo(self) -> tuple[int, float | None, float | None]:
+        """``(max_retries, timeout_seconds, backoff base)`` of a compensation (#970)."""
+        return self.max_retries, self.timeout_seconds, self.compensation_backoff_base
 
     def lease(self, max_retries: int, timeout_seconds: float | None) -> timedelta:
         """How long a delivery stays reserved: long enough for all its attempts."""
@@ -121,7 +130,7 @@ class RetryDefaults:
             return timedelta(seconds=self.delivery_lease)
         if timeout_seconds is None:
             return timedelta(seconds=UNBOUNDED_LEASE)
-        backoffs = sum(self.retry_backoff_base * 2**n for n in range(max_retries))
+        backoffs = sum(_backoff.delay(self.retry_backoff_base, n) for n in range(max_retries))
         return timedelta(seconds=(max_retries + 1) * timeout_seconds + backoffs + LEASE_MARGIN)
 
 
@@ -161,7 +170,7 @@ class Dispatcher:
         self.holds = Holds()
 
     @property
-    def undo_defaults(self) -> tuple[int, float | None, float]:
+    def undo_defaults(self) -> tuple[int, float | None, float | None]:
         """The retry settings of the participants' compensations, run late too (#676)."""
         return self._defaults.undo
 
