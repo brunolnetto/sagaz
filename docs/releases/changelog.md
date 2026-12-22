@@ -7,6 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.10.0] - 2026-12-22
+
+Choreography retries and joins: choreography handlers retry as orchestrated steps do,
+and a participant can wait for several events of a transaction.
+
+**Behaviour changes to check before upgrading**
+
+- **Some choreography handler errors are no longer retried (#1021).** A `PermanentError`,
+  or an error with `retryable = False`, fails the handler at once, and an error with a
+  numeric `retry_after` sets the next wait, with or without a `RetryPolicy`. Exception
+  classes of yours with such an attribute change behaviour.
+
+### Added
+
+- **A choreography participant can wait for several events of a transaction (#629,
+  #742, #743, #744).** `@on_all({"order.created", "payment.received"}, within=...)`, or
+  `participant.on_all(...)`, runs its handler once all of them arrived, in any order, with
+  all of them. Contributions are durable on every built-in state, a duplicate counts once,
+  one replica runs the handler, and a join still incomplete when its window ends
+  compensates the transaction (`reason` `join incomplete`). `@compensate(join_key(...))`
+  undoes it.
+- **Choreography handlers take a retry policy, and their compensations their own waits
+  (#1021).** `@on_event(retry=RetryPolicy(...))` and `on(..., retry=)` work as an
+  orchestrated step's policy: permanent errors, `retry_after` and a slow phase.
+  `ChoreographyEngine(retry_max_delay=)` caps every wait (30 s by default), and
+  `@compensate(retry_backoff_base=, retry_max_delay=)` sets a compensation's own. Retries
+  count in `sagaz_choreography_handler_retries_total`.
+- **A choreography compensation that covers a handler that raised (#1021).**
+  `@compensate(..., when="started")`, or `on(..., compensation_when="started")`, undoes
+  a handler that failed after its effect, as orchestrated steps can since 2.9.
+
+### Changed
+
+- **Some choreography handler errors are no longer retried (#1021).** As for orchestrated
+  steps since 2.9, a `PermanentError`, or an error with `retryable = False`, fails the
+  handler at once, and an error with a numeric `retry_after` sets the next wait, with or
+  without a `RetryPolicy`.
+
 ## [2.9.0] - 2026-12-21
 
 Orchestration resilience: steps retry by policy and give up at once on errors that will

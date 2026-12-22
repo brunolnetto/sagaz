@@ -4,7 +4,7 @@ Where Sagaz is and where it goes next. The release ordering, entry conditions
 and gates live in the [release plan](https://github.com/brunolnetto/sagaz/blob/develop/project/planning/release-plan.md); this page
 summarizes it.
 
-> **Latest release**: v2.9.0 (2026-12-21) | **In development**: v2.10.0, Choreography Map, Joins, Signing & Nesting | **Next**: v2.11.0, Deployment Topologies
+> **Latest release**: v2.10.0 (2026-12-22) | **In development**: v2.11.0, Deployment Topologies | **Next**: v2.12.0, Choreography Map, Signing & Nesting
 
 ---
 
@@ -45,23 +45,11 @@ Sagaz competes with AWS Step Functions, Temporal, and Azure Durable Functions by
 | v2.7.1 | 12b | Saga reliability fixes | A step running at a crash is reported as in doubt; a cancelled saga compensates before it raises `CancelledError`; the RabbitMQ outbox heartbeat takes effect |
 | v2.8.0 | 12c | 3.0 preparation | Deprecated CLI spellings and import paths warn; `sagaz migrate unify` reads in batches, checks its copy and can be rerun; the ADR-041 phase 5 cutover and the public class names inventoried, with the decisions 3.0 needs |
 | v2.9.0 | 12d | Orchestration resilience | A retry policy for steps, with permanent errors and `retry_after`; compensation retries longer and capped; compensations for steps that started; a `RecoveryWorker` that finishes sagas whose process died; a person deciding before a pivot; trigger limits shared by every replica |
+| v2.10.0 | 12e | Choreography retries & joins | Choreography handlers with a retry policy, a wait cap and compensations of a handler that started; a participant that waits for several events of a transaction (`@on_all`), once, durably, within a window |
 
 Details for each release are in the [changelog](changelog.md).
 
-## In development: v2.10.0, Choreography Map, Joins, Signing & Nesting
-
-Four independent fronts, moved from v2.7.0; each may ship on its own
-when it is ready ([milestone](https://github.com/brunolnetto/sagaz/milestone/33)).
-
-| Theme | Issues |
-|-------|--------|
-| The map | What a choreography looks like across services, and acyclicity ([#627](https://github.com/brunolnetto/sagaz/issues/627)) |
-| Joins | A participant that waits for several events ([#629](https://github.com/brunolnetto/sagaz/issues/629)) |
-| Signed events | A participant that cannot be impersonated ([#672](https://github.com/brunolnetto/sagaz/issues/672)) |
-| Composition | A saga as a node of a choreography or of another saga ([#677](https://github.com/brunolnetto/sagaz/issues/677)) |
-| Performance | Step listeners through the bounded dispatch ([#851](https://github.com/brunolnetto/sagaz/issues/851)); each partition's events only, on Redis and RabbitMQ ([#855](https://github.com/brunolnetto/sagaz/issues/855)) |
-
-## Next: v2.11.0, Deployment Topologies
+## In development: v2.11.0, Deployment Topologies
 
 Each deployment topology with the services it needs and no more, a template, a
 demonstration and an end-to-end CI run
@@ -72,6 +60,19 @@ demonstration and an end-to-end CI run
 | Topologies | Necessary and sufficient services, templates, demos and end-to-end CI ([#862](https://github.com/brunolnetto/sagaz/issues/862)) |
 | Demonstrations | A demonstration per deployment topology ([#865](https://github.com/brunolnetto/sagaz/issues/865)) |
 | HA preset | Partitioning SQL that runs and matches sagaz's tables ([#881](https://github.com/brunolnetto/sagaz/issues/881)) |
+
+## Next: v2.12.0, Choreography Map, Signing & Nesting
+
+The choreography fronts that did not ship in v2.10.0; each may ship on its own when it
+is ready ([milestone](https://github.com/brunolnetto/sagaz/milestone/35)).
+
+| Theme | Issues |
+|-------|--------|
+| The map | What a choreography looks like across services, and acyclicity ([#627](https://github.com/brunolnetto/sagaz/issues/627)) |
+| Joins, completed | Joins declared in the protocol, convergent entry points, joins on the map ([#1034](https://github.com/brunolnetto/sagaz/issues/1034), [#745](https://github.com/brunolnetto/sagaz/issues/745)) |
+| Signed events | A participant that cannot be impersonated ([#672](https://github.com/brunolnetto/sagaz/issues/672)) |
+| Composition | A saga as a node of a choreography or of another saga ([#677](https://github.com/brunolnetto/sagaz/issues/677)) |
+| Performance | Step listeners through the bounded dispatch ([#851](https://github.com/brunolnetto/sagaz/issues/851)); each partition's events only, on Redis and RabbitMQ ([#855](https://github.com/brunolnetto/sagaz/issues/855)) |
 
 ## Later: v3.0.0, Removals
 
