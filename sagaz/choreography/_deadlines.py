@@ -15,6 +15,7 @@ from datetime import UTC, datetime, timedelta
 
 import sagaz.choreography._dispatch as _dispatch
 import sagaz.choreography._stamp as _stamp
+from sagaz.choreography._joins import JOIN_INCOMPLETE
 from sagaz.choreography._lateness import EVENT_TIME
 from sagaz.choreography.events import COMPENSATE, Event
 from sagaz.choreography.saga import ChoreographedSaga
@@ -25,17 +26,21 @@ from sagaz.core.tenant import system_scope, tenant_scope
 
 logger = logging.getLogger(__name__)
 
+
 #: ``reason`` of the compensation published when a deadline expires.
 DEADLINE_EXCEEDED = "deadline exceeded"
 
 
-def compensation_request(deadline: Deadline) -> Event:
+def compensation_request(deadline: Deadline, join: tuple[str, str] | None = None) -> Event:
     """The ``choreography.compensate`` an expired *deadline* publishes.
 
     For an event-time deadline (#749), ``deadline`` is the deadline in event time and
-    ``allowed_lateness_until`` when the engine stopped waiting, on its clock.
+    ``allowed_lateness_until`` when the engine stopped waiting, on its clock. *join* is
+    the ``(participant, join key)`` whose window it was (#629).
     """
     data = {"participant": deadline.participant, "reason": DEADLINE_EXCEEDED}
+    if join is not None:
+        data = {"participant": join[0], "reason": JOIN_INCOMPLETE, "join": join[1]}
     if deadline.event_due_at is None:
         data["deadline"] = deadline.due_at.isoformat()
     else:
@@ -47,7 +52,7 @@ def compensation_request(deadline: Deadline) -> Event:
         data,
         saga_id=deadline.correlation_id,
         tenant_id=deadline.tenant_id,
-        source=deadline.participant,
+        source=data["participant"],
     )
 
 
@@ -91,13 +96,14 @@ class DeadlineWatcher:
         now = now or datetime.now(UTC)
         expired = 0
         stamps = {p.name: p._stamp for p in self._participants()}  # their blueprint (#758)
+        joins = self._joins()
         for state, names in self._by_state().items():
             with system_scope():  # deadlines of every tenant
                 due = await state.claim_due_deadlines(names, now, self.lease)
             for deadline in due:
-                event = _stamp.stamped(
-                    stamps.get(deadline.participant), compensation_request(deadline)
-                )
+                join = joins.get(deadline.participant)
+                owner = deadline.participant if join is None else join[0]
+                event = _stamp.stamped(stamps.get(owner), compensation_request(deadline, join))
                 logger.warning(
                     "Transaction %s exceeded its deadline (%s); compensating",
                     deadline.correlation_id,
@@ -115,5 +121,15 @@ class DeadlineWatcher:
     def _by_state(self) -> dict[ParticipantState, set[str]]:
         groups: dict[ParticipantState, set[str]] = {}
         for participant in self._participants():
-            groups.setdefault(participant._state, set()).add(participant.name)
+            names = groups.setdefault(participant._state, set())
+            names.add(participant.name)
+            names.update(participant._joins.records(participant.name))  # windows (#629)
         return groups
+
+    def _joins(self) -> dict[str, tuple[str, str]]:
+        """Each join record's ``(participant, join key)``."""
+        return {
+            record: (participant.name, join.key)
+            for participant in self._participants()
+            for record, join in participant._joins.records(participant.name).items()
+        }

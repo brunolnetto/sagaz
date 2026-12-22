@@ -16,14 +16,16 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
+import sagaz.choreography._joins as _joins
 import sagaz.choreography._recovery as _recovery
 import sagaz.choreography._roles as _roles
 import sagaz.choreography._stamp as _stamp
 import sagaz.choreography._waits as _waits
 from sagaz.choreography._attempts import DEFAULT_RETRY_BACKOFF_BASE
 from sagaz.choreography._begin import claim_correlation_id, first_event, policy_of, set_deadline
-from sagaz.choreography._compensation import compensate_all
-from sagaz.choreography._identity import finish, identify, was_compensated
+from sagaz.choreography._compensation import _TransactionEndMixin
+from sagaz.choreography._identity import identify, was_compensated
+from sagaz.choreography._joining import _JoiningMixin
 from sagaz.choreography._late import DEFAULT_UNDO, announce_pivot, remember_or_undo, undo_late
 from sagaz.choreography._lateness import UNDECLARED, DeadlinePolicy, PolicyScope
 from sagaz.choreography._observe import Listeners, span, with_trace_context
@@ -53,7 +55,7 @@ logger = logging.getLogger(__name__)
 current_cause: ContextVar[Event | None] = ContextVar("sagaz_choreography_cause", default=None)
 
 
-class ChoreographedSaga:
+class ChoreographedSaga(_JoiningMixin, _TransactionEndMixin):
     """
     Base class for saga participants in a choreography.
 
@@ -89,6 +91,7 @@ class ChoreographedSaga:
         self._policies: dict[str, RetryPolicy] = {}  # event_type → (max_retries, timeout)
         self._undo_policies: dict[str, RetryPolicy] = {}  # the same, for compensations
         self._waits = _waits.Waits()  # policies, compensation waits, when="started" (#1021)
+        self._joins = _joins.Joins()  # joins, by the event types that feed them (#629)
         self._emits: dict[str, frozenset[str]] = {}  # event_type → what it declared it emits
         self._pivots: set[str] = set()  # event types whose handler is a pivot (#571)
         self._pivoting: set[str] = set()  # pivot deliveries in hand, already announced
@@ -135,6 +138,7 @@ class ChoreographedSaga:
                     self._pivots.add(event_type)
                 logger.debug("%s registered handler %r for %r", self.name, _name, event_type)
             _recovery.discover(self, method)  # a @forward_recovery handler (#665)
+            self._discover_join(method)  # an @on_all join (#629)
         _recovery.check(self)
 
     def _add_handler(self, event_type: str, handler: Callable[[Event], Any], what: str) -> None:
@@ -243,8 +247,12 @@ class ChoreographedSaga:
             return
         self._events_handled.append(event)
         logger.debug("%s handling %r (saga_id=%s)", self.name, event.event_type, self.saga_id)
+        retries = (max_retries, timeout_seconds, retry_backoff_base)
         try:
-            await _waits.run(self, handler, event, max_retries, timeout_seconds, retry_backoff_base)
+            if event.event_type in self._joins.by_type:  # a contribution to a join (#629)
+                await _joins.contribute(self, event, retries)
+                return
+            await _waits.run(self, handler, event, *retries)
         finally:
             self._pivoting.discard(event.event_id)
         await self._remember(event)
@@ -353,34 +361,6 @@ class ChoreographedSaga:
                 event = with_trace_context(_stamp.stamped(self._stamp, event))
                 await self._state.publish(self.name, event, self._publish, begin=True)
         return event
-
-    async def compensate_transaction(
-        self,
-        correlation_id: str,
-        *,
-        max_retries: int = 0,
-        timeout_seconds: float | None = None,
-        retry_backoff_base: float | None = None,
-    ) -> tuple[list[str], list[str]]:
-        """Undo, newest first, what this participant did in *correlation_id*.
-
-        Each compensation runs ``max_retries + 1`` times at most (its own
-        ``@compensate`` values take precedence, #561; a ``None`` base is 0.5 s, #970).
-        Returns the event types undone and those whose compensation still raised
-        (logged; the others still run). Actions a pivot committed are left done (#571).
-        """
-        undone, failed, _kept = await compensate_all(
-            self,
-            correlation_id,
-            max_retries=max_retries,
-            timeout_seconds=timeout_seconds,
-            retry_backoff_base=retry_backoff_base,
-        )
-        return undone, failed
-
-    async def forget(self, correlation_id: str) -> None:
-        """Drop what is remembered for a transaction that completed."""
-        await finish(self, correlation_id, compensated=False)
 
     # ------------------------------------------------------------------
     # Introspection helpers

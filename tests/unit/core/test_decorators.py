@@ -382,6 +382,32 @@ class TestSaga:
         time_diff = abs(execution_times["a_start"] - execution_times["b_start"])
         assert time_diff < 0.05  # Started within 50ms of each other
 
+    async def test_a_step_waits_for_all_its_dependencies(self):
+        """A step with several dependencies runs once, after all of them (a join)."""
+        seen: list[str] = []
+
+        class TestSaga(Saga):
+            @step(name="order")
+            async def order(self, ctx):
+                await asyncio.sleep(0.02)
+                seen.append("order")
+                return {"order": 1}
+
+            @step(name="payment")
+            async def payment(self, ctx):
+                seen.append("payment")
+                return {"paid": True}
+
+            @step(name="ship", depends_on=["order", "payment"])
+            async def ship(self, ctx):
+                seen.append("ship")
+                return {"shipped": (ctx["order"], ctx["paid"])}
+
+        result = await TestSaga().run({})
+        assert seen[-1] == "ship"
+        assert seen.count("ship") == 1
+        assert result["shipped"] == (1, True)
+
     def test_repr(self):
         """Test string representation."""
 
