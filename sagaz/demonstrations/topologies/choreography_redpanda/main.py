@@ -63,7 +63,11 @@ def registry_bus() -> AbstractEventBus:
 
 def subjects() -> list[str]:
     """The subjects the schema registry holds."""
-    with urllib.request.urlopen(f"{REGISTRY_URL}/subjects", timeout=10) as response:
+    if not REGISTRY_URL.startswith(("http://", "https://")):
+        msg = f"SCHEMA_REGISTRY_URL must be an http(s) URL, not {REGISTRY_URL!r}"
+        raise ValueError(msg)
+    url = f"{REGISTRY_URL}/subjects"
+    with urllib.request.urlopen(url, timeout=10) as response:  # nosec B310 - http(s), checked
         found: list[str] = json.loads(response.read())
     return found
 
