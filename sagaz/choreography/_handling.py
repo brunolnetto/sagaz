@@ -7,19 +7,27 @@ in :mod:`._waits`, which imports no choreography module, so the decorators can u
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 import sagaz.choreography._roles as _roles
 from sagaz.choreography._attempts import attempt
-from sagaz.choreography._late import announce_pivot
+from sagaz.choreography._late import Late, announce_pivot
 
 if TYPE_CHECKING:
+    from sagaz.choreography._waits import Waits
     from sagaz.choreography.events import Event
-    from sagaz.choreography.saga import ChoreographedSaga
+
+
+class Handled(Late, _roles.Participant, Protocol):
+    """What running a handler reads of a ``ChoreographedSaga`` (no import: no cycle)."""
+
+    _waits: Waits
+
+    async def _remember(self, event: Event) -> None: ...
 
 
 async def run(
-    saga: ChoreographedSaga,
+    saga: Handled,
     handler: Callable[[Event], Awaitable[object]],
     event: Event,
     max_retries: int,
