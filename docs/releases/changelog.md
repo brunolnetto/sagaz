@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Choreography handlers take a retry policy, and their compensations their own waits
+  (#1021).** `@on_event(retry=RetryPolicy(...))` and `on(..., retry=)` work as an
+  orchestrated step's policy: permanent errors, `retry_after` and a slow phase.
+  `ChoreographyEngine(retry_max_delay=)` caps every wait (30 s by default), and
+  `@compensate(retry_backoff_base=, retry_max_delay=)` sets a compensation's own. Retries
+  count in `sagaz_choreography_handler_retries_total`.
+- **A choreography compensation that covers a handler that raised (#1021).**
+  `@compensate(..., when="started")`, or `on(..., compensation_when="started")`, undoes
+  a handler that failed after its effect, as orchestrated steps can since 2.9.
+
+### Changed
+
+- **Some choreography handler errors are no longer retried (#1021).** As for orchestrated
+  steps since 2.9, a `PermanentError`, or an error with `retryable = False`, fails the
+  handler at once, and an error with a numeric `retry_after` sets the next wait, with or
+  without a `RetryPolicy`.
+
 ## [2.9.0] - 2026-12-21
 
 Orchestration resilience: steps retry by policy and give up at once on errors that will

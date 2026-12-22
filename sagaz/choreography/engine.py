@@ -101,10 +101,11 @@ class ChoreographyEngine(Operator):
         For a handler that does not set ``max_retries`` / ``timeout_seconds``: it runs
         ``default_max_retries + 1`` times at most (3 retries), each attempt under
         ``default_timeout`` seconds (60; ``None`` for no limit), waiting
-        ``retry_backoff_base * 2**n`` seconds between attempts (#561), at most 30, as an
+        ``retry_backoff_base * 2**n`` seconds between attempts (#561), as an
         orchestrated step does. A handler with a non-idempotent effect should set
         ``max_retries=0``. *compensation_backoff_base* is a compensation's first wait,
         0.5 s when ``None``, so its retries outlast a short outage (#970).
+        *retry_max_delay* caps every wait, 30 s when ``None`` (#1021).
     delivery_lease:
         How long a delivery stays reserved while its handler runs (seconds, #561).
         If the process dies meanwhile, the broker's redelivery is handled once
@@ -114,11 +115,10 @@ class ChoreographyEngine(Operator):
     listeners:
         ``SagaListener`` instances (``LoggingSagaListener``, ``MetricsSagaListener``,
         your own) told what each registered participant does (#563): its steps
-        (``on_step_*``: the saga name is the participant's name, a step is the event
-        type it handles, the saga id is the correlation id) and its compensations
-        (``on_compensation_*``). A participant does not see the whole transaction,
-        so the ``on_saga_*`` hooks come from a ``ChoreographyTracker``'s listeners,
-        once per transaction. A listener that raises is logged and ignored.
+        (``on_step_*``: saga name = participant, step = event type, saga id =
+        correlation id) and its compensations (``on_compensation_*``). The
+        ``on_saga_*`` hooks come from a ``ChoreographyTracker``'s listeners, once per
+        transaction. A listener that raises is logged and ignored.
     service:
         The service this engine runs in, the same for all its replicas (#571). With it,
         the engine announces its participants on the bus when it starts, and reports
@@ -184,18 +184,16 @@ class ChoreographyEngine(Operator):
         delivery_lease: float | None = None,
         retry_backoff_base: float = DEFAULT_RETRY_BACKOFF_BASE,
         compensation_backoff_base: float | None = None,
+        retry_max_delay: float | None = None,
         listeners: Iterable[SagaListener] = (),
         listener_timeout: float | None = DEFAULT_LISTENER_TIMEOUT,
         tenant_registry: TenantRegistry | None = None,
         service: str | None = None,
     ) -> None:
         # Refused here, before anything is built (#731).
-        for setting, seconds in {
-            "deadline_poll_interval": deadline_poll_interval,
-            "deadline_lease": deadline_lease,
-            "relay_interval": relay_interval,
-        }.items():
-            _checks.number(setting, seconds)
+        _checks.number("deadline_poll_interval", deadline_poll_interval)
+        _checks.number("deadline_lease", deadline_lease)
+        _checks.number("relay_interval", relay_interval)
         _checks.number("listener_timeout", listener_timeout, optional=True)
         _checks.instance("deadline_policy", deadline_policy, DeadlinePolicy, optional=True)
         self._deadline_policy = deadline_policy
@@ -204,7 +202,7 @@ class ChoreographyEngine(Operator):
             choreography, completion_events
         )
         retries = (default_max_retries, default_timeout, retry_backoff_base, delivery_lease)
-        defaults = RetryDefaults(*retries, compensation_backoff_base)
+        defaults = RetryDefaults(*retries, compensation_backoff_base, retry_max_delay)
         self._bus = bus
         self._tenancy = Tenancy(tenant_registry)
         self._listeners = Listeners(listeners, listener_timeout)
@@ -318,6 +316,7 @@ class ChoreographyEngine(Operator):
         saga._tenancy = self._tenancy
         saga._deadline_scope.engine = self._deadline_policy
         saga._undo_defaults = self._dispatcher.undo_defaults
+        saga._waits.max_delay = self._dispatcher.max_delay
         if self._state is not None:
             saga._state = self._state
 

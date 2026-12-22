@@ -9,8 +9,10 @@ import inspect
 from collections.abc import Callable, Iterable
 from typing import Any
 
+import sagaz.choreography._waits as _waits
 import sagaz.core._checks as _checks
 from sagaz.core.exceptions import SagaDefinitionError
+from sagaz.core.retry import RetryPolicy as StepRetryPolicy
 
 _HANDLER_ATTR = "_choreography_event_type"
 _POLICY_ATTR = "_choreography_retry_policy"
@@ -62,6 +64,7 @@ def on_event(
     timeout_seconds: float | None = None,
     emits: Iterable[str] | None = None,
     pivot: bool = False,
+    retry: StepRetryPolicy | None = None,
 ) -> Callable:
     """
     Mark an async method as an event handler for *event_type*.
@@ -86,6 +89,10 @@ def on_event(
         draws the handler's edges in ``ChoreographyEngine.to_mermaid()``, and an
         ``emit()`` of an undeclared type logs a warning. With an engine's
         ``choreography=``, the role's types apply and an undeclared one is refused (#757).
+    retry:
+        A :class:`~sagaz.RetryPolicy`, as for an orchestrated step (#1021): errors that
+        are not retried, ``retry_after`` and a slow phase. Its ``max_retries`` takes
+        precedence over *max_retries*.
 
     Example
     -------
@@ -100,6 +107,7 @@ def on_event(
     declared = declaration(
         event_type, max_retries=max_retries, timeout_seconds=timeout_seconds, emits=emits
     )
+    _waits.check_retry(f"handler of {event_type!r}:", retry)
 
     def decorator(fn: Callable) -> Callable:
         setattr(fn, _HANDLER_ATTR, event_type)
@@ -113,6 +121,7 @@ def on_event(
         if declared is not None:
             setattr(wrapper, _EMITS_ATTR, declared)
         setattr(wrapper, _PIVOT_ATTR, pivot)
+        setattr(wrapper, _waits.RETRY_ATTR, retry)
         return wrapper
 
     return decorator
@@ -144,13 +153,25 @@ _COMPENSATES_ATTR = "_choreography_compensates"
 
 
 def compensate(
-    event_type: str, *, max_retries: int | None = None, timeout_seconds: float | None = None
+    event_type: str,
+    *,
+    max_retries: int | None = None,
+    timeout_seconds: float | None = None,
+    retry_backoff_base: float | None = None,
+    retry_max_delay: float | None = None,
+    when: str = _waits.COMPLETED,
 ) -> Callable:
     """Mark an async method as the undo of the action taken on *event_type*.
 
     A compensation that raises is retried like a handler (#561): ``max_retries`` and
     ``timeout_seconds`` default to the engine's ``default_max_retries`` and
-    ``default_timeout``.
+    ``default_timeout``; ``retry_backoff_base`` and ``retry_max_delay`` to the engine's
+    ``compensation_backoff_base`` and ``retry_max_delay`` (#1021).
+
+    ``when="started"`` also undoes the action of a handler that raised, after its last
+    attempt, as an orchestrated ``@compensate(when="started")`` does (#968, #1021): for
+    a handler whose effect may have happened before it failed. The compensation must
+    cope with an action that did not happen.
 
     When a transaction fails, a :data:`~sagaz.choreography.COMPENSATE` event
     reaches every participant; each one runs, in reverse order, the
@@ -170,10 +191,15 @@ def compensate(
     """
 
     declaration(event_type, max_retries=max_retries, timeout_seconds=timeout_seconds)
+    where = f"compensation of {event_type!r}:"
+    _waits.check_waits(where, retry_backoff_base, retry_max_delay)
+    _waits.check_when(where, when)
 
     def decorator(fn: Callable) -> Callable:
         setattr(fn, _COMPENSATES_ATTR, event_type)
         setattr(fn, _POLICY_ATTR, (max_retries, timeout_seconds))
+        setattr(fn, _waits.UNDO_WAITS_ATTR, (retry_backoff_base, retry_max_delay))
+        setattr(fn, _waits.WHEN_ATTR, when)
         return fn
 
     return decorator
