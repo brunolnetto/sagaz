@@ -33,7 +33,7 @@ x-environment: &environment
 services:
   # The bus (Kafka API) and the schema registry.
   redpanda:
-    image: docker.redpanda.com/redpandadata/redpanda:v24.3.6
+    image: docker.redpanda.com/redpandadata/redpanda:v24.3.18
     container_name: sagaz-choreography-redpanda
     command:
       - redpanda
@@ -54,7 +54,7 @@ services:
 
   # The topic, with four partitions: the trackers' group splits them (once).
   topic:
-    image: docker.redpanda.com/redpandadata/redpanda:v24.3.6
+    image: docker.redpanda.com/redpandadata/redpanda:v24.3.18
     entrypoint: ["/bin/sh", "-c"]
     command:
       - rpk topic create sagaz.orders --partitions 4 -X brokers=redpanda:29092 || rpk topic describe sagaz.orders -X brokers=redpanda:29092
