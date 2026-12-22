@@ -63,13 +63,14 @@ Selecting a broker at runtime::
 from typing import TYPE_CHECKING
 
 from sagaz.choreography._diagram import choreography_mermaid
+from sagaz.choreography._join_names import join_key
 from sagaz.choreography._lateness import EVENT_TIME, LATE_EVENT, PROCESSING_TIME, DeadlinePolicy
 from sagaz.choreography._partition import PartitionedBus, PartitionedTrackers, partition_of
 from sagaz.choreography._roles import ContractViolationError
 from sagaz.choreography._shared_deadline import SharedDeadline
 from sagaz.choreography.buses import BusBackend, create_event_bus
 from sagaz.choreography.choreographer import Choreographer, RoleScript, compensates, handles
-from sagaz.choreography.decorators import compensate, forward_recovery, on_event
+from sagaz.choreography.decorators import compensate, forward_recovery, on_all, on_event
 from sagaz.choreography.engine import ChoreographyEngine
 from sagaz.choreography.events import (
     COMPENSATE,
@@ -144,7 +145,9 @@ __all__ = [
     "create_event_bus",
     "forward_recovery",
     "handles",
+    "join_key",
     "load_status",
+    "on_all",
     "on_event",
     "partition_of",
 ]

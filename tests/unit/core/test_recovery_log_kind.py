@@ -23,8 +23,8 @@ from sagaz.core.storage.saga_log import (
     Transaction,
     _model,
     choreography_kind,
-    migrate,
 )
+from sagaz.core.storage.saga_log import _migrate_rows as migrate_rows
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
 
 #: The event types ADR-045 names (section 3).
@@ -58,7 +58,7 @@ class TestTheKind:
         for event_type in SIX:
             assert choreography_kind(event_type) == EventKind.RECOVERY
             assert to_log_event(Event(event_type, {}, saga_id="t-1")).kind == EventKind.RECOVERY
-        tracked = migrate._tracked_events(
+        tracked = migrate_rows.tracked_events(
             "t-1", {"events": [{"event_type": "choreography.stopped"}]}
         )
         assert tracked[0].kind == EventKind.RECOVERY

@@ -42,7 +42,7 @@ ACTED = (*SUBSCRIBED, RECOVERY_REFUSED)
 CONTROL = (*ACTED, COMPENSATED)
 
 Publish = Callable[[Event], Awaitable[None]]
-Undo = tuple[int, float | None, float]
+Undo = tuple[int, float | None, float | None]
 
 
 class Engine(Protocol):

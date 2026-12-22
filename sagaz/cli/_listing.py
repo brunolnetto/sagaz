@@ -50,7 +50,15 @@ _STOP_EVENTS = ("SagaPartiallyCommitted", "SagaStoppedForRecovery")
 _BATCH = 100
 
 #: The fields of a listed saga, in output order.
-SAGA_FIELDS = ("saga_id", "saga_name", "tenant_id", "status", "failed_step", "stopped_at")
+SAGA_FIELDS = (
+    "saga_id",
+    "saga_name",
+    "tenant_id",
+    "status",
+    "failed_step",
+    "undoable",
+    "stopped_at",
+)
 #: The fields of a listed choreographed transaction, in output order.
 TRANSACTION_FIELDS = (
     "correlation_id",
@@ -148,8 +156,14 @@ async def _saga_row(storage: SagaStorage, summary: Row) -> Row:
         "status": summary.get("status"),
         "failed_step": step.get("name"),
         "error": step.get("error"),
+        "undoable": _undoable((record.get("metadata") or {}).get("forward_recovery")),
         "stopped_at": _iso(summary.get("updated_at")),
     }
+
+
+def _undoable(stop: object) -> str | None:
+    """``yes`` for a stop before any pivot: the saga can still be compensated (#974)."""
+    return "yes" if isinstance(stop, dict) and stop.get("reversible") is True else None
 
 
 async def list_sagas(storage: SagaStorage, status: str, limit: int, offset: int) -> list[Row]:
@@ -174,6 +188,7 @@ async def _log_saga_row(log: SagaLogStore, transaction: Transaction) -> Row:
         "status": transaction.status,
         "failed_step": payload.get("failed_step"),
         "error": _error(payload),
+        "undoable": _undoable(payload) if transaction.status == "forward_recovery" else None,
         "stopped_at": _iso(transaction.updated_at),
     }
 

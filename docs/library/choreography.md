@@ -101,6 +101,47 @@ participant uses one style: `on()` on a class with `@on_event` handlers raises
 `SagaDefinitionError`, as do two handlers for one event type (in either style) and an
 `on()` after `engine.register()`, which subscribes to the event types it knows then.
 
+### Waiting for several events: joins
+
+A participant that needs two events of one transaction, such as the order and its
+payment, declares a join (#629). Its handler runs once, when all of them arrived, in any
+order, with all of them:
+
+```python
+from sagaz.choreography import compensate, join_key, on_all
+
+class Fulfilment(ChoreographedSaga):
+    @on_all({"order.created", "payment.received"}, within=timedelta(hours=4))
+    async def ship(self, events: dict[str, Event]) -> None:
+        await self.emit("order.packed", {"order": events["order.created"].data["order"]})
+
+    @compensate(join_key({"order.created", "payment.received"}))
+    async def recall(self, event: Event) -> None:
+        ...  # event.data maps each event type to its event's data
+
+fulfilment.on_all({"order.created", "payment.received"}, ship, recall)  # without a subclass
+```
+
+- **Durable:** each contribution is kept in the participant state, as actions are, so a
+  restart between the two events loses nothing. Every built-in state keeps them; a custom
+  state must implement `actions()`, or `engine.register()` refuses the participant.
+- **Once:** a duplicate counts once, and of two replicas on one state that receive the
+  last events at the same time, one runs the handler. A process that dies while the
+  handler runs leaves it to the redelivery of the event that completed the join, once its
+  claim expired.
+- **The window:** with `within`, the first contribution starts a deadline, on the
+  participant's [deadline policy](#the-deadline-policy-per-transaction-and-per-engine).
+  If the join is incomplete when it passes, the engine publishes `choreography.compensate`
+  with `reason` `join incomplete` and `join` the join's name. A later contribution is
+  ignored.
+- **Tenants:** contributions are kept in their event's tenant: events of two tenants
+  never join, even with the same correlation id.
+- **Retries:** `max_retries`, `timeout_seconds`, `retry` and `emits` are `@on_event`'s.
+- **One handler per event type:** an event type that feeds a join has no other handler,
+  and feeds one join only.
+- **Entry points:** two sources that each `begin()` the same correlation id on one state
+  are refused, as before (#562): send the second as a plain event on the bus for now.
+
 ## What travels with an event
 
 | Field | Set by | Meaning |
@@ -123,7 +164,10 @@ whatever fields you set.
 
 A handler that raises is retried, as an orchestrated step is: it runs up to 4 times
 (3 retries), each attempt limited to 60 seconds, with exponential backoff between
-attempts. Set them per handler, or for every handler on the engine:
+attempts, never more than 30 seconds apart (`ChoreographyEngine(retry_max_delay=)`). A
+compensation's waits start at 0.5 s
+(`ChoreographyEngine(compensation_backoff_base=)`), so its retries outlast a short
+outage. Set them per handler, or for every handler on the engine:
 
 ```python
 @on_event("inventory.reserved", max_retries=5, timeout_seconds=10)
@@ -139,7 +183,34 @@ engine = ChoreographyEngine(bus, default_max_retries=3, default_timeout=60.0)
 > idempotent, or give it `max_retries=0`.
 
 Compensations are retried the same way; `@compensate(..., max_retries=,
-timeout_seconds=)` overrides the engine's defaults.
+timeout_seconds=, retry_backoff_base=, retry_max_delay=)` overrides the engine's
+defaults.
+
+**A retry policy (#1021).** A handler takes the [`RetryPolicy`](tour/retries-timeouts-deadlines.md)
+of orchestrated steps: errors that are not retried, an error's own wait, a slow phase.
+
+```python
+@on_event("inventory.reserved", retry=RetryPolicy(max_retries=5, permanent=(CardDeclined,)))
+async def charge(self, event: Event) -> None: ...
+
+participant.on("inventory.reserved", charge, retry=RetryPolicy(max_retries=5))
+```
+
+- A `PermanentError`, an error of one of the policy's `permanent` types, or one with
+  `retryable = False` fails the handler at once, and the transaction compensates.
+- An error with a numeric `retry_after` (seconds) sets the next wait, never above the cap.
+- After `fast_retries` retries, each wait is `slow_interval` seconds.
+- The policy's `max_retries`, `base` and `max_delay` take precedence over the handler's
+  and the engine's. A delivery stays reserved long enough for every wait at the cap.
+- A handler without a policy still honours permanent errors and `retry_after` (since
+  2.10).
+- Each retry counts in `sagaz_choreography_handler_retries_total{participant, event_type}`.
+
+**A handler that raised after its effect (#1021).** A handler that charged the card and
+then timed out raised, so by default it is not compensated. `@compensate(..., when="started")`
+(or `on(..., compensation_when="started")`) undoes it too, as an orchestrated
+[`@compensate(when="started")`](tour/first-saga.md) does. Its compensation must cope with
+an action that may not have happened, for instance by refunding only a charge it finds.
 
 ### Compensation
 

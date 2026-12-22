@@ -58,7 +58,7 @@ On construction the saga collects its steps and builds a `SagaExecutionGraph` fr
 `depends_on`. A run is carried out by an execution engine (`_execution.py` and its mixins):
 
 - **Levels.** Steps whose dependencies completed run together; a parallel level follows
-  its `ParallelFailureStrategy` (`sagaz.core.strategies`: fail fast, wait for all, or fail
+  its `ParallelFailureStrategy` (`sagaz.core.types`: fail fast, wait for all, or fail
   fast with a grace period).
 - **Attempts.** Each step runs with its retries, backoff and timeout; a saga-level
   deadline bounds the whole run.

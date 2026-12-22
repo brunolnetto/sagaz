@@ -3,8 +3,10 @@ name: Deployment templates
 # Brings each local template of sagaz/deployment/resources/local/ up and runs a saga
 # through it: one that completes and one that compensates (#866). The images that
 # run sagaz are built from this commit, not from PyPI.
-# The older presets (postgres, kafka, rabbitmq, redis) run no sagaz service, so
-# scripts/template_e2e/presets.py runs the saga from the runner against them (#877).
+# A template with a demonstration (sagaz/demonstrations/topologies/, #865) is checked by
+# running it: scripts/template_e2e/<template>.py calls it. The older presets (postgres,
+# kafka, rabbitmq, redis) run no sagaz service, so the runner runs the saga against them
+# (#877).
 # The lakehouse has its own workflow, lakehouse.yml.
 # Runs when the templates or the CLI that copies them change, weekly, and on demand.
 
@@ -15,6 +17,7 @@ on:
       - "sagaz/deployment/**"
       - "sagaz/cli/_deploy_*"
       - "scripts/template_e2e/**"
+      - "sagaz/demonstrations/topologies/**"
       - ".github/workflows/deployment-templates.yml"
       - ".github/actions/setup-uv-env/**"
   push:
@@ -23,6 +26,7 @@ on:
       - "sagaz/deployment/**"
       - "sagaz/cli/_deploy_*"
       - "scripts/template_e2e/**"
+      - "sagaz/demonstrations/topologies/**"
       - ".github/workflows/deployment-templates.yml"
       - ".github/actions/setup-uv-env/**"
   schedule:
@@ -86,7 +90,19 @@ jobs:
       fail-fast: false
       matrix:
         template:
-          [outbox, cdc, choreography, multi_region, observability, postgres, kafka, rabbitmq, redis]
+          - outbox
+          - cdc
+          - cdc_pg_logical
+          - choreography
+          - choreography_kafka
+          - choreography_rabbitmq
+          - choreography_redpanda
+          - multi_region
+          - observability
+          - postgres
+          - kafka
+          - rabbitmq
+          - redis
     defaults:
       run:
         working-directory: sagaz/deployment/resources/local/${{ matrix.template }}
@@ -101,7 +117,7 @@ jobs:
         uses: ./.github/actions/setup-uv-env
         with:
           python-version: "3.13"
-          extras: postgres redis kafka rabbitmq cdc prometheus tracing
+          extras: postgres redis kafka rabbitmq cdc prometheus tracing schema-registry
           sync-args: --python 3.13
 
       - name: Check the compose file

@@ -126,7 +126,17 @@ from sagaz.core.listeners import (
     TracingSagaListener,
     default_listeners,
 )
+
+# =============================================================================
+# Recovery (#971)
+# =============================================================================
+from sagaz.core.recovery_worker import Recovered, RecoveryWorker
 from sagaz.core.replay import ReplayConfig, SnapshotStrategy
+
+# =============================================================================
+# Retries (#973)
+# =============================================================================
+from sagaz.core.retry import PermanentError, RetryPolicy
 
 # =============================================================================
 # Core Saga Classes
@@ -202,12 +212,16 @@ __all__ = [
     "OutboxSagaListener",
     "ParallelFailureStrategy",
     "ParallelPivotsWarning",
+    "PermanentError",
     "PivotInfo",
     # =========================================================================
     # Pivot/Irreversible Steps (v1.3.0)
     # =========================================================================
+    "Recovered",
     "RecoveryAction",
+    "RecoveryWorker",
     "ReplayConfig",
+    "RetryPolicy",
     # =========================================================================
     # Primary Exports (Recommended API)
     # =========================================================================

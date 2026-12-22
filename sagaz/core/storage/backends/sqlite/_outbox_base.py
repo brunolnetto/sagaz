@@ -11,11 +11,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from sagaz.core.storage.backends.sqlite._lazy_connection import LazyConnectionMixin
 from sagaz.core.storage.interfaces.outbox import OutboxStorageError
 
 if TYPE_CHECKING:
-    import aiosqlite
-
     from sagaz.core.outbox.types import OutboxEvent, OutboxStatus
 
 
@@ -37,14 +36,10 @@ def own_connection_only(connection: object | None) -> None:
         raise OutboxStorageError(msg)
 
 
-class SQLiteOutboxMixinBase:
+class SQLiteOutboxMixinBase(LazyConnectionMixin):
     """Attribute and method declarations shared by the SQLite outbox mixins."""
 
-    _conn: aiosqlite.Connection | None
-
     if TYPE_CHECKING:
-
-        async def _get_connection(self) -> aiosqlite.Connection: ...
 
         async def insert(
             self, event: OutboxEvent, connection: object | None = None

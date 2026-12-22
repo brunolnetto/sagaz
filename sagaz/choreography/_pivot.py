@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 import sagaz.choreography._recovery as _recovery
 import sagaz.choreography._stamp as _stamp
@@ -21,6 +21,9 @@ from sagaz.choreography._identity import names
 from sagaz.choreography._observe import Listeners, with_trace_context
 from sagaz.choreography.events import PIVOTED, RESUMED, STOPPED, Event
 from sagaz.choreography.state import ParticipantState
+
+if TYPE_CHECKING:
+    from sagaz.choreography._waits import Waits
 
 logger = logging.getLogger("sagaz.choreography")
 
@@ -39,6 +42,7 @@ class Participant(Protocol):
     _listeners: Listeners
     _compensators: dict[str, Any]
     _undo_policies: dict[str, tuple[int | None, float | None]]
+    _waits: Waits  # its compensations' waits (#1021)
 
 
 #: Sources already reported for events without a lineage, per participant (bounded).

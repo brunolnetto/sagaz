@@ -99,6 +99,7 @@ class TestWaitingSagas:
         output = saga_list(source, "--status", "forward_recovery")
         header, line = output.splitlines()
         assert header.split() == ["SAGA", "ID", "NAME", "TENANT", "STATUS", "FAILED", "STEP"] + [
+            "UNDOABLE",
             "STOPPED",
             "AT",
         ]
@@ -113,6 +114,7 @@ class TestWaitingSagas:
             "status",
             "failed_step",
             "error",
+            "undoable",
             "stopped_at",
         }
 

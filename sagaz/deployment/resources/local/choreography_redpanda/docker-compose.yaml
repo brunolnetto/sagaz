@@ -1,0 +1,111 @@
+# Choreography on Redpanda: the services of local/choreography on a Kafka topic with
+# four partitions, every event checked against its schema in Redpanda's schema
+# registry, and two trackers that share the work in one consumer group. See README.md.
+
+x-service: &service
+  image: sagaz-choreography-redpanda:local
+  build:
+    context: ../choreography
+    args:
+      SAGAZ_EXTRAS: kafka,postgres,schema-registry
+      SAGAZ_SOURCE: ${SAGAZ_SOURCE:-}
+  volumes:
+    - ../choreography/services.py:/app/services.py:ro
+  restart: unless-stopped
+  healthcheck:
+    test: ["CMD", "test", "-f", "/tmp/ready"]
+    interval: 2s
+    timeout: 2s
+    retries: 30
+  depends_on:
+    topic:
+      condition: service_completed_successfully
+    postgres:
+      condition: service_healthy
+
+x-environment: &environment
+  BUS: kafka
+  SAGAZ_BUS_KAFKA_BOOTSTRAP_SERVERS: redpanda:29092
+  SAGAZ_BUS_KAFKA_TOPIC: sagaz.orders
+  SCHEMA_REGISTRY_URL: http://redpanda:8081
+  TRACKER_STORAGE_URL: postgresql://postgres:postgres@postgres:5432/sagaz
+
+services:
+  # The bus (Kafka API) and the schema registry.
+  redpanda:
+    image: docker.redpanda.com/redpandadata/redpanda:v24.3.6
+    container_name: sagaz-choreography-redpanda
+    command:
+      - redpanda
+      - start
+      - --mode=dev-container
+      - --smp=1
+      - --kafka-addr=internal://0.0.0.0:29092,external://0.0.0.0:9092
+      - --advertise-kafka-addr=internal://redpanda:29092,external://localhost:9092
+      - --schema-registry-addr=0.0.0.0:8081
+    ports:
+      - "9092:9092"
+      - "8081:8081"
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -E 'Healthy:.+true'"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # The topic, with four partitions: the trackers' group splits them (once).
+  topic:
+    image: docker.redpanda.com/redpandadata/redpanda:v24.3.6
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - rpk topic create sagaz.orders --partitions 4 -X brokers=redpanda:29092 || rpk topic describe sagaz.orders -X brokers=redpanda:29092
+    restart: "no"
+    depends_on:
+      redpanda:
+        condition: service_healthy
+
+  # The trackers' records.
+  postgres:
+    image: postgres:19-alpine
+    container_name: sagaz-choreography-redpanda-postgres
+    environment:
+      POSTGRES_DB: sagaz
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5433:5432" # 5433 avoids a local PostgreSQL
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d sagaz"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  inventory:
+    <<: *service
+    environment: *environment
+    command: ["python", "/app/services.py", "inventory"]
+
+  payments:
+    <<: *service
+    environment: *environment
+    command: ["python", "/app/services.py", "payments"]
+
+  # Two trackers in the consumer group "tracker": each owns some of the partitions,
+  # so each transaction is folded by one of them.
+  tracker-1:
+    <<: *service
+    environment:
+      <<: *environment
+      CONSUMER_NAME: tracker-1
+    command: ["python", "/app/services.py", "tracker"]
+
+  tracker-2:
+    <<: *service
+    environment:
+      <<: *environment
+      CONSUMER_NAME: tracker-2
+    command: ["python", "/app/services.py", "tracker"]
+
+volumes:
+  postgres_data:
