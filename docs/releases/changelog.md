@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.11.0] - 2026-12-22
+
+Deployment topologies: every topology that needs a service has a local template and a
+demonstration, and CI brings each template up and runs its demonstration through it.
+Additive: no behaviour change to check before upgrading.
+
 ### Added
 
 - **A Redpanda template: a schema registry and partitioned trackers (#862).**
