@@ -90,7 +90,18 @@ jobs:
       fail-fast: false
       matrix:
         template:
-          [outbox, cdc, choreography, multi_region, observability, postgres, kafka, rabbitmq, redis]
+          - outbox
+          - cdc
+          - cdc_pg_logical
+          - choreography
+          - choreography_kafka
+          - choreography_rabbitmq
+          - multi_region
+          - observability
+          - postgres
+          - kafka
+          - rabbitmq
+          - redis
     defaults:
       run:
         working-directory: sagaz/deployment/resources/local/${{ matrix.template }}

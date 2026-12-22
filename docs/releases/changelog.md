@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Three more local templates, each run end to end in CI (#862).**
+  `local/cdc_pg_logical/` streams the outbox from PostgreSQL's WAL with no Debezium;
+  `local/choreography_kafka/` runs the choreography on Kafka, with participant state and
+  tracker records in PostgreSQL; `local/choreography_rabbitmq/` runs it on RabbitMQ, on
+  the unified saga log. Each has a demonstration (`sagaz demo run cdc_pg_logical`,
+  `choreography_kafka`, `choreography_rabbitmq`). The choreography template's
+  `services.py` now reads its bus, state and log from the environment.
 - **A demonstration per deployment topology (#865).** `sagaz demo run outbox_redis`,
   `outbox_kafka`, `outbox_rabbitmq`, `cdc_debezium`, `multi_region_checkout`,
   `choreography_redis` and `lakehouse_export` each run a saga through a local template's
