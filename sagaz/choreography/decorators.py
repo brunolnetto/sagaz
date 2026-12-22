@@ -7,8 +7,10 @@ from __future__ import annotations
 import functools
 import inspect
 from collections.abc import Callable, Iterable
+from datetime import timedelta
 from typing import Any
 
+import sagaz.choreography._join_names as _joins
 import sagaz.choreography._waits as _waits
 import sagaz.core._checks as _checks
 from sagaz.core.exceptions import SagaDefinitionError
@@ -123,6 +125,53 @@ def on_event(
         setattr(wrapper, _PIVOT_ATTR, pivot)
         setattr(wrapper, _waits.RETRY_ATTR, retry)
         return wrapper
+
+    return decorator
+
+
+def on_all(
+    event_types: Iterable[str],
+    *,
+    within: timedelta | float | None = None,
+    max_retries: int | None = None,
+    timeout_seconds: float | None = None,
+    retry: StepRetryPolicy | None = None,
+    emits: Iterable[str] | None = None,
+) -> Callable:
+    """Mark a method as the handler of a join: it waits for every one of *event_types*.
+
+    The method runs once per transaction, when all of them arrived, in any order, as
+    ``method(self, events)`` with ``events`` mapping each event type to its event
+    (#629). *within* (seconds or a ``timedelta``) bounds the wait from the first one:
+    past it, the transaction compensates. *max_retries*, *timeout_seconds*, *retry* and
+    *emits* are ``@on_event``'s. ``@compensate(join_key(event_types))`` undoes it.
+
+    Example
+    -------
+    ::
+
+        class Fulfilment(ChoreographedSaga):
+            @on_all({"order.created", "payment.received"}, within=timedelta(hours=4))
+            async def ship(self, events: dict[str, Event]) -> None: ...
+
+            @compensate(join_key({"order.created", "payment.received"}))
+            async def recall(self, event: Event) -> None: ...
+    """
+    types = _joins.check(event_types, within)
+    key = _joins.join_key(types)
+    declared = declaration(
+        key, max_retries=max_retries, timeout_seconds=timeout_seconds, emits=emits
+    )
+    _waits.check_retry(f"join {key!r}:", retry)
+    seconds = within.total_seconds() if isinstance(within, timedelta) else within
+
+    def decorator(fn: Callable) -> Callable:
+        setattr(fn, _joins.JOIN_ATTR, (types, seconds))
+        setattr(fn, _POLICY_ATTR, (max_retries, timeout_seconds))
+        setattr(fn, _waits.RETRY_ATTR, retry)
+        if declared is not None:
+            setattr(fn, _EMITS_ATTR, declared)
+        return fn
 
     return decorator
 

@@ -61,6 +61,9 @@ async def finish(saga: Named, correlation_id: str, *, compensated: bool) -> list
     done: list[Event] = []
     for name in reversed(names(saga)):  # what it did under an older name came first
         done += await saga._state.finish(name, correlation_id, compensated=compensated)
+    joins = getattr(saga, "_joins", None)
+    for record in [] if joins is None else joins.records(saga.name):  # contributions (#629)
+        await saga._state.finish(record, correlation_id, compensated=compensated)
     return done
 
 

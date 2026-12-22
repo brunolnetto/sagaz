@@ -11,6 +11,7 @@ import logging
 from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
+import sagaz.choreography._joins as _joins
 import sagaz.choreography._roles as _roles
 import sagaz.core._checks as _checks
 from sagaz.choreography._attempts import (
@@ -293,16 +294,16 @@ class ChoreographyEngine(Operator):
         Parameters
         ----------
         saga:
-            A ``ChoreographedSaga`` instance with ``@on_event``-decorated
-            methods.
+            A ``ChoreographedSaga`` with handlers (``@on_event``, ``@on_all``).
 
         Raises:
             SagaDefinitionError: *saga* plays no role of ``choreography=``, or differs
-                from it; or it has a recovery handler and the state keeps no stops (#665).
+                from it; or its recovery handlers or joins need what its state lacks.
         """
         _roles.bind(self.choreography, saga)  # with a blueprint: plays its role (#757)
         if saga._recovers:  # its stops are kept in the state it will use (#665)
             require_recovery(self._state or saga._state, saga.name)
+        _joins.require(self._state or saga._state, saga)  # and its joins' contributions
         if saga.saga_id in self._sagas:
             logger.warning("Saga %r is already registered; replacing.", saga.saga_id)
             self._deregister(self._sagas[saga.saga_id])

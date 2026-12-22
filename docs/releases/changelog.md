@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A choreography participant can wait for several events of a transaction (#629,
+  #742, #743, #744).** `@on_all({"order.created", "payment.received"}, within=...)`, or
+  `participant.on_all(...)`, runs its handler once all of them arrived, in any order, with
+  all of them. Contributions are durable on every built-in state, a duplicate counts once,
+  one replica runs the handler, and a join still incomplete when its window ends
+  compensates the transaction (`reason` `join incomplete`). `@compensate(join_key(...))`
+  undoes it.
 - **Choreography handlers take a retry policy, and their compensations their own waits
   (#1021).** `@on_event(retry=RetryPolicy(...))` and `on(..., retry=)` work as an
   orchestrated step's policy: permanent errors, `retry_after` and a slow phase.

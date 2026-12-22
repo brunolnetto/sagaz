@@ -132,3 +132,35 @@ async def run_compensation(
             return False
     await notify(listeners, "on_compensation_complete", participant, step, ctx)
     return True
+
+
+class _TransactionEndMixin:
+    """How a participant undoes or forgets its part of a transaction, by hand."""
+
+    async def compensate_transaction(
+        self: Participant,
+        correlation_id: str,
+        *,
+        max_retries: int = 0,
+        timeout_seconds: float | None = None,
+        retry_backoff_base: float | None = None,
+    ) -> tuple[list[str], list[str]]:
+        """Undo, newest first, what this participant did in *correlation_id*.
+
+        Each compensation runs ``max_retries + 1`` times at most (its own
+        ``@compensate`` values take precedence, #561; a ``None`` base is 0.5 s, #970).
+        Returns the event types undone and those whose compensation still raised
+        (logged; the others still run). Actions a pivot committed are left done (#571).
+        """
+        undone, failed, _kept = await compensate_all(
+            self,
+            correlation_id,
+            max_retries=max_retries,
+            timeout_seconds=timeout_seconds,
+            retry_backoff_base=retry_backoff_base,
+        )
+        return undone, failed
+
+    async def forget(self: Participant, correlation_id: str) -> None:
+        """Drop what is remembered for a transaction that completed."""
+        await finish(self, correlation_id, compensated=False)
