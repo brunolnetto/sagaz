@@ -123,6 +123,8 @@ class SagaConfig:
 
     # Seconds a classic-storage claim on a resume/resolve holds until a takeover (#915).
     recovery_claim_lease: float = 60.0
+    # Seconds a running saga's lease holds unrenewed; RecoveryWorker resumes it after (#971).
+    run_lease: float = 60.0
 
     # StateChart phase 2 (ADR-040, #190): imperative sagas run on a chart with one
     # region per step, whose configuration says where every step is. Off by default.
