@@ -11,6 +11,7 @@ from datetime import datetime
 from typing import Any, Protocol, runtime_checkable
 
 from sagaz.core.storage._error_metrics import InstrumentedStorage
+from sagaz.core.storage.interfaces._trigger_slots import TriggerSlots
 from sagaz.core.types import SagaStatus, SagaStepStatus
 
 
@@ -36,7 +37,7 @@ class Transferable(Protocol):
         ...
 
 
-class SagaStorage(InstrumentedStorage, ABC, store="saga"):
+class SagaStorage(TriggerSlots, InstrumentedStorage, ABC, store="saga"):
     """
     Abstract base class for saga state persistence.
 
