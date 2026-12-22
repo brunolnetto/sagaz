@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Wait for a person before a pivot (#974).** `@forward_recovery(step, before_pivot=True)`
+  lets a handler stop a saga that can still be undone, for an input a person can fix,
+  instead of rolling it back. The person resumes it with corrected values
+  (`resume_forward(context=)`), resolves it, or has it compensated with
+  `Saga.compensate_stopped(saga_id, ordered_by=)` or `sagaz saga compensate`; one of the
+  three wins. Before a pivot, `SKIP` and `COMPENSATE_PIVOT` stop the saga instead.
+  `max_wait=` lets a `RecoveryWorker` compensate a saga that waited longer. `sagaz saga
+  list` marks such sagas `UNDOABLE`, and `SagaStoppedForRecovery` carries `reversible`.
 - **A worker that finishes sagas whose process died (#971).** Each orchestrated run now
   holds a lease in the saga storage (`SagaConfig.run_lease`, 60 s), renewed while it runs.
   `RecoveryWorker([OrderSaga, ...]).run()` takes the executing or compensating sagas whose

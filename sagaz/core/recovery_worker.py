@@ -32,6 +32,7 @@ import contextlib
 import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from sagaz.core.config import SagaConfig, get_config
@@ -110,7 +111,39 @@ class RecoveryWorker:
             recovered = await self._take(storage, record)
             if recovered is not None:
                 done.append(recovered)
+        return done + await self._expired_waits(storage)
+
+    async def _expired_waits(self, storage: SagaStorage) -> list[Recovered]:
+        """Compensate the sagas stopped before a pivot past their ``max_wait`` (#974)."""
+        with system_scope():
+            stopped = await storage.list_sagas(
+                status=SagaStatus.FORWARD_RECOVERY, limit=self.batch_size
+            )
+        done: list[Recovered] = []
+        for summary in stopped or []:
+            name, saga_id = summary.get("saga_name"), str(summary["saga_id"])
+            if name not in self._classes:
+                continue
+            with tenant_scope(summary.get("tenant_id") or "default"):
+                record = await storage.load_saga_state(saga_id) or {}
+                saga = self._classes[name](config=self.config)
+                limit = _wait_limit(saga, record)
+                if limit is not None and _waited(record) >= limit:
+                    given_up = await self._give_up(saga, saga_id, name, limit)
+                    done += [given_up] if given_up else []
         return done
+
+    async def _give_up(self, saga: Saga, saga_id: str, name: str, limit: float) -> Recovered | None:
+        from sagaz.core.storage.saga_log import NotAwaitingRecoveryError
+
+        note = f"waited over max_wait ({limit:g} s) for a person"
+        try:
+            status = await saga.compensate_stopped(saga_id, ordered_by=self.worker_id, note=note)
+        except NotAwaitingRecoveryError:
+            return None  # a person, or another worker, decided first
+        logger.warning(f"Saga {name} ({saga_id}) compensated: it {note}")
+        outcome = COMPENSATED if status == SagaStatus.ROLLED_BACK else FAILED
+        return Recovered(saga_id, name, outcome, note)
 
     async def _candidates(self, storage: SagaStorage) -> list[dict[str, Any]]:
         found: list[dict[str, Any]] = []
@@ -165,3 +198,26 @@ class RecoveryWorker:
             return Recovered(saga_id, name, SKIPPED, str(error))
         outcome = COMPENSATED if status == SagaStatus.ROLLED_BACK else FAILED
         return Recovered(saga_id, name, outcome, status.value)
+
+
+def _wait_limit(saga: Saga, record: dict[str, Any]) -> float | None:
+    """The ``max_wait`` of the handler that stopped *record* before a pivot, if any."""
+    stop = (record.get("metadata") or {}).get("forward_recovery")
+    if not isinstance(stop, dict) or stop.get("reversible") is not True:
+        return None
+    handler = saga._forward_recovery_handlers.get(str(stop.get("failed_step")))
+    meta = getattr(handler, "_saga_forward_recovery_meta", None)
+    limit = getattr(meta, "max_wait", None)
+    return float(limit) if isinstance(limit, int | float) else None
+
+
+def _waited(record: dict[str, Any]) -> float:
+    """Seconds since *record* was last stored: since the saga stopped."""
+    stored = record.get("updated_at")
+    if isinstance(stored, str):
+        stored = datetime.fromisoformat(stored)
+    if not isinstance(stored, datetime):
+        return 0.0
+    if stored.tzinfo is None:
+        stored = stored.replace(tzinfo=UTC)
+    return (datetime.now(UTC) - stored).total_seconds()

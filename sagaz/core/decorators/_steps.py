@@ -15,6 +15,12 @@ from dataclasses import dataclass, field
 from typing import Any, TypeVar
 
 import sagaz.core._checks as _checks
+from sagaz.core.decorators._forward_decorator import (  # re-exported
+    ForwardRecoveryMetadata as ForwardRecoveryMetadata,
+)
+from sagaz.core.decorators._forward_decorator import (  # re-exported
+    forward_recovery as forward_recovery,
+)
 from sagaz.core.exceptions import SagaDefinitionError
 from sagaz.core.execution.graph import CompensationType
 from sagaz.core.retry import RetryPolicy
@@ -277,65 +283,6 @@ def compensate(
 # =============================================================================
 # v1.3.0: Forward Recovery Decorator
 # =============================================================================
-
-
-@dataclass
-class ForwardRecoveryMetadata:
-    """
-    Metadata attached to forward recovery handler functions via decorator.
-
-    Forward recovery handlers are invoked when a step fails after a pivot
-    has completed. Instead of rolling back, they decide how to proceed forward.
-    """
-
-    for_step: str
-    """Name of the step this handles recovery for."""
-
-    max_retries: int = 3
-    """Maximum retry attempts if RETRY action returned."""
-
-    timeout_seconds: float = 30.0
-    """Handler timeout in seconds."""
-
-
-def forward_recovery(
-    for_step: str,
-    max_retries: int = 3,
-    timeout_seconds: float = 30.0,
-) -> Callable[[F], F]:
-    """
-    Decorator to mark a method as forward recovery handler for a step.
-
-    Forward recovery is invoked when a step fails AFTER a pivot has completed.
-    Instead of traditional compensation (rollback), the handler decides how
-    to proceed forward.
-
-    The handler must return a RecoveryAction enum value:
-    - RETRY: Retry the failed step
-    - RETRY_WITH_ALTERNATE: Retry with modified parameters
-    - SKIP: Skip this step and continue forward
-    - MANUAL_INTERVENTION: Escalate to human/manual handling
-    - COMPENSATE_PIVOT: Trigger semantic compensation of pivot (rare)
-
-    Args:
-        for_step: Name of the step this handles recovery for
-        max_retries: Maximum retry attempts if RETRY action returned (default: 3)
-        timeout_seconds: Handler timeout (default: 30s)
-
-    See Also:
-        - RecoveryAction: Enum of possible actions to return
-        - ADR-023: Pivot/Irreversible Steps documentation
-    """
-
-    def decorator(func: F) -> F:
-        func._saga_forward_recovery_meta = ForwardRecoveryMetadata(  # type: ignore[attr-defined]
-            for_step=for_step,
-            max_retries=max_retries,
-            timeout_seconds=timeout_seconds,
-        )
-        return func
-
-    return decorator
 
 
 # Public alias matching original API

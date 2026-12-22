@@ -43,6 +43,8 @@ class _EventSourcingMixin:
     _needs_forward_recovery: str | None
     _stop_reason: str
     _stop_attempts: int
+    _stop_reversible: bool
+    _compensation_ordered: bool
 
     if TYPE_CHECKING:
 
@@ -110,6 +112,8 @@ class _EventSourcingMixin:
 
     async def _record_compensation_started(self, error: Exception) -> None:
         """``CompensationStarted``, unless the saga stops for forward recovery (#720)."""
+        if self._compensation_ordered:  # recorded as the person's decision (#974)
+            return
         if self._needs_forward_recovery is None:  # nothing is compensated then
             await self._record_after_failure(
                 CompensationStarted,
@@ -133,6 +137,7 @@ class _EventSourcingMixin:
                 reason=self._stop_reason,
                 attempts=self._stop_attempts,
                 duration_ms=self._elapsed_ms(),
+                reversible=self._stop_reversible,
                 **failure,
             )
         elif status is SagaStatus.FAILED:

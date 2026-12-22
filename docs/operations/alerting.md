@@ -172,8 +172,10 @@ and the compensations they ran.
 
 A saga that fails after a [pivot](../library/orchestration/pivots-and-forward-recovery.md) is not
 rolled back: it ends `partially_committed` (what could be undone was) or
-`forward_recovery` (it stopped without undoing anything). Nothing recovers it on its
-own, so `SagaNeedsAttention` fires as soon as one happens.
+`forward_recovery` (it stopped without undoing anything). A saga whose handler is declared
+`before_pivot=True` can stop in `forward_recovery` before any pivot too, waiting for a
+corrected input. Nothing recovers these on its own, so `SagaNeedsAttention` fires as soon
+as one happens.
 
 `MetricsSagaListener` counts every saga under what happened to it, in the `status`
 label of `sagaz_saga_execution_total`:
@@ -183,7 +185,7 @@ label of `sagaz_saga_execution_total`:
 | `completed` | Completed |
 | `rolled_back` | Failed, and everything it had done was undone |
 | `partially_committed` | Failed after a pivot: what could be undone was |
-| `forward_recovery` | Stopped after a pivot without undoing anything |
+| `forward_recovery` | Stopped for a person without undoing anything: after a pivot, or before one with `before_pivot=True` |
 | `failed` | Failed, and a compensation failed too |
 
 Before 2.6.0 every saga that did not complete was `failed`. The shipped failure-rate
@@ -218,7 +220,9 @@ happened and in which saga. When it fires:
    for scripts. `sagaz saga show <id>` and `sagaz choreography status <id>` show one.
 2. Decide with the owners of the steps whether to finish each saga forward or undo by
    hand, and record what you did. An orchestrated saga in `forward_recovery` is resumed
-   or resolved with `sagaz saga resume` or `sagaz saga resolve`
+   or resolved with `sagaz saga resume` or `sagaz saga resolve`; one that stopped before
+   any pivot (`UNDOABLE` `yes` in `sagaz saga list`) can also be undone with
+   `sagaz saga compensate`
    ([Pivots and forward recovery](../library/orchestration/pivots-and-forward-recovery.md)),
    and a choreographed transaction as [below](#a-choreography-that-stopped).
 3. Delete the record once it is dealt with, or clean the old ones up with

@@ -80,9 +80,10 @@ class OrderSaga(Saga):
 | `MANUAL_INTERVENTION` | Stops. Nothing is compensated, and the status is `FORWARD_RECOVERY` |
 | `COMPENSATE_PIVOT` | Rolls everything back, the pivot and its ancestors included. The status is `ROLLED_BACK`. Use it only if the pivot can be undone after all (a refund) |
 
-- **Only after a pivot:** the handler is asked when its step is downstream of a pivot that
-  completed. A step that fails before the pivot, or in a branch that does not follow it,
-  rolls back as usual.
+- **After a pivot, unless asked for:** the handler is asked when its step is downstream of
+  a pivot that completed. A step that fails before the pivot, or in a branch that does not
+  follow it, rolls back as usual, unless the handler is declared `before_pivot=True`
+  ([below](#waiting-for-a-person-before-a-pivot)).
 - **When recovery cannot go on:** retries that run out, a handler that raises, one that
   takes longer than its `timeout_seconds` (default 30), and an answer that is not a
   `RecoveryAction` all stop the saga in `FORWARD_RECOVERY`. sagaz does not undo a saga whose
@@ -133,6 +134,38 @@ sagaz saga resolve order-43 --resolution completed --by bob --storage-url postgr
 
 The [saga lifecycle](../../reference/saga-lifecycle.md#forward-recovery-resume-and-resolve)
 reference defines what each records, on each storage layout.
+
+## Waiting for a person before a pivot
+
+Sometimes a step fails on an input a person can fix, such as a wrong postal code, and
+undoing everything to start again is worse than waiting. `before_pivot=True` lets the
+handler stop such a saga before any pivot completed (#974):
+
+```python
+class OrderSaga(Saga):
+    @action("validate_address", depends_on=["reserve"])
+    async def validate_address(self, ctx): ...
+
+    @forward_recovery("validate_address", before_pivot=True, max_wait=3600)
+    async def ask_a_person(self, ctx, error):
+        await open_support_ticket(ctx["order_id"], error)
+        return RecoveryAction.MANUAL_INTERVENTION
+```
+
+The saga stops in `forward_recovery`, with its reservations in place. A person then:
+
+- **resumes it** with the corrected values: `resume_forward("order-42", context={"postal_code": "01310-100"})`;
+- **resolves it**, as after a pivot;
+- **or has it compensated**: `compensate_stopped("order-42", ordered_by="alice", note="customer left")`,
+  or `sagaz saga compensate order-42 --saga shop.sagas:OrderSaga --by alice`. The completed
+  steps are undone as when a run fails, and the saga ends `rolled_back`.
+
+Before a pivot the handler may answer `RETRY`, `RETRY_WITH_ALTERNATE` or
+`MANUAL_INTERVENTION`; `SKIP` and `COMPENSATE_PIVOT` stop the saga instead, and
+`resume_forward(skip=)` refuses the stopped step. `sagaz saga list` marks such sagas
+`UNDOABLE`. With `max_wait`, a [`RecoveryWorker`](step-statechart.md#recovery-worker)
+compensates a saga that waited longer than that many seconds; without it, the saga waits
+until a person decides.
 
 ## Without a class
 

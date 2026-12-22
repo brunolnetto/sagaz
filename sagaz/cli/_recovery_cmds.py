@@ -1,4 +1,4 @@
-"""``sagaz saga resume | pending | resolve``: decide on a saga stopped for forward recovery.
+"""``sagaz saga resume | pending | resolve | compensate``: decide on a saga stopped for forward recovery.
 
 Next to ``sagaz saga list --status forward_recovery`` (#674), which lists the sagas that
 wait (docs/reference/saga-lifecycle.md, "Forward recovery: resume and resolve"):
@@ -10,6 +10,8 @@ wait (docs/reference/saga-lifecycle.md, "Forward recovery: resume and resolve"):
 - ``resolve`` settles the saga as ``completed`` or ``partially_committed`` without running
   a step (#835). It needs no code: ``--storage-url`` or ``--saga-log-url`` names where the
   saga is stored, or ``--saga`` uses the saga's configured stores.
+- ``compensate`` undoes a saga stopped before any pivot completed (#974). It runs the
+  saga's compensations, so it takes ``--saga``.
 
 A request that loses to another operator, or for a saga that does not wait, is refused
 with nothing recorded.
@@ -224,3 +226,18 @@ async def _resolve_at(
     async with create_storage_manager(url=storage_url) as manager:
         with tenant_scope(tenant):
             await resolve_stored(saga_id, storage=manager.saga, **fields)
+
+
+@click.command(name="compensate")
+@click.argument("saga_id")
+@click.option("--saga", "saga_path", required=True, metavar="MODULE:ATTR", help=_SAGA_HELP)
+@_BY
+@_NOTE
+@_TENANT
+def compensate_cmd(saga_id: str, saga_path: str, by: str, note: str, tenant: str) -> None:
+    """Compensate SAGA_ID, stopped in forward_recovery before any pivot completed."""
+    saga = load_saga(saga_path)
+    status = _decide(
+        lambda: saga.compensate_stopped(saga_id, ordered_by=by, note=note, tenant=tenant)
+    )
+    click.echo(f"saga {saga_id} compensated: {getattr(status, 'value', status)}")
