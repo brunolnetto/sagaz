@@ -24,6 +24,7 @@ import sagaz.choreography._waits as _waits
 from sagaz.choreography._attempts import DEFAULT_RETRY_BACKOFF_BASE
 from sagaz.choreography._begin import claim_correlation_id, first_event, policy_of, set_deadline
 from sagaz.choreography._compensation import _TransactionEndMixin
+from sagaz.choreography._handling import run as _handle
 from sagaz.choreography._identity import identify, was_compensated
 from sagaz.choreography._joining import _JoiningMixin
 from sagaz.choreography._late import DEFAULT_UNDO, announce_pivot, remember_or_undo, undo_late
@@ -113,10 +114,6 @@ class ChoreographedSaga(_JoiningMixin, _TransactionEndMixin):
         self._deadline_scope = PolicyScope()  # the engine's deadline policy (#818)
         self._discover_handlers()
         self._declarative = bool(self._handlers)
-
-    # ------------------------------------------------------------------
-    # Handler discovery
-    # ------------------------------------------------------------------
 
     def _discover_handlers(self) -> None:
         """
@@ -252,7 +249,7 @@ class ChoreographedSaga(_JoiningMixin, _TransactionEndMixin):
             if event.event_type in self._joins.by_type:  # a contribution to a join (#629)
                 await _joins.contribute(self, event, retries)
                 return
-            await _waits.run(self, handler, event, *retries)
+            await _handle(self, handler, event, *retries)
         finally:
             self._pivoting.discard(event.event_id)
         await self._remember(event)

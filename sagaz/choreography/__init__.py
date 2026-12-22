@@ -63,7 +63,7 @@ Selecting a broker at runtime::
 from typing import TYPE_CHECKING
 
 from sagaz.choreography._diagram import choreography_mermaid
-from sagaz.choreography._joins import join_key
+from sagaz.choreography._join_names import join_key
 from sagaz.choreography._lateness import EVENT_TIME, LATE_EVENT, PROCESSING_TIME, DeadlinePolicy
 from sagaz.choreography._partition import PartitionedBus, PartitionedTrackers, partition_of
 from sagaz.choreography._roles import ContractViolationError

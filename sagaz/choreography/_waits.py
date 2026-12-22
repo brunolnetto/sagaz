@@ -26,10 +26,7 @@ from sagaz.core.exceptions import SagaDefinitionError
 from sagaz.core.retry import DEFAULT_POLICY, RetryPolicy
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
-
-    from sagaz.choreography.events import Event
-    from sagaz.choreography.saga import ChoreographedSaga
+    from collections.abc import Callable
 
 RETRY_ATTR = "_choreography_retry"
 UNDO_WAITS_ATTR = "_choreography_undo_waits"
@@ -105,39 +102,3 @@ class Waits:
         return (base if own_base is None else own_base), (
             self.max_delay if own_cap is None else own_cap
         )
-
-
-async def run(
-    saga: ChoreographedSaga,
-    handler: Callable[[Event], Awaitable[object]],
-    event: Event,
-    max_retries: int,
-    timeout_seconds: float | None,
-    retry_backoff_base: float,
-) -> None:
-    """Run *event*'s handler with its retries, then announce a pivot that emitted nothing.
-
-    A handler covered by ``when="started"`` that still raises is remembered as done
-    first, so the transaction's compensation undoes it.
-    """
-    import sagaz.choreography._roles as _roles
-    from sagaz.choreography._attempts import attempt
-    from sagaz.choreography._late import announce_pivot
-
-    waits, kind = saga._waits, event.event_type
-    try:
-        await attempt(
-            lambda: _roles.attempt(saga, handler, event),
-            max_retries=max_retries,
-            timeout_seconds=timeout_seconds,
-            retry_backoff_base=retry_backoff_base,
-            what=f"{saga.name} handling {kind!r}",
-            max_delay=waits.max_delay,
-            policy=waits.policy(kind if kind in saga._handlers else "*"),
-            counted=(saga.name, kind),
-        )
-        await announce_pivot(saga, event)
-    except Exception:
-        if kind in waits.started:
-            await saga._remember(event)
-        raise

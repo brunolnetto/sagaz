@@ -10,7 +10,7 @@ from collections.abc import Callable, Iterable
 from datetime import timedelta
 from typing import Any
 
-import sagaz.choreography._joins as _joins
+import sagaz.choreography._join_names as _joins
 import sagaz.choreography._waits as _waits
 import sagaz.core._checks as _checks
 from sagaz.core.exceptions import SagaDefinitionError

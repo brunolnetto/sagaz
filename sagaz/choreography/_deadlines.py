@@ -15,7 +15,7 @@ from datetime import UTC, datetime, timedelta
 
 import sagaz.choreography._dispatch as _dispatch
 import sagaz.choreography._stamp as _stamp
-from sagaz.choreography._joins import JOIN_INCOMPLETE
+from sagaz.choreography._join_names import JOIN_INCOMPLETE
 from sagaz.choreography._lateness import EVENT_TIME
 from sagaz.choreography.events import COMPENSATE, Event
 from sagaz.choreography.saga import ChoreographedSaga

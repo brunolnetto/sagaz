@@ -29,14 +29,20 @@ from __future__ import annotations
 
 import hashlib
 import uuid
-from collections.abc import Awaitable, Callable, Iterable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import TYPE_CHECKING
 
-import sagaz.core._checks as _checks
+from sagaz.choreography._join_names import (  # re-exported
+    JOIN_ATTR as JOIN_ATTR,
+)
+from sagaz.choreography._join_names import (  # re-exported
+    JOIN_INCOMPLETE as JOIN_INCOMPLETE,
+)
+from sagaz.choreography._join_names import check as check
+from sagaz.choreography._join_names import join_key, record_name
 from sagaz.core.exceptions import SagaDefinitionError
-from sagaz.core.storage._reserved import RESERVED_SAGA_PREFIX
 from sagaz.core.tenant import tenant_scope
 
 if TYPE_CHECKING:
@@ -44,38 +50,10 @@ if TYPE_CHECKING:
     from sagaz.choreography.saga import ChoreographedSaga
     from sagaz.choreography.state import ParticipantState
 
-JOIN_ATTR = "_choreography_join"
-#: ``reason`` of the compensation published when a join's window ends incomplete.
-JOIN_INCOMPLETE = "join incomplete"
 #: The lease on firing a join whose handler has no timeout.
 _UNBOUNDED = timedelta(hours=1)
 
 JoinHandler = Callable[[Mapping[str, "Event"]], Awaitable[object]]
-
-
-def join_key(event_types: Iterable[str]) -> str:
-    """The name of the join of *event_types*: they, sorted, joined by ``" & "``."""
-    return " & ".join(sorted(event_types))
-
-
-def record_name(participant: str, key: str) -> str:
-    """The reserved name a join's contributions are kept under, in the participant state."""
-    return f"{RESERVED_SAGA_PREFIX}join:{participant}:{key}"
-
-
-def check(event_types: object, within: object) -> frozenset[str]:
-    """The join's event types, checked: two or more, each a non-empty string."""
-    error = SagaDefinitionError
-    if isinstance(event_types, str):
-        msg = "on_all() takes a set of event types, not one string"
-        raise error(msg)
-    types = frozenset(_checks.texts("on_all event_types", event_types, error=error))
-    if len(types) < 2:
-        msg = f"on_all() joins two or more event types, not {sorted(types)}"
-        raise error(msg)
-    seconds = within.total_seconds() if isinstance(within, timedelta) else within
-    _checks.number(f"on_all({join_key(types)!r}) within", seconds, optional=True, error=error)
-    return types
 
 
 @dataclass(frozen=True)
@@ -139,7 +117,7 @@ async def contribute(
     the claim on firing lasts as long as all its attempts may. Returns True if the
     handler ran here.
     """
-    from sagaz.choreography._waits import run
+    from sagaz.choreography._handling import run
 
     max_retries, timeout_seconds, _base = retries
     lease = None
