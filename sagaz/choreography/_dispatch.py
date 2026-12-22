@@ -9,7 +9,6 @@ from __future__ import annotations
 import logging
 import time
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
@@ -19,15 +18,17 @@ import sagaz.choreography._recovering as _recovering
 import sagaz.choreography._stamp as _stamp
 import sagaz.core._backoff as _backoff
 import sagaz.core._checks as _checks
-from sagaz.choreography._attempts import (
-    DEFAULT_MAX_RETRIES,
-    DEFAULT_RETRY_BACKOFF_BASE,
-    DEFAULT_TIMEOUT,
-)
 from sagaz.choreography._holds import Holds
 from sagaz.choreography._lateness import Arrival, arrival, judge
 from sagaz.choreography._observe import listener_context, notify, span, with_trace_context
 from sagaz.choreography._pivot import lost_lineage
+from sagaz.choreography._retry_defaults import (  # re-exported
+    LEASE_MARGIN as LEASE_MARGIN,
+)
+from sagaz.choreography._retry_defaults import (  # re-exported
+    UNBOUNDED_LEASE as UNBOUNDED_LEASE,
+)
+from sagaz.choreography._retry_defaults import RetryDefaults
 from sagaz.choreography._tenancy import REFUSED, Tenancy
 from sagaz.choreography._tombstone import after_compensation, after_completion, ended_state
 from sagaz.choreography.events import COMPENSATE, COMPENSATED, RESUME, Event
@@ -86,53 +87,6 @@ def _count(participant: str, event_type: str, outcome: str) -> None:
 #: ``outcome`` of an event late by its transaction's deadline (#749, #817).
 LATE = "late"
 
-#: Added to the time all attempts of a handler may take, for its delivery's lease.
-LEASE_MARGIN = 60.0
-#: The lease of a delivery whose handler has no timeout.
-UNBOUNDED_LEASE = 3600.0
-
-
-@dataclass(frozen=True)
-class RetryDefaults:
-    """The engine's retry settings for handlers that do not set their own (#561).
-
-    *delivery_lease*, when set, is the reservation of every delivery (seconds);
-    otherwise :meth:`lease` derives it from the handler's retries and timeout.
-    """
-
-    max_retries: int = DEFAULT_MAX_RETRIES
-    timeout_seconds: float | None = DEFAULT_TIMEOUT
-    retry_backoff_base: float = DEFAULT_RETRY_BACKOFF_BASE
-    delivery_lease: float | None = None
-    compensation_backoff_base: float | None = None
-    """None: 0.5 s (#970)."""
-
-    def __post_init__(self) -> None:
-        _checks.number("default_max_retries", self.max_retries, inclusive=True, integer=True)
-        _checks.number("default_timeout", self.timeout_seconds, optional=True)
-        _checks.number("retry_backoff_base", self.retry_backoff_base, inclusive=True)
-        _checks.number("delivery_lease", self.delivery_lease, optional=True)
-        _checks.number(
-            "compensation_backoff_base",
-            self.compensation_backoff_base,
-            inclusive=True,
-            optional=True,
-        )
-
-    @property
-    def undo(self) -> tuple[int, float | None, float | None]:
-        """``(max_retries, timeout_seconds, backoff base)`` of a compensation (#970)."""
-        return self.max_retries, self.timeout_seconds, self.compensation_backoff_base
-
-    def lease(self, max_retries: int, timeout_seconds: float | None) -> timedelta:
-        """How long a delivery stays reserved: long enough for all its attempts."""
-        if self.delivery_lease is not None:
-            return timedelta(seconds=self.delivery_lease)
-        if timeout_seconds is None:
-            return timedelta(seconds=UNBOUNDED_LEASE)
-        backoffs = sum(_backoff.delay(self.retry_backoff_base, n) for n in range(max_retries))
-        return timedelta(seconds=(max_retries + 1) * timeout_seconds + backoffs + LEASE_MARGIN)
-
 
 class Dispatcher:
     """Delivers one event to one participant, once per ``event_id``.
@@ -174,6 +128,11 @@ class Dispatcher:
         """The retry settings of the participants' compensations, run late too (#676)."""
         return self._defaults.undo
 
+    @property
+    def max_delay(self) -> float | None:
+        """The longest wait of a handler or a compensation; None: 30 s (#1021)."""
+        return self._defaults.retry_max_delay
+
     async def dispatch(self, saga: ChoreographedSaga, event: Event) -> None:
         """Deliver *event* to *saga* as its tenant (#564).
 
@@ -209,12 +168,29 @@ class Dispatcher:
         await self._publish_failure(saga, event, error)
         await saga._state.finish_delivery(saga.name, event.event_id)
 
-    def _policy(self, saga: ChoreographedSaga, event: Event) -> tuple[int, float | None]:
-        """The handler's ``(max_retries, timeout_seconds)``, the engine's where unset."""
+    def _policy(
+        self, saga: ChoreographedSaga, event: Event
+    ) -> tuple[int, float | None, float | None]:
+        """The handler's ``(max_retries, timeout_seconds, longest wait)`` (#1021).
+
+        The engine's where unset; a ``RetryPolicy``'s ``max_retries`` first. The
+        longest wait is ``None`` for a handler without a policy.
+        """
         max_retries, timeout_seconds = saga.retry_policy(event.event_type)
+        kind = event.event_type if event.event_type in saga._handlers else "*"
+        policy = saga._waits.retry.get(kind)
+        if policy is not None and policy.max_retries is not None:
+            max_retries = policy.max_retries
+        longest = None
+        if policy is not None:
+            cap = self._defaults.retry_max_delay
+            longest = policy.max_delay
+            if longest is None:
+                longest = _backoff.MAX_DELAY if cap is None else cap
         return (
             self._defaults.max_retries if max_retries is None else max_retries,
             self._defaults.timeout_seconds if timeout_seconds is None else timeout_seconds,
+            longest,
         )
 
     def _lease(self, saga: ChoreographedSaga, event: Event) -> timedelta:
@@ -348,7 +324,7 @@ class Dispatcher:
     async def _run(
         self, saga: ChoreographedSaga, event: Event, resumed: bool
     ) -> _recovering.Delivered:
-        max_retries, timeout_seconds = self._policy(saga, event)
+        max_retries, timeout_seconds, _longest = self._policy(saga, event)
 
         async def run(this: Event) -> None:  # *event*, or an alternate copy of it (#665)
             # In the tenant scope dispatch() set, with its TenantContext: its quotas cap these.

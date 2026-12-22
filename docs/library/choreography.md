@@ -123,7 +123,8 @@ whatever fields you set.
 
 A handler that raises is retried, as an orchestrated step is: it runs up to 4 times
 (3 retries), each attempt limited to 60 seconds, with exponential backoff between
-attempts, never more than 30 seconds apart. A compensation's waits start at 0.5 s
+attempts, never more than 30 seconds apart (`ChoreographyEngine(retry_max_delay=)`). A
+compensation's waits start at 0.5 s
 (`ChoreographyEngine(compensation_backoff_base=)`), so its retries outlast a short
 outage. Set them per handler, or for every handler on the engine:
 
@@ -141,7 +142,34 @@ engine = ChoreographyEngine(bus, default_max_retries=3, default_timeout=60.0)
 > idempotent, or give it `max_retries=0`.
 
 Compensations are retried the same way; `@compensate(..., max_retries=,
-timeout_seconds=)` overrides the engine's defaults.
+timeout_seconds=, retry_backoff_base=, retry_max_delay=)` overrides the engine's
+defaults.
+
+**A retry policy (#1021).** A handler takes the [`RetryPolicy`](tour/retries-timeouts-deadlines.md)
+of orchestrated steps: errors that are not retried, an error's own wait, a slow phase.
+
+```python
+@on_event("inventory.reserved", retry=RetryPolicy(max_retries=5, permanent=(CardDeclined,)))
+async def charge(self, event: Event) -> None: ...
+
+participant.on("inventory.reserved", charge, retry=RetryPolicy(max_retries=5))
+```
+
+- A `PermanentError`, an error of one of the policy's `permanent` types, or one with
+  `retryable = False` fails the handler at once, and the transaction compensates.
+- An error with a numeric `retry_after` (seconds) sets the next wait, never above the cap.
+- After `fast_retries` retries, each wait is `slow_interval` seconds.
+- The policy's `max_retries`, `base` and `max_delay` take precedence over the handler's
+  and the engine's. A delivery stays reserved long enough for every wait at the cap.
+- A handler without a policy still honours permanent errors and `retry_after` (since
+  2.10).
+- Each retry counts in `sagaz_choreography_handler_retries_total{participant, event_type}`.
+
+**A handler that raised after its effect (#1021).** A handler that charged the card and
+then timed out raised, so by default it is not compensated. `@compensate(..., when="started")`
+(or `on(..., compensation_when="started")`) undoes it too, as an orchestrated
+[`@compensate(when="started")`](tour/first-saga.md) does. Its compensation must cope with
+an action that may not have happened, for instance by refunding only a charge it finds.
 
 ### Compensation
 
