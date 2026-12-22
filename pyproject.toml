@@ -493,6 +493,9 @@ omit = [
     # Optional trigger sources requiring external services
     "sagaz/triggers/sources/broker.py",
     "sagaz/triggers/sources/cron.py",
+    # Topology demonstrations: run against live templates by the deployment-templates
+    # and lakehouse workflows (#865), not by the unit suite
+    "sagaz/demonstrations/topologies/*/main.py",
 ]
 
 [tool.coverage.html]

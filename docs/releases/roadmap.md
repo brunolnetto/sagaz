@@ -59,7 +59,7 @@ demonstration and an end-to-end CI run
 |-------|--------|
 | Topologies | Necessary and sufficient services, templates, demos and end-to-end CI ([#862](https://github.com/brunolnetto/sagaz/issues/862)) |
 | Demonstrations | A demonstration per deployment topology ([#865](https://github.com/brunolnetto/sagaz/issues/865)) |
-| HA preset | Partitioning SQL that runs and matches sagaz's tables ([#881](https://github.com/brunolnetto/sagaz/issues/881)) |
+| HA preset | No partitioning SQL that does not run: the preset creates no sagaz table (#949), closing [#881](https://github.com/brunolnetto/sagaz/issues/881) |
 
 ## Next: v2.12.0, Choreography Map, Signing & Nesting
 

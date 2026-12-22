@@ -18,6 +18,8 @@ on:
       - "sagaz/choreography/_transaction.py"
       - "sagaz/deployment/resources/local/lakehouse/**"
       - "tests/integration/test_lakehouse_e2e.py"
+      - "sagaz/demonstrations/topologies/_template.py"
+      - "sagaz/demonstrations/topologies/lakehouse_export/**"
       - ".github/workflows/lakehouse.yml"
       - ".github/actions/setup-uv-env/**"
   # The same paths as pull_request: the daily schedule is the backstop for the rest.
@@ -33,6 +35,8 @@ on:
       - "sagaz/choreography/_transaction.py"
       - "sagaz/deployment/resources/local/lakehouse/**"
       - "tests/integration/test_lakehouse_e2e.py"
+      - "sagaz/demonstrations/topologies/_template.py"
+      - "sagaz/demonstrations/topologies/lakehouse_export/**"
       - ".github/workflows/lakehouse.yml"
       - ".github/actions/setup-uv-env/**"
   schedule:
@@ -134,6 +138,11 @@ jobs:
           SAGAZ_LAKEHOUSE_SAGAS: "1000"
           SAGAZ_LAKEHOUSE_READER: ${{ matrix.reader }}
         run: uv run pytest tests/integration/test_lakehouse_e2e.py -v -s --tb=short -p no:randomly
+
+      - name: Run the lakehouse demonstration
+        if: matrix.reader == 'cursor'
+        working-directory: .
+        run: timeout 600 uv run python -m sagaz.demonstrations.topologies.lakehouse_export.main
 
       - name: Service logs
         if: failure()
