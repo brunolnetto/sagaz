@@ -9,9 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `RecoveryWorker` finishes sagas whose process died: each run holds a lease in the saga
-  storage (`SagaConfig.run_lease`, 60 s), and the worker resumes or compensates the sagas
-  whose lease expired, once across workers (#971).
+- **A worker that finishes sagas whose process died (#971).** Each orchestrated run now
+  holds a lease in the saga storage (`SagaConfig.run_lease`, 60 s), renewed while it runs.
+  `RecoveryWorker([OrderSaga, ...]).run()` takes the executing or compensating sagas whose
+  lease expired, once across workers, and goes on with an interrupted resume or
+  compensates them. A slow saga that is alive is never taken. Start it once every process
+  runs 2.9: older runs hold no lease.
 - **A compensation that covers a step that started (#968).** `@compensate("charge",
   when="started")`, and `add_step(compensation_when="started")`, undoes a step once an
   attempt ran, also when it raised, timed out, or was cancelled by a deadline or a parallel
