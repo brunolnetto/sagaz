@@ -183,6 +183,19 @@ class TestRunAndFeedback:
         assert server.feedback == [10]
 
 
+def test_keepalive_answers_once_per_interval(cursor, server, monkeypatch):
+    stream, _ = make_stream(cursor)
+    stream.keepalive_interval = 10
+    clock = [stream._last_reply]
+    monkeypatch.setattr("sagaz.integrations.cdc._pg_stream.time.monotonic", lambda: clock[0])
+    stream.keepalive()
+    assert server.feedback == []
+    clock[0] += 10
+    stream.keepalive()
+    stream.keepalive()
+    assert server.feedback == [0]
+
+
 def test_matches_table():
     rel = Relation(1, "public", "saga_outbox", "d", ())
     assert matches_table(rel, "saga_outbox")

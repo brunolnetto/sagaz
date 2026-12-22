@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **CDC:** a logical replication stream no longer dies when the sink is down for longer
+  than PostgreSQL's `wal_sender_timeout`: the reader thread answers the server while it
+  waits on a full queue, and `SagaLogCDCReader` reopens a failed stream, skipping what
+  was already acknowledged (#1045)
+
 ## [2.11.0] - 2026-12-22
 
 Deployment topologies: every topology that needs a service has a local template and a

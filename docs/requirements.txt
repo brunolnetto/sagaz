@@ -1,6 +1,6 @@
 # MkDocs and dependencies for ReadTheDocs
 mkdocs>=1.6.1
-mkdocs-material>=9.8.2
+mkdocs-material>=9.8.3
 pymdown-extensions>=14.0
 mkdocs-autorefs>=1.4.5
 mkdocs-redirects>=1.2.3
