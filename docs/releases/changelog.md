@@ -7,6 +7,57 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Wait for a person before a pivot (#974).** `@forward_recovery(step, before_pivot=True)`
+  lets a handler stop a saga that can still be undone, for an input a person can fix,
+  instead of rolling it back. The person resumes it with corrected values
+  (`resume_forward(context=)`), resolves it, or has it compensated with
+  `Saga.compensate_stopped(saga_id, ordered_by=)` or `sagaz saga compensate`; one of the
+  three wins. Before a pivot, `SKIP` and `COMPENSATE_PIVOT` stop the saga instead.
+  `max_wait=` lets a `RecoveryWorker` compensate a saga that waited longer. `sagaz saga
+  list` marks such sagas `UNDOABLE`, and `SagaStoppedForRecovery` carries `reversible`.
+- **A worker that finishes sagas whose process died (#971).** Each orchestrated run now
+  holds a lease in the saga storage (`SagaConfig.run_lease`, 60 s), renewed while it runs.
+  `RecoveryWorker([OrderSaga, ...]).run()` takes the executing or compensating sagas whose
+  lease expired, once across workers, and goes on with an interrupted resume or
+  compensates them. A slow saga that is alive is never taken. Start it once every process
+  runs 2.9: older runs hold no lease.
+- **A compensation that covers a step that started (#968).** `@compensate("charge",
+  when="started")`, and `add_step(compensation_when="started")`, undoes a step once an
+  attempt ran, also when it raised, timed out, or was cancelled by a deadline or a parallel
+  failure: the card was charged and the reply was lost. It runs in the usual dependency
+  order, including after a crash, where `resume_compensation()` undoes such a step left
+  `executing` instead of reporting it in doubt. A pivot that failed is undone too, since it
+  did not complete. A step forward recovery skipped, or whose idempotency key was in doubt,
+  is not. The default, `when="completed"`, is unchanged.
+- **A retry policy for steps (#973).** `@action(retry=RetryPolicy(...))`, and
+  `add_step(retry=)`, sets a step's `max_retries`, backoff `base`, `max_delay`, the error
+  types that are `permanent`, and a slow phase (`fast_retries` quick retries, then one every
+  `slow_interval` seconds). A permanent error fails the step at once: the saga compensates,
+  or asks the step's forward recovery handler. Each retry counts in
+  `sagaz_step_retries_total{saga_name, step_name}`. `RetryPolicy` and `PermanentError` are
+  exported from `sagaz`. Choreography handlers are tracked in #1021.
+
+### Changed
+
+- **Some errors are no longer retried, and some set their own wait (#973).** With or without
+  a `RetryPolicy`, a step that raises a `PermanentError`, or an error with
+  `retryable = False`, fails at once instead of using its retries. An error with a
+  numeric `retry_after` attribute sets the next wait to that many seconds (at most
+  `retry_max_delay`), instead of the backoff.
+- **Compensations wait longer between retries, and no wait exceeds 30 seconds (#970).** A
+  failing compensation waited 10, 20 and 40 ms between its 3 retries, the steps' backoff, so
+  an outage of a tenth of a second left effects for a person to undo. It now waits 0.5, 1
+  and 2 seconds. A saga whose compensations keep failing takes about 3.5 s longer to end
+  `failed`. Steps keep their 10 ms base. Every wait, of a step or a compensation, in
+  `sagaz.Saga` and in choreography, is capped at 30 s; before, the delay doubled with no
+  limit. The deprecated classic `sagaz.core.saga.Saga` is unchanged. Set them in
+  `SagaConfig` (`compensation_backoff_base`, `compensation_max_delay`, `retry_max_delay`, or
+  the `SAGAZ_*` variables), per compensation with `@compensate(retry_backoff_base=,
+  retry_max_delay=)` or `add_step(compensation_backoff_base=, compensation_max_delay=)`,
+  and on a `ChoreographyEngine(compensation_backoff_base=)`.
+
 ### Fixed
 
 - **`@trigger(rate_limit=)` is enforced, and `max_concurrent` holds when events arrive
@@ -22,17 +73,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   hold** instead of letting the event through. A custom storage without the new operations
   is limited per process, with a warning. Zero and negative limits are refused when the
   trigger is declared.
-
-### Added
-
-- `@forward_recovery(step, before_pivot=True)` lets a handler stop a saga before any pivot
-  completed, for an input a person can fix. The person resumes it with corrected values,
-  resolves it, or has it compensated with `Saga.compensate_stopped()` or
-  `sagaz saga compensate`. `max_wait=` bounds the wait (a `RecoveryWorker` then compensates
-  it), and `sagaz saga list` / `show` say whether a stopped saga can still be undone (#974).
-- `RecoveryWorker` finishes sagas whose process died: each run holds a lease in the saga
-  storage (`SagaConfig.run_lease`, 60 s), and the worker resumes or compensates the sagas
-  whose lease expired, once across workers (#971).
 
 ## [2.8.0] - 2026-12-21
 

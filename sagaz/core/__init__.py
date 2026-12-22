@@ -68,6 +68,7 @@ from sagaz.core.replay import (
 )
 from sagaz.core.replay.saga_replay import SagaReplay
 from sagaz.core.replay.time_travel import HistoricalState, SagaTimeTravel
+from sagaz.core.retry import PermanentError, RetryPolicy
 from sagaz.core.saga import SagaStep
 from sagaz.core.types import ParallelFailureStrategy, SagaResult, SagaStatus, SagaStepStatus
 
@@ -88,11 +89,13 @@ __all__ = [
     "NullLogger",
     "OutboxSagaListener",
     "ParallelFailureStrategy",
+    "PermanentError",
     "ReplayConfig",
     "ReplayError",
     "ReplayRequest",
     "ReplayResult",
     "ReplayStatus",
+    "RetryPolicy",
     "S3ExternalStorage",
     "Saga",
     "SagaCancelledError",
