@@ -87,4 +87,3 @@ def test_check_and_topics(capsys):
     out = capsys.readouterr().out
     assert "ok: fine" in out
     assert "local/outbox/" in out
-
