@@ -11,6 +11,7 @@ on:
     paths:
       - "sagaz/core/storage/saga_log/**"
       - "sagaz/integrations/fluss.py"
+      - "sagaz/integrations/cdc/**"
       - "sagaz/integrations/iceberg_metrics.py"
       - "sagaz/integrations/_iceberg_sql.py"
       - "sagaz/integrations/flink_sql.py"
@@ -28,6 +29,7 @@ on:
     paths:
       - "sagaz/core/storage/saga_log/**"
       - "sagaz/integrations/fluss.py"
+      - "sagaz/integrations/cdc/**"
       - "sagaz/integrations/iceberg_metrics.py"
       - "sagaz/integrations/_iceberg_sql.py"
       - "sagaz/integrations/flink_sql.py"
