@@ -23,6 +23,7 @@ import sagaz.choreography._waits as _waits
 from sagaz.choreography._attempts import DEFAULT_RETRY_BACKOFF_BASE
 from sagaz.choreography._begin import claim_correlation_id, first_event, policy_of, set_deadline
 from sagaz.choreography._compensation import compensate_all
+from sagaz.choreography._handling import run as _handle
 from sagaz.choreography._identity import finish, identify, was_compensated
 from sagaz.choreography._late import DEFAULT_UNDO, announce_pivot, remember_or_undo, undo_late
 from sagaz.choreography._lateness import UNDECLARED, DeadlinePolicy, PolicyScope
@@ -110,10 +111,6 @@ class ChoreographedSaga:
         self._deadline_scope = PolicyScope()  # the engine's deadline policy (#818)
         self._discover_handlers()
         self._declarative = bool(self._handlers)
-
-    # ------------------------------------------------------------------
-    # Handler discovery
-    # ------------------------------------------------------------------
 
     def _discover_handlers(self) -> None:
         """
@@ -244,7 +241,7 @@ class ChoreographedSaga:
         self._events_handled.append(event)
         logger.debug("%s handling %r (saga_id=%s)", self.name, event.event_type, self.saga_id)
         try:
-            await _waits.run(self, handler, event, max_retries, timeout_seconds, retry_backoff_base)
+            await _handle(self, handler, event, max_retries, timeout_seconds, retry_backoff_base)
         finally:
             self._pivoting.discard(event.event_id)
         await self._remember(event)
