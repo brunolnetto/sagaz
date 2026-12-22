@@ -504,9 +504,10 @@ MIT License - see [LICENSE](https://github.com/brunolnetto/sagaz/blob/main/LICEN
 
 ## Project Status
 
-**Current Version**: 2.9.0 (December 2026)
+**Current Version**: 2.10.0 (December 2026)
 
 **Recent releases:**
+- **v2.10.0** - Choreography retries and joins: choreography handlers take a retry policy, a wait cap and compensations of a handler that started, and a participant can wait for several events of a transaction (`@on_all`), once, durably, within a window.
 - **v2.9.0** - Orchestration resilience: a retry policy for steps, longer and capped compensation retries, compensations for steps that started, a worker that finishes sagas whose process died, a person deciding before a pivot, and trigger limits shared by every replica.
 - **v2.8.0** - 3.0 preparation: deprecated CLI spellings and import paths warn, `sagaz migrate unify` reads in batches and checks its copy, and the 3.0 cutover and public class names are inventoried.
 - **v2.7.1** - Saga reliability fixes: a step running at a crash is reported as in doubt, and a cancelled saga compensates before it raises `CancelledError`, in both engines.
