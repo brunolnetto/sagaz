@@ -32,7 +32,7 @@ import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 from sagaz.choreography._join_names import (  # re-exported
     JOIN_ATTR as JOIN_ATTR,
@@ -46,14 +46,30 @@ from sagaz.core.exceptions import SagaDefinitionError
 from sagaz.core.tenant import tenant_scope
 
 if TYPE_CHECKING:
+    from sagaz.choreography._handling import Handled
+    from sagaz.choreography._lateness import Judge
     from sagaz.choreography.events import Event
-    from sagaz.choreography.saga import ChoreographedSaga
     from sagaz.choreography.state import ParticipantState
 
 #: The lease on firing a join whose handler has no timeout.
 _UNBOUNDED = timedelta(hours=1)
 
 JoinHandler = Callable[[Mapping[str, "Event"]], Awaitable[object]]
+
+
+class Joiner(Protocol):
+    """What a join reads of a ``ChoreographedSaga`` (no import: no cycle)."""
+
+    name: str
+    _joins: Joins
+    _state: ParticipantState
+    _watch_deadlines: Callable[[], None] | None
+
+
+if TYPE_CHECKING:
+
+    class Contributor(Handled, Judge, Joiner, Protocol):
+        """What contributing to a join reads of a ``ChoreographedSaga``."""
 
 
 @dataclass(frozen=True)
@@ -109,7 +125,7 @@ def joined(join: Join, completing: Event, events: Mapping[str, Event]) -> Event:
 
 
 async def contribute(
-    saga: ChoreographedSaga, event: Event, retries: tuple[int, float | None, float]
+    saga: Contributor, event: Event, retries: tuple[int, float | None, float]
 ) -> bool:
     """Record *event* for its join; run the join's handler if it is complete now.
 
@@ -150,7 +166,7 @@ async def contribute(
     return True
 
 
-async def _open_window(saga: ChoreographedSaga, name: str, event: Event, within: float) -> None:
+async def _open_window(saga: Contributor, name: str, event: Event, within: float) -> None:
     """Expect the join complete *within* seconds of its first contribution."""
     from sagaz.choreography._lateness import default_policy
 
@@ -163,7 +179,7 @@ async def _open_window(saga: ChoreographedSaga, name: str, event: Event, within:
         saga._watch_deadlines()
 
 
-def require(state: ParticipantState, saga: ChoreographedSaga) -> None:
+def require(state: ParticipantState, saga: Joiner) -> None:
     """Refuse *saga*'s joins on a state that keeps no actions to read back (#743)."""
     from sagaz.choreography.state._base import ParticipantState as Base
 

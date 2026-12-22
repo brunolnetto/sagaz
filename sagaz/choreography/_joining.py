@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Self
 
 import sagaz.choreography._joins as _join
 from sagaz.choreography.decorators import (
@@ -22,7 +22,6 @@ from sagaz.core.exceptions import SagaDefinitionError
 if TYPE_CHECKING:
     from sagaz.choreography._waits import Waits
     from sagaz.choreography.events import Event
-    from sagaz.choreography.saga import ChoreographedSaga
     from sagaz.core.retry import RetryPolicy as StepRetryPolicy
 
 
@@ -76,15 +75,15 @@ class _JoiningMixin:
     def on_all(
         self,
         event_types: Iterable[str],
-        handler: Callable[[Mapping[str, Event], ChoreographedSaga], Any],
-        compensation: Callable[[Event, ChoreographedSaga], Any] | None = None,
+        handler: Callable[[Mapping[str, Event], Self], Any],
+        compensation: Callable[[Event, Self], Any] | None = None,
         *,
         within: timedelta | float | None = None,
         max_retries: int | None = None,
         timeout_seconds: float | None = None,
         retry: StepRetryPolicy | None = None,
         emits: Iterable[str] | None = None,
-    ) -> ChoreographedSaga:
+    ) -> Self:
         """Handle the join of *event_types*: *handler* runs once all of them arrived (#629).
 
         The imperative counterpart of ``@on_all``: *handler* is called as
@@ -124,4 +123,4 @@ class _JoiningMixin:
                 return await call_maybe_async(compensation, event, participant)
 
             self._compensators[key] = undo
-        return cast("ChoreographedSaga", participant)
+        return self
