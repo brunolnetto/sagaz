@@ -43,12 +43,17 @@ class Database:
         Each process here has a bus of its own, where replicas share a broker. Two that
         relayed one unified log's outbox would split its events between their buses, out
         of order: one relay per outbox, as #920 documents.
+
+        On a saga storage, only the relaying process's tracker saves there. Each tracker
+        folds only its own bus's events, and two trackers that save one record lose each
+        other's writes (docs/operations/choreography.md: fixed owners only), which made
+        the replica scenarios time out (#1006). The other keeps its tracker in memory.
         """
         backend, close = await self.open()
         desk = Process(shop, **backend, **engine)
         if not relays:
             desk.engine.relay = None
-        if self.tracker_url is None:
+        if self.tracker_url is None or not relays:
             async with desk:
                 yield desk
         else:
