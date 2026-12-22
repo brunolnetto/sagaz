@@ -24,6 +24,7 @@ DEMOS = {
     "choreography_redis": "choreography",
     "choreography_kafka": "choreography_kafka",
     "choreography_rabbitmq": "choreography_rabbitmq",
+    "choreography_redpanda": "choreography_redpanda",
     "lakehouse_export": "lakehouse",
 }
 

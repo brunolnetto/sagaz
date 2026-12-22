@@ -27,7 +27,9 @@ use it:
 - [`../choreography_kafka/`](../choreography_kafka/README.md): Kafka as the bus, the
   participants' state and the tracker's records in PostgreSQL;
 - [`../choreography_rabbitmq/`](../choreography_rabbitmq/README.md): RabbitMQ as the
-  bus, participants and tracker on the unified saga log in PostgreSQL.
+  bus, participants and tracker on the unified saga log in PostgreSQL;
+- [`../choreography_redpanda/`](../choreography_redpanda/README.md): Redpanda, every
+  event checked against a schema registry, two trackers splitting the partitions.
 
 ## Run it
 
