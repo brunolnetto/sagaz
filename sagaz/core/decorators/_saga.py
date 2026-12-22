@@ -5,7 +5,6 @@ from collections.abc import Awaitable, Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from sagaz.core.decorators._collection import DecoratorCollectionManager
-from sagaz.core.decorators._compensate_stopped import _DecoratorCompensateStoppedMixin
 from sagaz.core.decorators._deadline import Deadline, deadline_seconds
 from sagaz.core.decorators._execution import ExecutionEngine
 from sagaz.core.decorators._forward import recovery_handler
@@ -46,7 +45,6 @@ class Saga(
     _DecoratorVisualizationMixin,
     _DecoratorStepChartMixin,
     _DecoratorForwardResumeMixin,
-    _DecoratorCompensateStoppedMixin,
     _DecoratorRecoveryApiMixin,
     _DecoratorSnapshotMixin,
 ):

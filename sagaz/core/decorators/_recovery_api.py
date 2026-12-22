@@ -35,7 +35,7 @@ if TYPE_CHECKING:
     from sagaz.core.storage.interfaces import SagaStorage
 
 
-class _DecoratorRecoveryApiMixin:
+class _DecoratorRecoveryApiMixin(_ordered._DecoratorCompensateStoppedMixin):
     """``resume_forward``, ``pending_steps`` and ``resolve`` of the declarative Saga."""
 
     if TYPE_CHECKING:
@@ -55,15 +55,6 @@ class _DecoratorRecoveryApiMixin:
         async def _pending_steps(self, saga_id: str) -> list[str]: ...
 
         async def _continue_resumed(self, saga_id: str) -> dict[str, Any]: ...
-
-        async def _compensate_stopped(
-            self,
-            saga_id: str,
-            *,
-            ordered_by: str,
-            note: str = "",
-            fence: Callable[[], Awaitable[None]] | None = None,
-        ) -> SagaStatus: ...
 
     async def resume_forward(
         self,
