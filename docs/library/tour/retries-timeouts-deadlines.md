@@ -33,6 +33,18 @@ What to notice:
   cancellation, the first or a later one, does not interrupt the compensations, so a
   cancelled `run()` may take as long as they do, within their own timeouts. Listeners
   get `SagaFailedError` caused by `SagaCancelledError`.
+- **Not every error is worth a retry.** A declined card stays declined. Raise a
+  `PermanentError` (or derive your error from it), or list the types on the step, and
+  the step fails at once: the saga compensates, or asks its forward recovery handler.
+  An error with `retryable = False` counts too.
+- **The service can say when to come back.** An error with a `retry_after` attribute
+  (seconds), as a client sets from a 429's `Retry-After` header, sets the next wait,
+  within the cap and the attempt limit.
+- **A policy groups these.** `@action("charge", retry=RetryPolicy(max_retries=8,
+  base=0.5, max_delay=30, permanent=(CardDeclined,), fast_retries=3,
+  slow_interval=20))` tries 3 times quickly, then every 20 seconds. Each retry counts in
+  `sagaz_step_retries_total`, so a step that succeeds only on its last attempts shows
+  before it starts to fail.
 - **Retried steps should be safe to repeat.** If a step might have charged the card
   before failing, see [Running once](run-once.md).
 
