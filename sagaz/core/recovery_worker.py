@@ -127,9 +127,19 @@ class RecoveryWorker:
             return None  # its process is alive, or another worker has it
         try:
             with tenant_scope(record.get("tenant_id") or "default"):
+                if not await self._still_abandoned(storage, saga_id):
+                    return None  # another worker finished it since it was listed
                 return await self._resume(saga_id, name)
         finally:
             await lease.give_back()
+
+    @staticmethod
+    async def _still_abandoned(storage: SagaStorage, saga_id: str) -> bool:
+        """Whether *saga_id* is still executing or compensating, read under the lease."""
+        state = await storage.load_saga_state(saga_id)
+        status = (state or {}).get("status")
+        status = str(getattr(status, "value", status) or "")
+        return status in (SagaStatus.EXECUTING.value, SagaStatus.COMPENSATING.value)
 
     def _lease_seconds(self) -> float:
         seconds = self.config.run_lease

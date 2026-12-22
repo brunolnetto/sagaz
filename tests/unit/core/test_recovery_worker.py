@@ -70,6 +70,19 @@ async def test_two_workers_resume_it_once(db):
     assert sorted(len(r) for r in results) == [0, 1]
 
 
+async def test_a_saga_another_worker_finished_after_the_listing_is_left(db):
+    crash(db, "compensating")
+    await asyncio.sleep(LEASE + 0.2)
+    async with SQLiteSagaStorage(db) as one, SQLiteSagaStorage(db) as two:
+        first, second = (
+            RecoveryWorker([Order], config=_crashing_saga.config(store)) for store in (one, two)
+        )
+        (listed,) = await second._candidates(two)  # read before the first worker ends it
+        assert len(await first.run_once()) == 1
+        assert await second._take(two, listed) is None
+    assert Path(db + ".log").read_text().split().count("release") == 2  # not a third time
+
+
 async def test_a_slow_saga_that_is_alive_is_never_taken():
     storage = InMemorySagaStorage()
     config = SagaConfig(storage=storage, use_step_statechart=True, run_lease=0.3)
