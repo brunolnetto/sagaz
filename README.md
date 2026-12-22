@@ -504,9 +504,12 @@ MIT License - see [LICENSE](https://github.com/brunolnetto/sagaz/blob/main/LICEN
 
 ## Project Status
 
-**Current Version**: 2.7.1 (December 2026)
+**Current Version**: 2.10.0 (December 2026)
 
 **Recent releases:**
+- **v2.10.0** - Choreography retries and joins: choreography handlers take a retry policy, a wait cap and compensations of a handler that started, and a participant can wait for several events of a transaction (`@on_all`), once, durably, within a window.
+- **v2.9.0** - Orchestration resilience: a retry policy for steps, longer and capped compensation retries, compensations for steps that started, a worker that finishes sagas whose process died, a person deciding before a pivot, and trigger limits shared by every replica.
+- **v2.8.0** - 3.0 preparation: deprecated CLI spellings and import paths warn, `sagaz migrate unify` reads in batches and checks its copy, and the 3.0 cutover and public class names are inventoried.
 - **v2.7.1** - Saga reliability fixes: a step running at a crash is reported as in doubt, and a cancelled saga compensates before it raises `CancelledError`, in both engines.
 - **v2.7.0** - Choreography protocol and forward recovery: a choreography declared once, checked, enforced and versioned; a person resumes or resolves a saga, orchestrated or choreographed, that stopped after a pivot, from Python or the CLI; a saga's events leave the outbox in order; snapshots encrypted at rest. Several behaviour changes; see the changelog.
 - **v2.6.2** - Deployment templates and fixes: `sagaz init` copies templates that exist, local templates for the outbox, CDC, choreography, multi-region and observability topologies, every local template brought up in CI with a saga run through it, a deployment topology reference, a choreography handler compensated while it runs is undone, `PrometheusMetrics()` exports through the default registry, and `sagaz.core` free of upward imports and import cycles

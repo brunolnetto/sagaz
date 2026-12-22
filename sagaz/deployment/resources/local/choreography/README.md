@@ -16,15 +16,26 @@ The three services run `services.py`, mounted into the image, with their role as
 argument. Each has its own consumer group, so each sees every event. Replace them
 with your own participants.
 
-**Optional:** a durable participant state (`ChoreographyEngine(state=...)`, PostgreSQL
-or SQLite), Kafka or RabbitMQ as the bus (`sagaz.choreography.buses`), more replicas of
-a participant (same consumer group), the
+**Optional:** more replicas of a participant (same consumer group), the
 [observability template](../observability/README.md).
+
+**The same services on other topologies.** `services.py` reads the topology from the
+environment: `BUS` (`redis`, `kafka` or `rabbitmq`), `STATE_URL` (participant state),
+`SAGA_LOG_URL` (the unified saga log) and `TRACKER_STORAGE_URL`. Two sibling templates
+use it:
+
+- [`../choreography_kafka/`](../choreography_kafka/README.md): Kafka as the bus, the
+  participants' state and the tracker's records in PostgreSQL;
+- [`../choreography_rabbitmq/`](../choreography_rabbitmq/README.md): RabbitMQ as the
+  bus, participants and tracker on the unified saga log in PostgreSQL;
+- [`../choreography_redpanda/`](../choreography_redpanda/README.md): Redpanda, every
+  event checked against a schema registry, two trackers splitting the partitions.
 
 ## Run it
 
 ```bash
 docker compose up -d --wait
+sagaz demo run choreography_redis
 ```
 
 The image installs `sagaz[redis]` from PyPI. Set `SAGAZ_SOURCE` to a pip requirement

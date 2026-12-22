@@ -11,7 +11,8 @@ adapter. Each lifecycle event becomes **one** atomic ``LogWrite``:
   ``rolled_back`` / ``partially_committed`` / ``failed``, or ``executing`` →
   ``forward_recovery`` (open: context written, no ``ended_at``), then back to
   ``executing`` (``SagaResumed``) or to ``completed`` / ``partially_committed``
-  (``SagaResolved``), with version-checked status changes
+  (``SagaResolved``) or ``compensating`` (``CompensationStarted`` with ``ordered_by``,
+  #974), with version-checked status changes
   (docs/reference/saga-lifecycle.md).
 
 So the current state and the log are written together and cannot diverge.
@@ -93,6 +94,12 @@ def _status_of(event: SagaEvent) -> str | None:
             raise ValueError(msg)
         return event.resolution
     return _STATUS.get(type(event))
+
+
+def _leaves_recovery(event: SagaEvent) -> bool:
+    """A person's decision on a stopped saga: a resume, a resolution, a compensation (#974)."""
+    ordered = isinstance(event, CompensationStarted) and bool(event.ordered_by)
+    return ordered or isinstance(event, _RECOVERY_EXITS)
 
 
 def _check_awaiting(event: SagaEvent, current: Transaction | None) -> None:
@@ -218,7 +225,7 @@ class SagaLogEventStore(SagaEventStore):
 
     async def _change_status(self, batch: LogWrite, event: SagaEvent, status: str) -> None:
         current = await self.log.get_transaction(event.saga_id)
-        if isinstance(event, _RECOVERY_EXITS):  # the version check makes one writer win
+        if _leaves_recovery(event):  # the version check makes one writer win
             _check_awaiting(event, current)
         if current is None:  # its start was not recorded (e.g. the log was down)
             batch.transaction = Transaction(

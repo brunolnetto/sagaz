@@ -17,13 +17,14 @@ from sagaz.core.storage._saga_idle import ACTIVE_STATUSES, SagaIdleRow, summariz
 from sagaz.core.storage._tenancy import TENANT_FIELD, scoped_tenant, write_tenant
 from sagaz.core.storage._tenant_records import record_tenant_scope
 from sagaz.core.storage.base import SagaStorage, SagaStorageError
+from sagaz.core.storage.interfaces._trigger_slots import LocalTriggerSlots
 from sagaz.core.tenant import DEFAULT_TENANT
 from sagaz.core.types import SagaStatus, SagaStepStatus
 
 _Partition = dict[str, dict[str, Any]]
 
 
-class InMemorySagaStorage(SagaStorage):
+class InMemorySagaStorage(LocalTriggerSlots, SagaStorage):
     """
     In-memory implementation of saga storage
 

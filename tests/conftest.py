@@ -68,6 +68,18 @@ def fresh_global_saga_config(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def quick_compensation_retries(monkeypatch):
+    """Compensation retries at the steps' pace, 10 ms doubling, instead of 0.5 s (#970).
+
+    The library's default outlasts a short outage; a test of a failing compensation
+    should not wait for one. A test of the default sets it back to 0.5.
+    """
+    import sagaz.core._backoff as _backoff
+
+    monkeypatch.setattr(_backoff, "COMPENSATION_BASE", 0.01)
+
+
+@pytest.fixture(autouse=True)
 def reset_sse_starlette_shutdown_state():
     """
     Reset sse-starlette's process-global shutdown flag between tests.

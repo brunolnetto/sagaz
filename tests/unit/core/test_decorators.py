@@ -382,6 +382,32 @@ class TestSaga:
         time_diff = abs(execution_times["a_start"] - execution_times["b_start"])
         assert time_diff < 0.05  # Started within 50ms of each other
 
+    async def test_a_step_waits_for_all_its_dependencies(self):
+        """A step with several dependencies runs once, after all of them (a join)."""
+        seen: list[str] = []
+
+        class TestSaga(Saga):
+            @step(name="order")
+            async def order(self, ctx):
+                await asyncio.sleep(0.02)
+                seen.append("order")
+                return {"order": 1}
+
+            @step(name="payment")
+            async def payment(self, ctx):
+                seen.append("payment")
+                return {"paid": True}
+
+            @step(name="ship", depends_on=["order", "payment"])
+            async def ship(self, ctx):
+                seen.append("ship")
+                return {"shipped": (ctx["order"], ctx["paid"])}
+
+        result = await TestSaga().run({})
+        assert seen[-1] == "ship"
+        assert seen.count("ship") == 1
+        assert result["shipped"] == (1, True)
+
     def test_repr(self):
         """Test string representation."""
 
@@ -939,12 +965,12 @@ class TestDecoratorsMissingBranches:
             async def x(self, ctx):
                 return {}
 
-        saga = TinySaga()
-        saga._initialize_run({}, None)
-        saga._register_compensations()
+        engine = TinySaga()._engine(False)
+        engine._initialize_run({}, None)
+        engine._register_compensations()
 
-        # Call _execute_level with empty list
-        await saga._execute_level([])  # Should return immediately without error
+        await engine._execute_level([])  # returns at once
+        assert engine.completed_steps == []
 
     # ---- 1096: _execute_compensation with no compensation info ----
 
@@ -959,12 +985,12 @@ class TestDecoratorsMissingBranches:
             async def x(self, ctx):
                 return {}
 
-        saga = TinySaga()
-        saga._initialize_run({}, None)
-        saga._register_compensations()
+        engine = TinySaga()._engine(False)
+        engine._initialize_run({}, None)
+        engine._register_compensations()
 
-        # "x" has no compensation registered → should return without error
-        await saga._execute_compensation("x")
+        # "x" has no compensation registered: nothing to run, no error
+        await engine._execute_compensation("x")
 
     # ---- 1100-1101: compensation for tainted step is skipped ----
 
@@ -981,18 +1007,20 @@ class TestDecoratorsMissingBranches:
 
             @compensate("x")
             async def comp_x(self, ctx):
-                msg = "Should not be called for tainted step"
-                raise AssertionError(msg)
+                calls.append("comp_x")
 
+        calls: list[str] = []
         saga = TinySaga()
-        saga._initialize_run({}, None)
-        saga._register_compensations()
-
-        # Mark "x" as tainted
+        engine = saga._engine(False)
+        engine._initialize_run({}, None)
+        engine._register_compensations()
         saga._tainted_steps.add("x")
 
-        # Should not call comp_x
-        await saga._execute_compensation("x")
+        await engine._execute_compensation("x")
+        assert calls == []
+        saga._tainted_steps.clear()
+        await engine._execute_compensation("x")  # untainted, it runs
+        assert calls == ["comp_x"]
 
 
 class TestCoreDecoratorsBranches:

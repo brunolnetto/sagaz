@@ -36,8 +36,8 @@ from sagaz.core.storage.saga_log import (
     LogEvent,
     NotAwaitingRecoveryError,
     SagaLogStore,
-    migrate,
 )
+from sagaz.core.storage.saga_log import _migrate_rows as migrate_rows
 from sagaz.core.storage.saga_log.event_store import SagaLogEventStore
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
 from sagaz.projections import build_projection
@@ -316,14 +316,14 @@ class TestMigrateAndEventLog:
             LogEvent("s-1", name, EventKind.LIFECYCLE, payload=payload.get(name, {}))
             for name in ["SagaStarted", *tail]
         ]
-        assert migrate._status_from(events) == status
+        assert migrate_rows.status_from(events) == status
 
     def test_migrate_skips_an_unknown_resolution(self):
         events = [
             LogEvent("s-1", "SagaStoppedForRecovery", EventKind.LIFECYCLE),
             LogEvent("s-1", "SagaResolved", EventKind.LIFECYCLE, payload={"resolution": "x"}),
         ]
-        assert migrate._status_from(events) == "forward_recovery"
+        assert migrate_rows.status_from(events) == "forward_recovery"
 
     def test_event_log_shows_who_decided(self):
         assert _outcome(resumed().payload) == ["skipped notify", "by ops"]

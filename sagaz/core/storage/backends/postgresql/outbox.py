@@ -16,6 +16,7 @@ Usage:
     >>> await storage.insert(event)
 """
 
+import asyncio
 import json
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
@@ -118,22 +119,33 @@ class PostgreSQLOutboxStorage(
         self.pool_min_size = pool_min_size
         self.pool_max_size = pool_max_size
         self._pool: asyncpg.Pool | None = None
+        self._init_lock = asyncio.Lock()
 
     async def initialize(self) -> None:
-        """Initialize the connection pool and create schema (once; later calls are no-ops)."""
+        """Initialize the connection pool and create schema (once; later calls are no-ops).
+
+        Concurrent first calls wait for the one creating the pool, which is published
+        only once its schema is in place: each used to create a pool of its own.
+        """
         if self._pool is not None:
             return
-        self._pool = await asyncpg.create_pool(
-            self.connection_string,
-            min_size=self.pool_min_size,
-            max_size=self.pool_max_size,
-            **POOL_OPTIONS,
-        )
-        track_pool(self._pool, "outbox")
-
-        # Create schema (including the tenant column and RLS policies)
-        async with self._pool.acquire() as conn:
-            await apply_schema(conn, "outbox", OUTBOX_SCHEMA)
+        async with self._init_lock:
+            if self._pool is not None:
+                return
+            pool = await asyncpg.create_pool(
+                self.connection_string,
+                min_size=self.pool_min_size,
+                max_size=self.pool_max_size,
+                **POOL_OPTIONS,
+            )
+            track_pool(pool, "outbox")
+            try:  # the schema, with the tenant column and RLS policies
+                async with pool.acquire() as conn:
+                    await apply_schema(conn, "outbox", OUTBOX_SCHEMA)
+            except BaseException:
+                await pool.close()
+                raise
+            self._pool = pool
 
     async def close(self) -> None:
         """Close the connection pool."""

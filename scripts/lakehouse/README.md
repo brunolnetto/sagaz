@@ -25,7 +25,7 @@ scripts/lakehouse/lakehouse.sh fetch     # once: downloads and verifies checksum
 scripts/lakehouse/lakehouse.sh start     # Fluss on localhost:9123, Flink UI on :8083
 scripts/lakehouse/lakehouse.sh tiering   # the Fluss -> Iceberg tiering job
 
-sagaz analytics export --saga-log postgresql://... --to fluss://localhost:9123
+sagaz analytics export --saga-log-url postgresql://... --to fluss://localhost:9123
 
 scripts/lakehouse/lakehouse.sh sql       # Flink SQL, catalogs `fluss` and `iceberg`
 scripts/lakehouse/lakehouse.sh stop      # or reset: stop and delete everything

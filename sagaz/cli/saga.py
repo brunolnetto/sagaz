@@ -99,6 +99,7 @@ def list_cmd(
 saga_cli.add_command(_recovery_cmds.pending_cmd)
 saga_cli.add_command(_recovery_cmds.resume_cmd)
 saga_cli.add_command(_recovery_cmds.resolve_cmd)
+saga_cli.add_command(_recovery_cmds.compensate_cmd)
 
 
 async def _list(
@@ -145,6 +146,7 @@ def _render(record: dict[str, Any]) -> str:
         for field in ("created_at", "updated_at")
         if record.get(field)
     ]
+    lines += _stop_lines(record)
     lines += _step_lines(record.get("steps") or [])
     context = {
         k: v for k, v in (record.get("context") or {}).items() if not str(k).startswith("__")
@@ -152,6 +154,18 @@ def _render(record: dict[str, Any]) -> str:
     if context:
         lines.append(f"{'context':<11}" + json.dumps(context, default=str))
     return "\n".join(lines)
+
+
+def _stop_lines(record: dict[str, Any]) -> list[str]:
+    """Where a saga waiting for a person stopped, and whether it can still be undone."""
+    stop = (record.get("metadata") or {}).get("forward_recovery")
+    if record.get("status") != "forward_recovery" or not isinstance(stop, dict):
+        return []
+    if stop.get("reversible") is True:
+        choices = "resume, resolve or compensate it (no pivot completed)"
+    else:
+        choices = "resume or resolve it (a pivot completed)"
+    return [f"{'stopped at':<11}{stop.get('failed_step')}: {choices}"]
 
 
 def _step_lines(steps: list[dict[str, Any]]) -> list[str]:

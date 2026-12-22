@@ -123,6 +123,7 @@ def check_step_arguments(
     depends_on: object,
     timeouts: Mapping[str, object],
     retries: Mapping[str, object],
+    waits: Mapping[str, object] | None = None,
 ) -> list[str]:
     """Refuse invalid ``add_step()`` arguments (#729); return ``depends_on`` as a list."""
     error = SagaDefinitionError
@@ -139,5 +140,9 @@ def check_step_arguments(
             integer=True,
             optional=True,
             error=error,
+        )
+    for setting, seconds in (waits or {}).items():
+        _checks.number(
+            f"step {name!r}: {setting}", seconds, inclusive=True, optional=True, error=error
         )
     return _checks.texts(f"step {name!r}: depends_on", depends_on, error=error)

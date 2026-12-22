@@ -7,8 +7,191 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A Redpanda template: a schema registry and partitioned trackers (#862).**
+  `local/choreography_redpanda/` runs the choreography on a four-partition topic, every
+  event checked against its schema in Redpanda's registry, with two trackers splitting
+  the partitions in one consumer group (`sagaz demo run choreography_redpanda`). The
+  choreography services take `SCHEMA_REGISTRY_URL` and `CONSUMER_NAME`.
+- **Three more local templates, each run end to end in CI (#862).**
+  `local/cdc_pg_logical/` streams the outbox from PostgreSQL's WAL with no Debezium;
+  `local/choreography_kafka/` runs the choreography on Kafka, with participant state and
+  tracker records in PostgreSQL; `local/choreography_rabbitmq/` runs it on RabbitMQ, on
+  the unified saga log. Each has a demonstration (`sagaz demo run cdc_pg_logical`,
+  `choreography_kafka`, `choreography_rabbitmq`). The choreography template's
+  `services.py` now reads its bus, state and log from the environment.
+- **A demonstration per deployment topology (#865).** `sagaz demo run outbox_redis`,
+  `outbox_kafka`, `outbox_rabbitmq`, `cdc_debezium`, `multi_region_checkout`,
+  `choreography_redis` and `lakehouse_export` each run a saga through a local template's
+  services and say which ones they need. The template CI jobs now run these
+  demonstrations, so they stay true.
+
+## [2.10.0] - 2026-12-22
+
+Choreography retries and joins: choreography handlers retry as orchestrated steps do,
+and a participant can wait for several events of a transaction.
+
+**Behaviour changes to check before upgrading**
+
+- **Some choreography handler errors are no longer retried (#1021).** A `PermanentError`,
+  or an error with `retryable = False`, fails the handler at once, and an error with a
+  numeric `retry_after` sets the next wait, with or without a `RetryPolicy`. Exception
+  classes of yours with such an attribute change behaviour.
+
+### Added
+
+- **A choreography participant can wait for several events of a transaction (#629,
+  #742, #743, #744).** `@on_all({"order.created", "payment.received"}, within=...)`, or
+  `participant.on_all(...)`, runs its handler once all of them arrived, in any order, with
+  all of them. Contributions are durable on every built-in state, a duplicate counts once,
+  one replica runs the handler, and a join still incomplete when its window ends
+  compensates the transaction (`reason` `join incomplete`). `@compensate(join_key(...))`
+  undoes it.
+- **Choreography handlers take a retry policy, and their compensations their own waits
+  (#1021).** `@on_event(retry=RetryPolicy(...))` and `on(..., retry=)` work as an
+  orchestrated step's policy: permanent errors, `retry_after` and a slow phase.
+  `ChoreographyEngine(retry_max_delay=)` caps every wait (30 s by default), and
+  `@compensate(retry_backoff_base=, retry_max_delay=)` sets a compensation's own. Retries
+  count in `sagaz_choreography_handler_retries_total`.
+- **A choreography compensation that covers a handler that raised (#1021).**
+  `@compensate(..., when="started")`, or `on(..., compensation_when="started")`, undoes
+  a handler that failed after its effect, as orchestrated steps can since 2.9.
+
+### Changed
+
+- **Some choreography handler errors are no longer retried (#1021).** As for orchestrated
+  steps since 2.9, a `PermanentError`, or an error with `retryable = False`, fails the
+  handler at once, and an error with a numeric `retry_after` sets the next wait, with or
+  without a `RetryPolicy`.
+
+## [2.9.0] - 2026-12-21
+
+Orchestration resilience: steps retry by policy and give up at once on errors that will
+not go away, compensations wait longer between retries, a compensation can cover a step
+that started, a worker finishes sagas whose process died, a person can decide on a saga
+before its pivot, and trigger limits hold across every replica.
+
+**Behaviour changes to check before upgrading**
+
+- **Compensations retry more slowly (#970).** A failing compensation now waits 0.5, 1 and
+  2 seconds between its retries instead of 10, 20 and 40 ms, and every wait of a step or a
+  compensation is capped at 30 s. A saga whose compensations keep failing ends `failed`
+  about 3.5 s later. Set `SagaConfig.compensation_backoff_base` to restore the old pace.
+- **Some step errors are no longer retried (#973).** A `PermanentError`, or an error with
+  `retryable = False`, fails the step at once; an error with a numeric `retry_after` sets
+  the next wait. Exception classes of yours with such an attribute change behaviour.
+- **`@trigger` limits are enforced through the saga storage (#972, #976).** `rate_limit`,
+  ignored before, now delays or refuses events. `max_concurrent` counts that trigger's
+  sagas, not the whole saga class, across every process on the storage. When the storage
+  fails, the event is held instead of let through. PostgreSQL gains the table
+  `sagaz_trigger_slots`, created on first use; SQLite and Redis keep their slots beside
+  the sagas. A custom `SagaStorage` without the new operations is limited per process,
+  with a warning.
+- **Every orchestrated run holds a lease in the saga storage (#971)**, written when it
+  starts, renewed every third of `SagaConfig.run_lease` (60 s) and released when it ends.
+  Start a `RecoveryWorker` only once every process runs 2.9: runs started by older
+  versions hold no lease, so a worker would take them while they run.
+- **New event fields (#974).** `SagaStoppedForRecovery.reversible`, and
+  `CompensationStarted.ordered_by` and `note`. Readers of earlier versions ignore them.
+
+### Added
+
+- **Wait for a person before a pivot (#974).** `@forward_recovery(step, before_pivot=True)`
+  lets a handler stop a saga that can still be undone, for an input a person can fix,
+  instead of rolling it back. The person resumes it with corrected values
+  (`resume_forward(context=)`), resolves it, or has it compensated with
+  `Saga.compensate_stopped(saga_id, ordered_by=)` or `sagaz saga compensate`; one of the
+  three wins. Before a pivot, `SKIP` and `COMPENSATE_PIVOT` stop the saga instead.
+  `max_wait=` lets a `RecoveryWorker` compensate a saga that waited longer. `sagaz saga
+  list` marks such sagas `UNDOABLE`, and `SagaStoppedForRecovery` carries `reversible`.
+- **A worker that finishes sagas whose process died (#971).** Each orchestrated run now
+  holds a lease in the saga storage (`SagaConfig.run_lease`, 60 s), renewed while it runs.
+  `RecoveryWorker([OrderSaga, ...]).run()` takes the executing or compensating sagas whose
+  lease expired, once across workers, and goes on with an interrupted resume or
+  compensates them. A slow saga that is alive is never taken. Start it once every process
+  runs 2.9: older runs hold no lease.
+- **A compensation that covers a step that started (#968).** `@compensate("charge",
+  when="started")`, and `add_step(compensation_when="started")`, undoes a step once an
+  attempt ran, also when it raised, timed out, or was cancelled by a deadline or a parallel
+  failure: the card was charged and the reply was lost. It runs in the usual dependency
+  order, including after a crash, where `resume_compensation()` undoes such a step left
+  `executing` instead of reporting it in doubt. A pivot that failed is undone too, since it
+  did not complete. A step forward recovery skipped, or whose idempotency key was in doubt,
+  is not. The default, `when="completed"`, is unchanged.
+- **A retry policy for steps (#973).** `@action(retry=RetryPolicy(...))`, and
+  `add_step(retry=)`, sets a step's `max_retries`, backoff `base`, `max_delay`, the error
+  types that are `permanent`, and a slow phase (`fast_retries` quick retries, then one every
+  `slow_interval` seconds). A permanent error fails the step at once: the saga compensates,
+  or asks the step's forward recovery handler. Each retry counts in
+  `sagaz_step_retries_total{saga_name, step_name}`. `RetryPolicy` and `PermanentError` are
+  exported from `sagaz`. Choreography handlers are tracked in #1021.
+
+### Changed
+
+- **Some errors are no longer retried, and some set their own wait (#973).** With or without
+  a `RetryPolicy`, a step that raises a `PermanentError`, or an error with
+  `retryable = False`, fails at once instead of using its retries. An error with a
+  numeric `retry_after` attribute sets the next wait to that many seconds (at most
+  `retry_max_delay`), instead of the backoff.
+- **Compensations wait longer between retries, and no wait exceeds 30 seconds (#970).** A
+  failing compensation waited 10, 20 and 40 ms between its 3 retries, the steps' backoff, so
+  an outage of a tenth of a second left effects for a person to undo. It now waits 0.5, 1
+  and 2 seconds. A saga whose compensations keep failing takes about 3.5 s longer to end
+  `failed`. Steps keep their 10 ms base. Every wait, of a step or a compensation, in
+  `sagaz.Saga` and in choreography, is capped at 30 s; before, the delay doubled with no
+  limit. The deprecated classic `sagaz.core.saga.Saga` is unchanged. Set them in
+  `SagaConfig` (`compensation_backoff_base`, `compensation_max_delay`, `retry_max_delay`, or
+  the `SAGAZ_*` variables), per compensation with `@compensate(retry_backoff_base=,
+  retry_max_delay=)` or `add_step(compensation_backoff_base=, compensation_max_delay=)`,
+  and on a `ChoreographyEngine(compensation_backoff_base=)`.
+
+### Fixed
+
+- **`@trigger(rate_limit=)` is enforced, and `max_concurrent` holds when events arrive
+  together (#972, #976).** `rate_limit` was stored and never read: twenty events with
+  `rate_limit=1` started twenty sagas within 7 ms. `max_concurrent` counted the running
+  sagas and then started one, so ten events fired together with `max_concurrent=1` ran ten.
+  Both now go through one atomic operation of the saga storage, shared by every process on
+  it (PostgreSQL, SQLite, Redis; the in-memory storage limits its own process). An event
+  over `max_concurrent` is skipped; one over `rate_limit` waits for its turn, up to
+  `rate_limit_max_wait` seconds (60), and is refused past it. A concurrency slot is given
+  back when its saga ends, or when its process died and the lease expired, and counts only
+  that trigger's sagas, not the whole saga class. **When the storage fails, the limits now
+  hold** instead of letting the event through. A custom storage without the new operations
+  is limited per process, with a warning. Zero and negative limits are refused when the
+  trigger is declared.
+
+## [2.8.0] - 2026-12-21
+
+3.0 preparation: deprecated spellings and import paths warn, the classic-to-unified
+migration handles large databases and checks its copy, the ADR-041 phase 5 cutover and the
+public class names are inventoried, and two exported types that were defined twice are
+one each.
+
+**Behaviour changes to check before upgrading**
+
+- **Recovery events go to the unified log as `recovery` (#910).** Upgrade every reader of
+  the log (trackers, analytics, CDC readers, visualization) to v2.7.0 or later first: an
+  older reader fails on a `recovery` row.
+- **`sagaz.storage.migration` and `sagaz.storage.transfer` warn on import (#775).** A test
+  suite that turns warnings into errors fails until it imports from `sagaz.core.storage`.
+- **`--saga-log` and `--store-url` print a warning to stderr (#691).** Scripts that read
+  stdout are unaffected; scripts that treat any stderr output as a failure are not.
+- **`sagaz migrate unify` checks its copy by default (#698).** It reads the old layout a
+  second time and exits with status 1 if anything is missing; `--no-verify` skips it.
+  A saga copied while it runs is not brought up to date by a second run: stop the writers
+  first.
+
 ### Deprecated
 
+- **The former spellings of the URL options warn (#691).** `--saga-log` (now
+  `--saga-log-url`, on `sagaz analytics export`, `sagaz choreography status` and `list`,
+  `sagaz monitor` and `sagaz saga list`) and `--store-url` (now `--event-store-url`, on
+  `sagaz event-log`) still work, and print a warning to stderr naming the new spelling,
+  so scripts that use them find out before 3.0 removes them. The new spellings and the
+  `SAGAZ_*_URL` variables are silent, and stdout is unchanged. When both spellings are
+  given, the new one wins.
 - **The `sagaz.storage.*` import paths (#775).** `sagaz.storage.migration`,
   `sagaz.storage.transfer` and `sagaz.storage.transfer.service`, left from the move of
   `sagaz.storage` under `sagaz.core`, now warn and are removed in 3.0. Import from
@@ -16,6 +199,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`sagaz.core.strategies.ParallelFailureStrategy` works in `SagaConfig`, and
+  `sagaz.core.storage.ConcurrencyError` catches saga log conflicts (#1015).** The first
+  was a second enum with the same members, which `SagaConfig` refused with a `TypeError`;
+  it is now the `sagaz.core.types` enum. The second was never raised: conflicts come
+  from `sagaz.core.storage.saga_log.ConcurrencyError`, which now derives from it as
+  well. It is still a `RuntimeError`, and its message is unchanged.
+- **A storage first used by several tasks at once opens one connection (#999).** Each
+  concurrent first caller of `SQLiteSagaStorage` or `SQLiteOutboxStorage` opened its own
+  connection: all but one were never closed, and their simultaneous schema setups could
+  fail a save with `database is locked`. Concurrent `PostgreSQLOutboxStorage.initialize()`
+  calls likewise created a pool each. Now they wait for the first, and a pool whose schema
+  fails is closed.
 - **Grafana opens with the sagaz dashboards in the Kafka, RabbitMQ and Redis presets
   (#882).** The `local/kafka` and `local/rabbitmq` presets started Grafana with no
   datasource and no dashboards. The `local/redis` one shipped an old copy of the dashboards,
@@ -25,6 +220,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`sagaz migrate unify` reads in batches, checks its copy and can be run again after a
+  failure (#698).** It read every old table, and every saga, into memory before copying.
+  Now each table is read `--batch-size` rows at a time (1000 by default): through a
+  read-only cursor on PostgreSQL, a page per query on SQLite. Each saga's event stream is
+  still copied whole. Progress goes to stderr. After copying, it reads the old layout
+  again and looks each item up in the log, and exits with status 1 if any is missing
+  (`--no-verify` skips this). A run that stopped part way is finished by running it again.
+  In Python, `unify()` takes `open_old_tables(url, batch_size)` (a mapping of rows still
+  works) and a `progress=` callback, and `check()` reports what the log misses.
+  `SQLiteSagaStorage.export_all()` reads a page at a time, so writes to the same file
+  while it iterates are not locked out.
 - **Choreographed recovery events are written with the `recovery` log kind (#910).** The
   six forward recovery events (`choreography.stopped`, `resume`, `resolve`, `resumed`,
   `resolved`, `recovery_refused`) go to the unified log as `recovery` instead of

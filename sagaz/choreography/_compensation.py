@@ -45,7 +45,7 @@ async def compensate_all(
     *,
     max_retries: int,
     timeout_seconds: float | None,
-    retry_backoff_base: float,
+    retry_backoff_base: float | None,
 ) -> tuple[list[str], list[str], list[str]]:
     """Undo, newest first, what *saga* did in *correlation_id*.
 
@@ -74,10 +74,15 @@ async def undo_action(
     *,
     max_retries: int,
     timeout_seconds: float | None,
-    retry_backoff_base: float,
+    retry_backoff_base: float | None,
 ) -> bool:
-    """Run *saga*'s compensation of *original*, with its own retry policy where it set one."""
+    """Run *saga*'s compensation of *original*, with its own retry policy where it set one.
+
+    Its waits start from its own ``retry_backoff_base`` and stop at its own
+    ``retry_max_delay``, else the engine's (#1021).
+    """
     own_retries, own_timeout = saga._undo_policies.get(original.event_type, (None, None))
+    base, cap = saga._waits.compensation(original.event_type, retry_backoff_base)
     return await run_compensation(
         saga.name,
         saga._compensators[original.event_type],
@@ -85,7 +90,8 @@ async def undo_action(
         saga._listeners,
         max_retries=max_retries if own_retries is None else own_retries,
         timeout_seconds=timeout_seconds if own_timeout is None else own_timeout,
-        retry_backoff_base=retry_backoff_base,
+        retry_backoff_base=base,
+        max_delay=cap,
     )
 
 
@@ -97,7 +103,8 @@ async def run_compensation(
     *,
     max_retries: int,
     timeout_seconds: float | None,
-    retry_backoff_base: float,
+    retry_backoff_base: float | None,
+    max_delay: float | None = None,
 ) -> bool:
     """Undo what *participant* did on *original*: True if the compensation ran.
 
@@ -116,6 +123,7 @@ async def run_compensation(
                 timeout_seconds=timeout_seconds,
                 retry_backoff_base=retry_backoff_base,
                 what=f"{participant} compensating {step!r}",
+                max_delay=max_delay,
             )
         except Exception as error:
             logger.exception("%s failed to compensate %r", participant, step)
@@ -124,3 +132,35 @@ async def run_compensation(
             return False
     await notify(listeners, "on_compensation_complete", participant, step, ctx)
     return True
+
+
+class _TransactionEndMixin:
+    """How a participant undoes or forgets its part of a transaction, by hand."""
+
+    async def compensate_transaction(
+        self: Participant,
+        correlation_id: str,
+        *,
+        max_retries: int = 0,
+        timeout_seconds: float | None = None,
+        retry_backoff_base: float | None = None,
+    ) -> tuple[list[str], list[str]]:
+        """Undo, newest first, what this participant did in *correlation_id*.
+
+        Each compensation runs ``max_retries + 1`` times at most (its own
+        ``@compensate`` values take precedence, #561; a ``None`` base is 0.5 s, #970).
+        Returns the event types undone and those whose compensation still raised
+        (logged; the others still run). Actions a pivot committed are left done (#571).
+        """
+        undone, failed, _kept = await compensate_all(
+            self,
+            correlation_id,
+            max_retries=max_retries,
+            timeout_seconds=timeout_seconds,
+            retry_backoff_base=retry_backoff_base,
+        )
+        return undone, failed
+
+    async def forget(self: Participant, correlation_id: str) -> None:
+        """Drop what is remembered for a transaction that completed."""
+        await finish(self, correlation_id, compensated=False)

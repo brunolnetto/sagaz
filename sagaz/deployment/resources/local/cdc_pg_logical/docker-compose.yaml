@@ -1,0 +1,61 @@
+# CDC with PostgreSQL's own logical replication: the outbox worker streams the rows
+# inserted into saga_outbox from the write-ahead log (pgoutput), with no Debezium and no
+# Kafka, and publishes them to Redis. See README.md.
+
+services:
+  postgres:
+    image: postgres:19-alpine
+    container_name: sagaz-cdc-pg-logical-postgres
+    command: ["postgres", "-c", "wal_level=logical"]
+    environment:
+      POSTGRES_DB: sagaz
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5433:5432" # 5433 avoids a local PostgreSQL
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d sagaz"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:8-alpine
+    container_name: sagaz-cdc-pg-logical-redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # python -m sagaz.core.outbox.worker in CDC mode: it creates the publication and the
+  # replication slot if missing, streams saga_outbox's inserts, and publishes each one
+  # to the Redis stream sage.outbox. One worker: a replication slot has one consumer.
+  outbox-worker:
+    image: sagaz-cdc-pg-logical:local
+    build:
+      context: ../outbox
+      args:
+        SAGAZ_EXTRAS: postgres,redis,cdc
+        SAGAZ_SOURCE: ${SAGAZ_SOURCE:-}
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/sagaz
+      BROKER_TYPE: redis
+      REDIS_URL: redis://redis:6379
+      SAGAZ_OUTBOX_MODE: cdc
+      SAGAZ_CDC_SOURCE: pg_logical
+      SAGAZ_CDC_SLOT: sagaz_outbox
+      SAGAZ_CDC_PUBLICATION: sagaz_outbox_pub
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+volumes:
+  postgres_data:

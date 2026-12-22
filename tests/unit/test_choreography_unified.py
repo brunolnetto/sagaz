@@ -302,7 +302,7 @@ def test_status_from_the_cli(tmp_path):
                 await service.settle()
 
     asyncio.run(record())
-    args = ["choreography", "status", "bad", "--saga-log", f"sqlite://{path}"]
+    args = ["choreography", "status", "bad", "--saga-log-url", f"sqlite://{path}"]
     result = CliRunner().invoke(cli, args)
     assert result.exit_code == 0, result.output
     assert "Transaction bad (tenant default): rolled_back" in result.output
@@ -310,7 +310,7 @@ def test_status_from_the_cli(tmp_path):
     unset = {"SAGAZ_STORAGE_URL": None, "SAGAZ_SAGA_LOG_URL": None}
     missing = CliRunner().invoke(cli, ["choreography", "status", "bad"], env=unset)
     assert missing.exit_code != 0
-    assert "--saga-log" in missing.output
+    assert "--saga-log-url" in missing.output
 
 
 def test_event_log_reads_a_choreographed_transaction(tmp_path):
@@ -328,9 +328,9 @@ def test_event_log_reads_a_choreographed_transaction(tmp_path):
 
     asyncio.run(record())
     url = f"sqlite://{path}"
-    status = CliRunner().invoke(cli, ["choreography", "status", "bad", "--saga-log", url])
+    status = CliRunner().invoke(cli, ["choreography", "status", "bad", "--saga-log-url", url])
     timeline = CliRunner().invoke(
-        cli, ["event-log", "bad", "--store-url", url, "--layout", "unified"]
+        cli, ["event-log", "bad", "--event-store-url", url, "--layout", "unified"]
     )
     assert timeline.exit_code == 0, timeline.output
     assert "Transaction bad (choreographed flow" in timeline.output
@@ -339,7 +339,7 @@ def test_event_log_reads_a_choreographed_transaction(tmp_path):
     assert "compensated" in status.output
     assert timeline.output.splitlines()[0].endswith(": rolled_back")
     as_json = CliRunner().invoke(
-        cli, ["event-log", "bad", "--store-url", url, "--layout", "unified", "--json"]
+        cli, ["event-log", "bad", "--event-store-url", url, "--layout", "unified", "--json"]
     )
     assert '"coordination": "choreographed"' in as_json.output
 

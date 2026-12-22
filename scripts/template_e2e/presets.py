@@ -1,21 +1,23 @@
-"""End-to-end checks of the older local presets (#877): postgres (HA), kafka, rabbitmq, redis.
+"""End-to-end checks of the older local presets (#877): postgres (HA) and redis.
+
+kafka and rabbitmq are checked by their demonstrations (``kafka.py``, ``rabbitmq.py``,
+#865), with the Grafana check below.
 
 These presets run no sagaz service, so this process does. Two order sagas record on
 the unified saga log in the preset's PostgreSQL; one completes and one compensates.
 
-- kafka, rabbitmq, redis: an outbox worker in this process publishes both outcomes
-  to the preset's broker and marks them sent; the check reads them back from it. Their
-  Grafana lists the sagaz dashboards, on its provisioned Prometheus datasource (#882).
+- redis: an outbox worker in this process publishes both outcomes to the preset's
+  Redis and marks them sent; the check reads them back from it. Its Grafana lists the
+  sagaz dashboards, on its provisioned Prometheus datasource (#882).
 - postgres (HA): the sagas write to the primary; the check reads both transactions
   back from the replica through the read pool, and queries the write pool.
 
-    python scripts/template_e2e/presets.py <postgres|kafka|rabbitmq|redis>
+    python scripts/template_e2e/presets.py <postgres|redis>
 """
 
 from __future__ import annotations
 
 import asyncio
-import json
 import sys
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -92,61 +94,12 @@ async def redis_received(saga_ids: set[str]) -> dict[str, str] | None:
     return topics if set(topics) == saga_ids else None
 
 
-async def kafka_received(saga_ids: set[str]) -> dict[str, str] | None:
-    from aiokafka import AIOKafkaConsumer
-
-    consumer = AIOKafkaConsumer(
-        *TOPICS, bootstrap_servers="localhost:9092", group_id=None, auto_offset_reset="earliest"
-    )
-    await consumer.start()
-    try:
-        batches = await consumer.getmany(timeout_ms=5000)
-    finally:
-        await consumer.stop()
-    topics = {
-        json.loads(r.value)["saga_id"]: r.topic for records in batches.values() for r in records
-    }
-    topics = {s: t for s, t in topics.items() if s in saga_ids}
-    return topics if set(topics) == saga_ids else None
-
-
 async def broker_preset(name: str, **broker_config: Any) -> None:
     completed, compensated = await record_orders(DATABASE_URL, name)
     saga_ids = {completed, compensated}
-    receive: Received = redis_received if name == "redis" else kafka_received
+    receive: Received = redis_received
     await publish_outbox(create_broker(name, **broker_config), saga_ids)
     check_topics(await eventually(lambda: receive(saga_ids), f"the {name} messages"))
-
-
-async def rabbitmq_preset() -> None:
-    """A queue bound before the worker publishes receives both outcomes."""
-    import aio_pika
-
-    url = "amqp://guest:guest@localhost:5672/"
-    connection = await aio_pika.connect_robust(url)
-    try:
-        channel = await connection.channel()
-        exchange = await channel.declare_exchange(
-            "sage.outbox", aio_pika.ExchangeType.TOPIC, durable=True
-        )
-        queue = await channel.declare_queue(exclusive=True)
-        await queue.bind(exchange, "order.*")
-
-        completed, compensated = await record_orders(DATABASE_URL, "rabbitmq")
-        saga_ids = {completed, compensated}
-        await publish_outbox(create_broker("rabbitmq", url=url), saga_ids)
-
-        topics: dict[str, str] = {}
-
-        async def received() -> dict[str, str] | None:
-            while message := await queue.get(no_ack=True, fail=False):
-                topics[json.loads(message.body)["saga_id"]] = message.routing_key or ""
-            return topics if saga_ids <= set(topics) else None
-
-        await eventually(received, "the RabbitMQ messages")
-        check_topics({s: topics[s] for s in saga_ids})
-    finally:
-        await connection.close()
 
 
 async def ha_preset() -> None:
@@ -207,8 +160,6 @@ def with_grafana(preset: Callable[[], Awaitable[None]]) -> Callable[[], Awaitabl
 
 PRESETS: dict[str, Callable[[], Awaitable[None]]] = {
     "postgres": ha_preset,
-    "kafka": with_grafana(lambda: broker_preset("kafka", bootstrap_servers="localhost:9092")),
-    "rabbitmq": with_grafana(rabbitmq_preset),
     "redis": with_grafana(lambda: broker_preset("redis", url="redis://localhost:6379")),
 }
 
