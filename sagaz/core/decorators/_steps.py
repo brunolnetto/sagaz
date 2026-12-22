@@ -23,6 +23,15 @@ from sagaz.core.retry import RetryPolicy
 StepKey = str | Callable[[dict[str, Any]], str]
 
 
+#: ``@compensate(when=)``: undo a step that completed (default), or one that started (#968).
+COMPLETED, STARTED = "completed", "started"
+
+
+def check_when(where: str, when: object) -> None:
+    """Refuse a ``when`` that is neither ``"completed"`` nor ``"started"`` (#968)."""
+    _checks.one_of(f"{where}: when", when, (COMPLETED, STARTED), error=SagaDefinitionError)
+
+
 def check_retry(where: str, retry: object, max_retries: object) -> None:
     """Refuse a ``retry=`` that is no ``RetryPolicy``, or a second ``max_retries`` (#973)."""
     _checks.instance(
@@ -105,9 +114,12 @@ class CompensationMetadata:
     """First wait between retries; None: ``SagaConfig.compensation_backoff_base`` (#970)."""
     retry_max_delay: float | None = None
     """Longest wait between retries; None: ``SagaConfig.compensation_max_delay`` (#970)."""
+    when: str = COMPLETED
+    """``"completed"``: undo a step that completed; ``"started"``: one attempted (#968)."""
 
     def __post_init__(self) -> None:
         """Refuse a wait that cannot be right where the compensation is declared (#970)."""
+        check_when(f"@compensate({self.for_step!r})", self.when)
         for setting in ("retry_backoff_base", "retry_max_delay"):
             _checks.number(
                 f"@compensate({self.for_step!r}): {setting}",
@@ -210,6 +222,7 @@ def compensate(
     on_compensate: OnCompensateHook | None = None,
     retry_backoff_base: float | None = None,
     retry_max_delay: float | None = None,
+    when: str = COMPLETED,
 ) -> Callable[[F], F]:
     """
     Decorator to mark a method as compensation for a step.
@@ -231,6 +244,11 @@ def compensate(
             ``SagaConfig.compensation_backoff_base`` (0.5 s) (#970)
         retry_max_delay: Longest wait between retries; default
             ``SagaConfig.compensation_max_delay`` (30 s)
+        when: ``"completed"`` (default) undoes the step once it completed. ``"started"``
+            undoes it once an attempt ran, also when it raised, timed out or was
+            cancelled (#968): the compensation must then be idempotent, do nothing when
+            the effect never happened, and find it without the step's result (an id
+            known beforehand, such as an idempotency key built from the context).
 
     Example:
         >>> @compensate("charge_payment", on_compensate=publish_refund_event)
@@ -249,6 +267,7 @@ def compensate(
             on_compensate=on_compensate,
             retry_backoff_base=retry_backoff_base,
             retry_max_delay=retry_max_delay,
+            when=when,
         )
         return func
 
@@ -350,6 +369,8 @@ class SagaStepDefinition:
     """None: ``SagaConfig.compensation_backoff_base`` (#970)."""
     compensation_max_delay: float | None = None
     """None: ``SagaConfig.compensation_max_delay`` (#970)."""
+    compensation_when: str = COMPLETED
+    """``"started"``: the compensation also undoes a step that was attempted (#968)."""
     max_retries: int | None = None
     """None: ``SagaConfig.default_max_retries`` (3 unless configured)."""
     description: str | None = None

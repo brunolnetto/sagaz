@@ -73,22 +73,42 @@ def step_state_value(step_name: str, sub_state: str | None = None) -> str:
     return value if sub_state is None else f"{value}/{sub_state}"
 
 
-def _step_region(index: int, name: str, pivot: bool = False) -> Any:
-    # A completed pivot is a point of no return: its region has no compensation.
-    subs = [sub for sub in STEP_STATES if not (pivot and sub in _COMPENSATION_STATES)]
-    states = {
+def _region_states(name: str, pivot: bool, started: bool) -> dict[str, Any]:
+    # A completed pivot is a point of no return: its region has no compensation. A step
+    # whose compensation covers a start (#968) is compensated from failed or executing too,
+    # so failed is not final for it; a pivot only so, since it did not complete.
+    keep_compensation = not pivot or started
+    return {
         sub: State(
             value=step_state_value(name, sub),
             initial=sub == "pending",
-            final=sub in _FINAL_STEP_STATES,
+            final=sub in _FINAL_STEP_STATES and not (started and sub == "failed"),
         )
-        for sub in subs
+        for sub in STEP_STATES
+        if keep_compensation or sub not in _COMPENSATION_STATES
     }
-    attrs: dict[str, Any] = {f"s{index}_{sub}": state for sub, state in states.items()}
+
+
+def _region_transitions(
+    index: int, states: dict[str, Any], pivot: bool, started: bool
+) -> dict[str, Any]:
+    attrs: dict[str, Any] = {}
     for event, (source, target) in _STEP_EVENTS.items():
-        if source not in states or target not in states:
-            continue
-        attrs[f"s{index}__{event}"] = states[source].to(states[target])
+        present = source in states and target in states
+        if present and not (event == "compensate" and pivot):  # a completed pivot stays
+            attrs[f"s{index}__{event}"] = states[source].to(states[target])
+    if started:
+        compensating = states["compensating"]
+        covered = states["failed"].to(compensating) | states["executing"].to(compensating)
+        event = f"s{index}__compensate"
+        attrs[event] = attrs[event] | covered if event in attrs else covered
+    return attrs
+
+
+def _step_region(index: int, name: str, pivot: bool = False, started: bool = False) -> Any:
+    states = _region_states(name, pivot, started)
+    attrs: dict[str, Any] = {f"s{index}_{sub}": state for sub, state in states.items()}
+    attrs.update(_region_transitions(index, states, pivot, started))
     return NestedStateFactory(
         f"s{index}", (State.Compound,), attrs, name=name, value=step_state_value(name)
     )
@@ -96,9 +116,15 @@ def _step_region(index: int, name: str, pivot: bool = False) -> Any:
 
 @lru_cache(maxsize=128)
 def build_step_statechart(
-    step_names: tuple[str, ...], pivots: frozenset[str] = frozenset()
+    step_names: tuple[str, ...],
+    pivots: frozenset[str] = frozenset(),
+    started: frozenset[str] = frozenset(),
 ) -> type[_SagaChartBase]:
-    """The chart class for a saga with these steps and pivot steps (built once, cached)."""
+    """The chart class for a saga with these steps and pivot steps (built once, cached).
+
+    *started* are the steps whose compensation covers a step that started (#968): they can
+    be compensated from ``failed`` and ``executing`` as well as ``completed``.
+    """
     if len(set(step_names)) != len(step_names):
         msg = f"step names must be unique, got {list(step_names)}"
         raise ValueError(msg)
@@ -115,7 +141,10 @@ def build_step_statechart(
     steps = NestedStateFactory(
         "steps",
         (State.Parallel,),
-        {f"s{i}": _step_region(i, name, name in pivots) for i, name in enumerate(step_names)},
+        {
+            f"s{i}": _step_region(i, name, name in pivots, name in started)
+            for i, name in enumerate(step_names)
+        },
         value="steps",
     )
     active = NestedStateFactory(
