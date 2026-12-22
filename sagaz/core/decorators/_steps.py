@@ -15,11 +15,38 @@ from dataclasses import dataclass, field
 from typing import Any, TypeVar
 
 import sagaz.core._checks as _checks
+from sagaz.core.decorators._forward_decorator import (  # re-exported
+    ForwardRecoveryMetadata as ForwardRecoveryMetadata,
+)
+from sagaz.core.decorators._forward_decorator import (  # re-exported
+    forward_recovery as forward_recovery,
+)
 from sagaz.core.exceptions import SagaDefinitionError
 from sagaz.core.execution.graph import CompensationType
+from sagaz.core.retry import RetryPolicy
 
 #: A step's idempotency key (#569): a format string over the saga context, or a function of it.
 StepKey = str | Callable[[dict[str, Any]], str]
+
+
+#: ``@compensate(when=)``: undo a step that completed (default), or one that started (#968).
+COMPLETED, STARTED = "completed", "started"
+
+
+def check_when(where: str, when: object) -> None:
+    """Refuse a ``when`` that is neither ``"completed"`` nor ``"started"`` (#968)."""
+    _checks.one_of(f"{where}: when", when, (COMPLETED, STARTED), error=SagaDefinitionError)
+
+
+def check_retry(where: str, retry: object, max_retries: object) -> None:
+    """Refuse a ``retry=`` that is no ``RetryPolicy``, or a second ``max_retries`` (#973)."""
+    _checks.instance(
+        f"{where}: retry", retry, RetryPolicy, optional=True, error=SagaDefinitionError
+    )
+    if isinstance(retry, RetryPolicy) and retry.max_retries is not None and max_retries is not None:
+        msg = f"{where}: give max_retries or retry=RetryPolicy(max_retries=...), not both"
+        raise SagaDefinitionError(msg)
+
 
 # Type for saga step functions
 F = TypeVar("F", bound=Callable[..., Awaitable[Any]])
@@ -56,9 +83,12 @@ class StepMetadata:
     idempotency_key: StepKey | None = None
     """What makes the step's effect unique (#569): a format string filled from the saga
     context, or a function of the context. Per tenant, a key runs once across sagas."""
+    retry: RetryPolicy | None = None
+    """How the step is retried (#973); None: backoff, permanent errors and retry_after."""
 
     def __post_init__(self) -> None:
         """Refuse what cannot be right where the step is declared (#729)."""
+        check_retry(f"step {self.name!r}", self.retry, self.max_retries)
         error = SagaDefinitionError
         _checks.text("a step's name", self.name, error=error)
         where = f"step {self.name!r}:"
@@ -90,9 +120,12 @@ class CompensationMetadata:
     """First wait between retries; None: ``SagaConfig.compensation_backoff_base`` (#970)."""
     retry_max_delay: float | None = None
     """Longest wait between retries; None: ``SagaConfig.compensation_max_delay`` (#970)."""
+    when: str = COMPLETED
+    """``"completed"``: undo a step that completed; ``"started"``: one attempted (#968)."""
 
     def __post_init__(self) -> None:
         """Refuse a wait that cannot be right where the compensation is declared (#970)."""
+        check_when(f"@compensate({self.for_step!r})", self.when)
         for setting in ("retry_backoff_base", "retry_max_delay"):
             _checks.number(
                 f"@compensate({self.for_step!r}): {setting}",
@@ -118,6 +151,7 @@ def step(
     pivot: bool = False,
     region: str | None = None,
     idempotency_key: StepKey | None = None,
+    retry: RetryPolicy | None = None,
 ) -> Callable[[F], F]:
     """
     Decorator to mark a method as a saga step.
@@ -146,6 +180,8 @@ def step(
                tenant, a key runs once across sagas: a later step with it reuses the
                stored result, and one held by an unfinished run fails with
                ``StepInDoubtError``.
+        retry: A ``RetryPolicy`` (#973): errors not to retry, a slow phase, the waits.
+               Its ``max_retries`` and *max_retries* cannot both be given.
 
     Example:
         >>> class OrderSaga(Saga):
@@ -176,6 +212,7 @@ def step(
             pivot=pivot,
             region=region,
             idempotency_key=idempotency_key,
+            retry=retry,
         )
         return func
 
@@ -191,6 +228,7 @@ def compensate(
     on_compensate: OnCompensateHook | None = None,
     retry_backoff_base: float | None = None,
     retry_max_delay: float | None = None,
+    when: str = COMPLETED,
 ) -> Callable[[F], F]:
     """
     Decorator to mark a method as compensation for a step.
@@ -212,6 +250,11 @@ def compensate(
             ``SagaConfig.compensation_backoff_base`` (0.5 s) (#970)
         retry_max_delay: Longest wait between retries; default
             ``SagaConfig.compensation_max_delay`` (30 s)
+        when: ``"completed"`` (default) undoes the step once it completed. ``"started"``
+            undoes it once an attempt ran, also when it raised, timed out or was
+            cancelled (#968): the compensation must then be idempotent, do nothing when
+            the effect never happened, and find it without the step's result (an id
+            known beforehand, such as an idempotency key built from the context).
 
     Example:
         >>> @compensate("charge_payment", on_compensate=publish_refund_event)
@@ -230,6 +273,7 @@ def compensate(
             on_compensate=on_compensate,
             retry_backoff_base=retry_backoff_base,
             retry_max_delay=retry_max_delay,
+            when=when,
         )
         return func
 
@@ -239,65 +283,6 @@ def compensate(
 # =============================================================================
 # v1.3.0: Forward Recovery Decorator
 # =============================================================================
-
-
-@dataclass
-class ForwardRecoveryMetadata:
-    """
-    Metadata attached to forward recovery handler functions via decorator.
-
-    Forward recovery handlers are invoked when a step fails after a pivot
-    has completed. Instead of rolling back, they decide how to proceed forward.
-    """
-
-    for_step: str
-    """Name of the step this handles recovery for."""
-
-    max_retries: int = 3
-    """Maximum retry attempts if RETRY action returned."""
-
-    timeout_seconds: float = 30.0
-    """Handler timeout in seconds."""
-
-
-def forward_recovery(
-    for_step: str,
-    max_retries: int = 3,
-    timeout_seconds: float = 30.0,
-) -> Callable[[F], F]:
-    """
-    Decorator to mark a method as forward recovery handler for a step.
-
-    Forward recovery is invoked when a step fails AFTER a pivot has completed.
-    Instead of traditional compensation (rollback), the handler decides how
-    to proceed forward.
-
-    The handler must return a RecoveryAction enum value:
-    - RETRY: Retry the failed step
-    - RETRY_WITH_ALTERNATE: Retry with modified parameters
-    - SKIP: Skip this step and continue forward
-    - MANUAL_INTERVENTION: Escalate to human/manual handling
-    - COMPENSATE_PIVOT: Trigger semantic compensation of pivot (rare)
-
-    Args:
-        for_step: Name of the step this handles recovery for
-        max_retries: Maximum retry attempts if RETRY action returned (default: 3)
-        timeout_seconds: Handler timeout (default: 30s)
-
-    See Also:
-        - RecoveryAction: Enum of possible actions to return
-        - ADR-023: Pivot/Irreversible Steps documentation
-    """
-
-    def decorator(func: F) -> F:
-        func._saga_forward_recovery_meta = ForwardRecoveryMetadata(  # type: ignore[attr-defined]
-            for_step=for_step,
-            max_retries=max_retries,
-            timeout_seconds=timeout_seconds,
-        )
-        return func
-
-    return decorator
 
 
 # Public alias matching original API
@@ -331,6 +316,8 @@ class SagaStepDefinition:
     """None: ``SagaConfig.compensation_backoff_base`` (#970)."""
     compensation_max_delay: float | None = None
     """None: ``SagaConfig.compensation_max_delay`` (#970)."""
+    compensation_when: str = COMPLETED
+    """``"started"``: the compensation also undoes a step that was attempted (#968)."""
     max_retries: int | None = None
     """None: ``SagaConfig.default_max_retries`` (3 unless configured)."""
     description: str | None = None
@@ -348,3 +335,5 @@ class SagaStepDefinition:
     """Region whose workers run this step and its compensation; None = local."""
     idempotency_key: StepKey | None = None
     """What makes the step's effect unique per tenant, across sagas (#569)."""
+    retry: RetryPolicy | None = None
+    """How the step is retried (#973)."""

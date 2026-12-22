@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING, Any
 
 import sagaz.core.decorators._stored_run as _stored
 from sagaz.core.decorators._context import public_context
-from sagaz.core.events import SagaResumed, json_safe
+from sagaz.core.events import SagaEvent, SagaResumed, json_safe
 from sagaz.core.exceptions import SagaPersistenceError
 from sagaz.core.storage.saga_log._model import ConcurrencyError, NotAwaitingRecoveryError
 from sagaz.core.types import SagaStatus
@@ -226,6 +226,10 @@ class _EngineForwardResumeMixin:
         version-checked write: the operator who loses gets ``NotAwaitingRecoveryError``
         (or ``ConcurrencyError``), with nothing recorded or run.
         """
+        await self._record_decision(SagaResumed(self.saga._saga_id, **fields))
+
+    async def _record_decision(self, event: SagaEvent) -> None:
+        """Record a person's decision on a stopped saga, required (#717, #974)."""
         await self._open_recorder(self._get_saga_name())
         recorder = self._recorder
         if recorder is None:
@@ -233,7 +237,7 @@ class _EngineForwardResumeMixin:
         authoritative = getattr(recorder.store, "authoritative", False) is True
         required, recorder.required = recorder.required, recorder.required or authoritative
         try:
-            await recorder.record(SagaResumed(self.saga._saga_id, **fields))
+            await recorder.record(event)
         except SagaPersistenceError as error:
             if isinstance(error.__cause__, ConcurrencyError):
                 raise error.__cause__ from None

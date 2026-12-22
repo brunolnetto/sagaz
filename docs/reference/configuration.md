@@ -65,7 +65,8 @@ failed, and compensates the steps that completed.
 !!! warning "A cancelled step is not compensated"
     A cancelled step did not complete, so its compensation does not run. If the step was
     interrupted after an external effect (a charge sent, a message published), that effect
-    stays. Choose `WAIT_ALL` for sagas with such steps, or make the step safe to interrupt.
+    stays. Choose `WAIT_ALL` for sagas with such steps, make the step safe to interrupt, or
+    give its compensation `when="started"`, which undoes a step once an attempt ran.
 
 Before 2.6.0, `sagaz.Saga` always waited for every step (`WAIT_ALL`) and ignored this
 setting. Set `failure_strategy="WAIT_ALL"` to keep that behaviour.

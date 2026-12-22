@@ -55,6 +55,7 @@ from sagaz.core.storage._tenancy import TENANT_FIELD, write_tenant
 from sagaz.core.storage._tenant_records import record_tenant_scope
 from sagaz.core.storage.backends.sqlite._saga_maintenance import _SQLiteSagaMaintenanceMixin
 from sagaz.core.storage.backends.sqlite._saga_schema import init_saga_schema, tenant_filter
+from sagaz.core.storage.backends.sqlite._trigger_slots import SQLiteTriggerSlots
 from sagaz.core.storage.base import SagaStorage
 from sagaz.core.storage.core import (
     deserialize,
@@ -69,7 +70,7 @@ logger = logging.getLogger(__name__)
 EXPORT_PAGE = 500
 
 
-class SQLiteSagaStorage(_SQLiteSagaMaintenanceMixin, SagaStorage):
+class SQLiteSagaStorage(SQLiteTriggerSlots, _SQLiteSagaMaintenanceMixin, SagaStorage):
     """
     SQLite-based saga storage.
 
@@ -134,6 +135,7 @@ class SQLiteSagaStorage(_SQLiteSagaMaintenanceMixin, SagaStorage):
 
     async def close(self) -> None:
         """Close database connection."""
+        await self._close_slots()
         if self._conn:
             await self._conn.close()
             self._conn = None

@@ -23,6 +23,8 @@ What to notice:
   says how it ended (`rolled_back` here), `failed_step` where, and `__cause__` is your
   step's own exception.
 - **The failed step is not compensated:** it did not complete. Only `reserve_stock` was undone.
+  A step that can take effect and then fail (the card charged, the reply lost) can be
+  covered anyway: `@compensate("charge", when="started")`.
 
 ## Without a class
 

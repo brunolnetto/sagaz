@@ -43,6 +43,8 @@ class Settings(Protocol):
     @property
     def recovery_claim_lease(self) -> object: ...
     @property
+    def run_lease(self) -> object: ...
+    @property
     def replay_config(self) -> object: ...
     @property
     def snapshot_storage(self) -> object: ...
@@ -109,6 +111,7 @@ def _check_execution(config: Settings) -> None:
         )
     _checks.number("SagaConfig.listener_timeout", config.listener_timeout, optional=True)
     _checks.number("SagaConfig.recovery_claim_lease", config.recovery_claim_lease)
+    _checks.number("SagaConfig.run_lease", config.run_lease)
 
 
 def _check_snapshots(config: Settings) -> None:

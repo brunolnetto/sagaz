@@ -188,63 +188,6 @@ class TestResolveSagaIdNew:
 
 
 # =============================================================================
-# Lines 223-225, 230: _is_concurrency_allowed when limit reached
-# =============================================================================
-
-
-class TestIsConcurrencyAllowed:
-    """Lines 223-225: Concurrency limit reached → logs warning and returns False."""
-
-    @pytest.mark.asyncio
-    async def test_concurrency_not_reached_returns_true(self, memory_storage):
-        """max_concurrent not reached → allowed."""
-        engine = TriggerEngine()
-        metadata = TriggerMetadata(source="test", config={}, max_concurrent=5)
-
-        class FakeSaga:
-            saga_name = "fake-saga"
-
-        result = await engine._is_concurrency_allowed(metadata, FakeSaga)
-        assert result is True
-
-    @pytest.mark.asyncio
-    async def test_concurrency_no_limit_always_allows(self):
-        """Line 230: max_concurrent=None → always True."""
-        engine = TriggerEngine()
-        metadata = TriggerMetadata(source="test", config={}, max_concurrent=None)
-
-        class FakeSaga:
-            pass
-
-        result = await engine._is_concurrency_allowed(metadata, FakeSaga)
-        assert result is True
-
-    @pytest.mark.asyncio
-    async def test_concurrency_limit_reached_returns_false(self, memory_storage):
-        """Lines 223-225: When running sagas >= max_concurrent → False + warning."""
-        from sagaz.core.types import SagaStatus
-
-        engine = TriggerEngine()
-
-        class FakeSaga:
-            saga_name = "limited-saga"
-
-        # Store 3 executing sagas in memory storage
-        for i in range(3):
-            await memory_storage.save_saga_state(
-                f"saga-exec-{i}",
-                "limited-saga",
-                SagaStatus.EXECUTING,
-                [],
-                {},
-            )
-
-        metadata = TriggerMetadata(source="test", config={}, max_concurrent=3)
-        result = await engine._is_concurrency_allowed(metadata, FakeSaga)
-        assert result is False  # Limit reached
-
-
-# =============================================================================
 # Lines 235-237, 242: _run_transformer with async transformer
 # =============================================================================
 
@@ -375,15 +318,13 @@ class TestContextNoneAfterValidCheck:
             patch.object(
                 engine, "_resolve_saga_id", new_callable=AsyncMock, return_value=("saga-123", True)
             ),
-            patch.object(
-                engine, "_is_concurrency_allowed", new_callable=AsyncMock, return_value=True
-            ),
+            patch.object(engine, "_admit", new_callable=AsyncMock, return_value=(True, None)),
             patch.object(engine, "_run_saga", new_callable=AsyncMock) as mock_run,
         ):
             result = await engine._process_trigger(mock_trigger, {"event": "data"})
 
         # _run_saga called with empty dict (context was None → {})
-        mock_run.assert_awaited_once_with(FakeSaga, "saga-123", {})
+        mock_run.assert_awaited_once_with(FakeSaga, "saga-123", {}, None)
         assert result == "saga-123"
 
 
@@ -480,33 +421,3 @@ class TestCheckIdempotencyException:
         with patch("sagaz.core.triggers.engine.get_config", return_value=mock_cfg):
             result = await engine._check_idempotency("saga-id", "MySaga")
         assert result is False
-
-
-class TestCheckConcurrencyNoStorage:
-    """Line 242: _check_concurrency returns True when no storage."""
-
-    @pytest.mark.asyncio
-    async def test_no_storage_returns_true(self):
-        """Line 242: no storage → return True."""
-        engine = TriggerEngine()
-        mock_cfg = MagicMock()
-        mock_cfg.storage = None
-        with patch("sagaz.core.triggers.engine.get_config", return_value=mock_cfg):
-            result = await engine._check_concurrency("MySaga", 5)
-        assert result is True
-
-
-class TestCheckConcurrencyException:
-    """Lines 250-252: _check_concurrency exception handling."""
-
-    @pytest.mark.asyncio
-    async def test_storage_exception_returns_true(self):
-        """Lines 250-252: storage raises → return True (allow through)."""
-        engine = TriggerEngine()
-        mock_storage = AsyncMock()
-        mock_storage.list_sagas = AsyncMock(side_effect=Exception("redis error"))
-        mock_cfg = MagicMock()
-        mock_cfg.storage = mock_storage
-        with patch("sagaz.core.triggers.engine.get_config", return_value=mock_cfg):
-            result = await engine._check_concurrency("MySaga", 5)
-        assert result is True

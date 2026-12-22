@@ -82,11 +82,18 @@ def row_id(row: dict[str, str]) -> str:
     return f"{row['From']}-{row['Event']}-{row['To']}"
 
 
-def make(name: str, tid: str, n: int, to: str = "") -> SagaEvent:
+#: A table cell that names an event with a field set: a person's compensation (#974).
+ORDERED = " with ordered_by"
+
+
+def make(cell: str, tid: str, n: int, to: str = "") -> SagaEvent:
+    name = cell.removesuffix(ORDERED)
     cls = event_class(name)
     assert cls is not None, f"the contract names {name}, which is not registered"
     at = T0 + timedelta(seconds=n)
-    extra = {"resolution": to} if name == "SagaResolved" else {}
+    extra: dict[str, Any] = {"resolution": to} if name == "SagaResolved" else {}
+    if cell.endswith(ORDERED):
+        extra["ordered_by"] = "ops"
     return cls(tid, saga_name="order", occurred_at=at, **PAYLOADS[name], **extra)
 
 
@@ -138,10 +145,10 @@ async def log(request, tmp_path):
 
 class TestTheContractReadsAsTheCode:
     def test_the_tables_are_read(self):
-        assert len(ROWS) == 9
-        assert len(RECORDED) == 10  # SagaResolved: completed or partially_committed
+        assert len(ROWS) == 10
+        assert len(RECORDED) == 11  # SagaResolved: completed or partially_committed
         leaving = {r["Event"] for r in ROWS if r["From"] == "forward_recovery"}
-        assert leaving == {"SagaResumed", "SagaResolved"}
+        assert leaving == {"SagaResumed", "SagaResolved", "CompensationStarted" + ORDERED}
         assert len(choreographed()) == 15
 
     def test_every_status_of_a_transition_is_in_the_statuses_table(self):
