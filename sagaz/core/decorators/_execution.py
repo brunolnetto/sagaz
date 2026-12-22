@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 import sagaz.core._checks as _checks
 from sagaz.core._cancellation import uninterrupted
 from sagaz.core.decorators._attempts import _StepAttemptsMixin
+from sagaz.core.decorators._compensate_stopped import _EngineCompensateStoppedMixin
 from sagaz.core.decorators._compensating import _EngineCompensationMixin
 from sagaz.core.decorators._context import public_context, result_problem
 from sagaz.core.decorators._deadline import within
@@ -24,9 +25,15 @@ from sagaz.core.decorators._idempotency import StepKeys
 from sagaz.core.decorators._parallel import failure_strategy, grace_period, run_level
 from sagaz.core.decorators._regions import _RegionRoutingMixin
 from sagaz.core.decorators._resume import _EngineForwardResumeMixin
+from sagaz.core.decorators._run_lease import (
+    DEFAULT_RUN_LEASE,
+    RunLease,
+    uninterrupted_give_back,
+)
 from sagaz.core.decorators._snapshots import Snapshots, _EngineSnapshotMixin
 from sagaz.core.decorators._step_chart import _EngineStepChartMixin
 from sagaz.core.decorators._step_ledger import StepLedger
+from sagaz.core.decorators._steps import STARTED
 from sagaz.core.events import (
     SagaCompleted,
     SagaStarted,
@@ -56,6 +63,7 @@ class ExecutionEngine(
     _EngineStepChartMixin,
     _EngineSnapshotMixin,
     _EngineForwardResumeMixin,
+    _EngineCompensateStoppedMixin,
     _EngineCompensationMixin,
     _ForwardRecoveryMixin,
     _StepAttemptsMixin,
@@ -121,29 +129,41 @@ class ExecutionEngine(
 
         Shared by a run and a forward resume (#716), so both end the same way. A
         cancelled run compensates too, then raises ``CancelledError`` (#969); a
-        cancellation does not interrupt the compensation.
+        cancellation does not interrupt the compensation. The run's lease is held
+        meanwhile, so a RecoveryWorker leaves it alone while this process lives (#971).
         """
-        try:
-            await body()
-        except asyncio.CancelledError:
-            cancelled = SagaCancelledError(f"saga '{name}' was cancelled")
-            await uninterrupted(self._end_failed(name, cancelled))
-            raise
-        except Exception as e:
-            failure = await uninterrupted(self._end_failed(name, e))
-            raise failure from e
-
-        # Every step succeeded: only a step's failure compensates. A failure to save
-        # the outcome raises SagaPersistenceError for a saga that did complete; on the
-        # unified log it is recorded first, so no listener hears of a success it lacks.
-        await self._record(SagaCompleted, duration_ms=self._elapsed_ms())
-        await self._chart_succeeded()
-        await self._snapshot("completed")
-        await self._notify_listeners(
-            "on_saga_complete", name, self.saga._saga_id, self.saga._context
+        config = self.saga._config
+        seconds = config.run_lease if config else None
+        lease = RunLease(
+            self._storage(),
+            self.saga._saga_id,
+            seconds if isinstance(seconds, int | float) and seconds > 0 else DEFAULT_RUN_LEASE,
         )
-        await self._persist(SagaStatus.COMPLETED)
-        return public_context(self.saga._context)
+        await lease.take()
+        try:
+            try:
+                await body()
+            except asyncio.CancelledError:
+                cancelled = SagaCancelledError(f"saga '{name}' was cancelled")
+                await uninterrupted(self._end_failed(name, cancelled))
+                raise
+            except Exception as e:
+                failure = await uninterrupted(self._end_failed(name, e))
+                raise failure from e
+
+            # Every step succeeded: only a step's failure compensates. A failure to save
+            # the outcome raises SagaPersistenceError for a saga that did complete; on the
+            # unified log it is recorded first, so no listener hears of a success it lacks.
+            await self._record(SagaCompleted, duration_ms=self._elapsed_ms())
+            await self._chart_succeeded()
+            await self._snapshot("completed")
+            await self._notify_listeners(
+                "on_saga_complete", name, self.saga._saga_id, self.saga._context
+            )
+            await self._persist(SagaStatus.COMPLETED)
+            return public_context(self.saga._context)
+        finally:
+            await uninterrupted_give_back(lease)
 
     async def _end_failed(self, name: str, e: Exception) -> SagaFailedError:
         """Compensate a failed run, record and store its outcome: the error to raise."""
@@ -198,6 +218,8 @@ class ExecutionEngine(
                     compensation_type=step_def.compensation_type,
                     max_retries=capped_retries(step_def.compensation_max_retries),
                     timeout_seconds=capped_timeout(step_def.compensation_timeout_seconds),
+                    retry_backoff_base=step_def.compensation_backoff_base,
+                    retry_max_delay=step_def.compensation_max_delay,
                 )
 
     async def _execute_all_levels(self) -> None:
@@ -253,6 +275,17 @@ class ExecutionEngine(
         finally:
             await self._call_hook(step.on_exit, self.saga._context, step.step_id)
 
+    def _cover_start(self, step: "SagaStepDefinition", error: BaseException) -> None:
+        """A step that failed after an attempt ran is undone if its compensation says so (#968).
+
+        Not one forward recovery skipped (``SKIP`` leaves the step without a compensation),
+        nor one that never ran here, such as an idempotency key left in doubt.
+        """
+        covered = step.compensation_fn is not None and step.compensation_when == STARTED
+        attempted = self._ledger.was_attempted(step.step_id)
+        if covered and attempted and not isinstance(error, StepSkippedError):
+            self.saga._compensation_graph.mark_step_executed(step.step_id)
+
     async def _execute_step_body(self, step: "SagaStepDefinition") -> None:
         """Execute a single step with lifecycle hooks and listeners."""
         saga_name = self._get_saga_name()
@@ -276,6 +309,7 @@ class ExecutionEngine(
             except BaseException as error:
                 self._ledger.finished(step.step_id, error)
                 await self._chart_step(step.step_id, "fail")
+                self._cover_start(step, error)
                 raise
             self._ledger.finished(step.step_id)
             await self._chart_step(step.step_id, "succeed")

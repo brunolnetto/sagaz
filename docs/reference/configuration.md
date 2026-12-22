@@ -20,6 +20,9 @@ execution defaults. How to set it up: [the configuration guide](../library/confi
 | `logging` | `bool \| LoggingSagaListener` | `True` | Enable structured logging |
 | `default_timeout` | `float` | `60.0` | Default step timeout in seconds |
 | `default_max_retries` | `int` | `3` | Default retry count for failed steps |
+| `retry_max_delay` | `float \| None` | `None` (30 s) | The longest wait between two attempts of a step; the waits double from the saga's `retry_backoff_base` (0.01 s) |
+| `compensation_backoff_base` | `float \| None` | `None` (0.5 s) | The first wait between a compensation's attempts, doubled after each; longer than a step's, so 3 retries outlast a short outage. `@compensate(retry_backoff_base=)` sets one compensation's |
+| `compensation_max_delay` | `float \| None` | `None` (30 s) | The longest wait between a compensation's attempts; `@compensate(retry_max_delay=)` sets one compensation's |
 | `failure_strategy` | `str` | `"FAIL_FAST_WITH_GRACE"` | What the other steps of a parallel level do when one fails: see [Parallel failure strategies](#parallel-failure-strategies) |
 | `failure_grace_period` | `float` | `2.0` | Seconds `FAIL_FAST_WITH_GRACE` gives the steps still running to finish |
 | `extra_listeners` | `list` | `[]` | Listeners added to the logging, metrics, tracing and outbox ones (a saga class's `listeners` attribute replaces them all instead; `saga.add_listener()` adds to one saga) |
@@ -62,7 +65,8 @@ failed, and compensates the steps that completed.
 !!! warning "A cancelled step is not compensated"
     A cancelled step did not complete, so its compensation does not run. If the step was
     interrupted after an external effect (a charge sent, a message published), that effect
-    stays. Choose `WAIT_ALL` for sagas with such steps, or make the step safe to interrupt.
+    stays. Choose `WAIT_ALL` for sagas with such steps, make the step safe to interrupt, or
+    give its compensation `when="started"`, which undoes a step once an attempt ran.
 
 Before 2.6.0, `sagaz.Saga` always waited for every step (`WAIT_ALL`) and ignored this
 setting. Set `failure_strategy="WAIT_ALL"` to keep that behaviour.
@@ -84,6 +88,9 @@ setting. Set `failure_strategy="WAIT_ALL"` to keep that behaviour.
 | `SAGAZ_DEFAULT_MAX_RETRIES` | `3` | Default retry count (integer, >= 0) |
 | `SAGAZ_FAILURE_STRATEGY` | `FAIL_FAST_WITH_GRACE` | `WAIT_ALL`, `FAIL_FAST` or `FAIL_FAST_WITH_GRACE` |
 | `SAGAZ_FAILURE_GRACE_PERIOD` | `2` | Grace period of `FAIL_FAST_WITH_GRACE` (seconds, >= 0) |
+| `SAGAZ_RETRY_MAX_DELAY` | `30` | Longest wait between a step's attempts (seconds, >= 0) |
+| `SAGAZ_COMPENSATION_BACKOFF_BASE` | `0.5` | First wait between a compensation's attempts (seconds, >= 0) |
+| `SAGAZ_COMPENSATION_MAX_DELAY` | `30` | Longest wait between a compensation's attempts (seconds, >= 0) |
 | `SAGAZ_LISTENER_TIMEOUT` | `5` | Seconds an async listener call may take (> 0) |
 | `SAGAZ_RECOVERY_CLAIM_LEASE` | `60` | Seconds a recovery claim holds on the classic storage (> 0) |
 
@@ -332,6 +339,7 @@ OutboxConfig(batch_size=0)
 | `SagaConfig.default_timeout`, `listener_timeout` | a number > 0 (`listener_timeout` may be `None`) |
 | `SagaConfig.default_max_retries` | an integer >= 0 |
 | `SagaConfig.failure_grace_period` | a number >= 0 |
+| `SagaConfig.retry_max_delay`, `compensation_backoff_base`, `compensation_max_delay` | a number >= 0, or `None` |
 | `SagaConfig.storage_layout` / `storage_strategy` | `classic`, `unified` / `snapshot`, `event_sourced` |
 | `SagaConfig.replay_config` | a `ReplayConfig`; enabling snapshots needs `snapshot_storage` |
 | `OutboxConfig.batch_size`, `poll_interval_seconds`, `claim_timeout_seconds` | > 0 |

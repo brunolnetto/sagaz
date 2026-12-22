@@ -162,11 +162,18 @@ class StepFailed(SagaEvent):
 
 @dataclass(frozen=True)
 class CompensationStarted(SagaEvent):
-    """The saga began undoing completed steps after ``failed_step`` failed."""
+    """The saga began undoing completed steps after ``failed_step`` failed.
+
+    ``ordered_by`` names the person who had a saga stopped in ``forward_recovery``
+    compensated (``Saga.compensate_stopped``, #974), with ``note`` saying why; such an
+    event leaves ``forward_recovery`` and only it, so one operator wins.
+    """
 
     failed_step: str = ""
     error_type: str = ""
     error_message: str = ""
+    ordered_by: str = ""
+    note: str = ""
 
 
 @dataclass(frozen=True)
@@ -225,11 +232,14 @@ class SagaPartiallyCommitted(SagaEvent):
 
 @dataclass(frozen=True)
 class SagaStoppedForRecovery(SagaEvent):
-    """A step failed after a pivot and its forward recovery stopped (#720).
+    """A step failed and its forward recovery stopped the saga (#720).
 
     Nothing was compensated: the saga waits for a person. Not terminal. ``reason`` is
     ``manual_intervention``, ``retries_exhausted``, ``handler_error`` or
     ``invalid_answer``; ``attempts`` counts the step's runs, retries included.
+    ``reversible`` is true when no pivot completed before the step (a handler declared
+    ``before_pivot=True``, #974): the saga can still be compensated. An event without it
+    is a stop after a pivot.
     """
 
     failed_step: str = ""
@@ -239,6 +249,7 @@ class SagaStoppedForRecovery(SagaEvent):
     reason: str = ""
     attempts: int = 0
     duration_ms: float = 0.0
+    reversible: bool = False
 
 
 #: The statuses a person may resolve a stopped saga to (``SagaResolved.resolution``, #715).

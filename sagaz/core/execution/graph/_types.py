@@ -145,3 +145,7 @@ class CompensationNode:
     description: str | None = None
     max_retries: int = 3
     timeout_seconds: float = 30.0
+    retry_backoff_base: float | None = None
+    """First wait between retries; None: the saga's configured default (#970)."""
+    retry_max_delay: float | None = None
+    """Longest wait between retries; None: the saga's configured default (#970)."""

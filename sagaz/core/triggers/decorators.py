@@ -2,6 +2,9 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, TypeVar
 
+import sagaz.core._checks as _checks
+from sagaz.core.exceptions import SagaDefinitionError
+
 # Type for decorated function
 F = TypeVar("F", bound=Callable[..., Any])
 
@@ -13,12 +16,35 @@ class TriggerMetadata:
     source: str
     config: dict[str, Any]
 
-    # Optional concurrency controls
+    # Optional concurrency controls (#972, #976): shared through the saga storage
     max_concurrent: int | None = None
-    rate_limit: float | None = None  # per second
+    rate_limit: float | None = None  # sagas started per second
+    rate_limit_max_wait: float = 60.0  # longest an event waits for its start
 
     # Idempotency
     idempotency_key: str | Callable[[Any], str] | None = None
+
+    def __post_init__(self) -> None:
+        """Refuse a limit that cannot be right, where the trigger is declared."""
+        where = f"@trigger(source={self.source!r})"
+        _checks.number(
+            f"{where}: max_concurrent",
+            self.max_concurrent,
+            integer=True,
+            optional=True,
+            minimum=1,
+            inclusive=True,
+            error=SagaDefinitionError,
+        )
+        _checks.number(
+            f"{where}: rate_limit", self.rate_limit, optional=True, error=SagaDefinitionError
+        )
+        _checks.number(
+            f"{where}: rate_limit_max_wait",
+            self.rate_limit_max_wait,
+            inclusive=True,
+            error=SagaDefinitionError,
+        )
 
 
 def trigger(
@@ -26,6 +52,7 @@ def trigger(
     *,
     max_concurrent: int | None = None,
     rate_limit: float | None = None,
+    rate_limit_max_wait: float = 60.0,
     idempotency_key: str | Callable[[Any], str] | None = None,
     **kwargs: Any,
 ) -> Callable[[F], F]:
@@ -37,8 +64,15 @@ def trigger(
 
     Args:
         source: The source identifier (e.g., "kafka", "cron", "webhook", "manual")
-        max_concurrent: Max concurrent sagas started by this trigger
-        rate_limit: Max triggers per second
+        max_concurrent: Most sagas this trigger's events run at once, across every process
+            on the saga storage. An event over it is skipped and logged, not queued; a slot
+            is freed when its saga ends, or when its process died and the lease expired.
+        rate_limit: Most sagas this trigger starts per second, across every process on the
+            saga storage. Events over it wait for their turn.
+        rate_limit_max_wait: The longest an event waits for its turn (seconds, default 60);
+            past it the event is refused and logged.
+        With the default in-memory storage both limits hold per process. When the storage
+        fails, they hold: the event starts no saga.
         idempotency_key: Key or function to derive unique ID for event deduplication
         **kwargs: Source-specific configuration (e.g., topic="orders", schedule="@daily")
 
@@ -56,6 +90,7 @@ def trigger(
             config=kwargs,
             max_concurrent=max_concurrent,
             rate_limit=rate_limit,
+            rate_limit_max_wait=rate_limit_max_wait,
             idempotency_key=idempotency_key,
         )
         return func

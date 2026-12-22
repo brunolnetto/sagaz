@@ -28,6 +28,7 @@ from sagaz.core.storage.backends.postgresql._saga_rows import _PostgreSQLSagaRow
 from sagaz.core.storage.backends.postgresql._saga_schema import SAGA_TABLES_SQL
 from sagaz.core.storage.backends.postgresql._schema_version import apply_schema, close_quietly
 from sagaz.core.storage.backends.postgresql._tenancy import POOL_OPTIONS, acquire_scoped
+from sagaz.core.storage.backends.postgresql._trigger_slots import PostgreSQLTriggerSlots
 from sagaz.core.storage.base import (
     SagaStorage,
     SagaStorageConnectionError,
@@ -45,6 +46,7 @@ except ImportError:
 
 
 class PostgreSQLSagaStorage(
+    PostgreSQLTriggerSlots,
     _PostgreSQLSagaRowMixin,
     _PostgreSQLSagaQueryMixin,
     _PostgreSQLSagaMaintenanceMixin,

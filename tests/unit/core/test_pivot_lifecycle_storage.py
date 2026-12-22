@@ -53,6 +53,7 @@ STOPPED = {
     "reason": "retries_exhausted",
     "attempts": 3,
     "duration_ms": 12.5,
+    "reversible": False,
 }
 
 

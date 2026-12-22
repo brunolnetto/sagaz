@@ -250,6 +250,23 @@ curl http://localhost:8000/webhooks/order_created/status/bbb-222
 # → saga_ids: ["<same-saga-id>"]
 ```
 
+## Limits
+
+`@trigger(max_concurrent=N)` runs at most `N` of the trigger's sagas at once, and
+`@trigger(rate_limit=R)` starts at most `R` per second. Both hold across every process
+on the saga storage (PostgreSQL, SQLite, Redis); with the default in-memory storage they
+hold per process.
+
+- **Over `max_concurrent`**, an event is skipped and logged, not queued. A slot is given
+  back when its saga ends, however it ends, or when its process died and its lease (60 s)
+  expired.
+- **Over `rate_limit`**, an event waits for its turn, at most `rate_limit_max_wait`
+  seconds (default 60); past that it is refused and logged. The wait is in memory: an
+  event waiting when the process stops is lost, after the webhook already answered 202.
+- **An event whose saga already exists** (its `idempotency_key`) uses neither limit.
+- **If the storage fails**, the event starts no saga, and the failure is logged.
+- `0` or a negative value is refused when the trigger is declared.
+
 ## Custom Correlation IDs
 
 Provide your own correlation ID for distributed tracing:

@@ -42,7 +42,7 @@ they and the waiting gauge have shipped.
 | `rolled_back` | yes | A step failed and every completed step was undone |
 | `partially_committed` | yes | A step failed after a pivot completed. What could be undone was; the pivot and its ancestors stay done |
 | `failed` | yes | A compensation failed too: some effects remain that should not |
-| `forward_recovery` | **no** | A step failed after a pivot, and its forward recovery stopped. Nothing was undone. The saga waits for a person, who resumes or resolves it (for a choreography, see [Choreographed forward recovery](#choreographed-forward-recovery)) |
+| `forward_recovery` | **no** | A step failed and its forward recovery stopped: after a pivot, or before one with a handler declared `before_pivot=True` (#974). Nothing was undone. The saga waits for a person, who resumes or resolves it, or compensates it when no pivot completed (for a choreography, see [Choreographed forward recovery](#choreographed-forward-recovery)) |
 
 - **Ended** means the saga does not leave the status on its own. The unified log sets
   `ended_at` and writes the accumulated `context`; reports count it as finished.
@@ -52,7 +52,8 @@ they and the waiting gauge have shipped.
 - **`forward_recovery` is open.** The run stopped; the saga did not end. `ended_at` stays
   `NULL`, the `context` is written (a person or a later resume needs it), and the time it
   stopped is the transaction row's `updated_at`. It is not in flight either: nothing runs.
-  It leaves the status only through `SagaResumed` or `SagaResolved` (#715).
+  It leaves the status only through `SagaResumed`, `SagaResolved` (#715) or, for a stop
+  before any pivot, `CompensationStarted` with `ordered_by` (#974).
 - When more than one applies, the order is: `forward_recovery` (nothing was compensated),
   then `failed` (a compensation failed), then `partially_committed`, then `rolled_back`.
   This is `_failure_status()` today. A `COMPENSATE_PIVOT` answer undoes the pivot too, so
@@ -88,8 +89,9 @@ pivot, and every compensation that ran succeeded. Terminal: it is in `TERMINAL_E
 
 ### `SagaStoppedForRecovery`
 
-A step failed downstream of a completed pivot, and its forward recovery stopped without
-compensating. Not terminal: it is not in `TERMINAL_EVENTS`.
+A step failed and its forward recovery stopped without compensating: downstream of a
+completed pivot, or before one with a handler declared `before_pivot=True` (#974). Not
+terminal: it is not in `TERMINAL_EVENTS`.
 
 | Field | Type | Value |
 |---|---|---|
@@ -100,6 +102,7 @@ compensating. Not terminal: it is not in `TERMINAL_EVENTS`.
 | `reason` | `str` | Why recovery stopped: `manual_intervention` (the handler's answer), `retries_exhausted` (`RETRY` past `max_retries`), `handler_error` (the handler raised or timed out) or `invalid_answer` (not a `RecoveryAction`) |
 | `attempts` | `int` | Times the step ran, retries included |
 | `duration_ms` | `float` | From the start of the run |
+| `reversible` | `bool` | No pivot completed before the step: the saga can still be compensated (#974). Absent in events before 2.9, which are all stops after a pivot |
 
 The payloads hold JSON-safe values only, like every event's. `EVENT_VERSION` stays 1: the
 events are new types, not a change to an existing one. A reader older than #720 reads them
@@ -171,12 +174,13 @@ The same table holds for event-sourced sagas (the projection) and the unified lo
 | (none) | `SagaStarted` | `executing` | A run starts |
 | `executing` | `SagaCompleted` | `completed` | Every step succeeded |
 | `executing` | `CompensationStarted` | `compensating` | A step failed and the saga does not stop for forward recovery |
-| `executing` | `SagaStoppedForRecovery` | `forward_recovery` | A step after a pivot failed and its recovery stopped |
+| `executing` | `SagaStoppedForRecovery` | `forward_recovery` | A step failed and its recovery stopped: after a pivot, or before one with `before_pivot=True` |
 | `compensating` | `SagaRolledBack` | `rolled_back` | No completed pivot (or `COMPENSATE_PIVOT`), every compensation succeeded |
 | `compensating` | `SagaPartiallyCommitted` | `partially_committed` | A completed pivot stays, every compensation that ran succeeded |
 | `compensating` | `SagaFailed` | `failed` | A compensation failed |
 | `forward_recovery` | `SagaResumed` | `executing` | A person resumes it: `resume_forward` continues the run (#716, #717) |
 | `forward_recovery` | `SagaResolved` | `completed`, `partially_committed` | A person settles it without running it (#717, #835) |
+| `forward_recovery` | `CompensationStarted` with `ordered_by` | `compensating` | A person has a saga stopped before any pivot compensated: `compensate_stopped` (#974) |
 
 What #720 changed in the recorder:
 
@@ -196,7 +200,8 @@ What #720 changed in the recorder:
 
 What #715 added to the unified log's adapter, for the writers to come:
 
-- **Only from `forward_recovery`.** `SagaResumed` and `SagaResolved` of a transaction in
+- **Only from `forward_recovery`.** `SagaResumed`, `SagaResolved` and (#974) a
+  `CompensationStarted` with `ordered_by` of a transaction in
   any other status (or of none) raise `NotAwaitingRecoveryError`, a `ConcurrencyError`,
   and write nothing. The version-checked status change makes one of two concurrent
   writers fail ([One operator wins](#one-operator-wins)).
@@ -432,6 +437,10 @@ await saga.resolve(
   `SagaResumed` ([Rebuilding the run](#rebuilding-the-run)).
 - **`resolve(saga_id, *, resolution, resolved_by, note="", replayed_as=None, tenant=None)`**
   returns the `SagaResolved` it recorded.
+- **`compensate_stopped(saga_id, *, ordered_by, note="", tenant=None)`** (#974) undoes a
+  saga stopped before any pivot ([Compensating a stopped saga](#compensating-a-stopped-saga))
+  and returns its final status, `ROLLED_BACK` or `FAILED`. It refuses, with `ValueError`,
+  a saga with a completed pivot and an empty `ordered_by`.
 - **Refusals:** `NotAwaitingRecoveryError` when the saga is not in `forward_recovery`, or
   another operator decided first (on the unified log, a loser that read the status before
   the winner wrote it gets `ConcurrencyError`, its parent);
@@ -450,13 +459,55 @@ sagaz saga resume order-42 --saga shop.sagas:OrderSaga \
     --context '{"carrier": "backup"}' --skip gift_wrap --by alice --note "truck broke down"
 sagaz saga resolve order-43 --resolution completed --by bob --note "shipped by hand" \
     --storage-url postgresql://app@db/orders     # or --saga-log-url, or --saga
+sagaz saga compensate order-44 --saga shop.sagas:OrderSaga --by carol --note "customer left"
 ```
+
+`compensate` runs the saga's compensations, so it takes `--saga`. `sagaz saga list` shows
+`UNDOABLE` `yes` for a saga stopped before any pivot, and `sagaz saga show` says which
+decisions a stopped saga allows.
 
 `pending` and `resume` run the saga's code, so `--saga module:attr` names its class
 (built with no arguments), an instance, or a factory that returns one; its configuration
 gives the storage. `resolve` runs no code: `--storage-url` or `--saga-log-url` is enough,
 and `--saga` uses the saga's configured stores (an ADR-033 event store among them). Each
 takes `--tenant`. A refusal exits with status 1 and says why.
+
+### Compensating a stopped saga
+
+`@forward_recovery(step, before_pivot=True)` asks the handler for a step that fails when no
+pivot completed before it, too (#974). Before a pivot, a failed step otherwise rolls the
+saga back; with the opt-in the handler can stop it instead, for an input a person can fix,
+such as a wrong postal code. The stop is the same (`SagaStoppedForRecovery`, status
+`forward_recovery`), with `reversible` true. The saga can still be undone, so a person has
+three choices:
+
+| Choice | API | What runs |
+|---|---|---|
+| Resume, with corrected values | `resume_forward(saga_id, context=...)` | The stopped step and the steps after it |
+| Resolve | `resolve(saga_id, resolution=...)` | Nothing |
+| Compensate now | `compensate_stopped(saga_id, ordered_by=...)` | The compensations of the completed steps, as when a run fails |
+
+- **What the handler may answer before a pivot:** `RETRY`, `RETRY_WITH_ALTERNATE` and
+  `MANUAL_INTERVENTION`. `SKIP` and `COMPENSATE_PIVOT` only make sense once a pivot
+  completed: the saga stops, with `reason` `invalid_answer`. `resume_forward(skip=)`
+  refuses such a step too ("no completed pivot precedes it").
+- **Compensating:** `CompensationStarted`, with `ordered_by` and `note`, is recorded first
+  and is the decision: on the unified log it is accepted only from `forward_recovery`, and
+  on the classic storage the decision is claimed first, so one of a resume, a resolution
+  and a compensation wins ([One operator wins](#one-operator-wins)). The saga is stored
+  `compensating`, then compensated as a failed run is; the run ends `rolled_back`, or
+  `failed` if a compensation failed. A process that stops meanwhile leaves a
+  `compensating` saga: `resume_compensation` or a `RecoveryWorker` finishes it.
+- **The wait:** while a saga waits, the effects of its completed steps stay in place
+  (reserved stock, held funds). `@forward_recovery(..., before_pivot=True, max_wait=3600)`
+  bounds the wait: a `RecoveryWorker` compensates a saga whose stop is older, with
+  `ordered_by` the worker's id. Without a worker running, or without `max_wait`, the saga
+  waits until a person decides. `max_wait` needs `before_pivot=True`: a stop after a pivot
+  cannot be undone.
+- **After a pivot**, nothing changes: `compensate_stopped` refuses the saga. The handler's
+  `COMPENSATE_PIVOT` remains the way to undo a pivot.
+- **Choreography:** a choreographed saga already has `choreography.compensate`; the opt-in
+  is for orchestration.
 
 ### A partially committed saga is not resumed
 

@@ -37,7 +37,7 @@ groups:
           runbook_url: "https://sagaz.readthedocs.io/en/latest/operations/alerting/#saga-failures"
           dashboard_url: "https://grafana.example.com/d/sagaz-overview"
 
-      # A saga stopped after a pivot: nothing recovers it on its own
+      # A saga stopped for a person, or ended after a pivot: nothing recovers it on its own
       - alert: SagaNeedsAttention
         expr: |
           sum by (saga_name, status) (
@@ -48,11 +48,13 @@ groups:
           severity: warning
           team: platform
         annotations:
-          summary: "A saga stopped after a point of no return and needs a person"
+          summary: "A saga stopped or ended partly done and needs a person"
           description: |
             Sagas of {{ $labels.saga_name }} ended {{ $labels.status }} in the last 15 minutes.
-            A pivot step completed and a later step failed. Someone must act on them.
-            In forward_recovery they wait to be resumed or resolved: "sagaz saga resume / resolve",
+            partially_committed: a step failed after a pivot. forward_recovery: a step failed and
+            the saga stopped, after a pivot or (before_pivot=True) before one. Someone must act.
+            In forward_recovery they wait to be resumed, resolved or, before a pivot, compensated:
+            "sagaz saga resume / resolve / compensate",
             or "sagaz choreography resume / resolve" when saga_name is choreography.
           runbook_url: "https://sagaz.readthedocs.io/en/latest/operations/alerting/#sagas-that-need-a-person"
           dashboard_url: "https://grafana.example.com/d/sagaz-overview"
