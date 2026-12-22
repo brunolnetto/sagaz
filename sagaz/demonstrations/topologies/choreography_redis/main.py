@@ -23,13 +23,14 @@ from __future__ import annotations
 import asyncio
 import os
 import warnings
-from typing import TYPE_CHECKING
+from collections.abc import Awaitable, Callable
+from typing import TYPE_CHECKING, Any
 
 from sagaz.demonstrations.topologies._template import check, eventually, intro
 
 if TYPE_CHECKING:
     from sagaz.choreography import ChoreographedSaga, TransactionStatus
-    from sagaz.core.storage.backends.redis.saga import RedisSagaStorage
+    from sagaz.choreography.events import AbstractEventBus
 
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379")
 STREAM = "sagaz.orders"
@@ -37,18 +38,22 @@ COMPLETION = {"payment.charged"}
 ENDED = {"completed", "rolled_back", "failed"}
 
 
-async def check_orders(orders: ChoreographedSaga, storage: RedisSagaStorage) -> None:
-    """Begin an order that completes and one that is rolled back; check both outcomes."""
-    from sagaz.choreography.tracker import load_status
+Status = Callable[[str], Awaitable["TransactionStatus | None"]]
 
+
+async def check_orders(orders: ChoreographedSaga, status: Status) -> None:
+    """Begin an order that completes and one that is rolled back; check both outcomes.
+
+    *status* reads a transaction's status where the template's tracker saves it.
+    """
     print("1. Begin two orders on the bus:")
     ok = await orders.begin("order.created", {"order_id": "o-1", "amount": 40})
     declined = await orders.begin("order.created", {"order_id": "o-2", "amount": 500})
     print(f"  began {ok.saga_id} (completes) and {declined.saga_id} (compensates)")
 
     async def ended(correlation_id: str | None) -> TransactionStatus | None:
-        status = await load_status(storage, correlation_id or "")
-        return status if status is not None and status.status in ENDED else None
+        found = await status(correlation_id or "")
+        return found if found is not None and found.status in ENDED else None
 
     print("2. The tracker records the first one completed:")
     completed = await eventually(lambda: ended(ok.saga_id), "the completed transaction")
@@ -66,13 +71,32 @@ async def check_orders(orders: ChoreographedSaga, storage: RedisSagaStorage) -> 
     check("inventory" in rolled_back.compensated_by, "inventory compensated o-2")
 
 
+async def initiate(bus: AbstractEventBus, status: Status, **engine: Any) -> None:
+    """Begin the orders on *bus* as the initiator, and check their outcomes in *status*."""
+    from sagaz.choreography import ChoreographedSaga, ChoreographyEngine
+
+    with warnings.catch_warnings():  # the template predates Choreography(completion=)
+        warnings.simplefilter("ignore", DeprecationWarning)
+        coordinator = ChoreographyEngine(bus, completion_events=COMPLETION, **engine)
+    orders = ChoreographedSaga(name="orders")
+    coordinator.register(orders)
+    await bus.start()
+    await coordinator.start()
+    try:
+        # The initiator stays up until both end: it reports its own compensation too.
+        await check_orders(orders, status)
+    finally:
+        await coordinator.stop()
+        await bus.stop()
+
+
 async def _run() -> None:
     """Initiate two orders; the template's participants and tracker do the rest."""
-    from sagaz.choreography import ChoreographedSaga, ChoreographyEngine
     from sagaz.choreography.buses.redis_streams import (
         RedisStreamsBusConfig,
         RedisStreamsEventBus,
     )
+    from sagaz.choreography.tracker import load_status
     from sagaz.core.storage.backends.redis.saga import RedisSagaStorage
 
     intro(
@@ -85,20 +109,10 @@ async def _run() -> None:
             url=REDIS_URL, stream_name=STREAM, consumer_group="orders", consumer_name="orders-1"
         )
     )
-    with warnings.catch_warnings():  # the template predates Choreography(completion=)
-        warnings.simplefilter("ignore", DeprecationWarning)
-        engine = ChoreographyEngine(bus, completion_events=COMPLETION)
-    orders = ChoreographedSaga(name="orders")
-    engine.register(orders)
-    await bus.start()
-    await engine.start()
     storage = RedisSagaStorage(REDIS_URL)
     try:
-        # The initiator stays up until both end: it reports its own compensation too.
-        await check_orders(orders, storage)
+        await initiate(bus, lambda saga_id: load_status(storage, saga_id))
     finally:
-        await engine.stop()
-        await bus.stop()
         await storage.close()
 
 

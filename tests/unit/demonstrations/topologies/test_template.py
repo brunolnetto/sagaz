@@ -19,8 +19,11 @@ DEMOS = {
     "outbox_kafka": "kafka",
     "outbox_rabbitmq": "rabbitmq",
     "cdc_debezium": "cdc",
+    "cdc_pg_logical": "cdc_pg_logical",
     "multi_region_checkout": "multi_region",
     "choreography_redis": "choreography",
+    "choreography_kafka": "choreography_kafka",
+    "choreography_rabbitmq": "choreography_rabbitmq",
     "lakehouse_export": "lakehouse",
 }
 
@@ -84,3 +87,4 @@ def test_check_and_topics(capsys):
     out = capsys.readouterr().out
     assert "ok: fine" in out
     assert "local/outbox/" in out
+
