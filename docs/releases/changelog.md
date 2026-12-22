@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A demonstration per deployment topology (#865).** `sagaz demo run outbox_redis`,
+  `outbox_kafka`, `outbox_rabbitmq`, `cdc_debezium`, `multi_region_checkout`,
+  `choreography_redis` and `lakehouse_export` each run a saga through a local template's
+  services and say which ones they need. The template CI jobs now run these
+  demonstrations, so they stay true.
+
 ## [2.10.0] - 2026-12-22
 
 Choreography retries and joins: choreography handlers retry as orchestrated steps do,
