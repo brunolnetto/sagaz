@@ -379,7 +379,8 @@ class TestCli:
         runner = CliRunner()
         text = await _invoke(runner, cli, ["choreography", "map", "checkout", "--storage-url", url])
         assert "Choreography checkout (declared 1.0.0" in text
-        assert "stock/" in text and "drift: none" in text
+        assert "stock/" in text
+        assert "drift: none" in text
         raw = await _invoke(
             runner,
             cli,
