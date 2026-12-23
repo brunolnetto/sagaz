@@ -16,6 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Partitioned Redis Streams** (#855): `RedisStreamsBusConfig(partitions=n)` sends each
+  event to `<stream_name>.<i>` by its correlation id, and `read_partitions=` lets a
+  partition's tracker read only its own stream, so it receives only its share
+  (`SAGAZ_BUS_REDIS_PARTITIONS`). On the unified saga log, `on_saga_start` is now
+  announced at most once across trackers, through a claim on the log
 - **Docs:** [Formations](../infrastructure/formations.md) describes deployments without
   products: the roles, the rules that combine them, and the orchestrated, choreographed
   and overlay formations they make, each with its local template (#1047)
