@@ -10,7 +10,8 @@ The graph has one node per event type and one edge ``e -> t`` for each role whos
 of ``e`` may emit ``t`` (``Role.handles``). Entry points are the types a role emits on its
 own initiative (``Role.emits``, where a transaction begins) and the types declared as
 produced outside the choreography (``external_events``). A handler that may emit several types emits one of
-them; reachability follows every declared edge, so "reachable" means "on some path".
+them; reachability follows every declared edge, so "reachable" means "on some path". A
+join's edges are taken only once every one of its event types is reached (#1034).
 """
 
 from __future__ import annotations
@@ -22,13 +23,14 @@ from typing import Protocol
 import sagaz.choreography._protocol_checks as checks
 from sagaz.core.exceptions import SagaDefinitionError
 
-__all__ = ["RULES", "ChoreographyGraphError", "GraphFinding", "check_graph"]
+__all__ = ["RULES", "ChoreographyGraphError", "GraphFinding", "check_graph", "convergent_entries"]
 
 #: Every rule, in the order findings are reported.
 RULES = (
     "no_entry_point",
     "unproduced",
     "unreachable",
+    "join_unreachable",
     "unhandled",
     "completion_unreachable",
     "cannot_complete",
@@ -47,6 +49,8 @@ class _Role(Protocol):
     def compensates(self) -> frozenset[str]: ...
     @property
     def pivots(self) -> frozenset[str]: ...
+    @property
+    def joins(self) -> frozenset[frozenset[str]]: ...
 
 
 class Choreography(Protocol):
@@ -97,6 +101,7 @@ def check_graph(
         *graph.no_entry_point(),
         *graph.unproduced(),
         *graph.unreachable(),
+        *graph.join_unreachable(),
         *graph.unhandled(),
         *graph.completion_unreachable(),
         *graph.cannot_complete(),
@@ -105,6 +110,16 @@ def check_graph(
         *graph.compensated_pivots(),
     ]
     return tuple(findings)
+
+
+def convergent_entries(choreography: Choreography) -> frozenset[str]:
+    """The entry points that start part of a join only (#1034).
+
+    A transaction started by one of them completes a join only if another entry point
+    starts it too: they converge, so each keeps its own ``begin()`` claim.
+    """
+    graph = _Graph(choreography, frozenset())
+    return frozenset(e for e in graph.begins if graph.converging([e]) != [e])
 
 
 def _finding(rule: str, events: Iterable[str], roles: Iterable[str], message: str) -> GraphFinding:
@@ -122,10 +137,19 @@ class _Graph:
         self.external = external
         self.handlers = {e: choreography.handlers_of(e) for e in choreography.event_types}
         self.emitters = {e: choreography.emitters_of(e) for e in choreography.event_types}
-        self.edges: dict[str, set[str]] = {}
+        self.edges: dict[str, set[str]] = {}  # every edge: what cycles read
+        self.free: dict[str, set[str]] = {}  # the edges of handlers that are no join's
+        #: Each join's event types and what its handler may emit.
+        self.joined: list[tuple[frozenset[str], frozenset[str]]] = []
         for role in self.roles.values():
+            fed = frozenset().union(*role.joins)
             for handled, emitted in role.handles.items():
                 self.edges.setdefault(handled, set()).update(emitted)
+                if handled not in fed:
+                    self.free.setdefault(handled, set()).update(emitted)
+            for types in sorted(role.joins, key=sorted):
+                self.joined.append((types, role.handles[min(types)]))
+        self.joins = [types for types, _ in self.joined]
         self.begins = frozenset().union(*(r.emits for r in self.roles.values()))
         self.entries = self.begins | external
         self.reachable = self.reach(self.entries)
@@ -133,15 +157,35 @@ class _Graph:
     # -- helpers ---------------------------------------------------------------
 
     def reach(self, start: Iterable[str]) -> frozenset[str]:
-        """Every event type on a path from *start*, *start* included."""
+        """Every event type on a path from *start*, *start* included.
+
+        A join's emissions count once all its event types are reached.
+        """
         seen = set(start)
-        todo = list(seen)
+        pending = list(self.joined)
+        todo = sorted(seen)
         while todo:
-            for following in self.edges.get(todo.pop(), ()):
+            self.follow(todo, seen)
+            ready = [out for types, out in pending if types <= seen]
+            pending = [join for join in pending if not join[0] <= seen]
+            todo = sorted(frozenset().union(*ready) - seen)  # the joins now complete
+            seen.update(todo)
+        return frozenset(seen)
+
+    def follow(self, todo: list[str], seen: set[str]) -> None:
+        """Add to *seen* every event the free edges lead to from *todo*."""
+        while todo:
+            for following in self.free.get(todo.pop(), ()):
                 if following not in seen:
                     seen.add(following)
                     todo.append(following)
-        return frozenset(seen)
+
+    def converging(self, start: list[str]) -> list[str]:
+        """*start* and the entry points that complete the joins it starts part of."""
+        reached = self.reach(start)
+        partial = [types for types in self.joins if types & reached and not types <= reached]
+        partners = (b for b in self.begins if any(self.reach([b]) & types for types in partial))
+        return sorted({*start, *partners})
 
     def handled(self) -> list[str]:
         return sorted(e for e, roles in self.handlers.items() if roles)
@@ -187,6 +231,21 @@ class _Graph:
             found.append(_finding("unreachable", [event], roles, msg))
         return found
 
+    def join_unreachable(self) -> list[GraphFinding]:
+        if not self.entries:
+            return []
+        found = []
+        for types in self.joins:
+            if not (missing := types - self.reachable) or missing == types:
+                continue  # all reached, or none: then "unreachable" reports each
+            roles = frozenset(n for n, r in self.roles.items() if types in r.joins)
+            msg = (
+                f"join {_names(types)} of {_names(roles)} waits for {_names(missing)}, which"
+                " no path from an entry point reaches: it would wait forever"
+            )
+            found.append(_finding("join_unreachable", types, roles, msg))
+        return found
+
     def unhandled(self) -> list[GraphFinding]:
         found = []
         produced = {e for e, roles in self.emitters.items() if roles} | self.external
@@ -219,7 +278,7 @@ class _Graph:
             return []
         found = []
         for entry in sorted(self.begins):
-            if self.reach([entry]) & self.completion:
+            if self.reach(self.converging([entry])) & self.completion:
                 continue
             roles = self.entry_roles(entry)
             msg = (

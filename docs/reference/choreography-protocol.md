@@ -70,6 +70,7 @@ it is the participant's `name=`: state and lineage are kept under it.
 | `emits` | `frozenset[str]` | Event types emitted on the role's own initiative, outside any handler: the entry points | `begin()` |
 | `compensates` | `frozenset[str]` | Handled event types whose action has a compensation | `@compensate(event_type)` |
 | `pivots` | `frozenset[str]` | Handled event types whose handler is a point of no return | `@on_event(pivot=True)` |
+| `joins` | `frozenset[frozenset[str]]` | Sets of handled event types the participant joins: its handler runs once all of a set arrived ([#1034]). The types of a join emit the same types (the join's handler emits them), and `compensates` names a join by `join_key(types)` | `@on_all(types)` / `on_all()` |
 | `formerly` | `frozenset[str]` | Names the participant had before a rename | `ChoreographedSaga(formerly=)` |
 | `description` | `str` | Free text for people | |
 
@@ -156,6 +157,7 @@ sagaz does ([#731]).
 |---|---|
 | Event types (in `handles`, its values, `emits`, `compensates`, `pivots`, `completion_events`, `@handles`, `@compensates`) | An empty string, a single string where a list is expected, a type listed twice, the wildcard `"*"`, a control event (`choreography.compensate`, `.compensated`, `.pivoted`, `.participant`) |
 | `Role` | No handled and no emitted type; a `compensates` or `pivots` entry the role does not handle; a former name that is empty, reserved (`__sagaz_`) or listed twice |
+| `Role.joins` | A join of fewer than two types, of a type the role does not handle, or sharing a type with another join; types of one join that emit different sets; `compensates` naming a type that feeds a join (name the join instead) |
 | `Choreography` | An empty or reserved name; a `version` that is not semantic; no role; a role that is not a `Role`; no completion event; a completion event that no role handles or emits; a former name that is another role's name, or a former name of two roles |
 | `RoleScript` subclass | An empty `role=`; a subclass binding another role than its base; two methods marked for one event type; a marked function that does not take `(self, event)` |
 | `Choreographer` | A script that is not a `RoleScript` subclass or binds no role; a script for a role the choreography does not declare (or names by a former name); two scripts for one role; a script whose `@handles` or `@compensates` types differ from its role's, each difference listed |
@@ -194,6 +196,12 @@ One node per event type, and an edge `e → t` for each role whose handler of `e
 initiative (`Role.emits`, where `begin()` starts a transaction) and the external events.
 A handler that declares several types emits one of them, and every handler of an event
 runs (fan-out); a path follows any declared edge, so "reachable" means "on some path".
+A join's edges are followed only once **every** type it joins is reached ([#1034]).
+
+An entry point that reaches part of a join, but not all of it, **converges** with the
+entry points that reach the rest: `choreography.convergent_entries` lists them. A
+transaction they start is checked from all of them together, and each keeps its own
+`begin()` claim ([below](#convergent-entry-points)).
 
 ### The rules
 
@@ -204,6 +212,7 @@ Findings come in this order (`GRAPH_RULES`), sorted by event within a rule:
 | `no_entry_point` | No role has `emits` and no event is external: no transaction can start | none |
 | `unproduced` | A handled event that no role emits and that is not external | the event / its handlers |
 | `unreachable` | A handled event that some role emits, but that no path from an entry point reaches | the event / its handlers and emitters |
+| `join_unreachable` | A join that some path reaches in part, but waits for a type no path from an entry point reaches: it would wait forever ([#1034]) | the join's types / the role |
 | `unhandled` | An event a role emits, or an external one, that no role handles and that is not a completion event: a transaction that publishes it goes no further | the event / its emitters |
 | `completion_unreachable` | A completion event on no path from an entry point | the event / its emitters |
 | `cannot_complete` | A role's entry point (`Role.emits`) from which no completion event is reachable: such a transaction neither completes nor compensates unless a deadline expires | the entry point / the roles that begin with it |
@@ -256,6 +265,7 @@ difference, before anything is subscribed (a participant it would replace stays)
 | Handlers | `@on_event` / `on()` event types | One the role does not handle (a wildcard `"*"` included), or one it handles and the participant does not |
 | Compensations | `@compensate` / `on(compensation=)` | Missing or extra, against `Role.compensates` |
 | Pivots | `pivot=True` | Missing or extra, against `Role.pivots` |
+| Joins | `@on_all` / `on_all()` | Missing or extra, against `Role.joins` ([#1034]) |
 | Emitted types | `emits=` of a handler | Different from the role's set for that event. Leaving `emits=` out is fine: the role's applies |
 
 ```text
@@ -266,6 +276,17 @@ declare; pivot missing for ['stock.reserved']
 
 A name that is no role's (current or former) is refused too. A hand-written participant
 and a script are checked by the same code; the engine has none specific to scripts.
+
+### Convergent entry points
+
+A correlation id runs once per tenant: a second `begin()` with it raises
+`SagaAlreadyExistsError` ([#562]). When two entry points converge on a join (an order and
+its payment, begun by two services), both must begin the same transaction. Bound to a
+blueprint, a convergent entry point claims the pair (correlation id, its event type), so
+each of them begins it once; an alternative entry point (one that completes on its own)
+still claims the correlation id alone. Without a blueprint nothing changes. The tracker
+lists every participant that began the transaction in `ctx["initiators"]`, and
+`on_saga_start` is called once.
 
 `completion_events=` defaults to the blueprint's; giving a different set is refused
 (which events end a transaction is protocol). Giving it at all is
@@ -407,7 +428,7 @@ The kinds, in the order they are reported:
 
 | Kind | Class |
 |---|---|
-| `role_removed`, `formerly_removed`, `completion_changed`, `event_removed`, `handler_removed`, `emission_removed`, `entry_point_removed`, `compensation_added`, `compensation_removed`, `pivot_added`, `pivot_removed` | major |
+| `role_removed`, `formerly_removed`, `completion_changed`, `event_removed`, `handler_removed`, `emission_removed`, `entry_point_removed`, `compensation_added`, `compensation_removed`, `pivot_added`, `pivot_removed`, `join_added`, `join_removed` | major |
 | `role_added`, `role_renamed`, `formerly_added`, `event_added`, `handler_added`, `emission_added`, `entry_point_added` | minor |
 | `description_changed` | patch |
 
@@ -508,6 +529,8 @@ tracker = ChoreographyTracker(bus, choreography=checkout)
   }
   ```
 
+  A role with joins adds `"joins"`, a sorted list of sorted lists; a role without keeps
+  the layout above, so its digest is the one an earlier sagaz computes.
   `from_dict()` runs the constructor's checks, and refuses another `kind`, a `schema` it
   does not read and an unknown key. `from_dict(to_dict(c)) == c`.
 - **`canonical_bytes()` and `digest`.** The bytes are the JSON of `to_dict()` with sorted
@@ -534,6 +557,7 @@ raises it, and an older sagaz then refuses the data rather than misreading it.
 An engine without `choreography=` is configured as before; `completion_events=` still
 works there, [deprecated](#completion_events-is-deprecated) until 3.0.
 
+[#562]: https://github.com/brunolnetto/sagaz/issues/562
 [#626]: https://github.com/brunolnetto/sagaz/issues/626
 [#627]: https://github.com/brunolnetto/sagaz/issues/627
 [#629]: https://github.com/brunolnetto/sagaz/issues/629
@@ -545,3 +569,4 @@ works there, [deprecated](#completion_events-is-deprecated) until 3.0.
 [#757]: https://github.com/brunolnetto/sagaz/issues/757
 [#758]: https://github.com/brunolnetto/sagaz/issues/758
 [#816]: https://github.com/brunolnetto/sagaz/issues/816
+[#1034]: https://github.com/brunolnetto/sagaz/issues/1034
