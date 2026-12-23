@@ -121,13 +121,21 @@ docker compose down
 
 ## Coverage Policy
 
-- **Minimum threshold**: 95% — PRs that drop below this will fail CI.
+- **Unit tests alone**: 95% minimum. The unit job enforces it with `--cov-fail-under=95`.
+- **Unit and integration tests together**: 98% minimum. The `Coverage (unit + integration)`
+  job combines the data of both jobs, writes the report to the run's summary and enforces
+  it. The PostgreSQL, Redis and broker backends are covered by the integration tests only,
+  so this is the number that says what is untested.
+- The configuration is `[tool.coverage.*]` in `pyproject.toml`, and nowhere else. Code
+  that never runs in the test processes is omitted there: the topology demonstrations and
+  the application code of the local deployment templates, which run inside containers.
+- A fallback for an optional package that is always installed in CI is marked
+  `# pragma: no cover - optional package`.
 - Check before opening a PR:
   ```bash
   make coverage              # terminal report
   make coverage FORMAT=html  # HTML report → htmlcov/index.html
   ```
-- The CI pipeline enforces the threshold via `--cov-fail-under=95`.
 
 ---
 

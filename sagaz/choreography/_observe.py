@@ -45,7 +45,7 @@ def _trace() -> ModuleType | None:
     """``opentelemetry.trace``, imported on first use: ``import sagaz`` must not load it."""
     try:
         from opentelemetry import trace
-    except ImportError:
+    except ImportError:  # pragma: no cover - optional package
         return None
     return trace
 

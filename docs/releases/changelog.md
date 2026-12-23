@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Coverage** (#1060): CI now reports what the unit and integration tests cover
+  together. A new job, `Coverage (unit + integration)`, combines the data of both and
+  fails below 98%. The coverage configuration now lives only in `pyproject.toml`:
+  `.coveragerc` disagreed with it on what to omit, and CI was reading it.
+  `sagaz/deployment/resources/` is omitted, because that code runs inside the template
+  containers.
+- **Webhooks:** the FastAPI, Flask and Django integrations share one idempotency check
+  (`missing_idempotency_key`) instead of three copies. Their 400 answer is unchanged.
+
+### Removed
+
+- Unused internal code: the path of `_StepExecutor` that ran a step without a saga (its
+  only caller always passes one), and `_transaction_hooks.announce`.
+
 ## [2.12.0] - 2026-12-23
 
 Choreography map, signing & nesting: what a choreography looks like across services and

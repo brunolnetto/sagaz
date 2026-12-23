@@ -6,7 +6,6 @@ extracted from core/saga.py for maintainability. These are internal APIs
 """
 
 import asyncio
-import inspect
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -32,17 +31,18 @@ class _StepExecutor:
         completed: Whether the step completed successfully.
     """
 
-    def __init__(self, step: "SagaStep", saga_context: "SagaContext", saga: Any = None) -> None:
+    def __init__(self, step: "SagaStep", saga_context: "SagaContext", saga: Any) -> None:
         """Initialize executor for a step and context.
 
         Args:
             step: The saga step to wrap and execute.
             saga_context: The saga execution context for the step.
+            saga: The saga running the step: its retries, timeout and step events.
         """
         self.step = step
         self.saga_context = saga_context
         self.result = None
-        self.saga = saga  # for the phase 2 step chart's events (None: no events)
+        self.saga = saga
         self.error: Exception | None = None
         self.completed = False
         self.duration_ms = 0.0
@@ -63,12 +63,7 @@ class _StepExecutor:
         started = time.monotonic()
         await self._event("start")
         try:
-            if self.saga is not None:
-                result = await self._attempts()  # retries, timeout, sync steps (#559)
-            else:
-                result = self.step.action(self.saga_context)
-                if inspect.isawaitable(result):
-                    result = await result
+            result = await self._attempts()  # retries, timeout, sync steps (#559)
             self.duration_ms = (time.monotonic() - started) * 1000
             self.result = result
             self.step.result = result
@@ -104,8 +99,7 @@ class _StepExecutor:
         raise AssertionError(msg)
 
     async def _event(self, event: str) -> None:
-        if self.saga is not None:
-            await self.saga._step_event(self.step.name, event)
+        await self.saga._step_event(self.step.name, event)
 
     async def compensate(self) -> None:
         """Execute the step compensation if available.

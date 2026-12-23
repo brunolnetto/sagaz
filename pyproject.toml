@@ -458,11 +458,14 @@ filterwarnings = [
 [tool.coverage.run]
 source = ["sagaz"]
 branch = true
+concurrency = ["multiprocessing", "thread"]
+parallel = true
 
 [tool.coverage.report]
 exclude_lines = [
     "pragma: no cover",
     "if TYPE_CHECKING:",
+    "if typing.TYPE_CHECKING:",
     "def __repr__",
     "if self.debug:",
     "if settings.DEBUG",
@@ -484,6 +487,8 @@ omit = [
     "sagaz/cli.py",
     "sagaz/cli_app.py",
     "sagaz/cli/main.py",  # CLI entry point - thin wrapper
+    "sagaz/cli/dry_run.py",
+    "sagaz/cli/examples.py",
     # Split out of the omitted cli/examples.py and cli/dry_run.py (1.8.2)
     "sagaz/cli/_examples_discovery.py",
     "sagaz/cli/_examples_menu.py",
@@ -499,6 +504,9 @@ omit = [
     # Topology demonstrations: run against live templates by the deployment-templates
     # and lakehouse workflows (#865), not by the unit suite
     "sagaz/demonstrations/topologies/*/main.py",
+    # Application code of the local deployment templates: it runs inside their
+    # containers, which the deployment-templates workflow starts, not in the test suites
+    "sagaz/deployment/resources/*",
 ]
 
 [tool.coverage.html]

@@ -346,3 +346,78 @@ class TestIdentity:
         outcome = NodeOutcome("x", SagaStatus.ROLLED_BACK, False)
         assert await undo_node(payment([])(), outcome, "why") is None
         assert "ended rolled_back" in str(NodeFailedError("pay", outcome))
+
+
+def stored_order(log: list[str], storage: InMemorySagaStorage, **child: Any) -> Saga:
+    """``order`` with the parent and its node both on *storage*."""
+
+    def node() -> Saga:
+        return payment(log, **child)(config=SagaConfig(storage=storage))
+
+    class Order(Saga):
+        saga_name = "order"
+
+        @action("reserve")
+        async def reserve(self, ctx: dict[str, Any]) -> None:
+            log.append("reserve")
+
+        @action("pay", depends_on=["reserve"], saga=node)
+        async def pay(self, ctx: dict[str, Any]) -> dict[str, Any]:
+            return {"amount": 10}
+
+    return Order(config=SagaConfig(storage=storage))
+
+
+class TestNodeFailures:
+    async def test_a_completed_node_whose_undo_fails_fails_the_parent(self):
+        log: list[str] = []
+        status, _ = await outcome_of(
+            order(log, payment(log, pivot=False, broken_undo=True), ship_fails=True)
+        )
+        assert status == "failed"
+        assert "void" not in log
+
+    async def test_a_parent_compensated_in_another_process_reads_its_node_back(self):
+        log: list[str] = []
+        storage = InMemorySagaStorage()
+        await stored_order(log, storage, pivot=False).run({}, saga_id="o-1")
+
+        later = stored_order(log, storage, pivot=False)  # a new process: no outcome in memory
+        assert await later.compensate_completed("o-1") == SagaStatus.ROLLED_BACK
+        assert "void" in log
+
+    async def test_a_node_continued_after_a_crash_can_fail_too(self):
+        log: list[str] = []
+        gate = asyncio.Event()
+        storage = InMemorySagaStorage()
+        running = asyncio.create_task(
+            run_node(payment(log, gate=gate)(config=SagaConfig(storage=storage)), {}, "n-4")
+        )
+        while "capture" not in log:
+            await asyncio.sleep(0.01)
+        crashed = InMemorySagaStorage()
+        state = await storage.load_saga_state("n-4")
+        await crashed.save_saga_state(
+            "n-4", state["saga_name"], SagaStatus.EXECUTING, state["steps"], state["context"]
+        )
+        gate.set()
+        resumed = await run_node(
+            payment(log, fail="receipt")(config=SagaConfig(storage=crashed)), {}, "n-4"
+        )
+        assert (resumed.status, resumed.resumed) == (SagaStatus.PARTIALLY_COMMITTED, True)
+        await running
+
+    async def test_a_stored_outcome_needs_a_storage(self):
+        from sagaz.core.exceptions import SagaError
+        from sagaz.core.nesting import stored_outcome
+
+        with pytest.raises(SagaError, match="cannot be read"):
+            await stored_outcome(payment([])(), "n-5")
+
+    async def test_only_an_executing_run_is_continued(self):
+        storage = InMemorySagaStorage()
+        child = payment([])(config=SagaConfig(storage=storage))
+        await child.run({}, saga_id="n-6")
+
+        with pytest.raises(ValueError, match="not executing"):
+            await child._resume_engine().continue_interrupted("n-6")

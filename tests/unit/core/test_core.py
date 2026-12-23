@@ -2362,7 +2362,7 @@ class TestStepExecutor:
         step = SagaStep(name="test_step", action=lambda ctx: "result", compensation=None)
 
         context = SagaContext()
-        executor = _StepExecutor(step, context)
+        executor = _StepExecutor(step, context, saga=None)
         executor.result = {"data": "test"}
 
         # Should not raise, just return None
@@ -2383,7 +2383,7 @@ class TestStepExecutor:
         )
 
         context = SagaContext()
-        executor = _StepExecutor(step, context)
+        executor = _StepExecutor(step, context, saga=None)
         executor.result = {"data": "test"}
 
         await executor.compensate()
@@ -2398,7 +2398,7 @@ class TestStepExecutor:
         step = SagaStep(name="my_unique_step", action=lambda ctx: None)
 
         context = SagaContext()
-        executor = _StepExecutor(step, context)
+        executor = _StepExecutor(step, context, saga=None)
 
         assert executor.name == "my_unique_step"
 

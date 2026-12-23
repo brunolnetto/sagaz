@@ -11,7 +11,7 @@ if TYPE_CHECKING:
 else:
     try:
         import aiosqlite
-    except ImportError:
+    except ImportError:  # pragma: no cover - optional package
         aiosqlite = None
 
 
