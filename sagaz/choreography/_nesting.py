@@ -26,8 +26,8 @@ emits={"payment.captured"})`` runs ``PaymentSaga`` for each delivery, as a node
 from __future__ import annotations
 
 from collections import OrderedDict
-from collections.abc import Callable, Iterable
-from typing import TYPE_CHECKING, Any
+from collections.abc import Awaitable, Callable, Iterable
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from sagaz.choreography.events import COMPENSATED, Event
 from sagaz.core.decorators._context import public_context
@@ -45,8 +45,22 @@ from sagaz.core.nesting import (
 from sagaz.core.types import SagaStatus
 
 if TYPE_CHECKING:
-    from sagaz.choreography.saga import ChoreographedSaga
+    from sagaz.choreography._late import Late
+    from sagaz.choreography.state import ParticipantState
     from sagaz.core.decorators import Saga
+
+
+class ChoreographedSaga(Protocol):
+    """What a node's handler uses of its participant (no import of saga.py: no cycle)."""
+
+    name: str
+    _node_pivoted: set[str]
+    _publish: Callable[[Event], Awaitable[None]] | None
+    _stamp: str | None
+    _state: ParticipantState
+
+    async def emit(self, event_type: str, data: dict[str, Any] | None = None) -> Event: ...
+
 
 __all__ = ["node_handlers", "node_or_handler"]
 
@@ -56,7 +70,7 @@ REMEMBERED = 10_000
 Context = Callable[[Event], dict[str, Any]]
 
 
-Handler = Callable[[Event, "ChoreographedSaga"], Any]
+Handler = Callable[..., Any]  # fn(event, participant), as on() takes it
 
 
 def node_or_handler(
@@ -105,7 +119,7 @@ def node_handlers(
             from sagaz.choreography._late import announce_pivot
 
             participant._node_pivoted.add(event.event_id)
-            await announce_pivot(participant, event)
+            await announce_pivot(cast("Late", participant), event)
 
         given = dict(event.data) if context is None else dict(context(event))
         try:
