@@ -87,7 +87,10 @@ CLASSIFIED = {
             "2.0.0",
             orders=Role(
                 emits={"order.created"},
-                handles={"payment.done": {"order.completed"}, "stock.reserved": {"order.completed"}},
+                handles={
+                    "payment.done": {"order.completed"},
+                    "stock.reserved": {"order.completed"},
+                },
                 joins=[{"payment.done", "stock.reserved"}],
             ),
         ),
