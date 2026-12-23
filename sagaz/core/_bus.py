@@ -28,6 +28,13 @@ def stamp_of(value: object) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
+def signature_of(value: object) -> dict[str, str] | None:
+    """The signature an envelope carries (#724): a mapping of strings, else ``None``."""
+    if not isinstance(value, dict) or not value:
+        return None
+    return {str(k): str(v) for k, v in value.items()}
+
+
 def _utc(value: str) -> datetime:
     parsed = datetime.fromisoformat(value)
     return parsed.astimezone(UTC) if parsed.tzinfo else parsed.replace(tzinfo=UTC)
@@ -82,6 +89,10 @@ class Event:
         engine is bound to (#758, ADR-044), for example ``"checkout@1.2.0"``. Set by the
         engine when it publishes, never copied by ``caused_by``; ``None`` without a
         blueprint, and on envelopes written before #758.
+    signature:
+        The publisher's signature (#724): ``{"v", "alg", "key", "sig"}``, set by an
+        engine with ``signing=`` right before the event leaves it, never copied. See
+        :mod:`sagaz.choreography.signing`. ``None`` on an unsigned event.
     """
 
     event_type: str
@@ -97,6 +108,7 @@ class Event:
     recorded_at: datetime | None = None
     deadline: SharedDeadline | None = None
     choreography: str | None = None
+    signature: dict[str, str] | None = None
 
     def __post_init__(self) -> None:
         # Refused when the event is made, not in a handler or a serializer (#731).
@@ -120,7 +132,7 @@ class Event:
 
     def with_saga(self, saga_id: str) -> Event:
         """Return a new Event with the given saga_id."""
-        return replace(self, data=dict(self.data), saga_id=saga_id)
+        return replace(self, data=dict(self.data), saga_id=saga_id, signature=None)
 
     def caused_by(self, cause: Event) -> Event:
         """This event continuing *cause*'s transaction: same correlation and tenant.
@@ -137,6 +149,7 @@ class Event:
             trace_context=self.trace_context or dict(cause.trace_context),
             lineage=(*cause.lineage, (cause.event_id, self.source)),
             deadline=self.deadline or cause.deadline,
+            signature=None,  # signed when published, by its own publisher (#724)
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -164,6 +177,8 @@ class Event:
             envelope["deadline"] = self.deadline.to_dict()
         if self.choreography is not None:
             envelope["choreography"] = self.choreography
+        if self.signature is not None:
+            envelope["signature"] = dict(self.signature)
         return envelope
 
     @classmethod
@@ -186,6 +201,8 @@ class Event:
             deadline=carried(payload.get("deadline")),
             # Absent from events published without a blueprint, and before #758.
             choreography=stamp_of(payload.get("choreography")),
+            # Absent from unsigned events, and before #724.
+            signature=signature_of(payload.get("signature")),
         )
 
     def __repr__(self) -> str:

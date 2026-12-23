@@ -38,6 +38,8 @@ from sagaz.core.tenant import tenant_scope
 if TYPE_CHECKING:
     import prometheus_client
 
+    from sagaz.choreography.signing import Signing
+
 logger = logging.getLogger(__name__)
 
 CHOREOGRAPHY_EVENTS: prometheus_client.Counter | None
@@ -116,6 +118,8 @@ class Dispatcher:
         self._tenancy = tenancy or Tenancy()
         #: How long a claim on a deadline holds (the engine's ``deadline_lease``, #749).
         self.deadline_lease = timedelta(seconds=60)
+        #: Verifies events before a delivery is claimed (#727); ``None``: no signing.
+        self.signing: Signing | None = None
         #: Run handlers of business events after their transaction completed (#816).
         self.act_after_completion = _checks.flag("act_after_completion", act_after_completion)
         #: Judge lateness by the deadline events carry, every participant (#817).
@@ -140,6 +144,8 @@ class Dispatcher:
         state. For the rest, a tenant the registry refuses is not run (the participant
         asks for compensation instead), and a transaction waits for a quota slot.
         """
+        if self.signing is not None and not self.signing.admit(saga.name, event):
+            return  # refused before anything is claimed (#727)
         _check_lineage(saga.name, event)
         _stamp.mismatch(saga.name, saga._stamp, event)  # another major: reported (#758)
         if event.event_type in _control.CONTROL or not saga.handles(event.event_type):

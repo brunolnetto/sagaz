@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -13,7 +12,7 @@ class EngineViews:
     """The diagram of the participants an engine runs."""
 
     _sagas: dict[str, ChoreographedSaga]
-    _completion_events: Iterable[str]
+    _completion_events: frozenset[str]
 
     def to_mermaid(self, direction: str = "LR", show_compensation: bool = True) -> str:
         """A Mermaid flowchart of the registered participants and their events (#565).

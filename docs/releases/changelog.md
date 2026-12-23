@@ -16,6 +16,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Choreography:** signed events (#672, #724-#727). `ChoreographyEngine(signing=Signing(...))`
+  signs what its participants publish with their Ed25519 keys, control events included,
+  right before the bus or the outbox relay; the envelope gains an optional `signature`
+  (Redis Streams and the schema registry's envelope carry it). Every engine verifies
+  before claiming a delivery: `verify="report"` logs and counts in
+  `sagaz_choreography_events_unverified_total`, `"enforce"` refuses; `scope="control"` or
+  `"all"`. A `KeyRing` trusts keys by participant and id, with rotation and revocation,
+  and can be read from the manifests, which carry each participant's public key. New
+  extra: `sagaz[signing]`
 - **Choreography:** the map of a choreography across services (#753). A tracker given
   `registry=` publishes the edges it saw (the observed view), engines publish their
   definition (the declared view), and `sagaz.choreography.map.load_map()` returns the
