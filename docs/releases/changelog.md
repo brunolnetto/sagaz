@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Listeners off the hot path** (#851): `SagaConfig(listener_dispatch="queued")` and
+  `ChoreographyEngine(listener_dispatch="queued")` make step and compensation listener
+  calls through a bounded queue, in order, once, with backpressure, as the tracker's
+  since #740; `drain_listeners(config)` waits for them, the engine drains on `stop()`.
+  Counted in `sagaz_listener_queue_waits_total` and `sagaz_listener_queue_discarded_total`.
+  Inline stays the default
 - **Choreography:** signed events (#672, #724-#727). `ChoreographyEngine(signing=Signing(...))`
   signs what its participants publish with their Ed25519 keys, control events included,
   right before the bus or the outbox relay; the envelope gains an optional `signature`

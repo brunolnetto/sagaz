@@ -41,6 +41,12 @@ class Settings(Protocol):
     @property
     def listener_timeout(self) -> object: ...
     @property
+    def listener_dispatch(self) -> object: ...
+    @property
+    def listener_queue_size(self) -> object: ...
+    @property
+    def listener_drain_timeout(self) -> object: ...
+    @property
     def recovery_claim_lease(self) -> object: ...
     @property
     def run_lease(self) -> object: ...
@@ -110,6 +116,14 @@ def _check_execution(config: Settings) -> None:
             f"SagaConfig.{setting}", getattr(config, setting), inclusive=True, optional=True
         )
     _checks.number("SagaConfig.listener_timeout", config.listener_timeout, optional=True)
+    _checks.one_of("SagaConfig.listener_dispatch", config.listener_dispatch, ("inline", "queued"))
+    _checks.number("SagaConfig.listener_queue_size", config.listener_queue_size, integer=True)
+    _checks.number(
+        "SagaConfig.listener_drain_timeout",
+        config.listener_drain_timeout,
+        inclusive=True,
+        optional=True,
+    )
     _checks.number("SagaConfig.recovery_claim_lease", config.recovery_claim_lease)
     _checks.number("SagaConfig.run_lease", config.run_lease)
 

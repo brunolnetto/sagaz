@@ -47,6 +47,7 @@ from sagaz.core.exceptions import (
     SagaTimeoutError,
 )
 from sagaz.core.listeners._notify import DEFAULT_LISTENER_TIMEOUT, Listeners, notify
+from sagaz.core.listeners._queue import config_queue
 from sagaz.core.logger import get_logger
 from sagaz.core.tenant import capped_retries, capped_timeout
 from sagaz.core.types import SagaStatus
@@ -247,7 +248,8 @@ class ExecutionEngine(
         """Notify all listeners of an event; a slow or failing one is skipped (#633)."""
         config = getattr(self.saga, "_config", None)
         timeout = getattr(config, "listener_timeout", DEFAULT_LISTENER_TIMEOUT)
-        await notify(Listeners(self.saga._instance_listeners, timeout), event_name, *args)
+        queue = config_queue(config)  # listener_dispatch="queued": off the step's path (#851)
+        await notify(Listeners(self.saga._instance_listeners, timeout, queue), event_name, *args)
 
     async def _execute_level(self, level: list["SagaStepDefinition"]) -> None:
         """Execute all steps in a level concurrently."""

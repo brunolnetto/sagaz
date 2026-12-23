@@ -36,6 +36,14 @@ from sagaz.choreography.events import AbstractEventBus, HandlerT
 from sagaz.choreography.relay import ChoreographyRelay
 from sagaz.choreography.saga import ChoreographedSaga
 from sagaz.choreography.state import ParticipantState, create_participant_state
+from sagaz.core.listeners._queue import (
+    DEFAULT_LISTENER_DRAIN_TIMEOUT,
+    DEFAULT_LISTENER_QUEUE_SIZE,
+    INLINE,
+    QUEUED,
+    ListenerQueue,
+    check_mode,
+)
 
 if TYPE_CHECKING:
     from sagaz.choreography.protocol import Choreography
@@ -123,6 +131,11 @@ class ChoreographyEngine(EngineRegistration, EngineViews, Operator):
         correlation id) and its compensations (``on_compensation_*``). The
         ``on_saga_*`` hooks come from a ``ChoreographyTracker``'s listeners, once per
         transaction. A listener that raises is logged and ignored.
+    listener_dispatch, listener_queue_size, listener_drain_timeout:
+        ``"queued"`` makes the listener calls through a bounded queue, so a slow listener
+        does not hold up a handler or a compensation (#851); default inline. The calls
+        keep their order, are made once, and wait for room when the queue is full;
+        ``stop()`` drains it for up to *listener_drain_timeout* seconds.
     service:
         The service this engine runs in, the same for all its replicas (#571). With it,
         the engine announces its participants on the bus when it starts, and reports
@@ -206,6 +219,9 @@ class ChoreographyEngine(EngineRegistration, EngineViews, Operator):
         registry: ManifestRegistry | None = None,
         instance: str | None = None,
         signing: Signing | None = None,
+        listener_dispatch: str = INLINE,
+        listener_queue_size: int = DEFAULT_LISTENER_QUEUE_SIZE,
+        listener_drain_timeout: float | None = DEFAULT_LISTENER_DRAIN_TIMEOUT,
     ) -> None:
         # Refused here, before anything is built (#731).
         _checks.number("deadline_poll_interval", deadline_poll_interval)
@@ -224,7 +240,10 @@ class ChoreographyEngine(EngineRegistration, EngineViews, Operator):
         #: What the engine publishes through: *bus*, signing with ``signing=`` (#726).
         self._publisher = bus if signing is None else SigningBus(bus, signing)
         self._tenancy = Tenancy(tenant_registry)
-        self._listeners = Listeners(listeners, listener_timeout)
+        queue = None
+        if check_mode(listener_dispatch) == QUEUED:  # off the handlers' path (#851)
+            queue = ListenerQueue("engine", listener_queue_size, listener_drain_timeout)
+        self._listeners = Listeners(listeners, listener_timeout, queue)
         #: The engine's listeners; add to it before registering participants.
         self.listeners: list[SagaListener] = self._listeners.items
         self._owned = Owned()  # built here from URLs: stop() closes them (#767)
@@ -299,6 +318,8 @@ class ChoreographyEngine(EngineRegistration, EngineViews, Operator):
         await self.holds.stop()
         await self.identity.stop()
         await self.manifests.stop()
+        if self._listeners.queue is not None:
+            await self._listeners.queue.stop()  # queued listener calls are made, or logged
         if self.relay is not None:
             await self.relay.close()
         for saga in list(self._sagas.values()):
