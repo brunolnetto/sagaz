@@ -16,6 +16,9 @@ For each topology:
   Integration tests run in the `integration-tests` job of `.github/workflows/test-gates.yml`,
   against single containers started by testcontainers.
 
+[Formations](formations.md) describes the same ground without products: the roles a
+deployment has, the rules that combine them, and the formations they make.
+
 Template paths are relative to `sagaz/deployment/resources/`. "Your process" means the
 application that runs the sagas; sagaz is a library and runs inside it.
 

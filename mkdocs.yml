@@ -120,6 +120,7 @@ nav:
 
   - Infrastructure:
     - Deployment topologies: infrastructure/topologies.md
+    - Formations: infrastructure/formations.md
     - Kubernetes topology: infrastructure/k8s-topology.md
     - Deploy:
       - Kubernetes: infrastructure/deployment/kubernetes.md
