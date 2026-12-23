@@ -25,6 +25,7 @@ from typing import Protocol
 
 import sagaz.choreography._protocol_checks as checks
 from sagaz.choreography._protocol_graph import GraphFinding
+from sagaz.choreography._protocol_joins import keys as join_keys
 from sagaz.core.exceptions import SagaDefinitionError
 
 PATCH, MINOR, MAJOR = "patch", "minor", "major"
@@ -43,6 +44,8 @@ CHANGES = {
     "compensation_removed": MAJOR,
     "pivot_added": MAJOR,
     "pivot_removed": MAJOR,
+    "join_added": MAJOR,
+    "join_removed": MAJOR,
     "role_added": MINOR,
     "role_renamed": MINOR,
     "formerly_added": MINOR,
@@ -63,6 +66,8 @@ class _Role(Protocol):
     def compensates(self) -> frozenset[str]: ...
     @property
     def pivots(self) -> frozenset[str]: ...
+    @property
+    def joins(self) -> frozenset[frozenset[str]]: ...
     @property
     def formerly(self) -> frozenset[str]: ...
     @property
@@ -258,6 +263,7 @@ class _Diff:
         self.sets(name, "entry_point", old.emits, new.emits, "entry point")
         self.sets(name, "compensation", old.compensates, new.compensates, "compensation of")
         self.sets(name, "pivot", old.pivots, new.pivots, "pivot on")
+        self.sets(name, "join", join_keys(old.joins), join_keys(new.joins), "join")
         for handled in sorted(old.handles.keys() & new.handles.keys()):
             what = f"its handler of {handled!r} emitting"
             self.sets(name, "emission", old.handles[handled], new.handles[handled], what, handled)

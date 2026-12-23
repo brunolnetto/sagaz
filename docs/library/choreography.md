@@ -139,8 +139,14 @@ fulfilment.on_all({"order.created", "payment.received"}, ship, recall)  # withou
 - **Retries:** `max_retries`, `timeout_seconds`, `retry` and `emits` are `@on_event`'s.
 - **One handler per event type:** an event type that feeds a join has no other handler,
   and feeds one join only.
+- **In the protocol:** a blueprint declares it, `Role(joins=[{"order.created",
+  "payment.received"}], compensates={join_key(...)})`; `register()` compares it with the
+  participant's `@on_all`, and `check_graph()` reports a join that would wait forever
+  ([joins in the protocol](../reference/choreography-protocol.md#the-graph), #1034).
 - **Entry points:** two sources that each `begin()` the same correlation id on one state
-  are refused, as before (#562): send the second as a plain event on the bus for now.
+  are refused (#562), unless a blueprint shows they converge on a join: then each begins
+  it once ([convergent entry points](../reference/choreography-protocol.md#convergent-entry-points)).
+  Without a blueprint, send the second as a plain event on the bus.
 
 ## What travels with an event
 
