@@ -4,7 +4,7 @@ Where Sagaz is and where it goes next. The release ordering, entry conditions
 and gates live in the [release plan](https://github.com/brunolnetto/sagaz/blob/develop/project/planning/release-plan.md); this page
 summarizes it.
 
-> **Latest release**: v2.12.0 (2026-12-23) | **Next**: v3.0.0, Removals
+> **Latest release**: v2.12.0 (2026-12-23) | **In development**: v3.0.0, Removals | **Next**: v3.1.0, not planned yet
 
 ---
 
@@ -51,7 +51,7 @@ Sagaz competes with AWS Step Functions, Temporal, and Azure Durable Functions by
 
 Details for each release are in the [changelog](changelog.md).
 
-## Next: v3.0.0, Removals
+## In development: v3.0.0, Removals
 
 What 2.x deprecated goes away ([#630](https://github.com/brunolnetto/sagaz/issues/630)): the classic
 `sagaz.core.saga.Saga`, the old metric names, the former keyword and option spellings.
