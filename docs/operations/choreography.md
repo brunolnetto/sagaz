@@ -48,18 +48,19 @@ trackers hold up to *n* times `max_transactions` ended transactions.
 | In-process `EventBus` | `PartitionedTrackers(bus, n)` | publish order | fixed |
 | Kafka | the trackers share a consumer group, for example `KafkaEventBusConfig(consumer_group="sagaz-trackers", consumer_name=<unique>)`, without a view. The bus keys each message by correlation id, so a transaction stays on one topic partition, and the group gives each partition to one tracker. More trackers than topic partitions sit idle | partition order | moves on a rebalance |
 | Redis Streams | with partitioned streams (#855): every bus has `RedisStreamsBusConfig(partitions=n)`, and each tracker reads only its stream, `read_partitions=(i,)`, in a consumer group of its own (`consumer_group=f"sagaz-tracker-{i}"`), without a view. Without them, each tracker reads every event through `PartitionedBus(bus, i, n)` | stream order: one stream per transaction, one consumer per group | fixed |
-| RabbitMQ | each tracker consumes a queue of its own (`queue_name=f"sagaz.tracker.{i}"`, `prefetch_count=1`) through `PartitionedBus(bus, i, n)` | queue order: `prefetch_count=1` handles one message at a time | fixed |
+| RabbitMQ | with a consistent-hash exchange (#855): each tracker consumes a queue of its own with `RabbitMQEventBusConfig(partitioned=True, queue_name=f"sagaz.tracker.{i}", prefetch_count=1)`, without a view; its queue is bound to `<exchange_name>.by-saga`, which hashes the `saga_id` header every message carries (broker plugin `rabbitmq_consistent_hash_exchange`). Without it, each tracker reads every event through `PartitionedBus(bus, i, n)` | queue order: `prefetch_count=1` handles one message at a time | fixed while the trackers' queues stay bound |
 
 A Redis consumer group shares its messages among its consumers in turn, not by key, so
 two trackers in one group would each get some events of the same transaction. With
 `partitions=n`, an event goes to the stream `<stream_name>.<i>`, `i` being
 `partition_of(saga_id, n)`: each tracker reads only its stream, so it receives only its
 share, while every participant reads them all (the default). Every service on the
-stream must use the same `partitions`. Without partitioned streams, and on RabbitMQ, a
-group or a queue per tracker reads every event and drops the others': reading grows with
-the trackers, but the folds, the store writes and the listener calls are shared out. A
-RabbitMQ consistent-hash exchange, which would send each tracker only its share, is not
-provided yet.
+stream must use the same `partitions`. On RabbitMQ, `partitioned=True` binds a tracker's
+queue to a consistent-hash exchange fed by the topic exchange, so each transaction goes
+to one tracker's queue, whole and in order; give a partitioned tracker a queue name of its
+own (a queue once bound to the topic exchange stays bound). Without either, a group or a
+queue per tracker reads every event and drops the others': reading grows with the
+trackers, but the folds, the store writes and the listener calls are shared out.
 
 The guarantees, with several trackers:
 

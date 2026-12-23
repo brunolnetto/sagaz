@@ -103,6 +103,13 @@ class RabbitMQEventBusConfig:
     observer:
         Consume from a queue of its own, deleted with the connection, instead of
         *queue_name* (#908): ``create_event_bus(observer=True)``.
+    partitioned:
+        Consume only a share of the transactions (#855): *queue_name* is bound, with
+        *partition_weight*, to a consistent-hash exchange, ``<exchange_name>.by-saga``,
+        that hashes each message's ``saga_id`` header. Every tracker of the group takes
+        one queue of its own: each transaction goes to one of them, in order, while every
+        participant still reads everything from the topic exchange. Needs the broker
+        plugin ``rabbitmq_consistent_hash_exchange``.
     """
 
     url: str = "amqp://guest:guest@localhost/"
@@ -114,6 +121,13 @@ class RabbitMQEventBusConfig:
     heartbeat: int = 60
     serializer: Any = None
     observer: bool = False
+    partitioned: bool = False
+    partition_weight: int = 1
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.partition_weight, int) or self.partition_weight < 1:
+            msg = f"partition_weight must be an integer of 1 or more, not {self.partition_weight!r}"
+            raise ValueError(msg)
 
     @classmethod
     def from_env(cls) -> RabbitMQEventBusConfig:
@@ -190,8 +204,12 @@ class RabbitMQEventBus(AbstractEventBus):
                 self._config.queue_name,
                 durable=self._config.queue_durable,
             )
-        # Bind to all routing keys — in-process handler routing done locally.
-        await self._queue.bind(self._exchange, routing_key="#")
+        if self._config.partitioned:  # a share of the transactions, by saga_id (#855)
+            await self._queue.bind(
+                await self._by_saga(), routing_key=str(self._config.partition_weight)
+            )
+        else:  # every routing key: handlers are routed locally
+            await self._queue.bind(self._exchange, routing_key="#")
         self._consumer_tag = await self._queue.consume(self._on_message)
 
         logger.info(
@@ -199,6 +217,25 @@ class RabbitMQEventBus(AbstractEventBus):
             self._config.exchange_name,
             self._config.queue_name,
         )
+
+    async def _by_saga(self) -> Any:
+        """The consistent-hash exchange fed by the topic exchange: one share per queue."""
+        name = f"{self._config.exchange_name}.by-saga"
+        try:
+            by_saga = await self._channel.declare_exchange(
+                name,
+                "x-consistent-hash",
+                durable=self._config.exchange_durable,
+                arguments={"hash-header": "saga_id"},
+            )
+        except Exception as error:
+            msg = (
+                f"RabbitMQ refused the consistent-hash exchange {name!r}: enable the broker "
+                "plugin rabbitmq_consistent_hash_exchange to use partitioned=True"
+            )
+            raise RuntimeError(msg) from error
+        await by_saga.bind(self._exchange, routing_key="#")
+        return by_saga
 
     async def stop(self) -> None:
         """Cancel the consumer, close channel, and disconnect."""
@@ -251,7 +288,12 @@ class RabbitMQEventBus(AbstractEventBus):
             topic = self._config.exchange_name
             payload = await serializer.serialize(topic, event.to_dict(), event.event_type)
             content_type = _SERIALIZED
-        message = Message(payload, delivery_mode=DeliveryMode.PERSISTENT, content_type=content_type)
+        message = Message(
+            payload,
+            delivery_mode=DeliveryMode.PERSISTENT,
+            content_type=content_type,
+            headers={"saga_id": event.saga_id or ""},  # what a partitioned tracker hashes
+        )
         await self._exchange.publish(message, routing_key=event.event_type)
         self._published.append(event)
         logger.debug(
