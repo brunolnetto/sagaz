@@ -225,6 +225,16 @@ class TestDelivery:
         assert not source.running
         assert server.open_connections == 0
 
+    async def test_a_full_queue_keeps_answering_the_server(self, server):
+        """Waiting for room, the thread still sends status updates (#1045)."""
+        source = make_source(server, queue_size=1, feedback_interval=0.01)
+        await source.start()
+        for i in range(5):
+            server.insert_outbox(f"s{i}")
+        await asyncio.sleep(0.1)
+        await source.stop()
+        assert server.feedback.count(0) >= 2  # nothing acknowledged, yet answered
+
     async def test_bad_rows_are_skipped_and_acked_past(self, server):
         source = make_source(server)
         await source.start()

@@ -1,0 +1,83 @@
+# Choreography over RabbitMQ: the services of local/choreography through a topic
+# exchange, participants and tracker on one unified saga log in PostgreSQL.
+# See README.md.
+
+x-service: &service
+  image: sagaz-choreography-rabbitmq:local
+  build:
+    context: ../choreography
+    args:
+      SAGAZ_EXTRAS: rabbitmq,postgres
+      SAGAZ_SOURCE: ${SAGAZ_SOURCE:-}
+  volumes:
+    - ../choreography/services.py:/app/services.py:ro
+  restart: unless-stopped
+  healthcheck:
+    test: ["CMD", "test", "-f", "/tmp/ready"]
+    interval: 2s
+    timeout: 2s
+    retries: 30
+  depends_on:
+    rabbitmq:
+      condition: service_healthy
+    postgres:
+      condition: service_healthy
+
+x-environment: &environment
+  BUS: rabbitmq
+  SAGAZ_BUS_RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672/
+  SAGAZ_BUS_RABBITMQ_EXCHANGE: sagaz.orders
+  SAGA_LOG_URL: postgresql://postgres:postgres@postgres:5432/sagaz
+
+services:
+  # The event bus.
+  rabbitmq:
+    image: rabbitmq:4.4-management-alpine
+    container_name: sagaz-choreography-rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+
+  # The unified saga log of participants and tracker.
+  postgres:
+    image: postgres:19-alpine
+    container_name: sagaz-choreography-rabbitmq-postgres
+    environment:
+      POSTGRES_DB: sagaz
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5433:5432" # 5433 avoids a local PostgreSQL
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d sagaz"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  inventory:
+    <<: *service
+    environment: *environment
+    command: ["python", "/app/services.py", "inventory"]
+
+  payments:
+    <<: *service
+    environment: *environment
+    command: ["python", "/app/services.py", "payments"]
+
+  tracker:
+    <<: *service
+    environment: *environment
+    command: ["python", "/app/services.py", "tracker"]
+
+volumes:
+  postgres_data:

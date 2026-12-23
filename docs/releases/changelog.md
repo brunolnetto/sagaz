@@ -7,6 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **CDC:** a logical replication stream no longer dies when the sink is down for longer
+  than PostgreSQL's `wal_sender_timeout`: the reader thread answers the server while it
+  waits on a full queue, and `SagaLogCDCReader` reopens a failed stream, skipping what
+  was already acknowledged (#1045)
+
+## [2.11.0] - 2026-12-22
+
+Deployment topologies: every topology that needs a service has a local template and a
+demonstration, and CI brings each template up and runs its demonstration through it.
+Additive: no behaviour change to check before upgrading.
+
+### Added
+
+- **A Redpanda template: a schema registry and partitioned trackers (#862).**
+  `local/choreography_redpanda/` runs the choreography on a four-partition topic, every
+  event checked against its schema in Redpanda's registry, with two trackers splitting
+  the partitions in one consumer group (`sagaz demo run choreography_redpanda`). The
+  choreography services take `SCHEMA_REGISTRY_URL` and `CONSUMER_NAME`.
+- **Three more local templates, each run end to end in CI (#862).**
+  `local/cdc_pg_logical/` streams the outbox from PostgreSQL's WAL with no Debezium;
+  `local/choreography_kafka/` runs the choreography on Kafka, with participant state and
+  tracker records in PostgreSQL; `local/choreography_rabbitmq/` runs it on RabbitMQ, on
+  the unified saga log. Each has a demonstration (`sagaz demo run cdc_pg_logical`,
+  `choreography_kafka`, `choreography_rabbitmq`). The choreography template's
+  `services.py` now reads its bus, state and log from the environment.
+- **A demonstration per deployment topology (#865).** `sagaz demo run outbox_redis`,
+  `outbox_kafka`, `outbox_rabbitmq`, `cdc_debezium`, `multi_region_checkout`,
+  `choreography_redis` and `lakehouse_export` each run a saga through a local template's
+  services and say which ones they need. The template CI jobs now run these
+  demonstrations, so they stay true.
+
 ## [2.10.0] - 2026-12-22
 
 Choreography retries and joins: choreography handlers retry as orchestrated steps do,

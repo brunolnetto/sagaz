@@ -33,7 +33,7 @@ from typing import TYPE_CHECKING, Any
 from sagaz.core.storage.saga_log._model import EventKind, ExportBatch, ExportedEvent, LogEvent
 from sagaz.core.tenant import system_scope, tenant_scope
 from sagaz.integrations.cdc._events import parse_timestamp
-from sagaz.integrations.cdc._types import CDCError
+from sagaz.integrations.cdc._types import CDCChange, CDCError
 from sagaz.integrations.cdc.pg_logical import PgLogicalSource
 
 if TYPE_CHECKING:
@@ -131,12 +131,27 @@ class SagaLogCDCReader:
                 await self.log.read_committed(None, 1)
             await self.source.start()
             self._started = True
-        changes = await self.source.poll(self.idle_timeout)
+        changes = await self._poll()
         if not changes:
             return ExportBatch([], self._position)
         events = [await self._exported(change.event) for change in changes]
         self._pending = ExportBatch(events, str(changes[-1].position))
         return self._pending
+
+    async def _poll(self) -> list[CDCChange]:
+        """New changes; a failed stream raises once and is reopened on the next read.
+
+        The server sends again what it was not told was acknowledged, so changes
+        at or before :attr:`position` are dropped (#1045).
+        """
+        try:
+            changes = await self.source.poll(self.idle_timeout)
+        except CDCError:
+            await self.source.stop()
+            self._started = False
+            raise
+        done = int(self._position) if self._position is not None else -1
+        return [change for change in changes if int(change.position) > done]
 
     async def acknowledge(self, batch: ExportBatch) -> None:
         """Confirm *batch* to the server: its WAL may go, and it is not read again."""

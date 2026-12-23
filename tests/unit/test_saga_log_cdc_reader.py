@@ -45,7 +45,7 @@ def row(tid="t-1", sequence=1, **overrides) -> dict:
 
 
 class FakeSource:
-    def __init__(self, batches: list[list[CDCChange]]) -> None:
+    def __init__(self, batches: list) -> None:
         self.batches = batches
         self.acked: list[int] = []
         self.started = self.stopped = 0
@@ -57,7 +57,10 @@ class FakeSource:
         self.stopped += 1
 
     async def poll(self, timeout: float) -> list[CDCChange]:
-        return self.batches.pop(0) if self.batches else []
+        item = self.batches.pop(0) if self.batches else []
+        if isinstance(item, Exception):  # the stream failed
+            raise item
+        return item
 
     async def ack(self, position) -> None:
         self.acked.append(int(position))
@@ -173,6 +176,21 @@ class TestReader:
         await exporter.close()
         assert source.acked == [100]
         assert source.stopped == 1
+
+    async def test_a_failed_stream_is_opened_again(self):
+        """A stream the server ended raises once; the next read reopens it and skips
+        what was already acknowledged, which the server sends again (#1045)."""
+        log = await make_log()
+        lost = CDCError("logical replication from slot 's' failed")
+        source = FakeSource([[change(100)], lost, [change(100), change(200, tid="t-2")]])
+        reader = SagaLogCDCReader(log, "unused", source=source)
+        await reader.acknowledge(await reader.read())
+        with pytest.raises(CDCError):
+            await reader.read()
+        assert (source.started, source.stopped) == (1, 1)
+        again = await reader.read()
+        assert (source.started, again.position) == (2, "200")
+        assert [e.event.transaction_id for e in again.events] == ["t-2"]
 
     def test_a_default_source_is_named_after_the_reader(self):
         reader = SagaLogCDCReader(InMemorySagaLogStore(), "postgresql://h/db", name="Fluss-EU")
