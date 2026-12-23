@@ -4,7 +4,7 @@ Where Sagaz is and where it goes next. The release ordering, entry conditions
 and gates live in the [release plan](https://github.com/brunolnetto/sagaz/blob/develop/project/planning/release-plan.md); this page
 summarizes it.
 
-> **Latest release**: v2.11.0 (2026-12-22) | **In development**: v2.12.0, Choreography Map, Signing & Nesting | **Next**: v3.0.0, Removals
+> **Latest release**: v2.12.0 (2026-12-23) | **Next**: v3.0.0, Removals
 
 ---
 
@@ -47,21 +47,9 @@ Sagaz competes with AWS Step Functions, Temporal, and Azure Durable Functions by
 | v2.9.0 | 12d | Orchestration resilience | A retry policy for steps, with permanent errors and `retry_after`; compensation retries longer and capped; compensations for steps that started; a `RecoveryWorker` that finishes sagas whose process died; a person deciding before a pivot; trigger limits shared by every replica |
 | v2.10.0 | 12e | Choreography retries & joins | Choreography handlers with a retry policy, a wait cap and compensations of a handler that started; a participant that waits for several events of a transaction (`@on_all`), once, durably, within a window |
 | v2.11.0 | 12f | Deployment topologies | A template for every topology that needs a service, each with a demonstration that CI runs against it: CDC without Debezium, choreography on Kafka, RabbitMQ and Redpanda, participant state and the unified log in PostgreSQL, a schema registry, partitioned trackers |
+| v2.12.0 | 12g | Choreography map, signing & nesting | The map of a choreography across services, with drift and cycles; signed events; a saga as a node of another saga or of a participant; joins in the protocol; listeners off the hot path; trackers that receive only their share on Redis and RabbitMQ |
 
 Details for each release are in the [changelog](changelog.md).
-
-## In development: v2.12.0, Choreography Map, Signing & Nesting
-
-The choreography fronts that did not ship in v2.10.0; each may ship on its own when it
-is ready ([milestone](https://github.com/brunolnetto/sagaz/milestone/35)).
-
-| Theme | Issues |
-|-------|--------|
-| The map | What a choreography looks like across services, and acyclicity ([#627](https://github.com/brunolnetto/sagaz/issues/627)) |
-| Joins, completed | Joins declared in the protocol, convergent entry points, joins on the map ([#1034](https://github.com/brunolnetto/sagaz/issues/1034), [#745](https://github.com/brunolnetto/sagaz/issues/745)) |
-| Signed events | A participant that cannot be impersonated ([#672](https://github.com/brunolnetto/sagaz/issues/672)) |
-| Composition | A saga as a node of a choreography or of another saga ([#677](https://github.com/brunolnetto/sagaz/issues/677)) |
-| Performance | Step listeners through the bounded dispatch ([#851](https://github.com/brunolnetto/sagaz/issues/851)); each partition's events only, on Redis and RabbitMQ ([#855](https://github.com/brunolnetto/sagaz/issues/855)) |
 
 ## Next: v3.0.0, Removals
 

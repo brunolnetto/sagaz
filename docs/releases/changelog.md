@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.12.0] - 2026-12-23
+
+Choreography map, signing & nesting: what a choreography looks like across services and
+where it drifts, events a participant cannot forge, a saga as a node of another saga or
+of a participant, and joins in the protocol. Additive: without the new options nothing
+changes, envelopes and digests included.
+
 ### Fixed
 
 - **CDC:** a logical replication stream no longer dies when the sink is down for longer
