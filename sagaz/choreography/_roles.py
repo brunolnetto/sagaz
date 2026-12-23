@@ -28,6 +28,7 @@ from contextvars import ContextVar
 from typing import TYPE_CHECKING, Protocol
 
 import sagaz.core._checks as _checks
+from sagaz.choreography._protocol_joins import keys as join_keys
 from sagaz.choreography.protocol import Choreography, Role
 from sagaz.core.exceptions import SagaDefinitionError, SagaError
 
@@ -84,6 +85,15 @@ def violation(participant: str, event_type: str, kind: str, message: str) -> Con
     return ContractViolationError(participant, event_type, kind, message)
 
 
+class _Join(Protocol):
+    @property
+    def key(self) -> str: ...
+
+
+class _Joins(Protocol):
+    def all(self) -> list[_Join]: ...
+
+
 class Participant(Protocol):
     """What enforcement reads and sets on a ``ChoreographedSaga``."""
 
@@ -95,6 +105,8 @@ class Participant(Protocol):
     _role: Role | None
     _expected: dict[str, frozenset[str]]
     _stamp: str | None
+    _joins: _Joins
+    _convergent: frozenset[str]
 
 
 # ----------------------------------------------------------------------
@@ -170,7 +182,7 @@ def bind(choreography: Choreography | None, participant: Participant) -> Role | 
             difference listed).
     """
     if choreography is None:
-        participant._stamp = None
+        participant._stamp, participant._convergent = None, frozenset()
         return None
     name = choreography.role_name(participant.name)
     if name is None:
@@ -184,6 +196,7 @@ def bind(choreography: Choreography | None, participant: Participant) -> Role | 
         *difference("handler", participant._handlers, role.handles),
         *difference("compensation", participant._compensators, role.compensates),
         *difference("pivot", participant._pivots, role.pivots),
+        *difference("join", [j.key for j in participant._joins.all()], join_keys(role.joins)),
         *_emits_differ(participant._emits, role),
     ]
     if problems:
@@ -193,6 +206,7 @@ def bind(choreography: Choreography | None, participant: Participant) -> Role | 
         )
         raise SagaDefinitionError(msg)
     participant._role, participant._stamp = role, choreography.stamp
+    participant._convergent = choreography.convergent_entries & role.emits
     participant._expected = {t: emits for t, emits in role.handles.items() if emits}
     return role
 

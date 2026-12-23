@@ -16,6 +16,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Choreography:** joins in the protocol (#1034). `Role(joins=)` declares a participant's
+  joins, compensated by `join_key`; they enter the digest (only when declared), the
+  release diff (`join_added`, `join_removed`, major) and `check_graph()`, which follows a
+  join's edges once all its types are reached and reports `join_unreachable`.
+  `register()` compares a participant's `@on_all` with its role. Entry points that
+  converge on a join (`Choreography.convergent_entries`) each `begin()` the same
+  correlation id once; alternative ones still share one claim
+- **Choreography:** joins are tested under redelivery after they fired, a retried run,
+  concurrent contributions, a restart and a late contribution (#745)
 - **Docs:** [Formations](../infrastructure/formations.md) describes deployments without
   products: the roles, the rules that combine them, and the orchestrated, choreographed
   and overlay formations they make, each with its local template (#1047)

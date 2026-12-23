@@ -54,11 +54,17 @@ def first_event(
     )
 
 
-async def claim_correlation_id(state: ParticipantState, event: Event) -> None:
-    """Record *event*'s correlation id as started; raise if it already was (#562)."""
+async def claim_correlation_id(state: ParticipantState, event: Event, convergent: bool) -> None:
+    """Record *event*'s correlation id as started; raise if it already was (#562).
+
+    An entry point that starts part of a join only (*convergent*, #1034) claims the pair
+    (correlation id, its event type): the other entry points of the join begin the same
+    transaction. Any other claims the correlation id alone.
+    """
     correlation_id = event.saga_id or ""
+    claim = f"{correlation_id}\x1f{event.event_type}" if convergent else correlation_id
     with tenant_scope(event.tenant_id):
-        first = await state.first_delivery(BEGIN_RECORD, correlation_id)
+        first = await state.first_delivery(BEGIN_RECORD, claim)
     if not first:
         raise SagaAlreadyExistsError(correlation_id)
 

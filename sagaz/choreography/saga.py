@@ -98,6 +98,7 @@ class ChoreographedSaga(_JoiningMixin, _TransactionEndMixin):
         self._pivoting: set[str] = set()  # pivot deliveries in hand, already announced
         self._recovers: dict[str, Any] = {}  # event_type → forward recovery handler (#665)
         self._role: Role | None = None  # set by an engine with choreography= (#757)
+        self._convergent: frozenset[str] = frozenset()  # entry points of joins (#1034)
         self._stamp: str | None = None  # and its blueprint's "<name>@<version>" (#758)
         self._expected: dict[str, frozenset[str]] = {}  # event_type → it must emit one of
         # Completed actions, finished and compensated transactions, handled
@@ -351,7 +352,7 @@ class ChoreographedSaga(_JoiningMixin, _TransactionEndMixin):
         )
         async with self._tenancy.transaction(tenant, event.saga_id, wait=False):
             if correlation_id is not None and not allow_rerun:
-                await claim_correlation_id(self._state, event)
+                await claim_correlation_id(self._state, event, event_type in self._convergent)
             if deadline is not None:
                 event = await set_deadline(self, event, deadline, policy)
             with tenant_scope(tenant), span(self.name, event, "begin", producer=True):

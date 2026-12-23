@@ -158,6 +158,75 @@ class TestDurable:
         await state.close()
 
 
+class Flaky(Fulfilment):
+    """Fails its first run: the delivery is retried, and the join runs once more."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.runs = 0
+
+    @on_all({ORDER, PAYMENT}, within=timedelta(hours=4), max_retries=1)
+    async def ship(self, events: dict[str, Event]) -> None:
+        self.runs += 1
+        if self.runs == 1:
+            msg = "the warehouse is busy"
+            raise RuntimeError(msg)
+        self.shipped.append({kind: dict(e.data) for kind, e in events.items()})
+        await self.emit("order.packed", {"order": events[ORDER].data["order"]})
+
+
+class TestRedelivery:
+    """Joins under redelivery, retries, concurrency and restart (#745)."""
+
+    async def test_a_contribution_redelivered_after_it_fired_does_not_rerun_it(self):
+        async with Shop() as shop:
+            await shop.send(ORDER)
+            payment = await shop.send(PAYMENT)
+            await shop.bus.publish(payment)
+            await shop.send(ORDER)
+            assert len(shop.fulfilment.shipped) == 1
+            assert shop.types().count("order.packed") == 1
+
+    async def test_a_failed_run_is_retried_and_ships_once(self):
+        async with Shop(fulfilment=Flaky()) as shop:
+            await shop.send(ORDER)
+            await shop.send(PAYMENT)
+            assert shop.fulfilment.runs == 2
+            assert len(shop.fulfilment.shipped) == 1
+            assert (await shop.tracker.status("o-1")).status == "completed"
+
+    async def test_both_contributions_at_once_run_it_once(self):
+        async with Shop() as shop:
+            order = Event(ORDER, {"order": "o-1"}, saga_id="o-1", source="web")
+            payment = Event(PAYMENT, {"order": "o-1"}, saga_id="o-1", source="pay")
+            await asyncio.gather(shop.bus.publish(order), shop.bus.publish(payment))
+            assert len(shop.fulfilment.shipped) == 1
+
+    async def test_a_redelivery_after_a_restart_does_not_rerun_a_fired_join(self, tmp_path):
+        path = str(tmp_path / "state.db")
+        state = SQLiteParticipantState(path)
+        async with Shop(state=state) as before:
+            await before.send(ORDER)
+            payment = await before.send(PAYMENT)
+            assert len(before.fulfilment.shipped) == 1
+        await state.close()
+        state = SQLiteParticipantState(path)
+        async with Shop(state=state) as after:
+            await after.bus.publish(payment)
+            await after.send(ORDER)
+            assert after.fulfilment.shipped == []
+        await state.close()
+
+    async def test_a_late_contribution_after_the_window_compensated_is_ignored(self):
+        async with Shop() as shop:
+            await shop.send(PAYMENT)
+            later = datetime.now(UTC) + timedelta(hours=5)
+            assert await shop.engine.deadlines.expire(later) == 1
+            await shop.send(ORDER)
+            assert shop.fulfilment.shipped == []
+            assert shop.fulfilment.recalled == []  # it never ran: nothing to undo
+
+
 class TestCompensation:
     async def test_its_action_is_undone_with_the_transaction(self):
         async with Shop(fail=True) as shop:
