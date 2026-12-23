@@ -31,12 +31,14 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, cast
 
 import sagaz.core._checks as _checks
+from sagaz.choreography._observed import Observation, ObservedEdge, merge
 from sagaz.core.exceptions import SagaDefinitionError
 from sagaz.core.storage._reserved import RESERVED_SAGA_PREFIX
 from sagaz.core.tenant import DEFAULT_TENANT, tenant_scope
 from sagaz.core.types import SagaStatus
 
 if TYPE_CHECKING:
+    from sagaz.choreography.protocol import Choreography
     from sagaz.core.storage.interfaces import SagaStorage
 
 __all__ = [
@@ -176,6 +178,9 @@ class ManifestRegistry(ABC):
     *heartbeat* is how often an engine refreshes its manifests (seconds); *ttl* how long
     a manifest stays on the map without a refresh. *ttl* must exceed *heartbeat*, so that
     one late refresh does not drop an instance. *clock* returns the current time.
+    *on_cycle* is what an engine does when its manifests close a cycle across services
+    (#753): ``"report"`` (an error log and ``engine.manifests.cycles``) or ``"refuse"``
+    (``start()`` withdraws them and raises ``SagaDefinitionError``).
     """
 
     def __init__(
@@ -184,8 +189,13 @@ class ManifestRegistry(ABC):
         heartbeat: float = 30.0,
         ttl: float = 90.0,
         clock: Callable[[], datetime] = _now,
+        on_cycle: str = "report",
     ) -> None:
         _checks.number("heartbeat", heartbeat, error=SagaDefinitionError)
+        if on_cycle not in ("report", "refuse"):
+            msg = f"on_cycle must be 'report' or 'refuse', not {on_cycle!r}"
+            raise SagaDefinitionError(msg)
+        self.on_cycle = on_cycle
         _checks.number("ttl", ttl, error=SagaDefinitionError)
         if ttl <= heartbeat:
             msg = f"ttl ({ttl}) must exceed heartbeat ({heartbeat}): one late beat drops it"
@@ -203,6 +213,36 @@ class ManifestRegistry(ABC):
     @abstractmethod
     async def stored(self, choreography: str) -> list[Manifest]:
         """Every manifest of *choreography*, live or not."""
+
+    @abstractmethod
+    async def publish_observation(self, observation: Observation) -> None:
+        """Write what one tracker saw, replacing its previous observation (#753)."""
+
+    @abstractmethod
+    async def stored_observations(self, choreography: str) -> list[Observation]:
+        """Every observation of *choreography*, live or not."""
+
+    @abstractmethod
+    async def publish_definition(self, choreography: Choreography) -> None:
+        """Keep *choreography*'s definition, by its digest: the declared view (#753)."""
+
+    @abstractmethod
+    async def stored_definitions(self, name: str) -> list[Choreography]:
+        """Every definition of choreography *name* published."""
+
+    async def definition(
+        self, name: str, manifests: Iterable[Manifest] | None = None
+    ) -> Choreography | None:
+        """The newest definition a live instance of *name* runs, by version, or ``None``."""
+        live = await self.manifests(name) if manifests is None else list(manifests)
+        digests = {m.definition_digest for m in live}
+        running = [c for c in await self.stored_definitions(name) if c.digest in digests]
+        return max(running, key=_version_key, default=None)
+
+    async def observed(self, choreography: str) -> list[ObservedEdge]:
+        """The edges the live trackers of *choreography* saw, merged."""
+        now = self.clock()
+        return merge(o for o in await self.stored_observations(choreography) if o.live(now))
 
     async def manifests(
         self, choreography: str, *, include_expired: bool = False
@@ -231,6 +271,8 @@ class InMemoryManifestRegistry(ManifestRegistry):
     def __init__(self, **settings: Any) -> None:
         super().__init__(**settings)
         self._manifests: dict[ManifestKey, Manifest] = {}
+        self._observations: dict[tuple[str, str], Observation] = {}
+        self._definitions: dict[tuple[str, str], Choreography] = {}
 
     async def publish(self, manifest: Manifest) -> None:
         self._manifests[manifest.key] = manifest
@@ -240,6 +282,18 @@ class InMemoryManifestRegistry(ManifestRegistry):
 
     async def stored(self, choreography: str) -> list[Manifest]:
         return [m for k, m in self._manifests.items() if k[0] == choreography]
+
+    async def publish_observation(self, observation: Observation) -> None:
+        self._observations[(observation.choreography, observation.instance)] = observation
+
+    async def stored_observations(self, choreography: str) -> list[Observation]:
+        return [o for k, o in self._observations.items() if k[0] == choreography]
+
+    async def publish_definition(self, choreography: Choreography) -> None:
+        self._definitions[(choreography.name, choreography.digest)] = choreography
+
+    async def stored_definitions(self, name: str) -> list[Choreography]:
+        return [c for k, c in self._definitions.items() if k[0] == name]
 
 
 class StorageManifestRegistry(ManifestRegistry):
@@ -277,16 +331,49 @@ class StorageManifestRegistry(ManifestRegistry):
             await self._storage.delete_saga_state(self.record_id(key))
 
     async def stored(self, choreography: str) -> list[Manifest]:
-        found: list[Manifest] = []
+        return [Manifest.from_dict(c) for c in await self._records(self.record_name(choreography))]
+
+    async def publish_observation(self, observation: Observation) -> None:
+        name = f"{self.record_name(observation.choreography)}:observed"
         with tenant_scope(DEFAULT_TENANT):
-            name = self.record_name(choreography)
+            await self._storage.save_saga_state(
+                f"{name}:{observation.instance}",
+                name,
+                SagaStatus.COMPLETED,
+                [],
+                observation.to_dict(),
+            )
+
+    async def stored_observations(self, choreography: str) -> list[Observation]:
+        name = f"{self.record_name(choreography)}:observed"
+        return [Observation.from_dict(c) for c in await self._records(name)]
+
+    async def publish_definition(self, choreography: Choreography) -> None:
+        name = f"{self.record_name(choreography.name)}:definitions"
+        digest = choreography.digest.replace(":", "-")
+        with tenant_scope(DEFAULT_TENANT):
+            await self._storage.save_saga_state(
+                f"{name}:{digest}", name, SagaStatus.COMPLETED, [], choreography.to_dict()
+            )
+
+    async def stored_definitions(self, name: str) -> list[Choreography]:
+        from sagaz.choreography.protocol import Choreography
+
+        records = await self._records(f"{self.record_name(name)}:definitions")
+        return [Choreography.from_dict(data) for data in records]
+
+    async def _records(self, name: str) -> list[dict[str, Any]]:
+        """The contexts of the reserved records named *name*."""
+        found: list[dict[str, Any]] = []
+        with tenant_scope(DEFAULT_TENANT):
             for summary in await self._storage.list_sagas(saga_name=name, limit=100_000):
                 state = await self._storage.load_saga_state(summary["saga_id"])
-                if state and state.get("context"):
-                    found.append(Manifest.from_dict(state["context"]))
+                # A backend may match names by prefix: keep this name's records only.
+                if state and state.get("saga_name") == name and state.get("context"):
+                    found.append(state["context"])
         return found
 
 
-def keys(manifests: Iterable[Manifest]) -> set[ManifestKey]:
-    """The keys of *manifests*."""
-    return {manifest.key for manifest in manifests}
+def _version_key(choreography: Choreography) -> tuple[int, int, int]:
+    major, minor, patch = choreography.version.split("+", 1)[0].split("-", 1)[0].split(".")
+    return int(major), int(minor), int(patch)

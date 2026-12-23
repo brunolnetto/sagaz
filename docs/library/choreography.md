@@ -992,6 +992,40 @@ engine = ChoreographyEngine(bus, choreography=checkout, service="stock", registr
 - **Required:** `choreography=` (its name names the map) and `service=`; `instance=`
   defaults to the host, the pid and a random suffix.
 
+A `ChoreographyTracker(..., choreography=checkout, registry=registry)` publishes the
+edges it saw, `participant: handled -> emitted` (an entry point has no handled type), the
+**observed** view. The engines publish their definition too, so the **declared** view is
+there without the shared package ([#753]):
+
+```python
+from sagaz.choreography.map import load_map
+
+found = await load_map(registry, "checkout")   # or load_map(registry, "checkout", checkout)
+found.declared, found.registered, found.observed  # MapView: participants and edges
+found.cycles()   # per view: events that lead back to themselves, across services
+found.drift()    # where the views differ
+```
+
+- **Cycles across services:** a cycle is usually closed by participants of different
+  services, so no engine sees it alone. Each engine checks the registered map when it
+  starts: one whose manifests close a cycle logs an error (`engine.manifests.cycles`),
+  or, with `registry=...(on_cycle="refuse")`, withdraws them and raises
+  `SagaDefinitionError`. `found.cycles()` checks every view.
+- **Drift** (`sagaz.choreography.map.DRIFT_KINDS`): a declared role no instance registered
+  (`unregistered_role`), a registered participant that plays no role
+  (`undeclared_participant`), handlers or emissions that differ from the role
+  (`handler_differs`, `emission_differs`), one definition version with two digests
+  (`digest_mismatch`, a defect), instances on another version than the declared one or on
+  several at once (`version_differs`, `version_overlap`: a rollout), and observed edges
+  nobody declared or from an unregistered participant (`undeclared_edge`,
+  `unregistered_edge`).
+- **Freshness:** each instance carries its last heartbeat (`age_seconds` in
+  `to_dict()`), each observed edge its count and when it was last seen.
+- **Where to see it** ([#754]): `sagaz choreography map checkout --storage-url URL`
+  (`--view`, `--format text|json|mermaid`, `--definition file.json|module:attr`), the
+  monitor's `GET /api/v1/choreographies/checkout/map` (`?format=mermaid&view=observed`),
+  and `view.to_mermaid()`.
+
 ## Invalid input is refused
 
 A mistake raises where it is written, with a message naming the parameter and the
@@ -1026,3 +1060,5 @@ value, instead of misbehaving later (#731):
 [#627]: https://github.com/brunolnetto/sagaz/issues/627
 [#751]: https://github.com/brunolnetto/sagaz/issues/751
 [#752]: https://github.com/brunolnetto/sagaz/issues/752
+[#753]: https://github.com/brunolnetto/sagaz/issues/753
+[#754]: https://github.com/brunolnetto/sagaz/issues/754

@@ -22,12 +22,14 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
+from sagaz.choreography._observed import EdgeRecorder, Observation
 from sagaz.choreography.registry import Manifest, ManifestKey, ManifestRegistry
 from sagaz.core.exceptions import SagaDefinitionError
 
 if TYPE_CHECKING:
     from datetime import datetime
 
+    from sagaz.choreography._protocol_graph import GraphFinding
     from sagaz.choreography.protocol import Choreography
     from sagaz.choreography.saga import ChoreographedSaga
 
@@ -90,6 +92,8 @@ class Manifests:
         self._choreography, self._service, self._sagas = choreography, service, sagas
         self._published: dict[ManifestKey, Manifest] = {}
         self._task: asyncio.Task[None] | None = None
+        #: Cycles across services the registered map had when this engine started (#753).
+        self.cycles: tuple[GraphFinding, ...] = ()
         if registry is not None:
             if choreography is None:
                 msg = "registry= publishes the map of a choreography: give choreography="
@@ -105,9 +109,11 @@ class Manifests:
 
     async def start(self) -> None:
         """Publish every participant's manifest, then refresh them in the background."""
-        if self.registry is None or self._task is not None:
+        if self.registry is None or self._choreography is None or self._task is not None:
             return
+        await self.registry.publish_definition(self._choreography)
         await self.refresh()
+        await self._check_cycles(self.registry, self._choreography.name)
         self._task = asyncio.create_task(self._beat(), name="sagaz-choreography-manifests")
 
     async def stop(self) -> None:
@@ -125,6 +131,22 @@ class Manifests:
             except Exception:  # the map is observation: never fail a stop for it
                 logger.exception("could not withdraw the manifest %s", key)
             self._published.pop(key, None)
+
+    async def _check_cycles(self, registry: ManifestRegistry, name: str) -> None:
+        """Report, or refuse, a cycle across services that this engine's manifests close."""
+        from sagaz.choreography.map import registered_view
+
+        ours = {m.participant for m in self._published.values()}
+        view = registered_view(await registry.manifests(name), frozenset())
+        self.cycles = tuple(f for f in view.cycles() if ours & set(f.roles))
+        if not self.cycles:
+            return
+        lines = "; ".join(str(f) for f in self.cycles)
+        if registry.on_cycle == "refuse":
+            await self.stop()
+            msg = f"the participants of {name!r} close a cycle across services: {lines}"
+            raise SagaDefinitionError(msg)
+        logger.error("choreography %r has a cycle across services: %s", name, lines)
 
     async def refresh(self) -> None:
         """Publish (or refresh) the current participants; withdraw the departed."""
@@ -145,6 +167,7 @@ class Manifests:
         for key, manifest in current.items():
             await registry.publish(manifest)
             self._published[key] = manifest
+        await registry.prune(choreography.name)  # instances that died without stopping
 
     async def _beat(self) -> None:
         registry = self.registry
@@ -155,3 +178,61 @@ class Manifests:
                 await self.refresh()
             except Exception:  # retried at the next beat
                 logger.exception("could not refresh the choreography manifests")
+
+
+class Observing:
+    """A tracker's part of the observed map: it publishes the edges it saw (#753).
+
+    Every ``registry.heartbeat`` seconds, and once more on stop, it writes an
+    ``Observation`` of *recorder*'s edges under this tracker's *instance*.
+    """
+
+    def __init__(
+        self,
+        registry: ManifestRegistry | None,
+        choreography: Choreography | None,
+        instance: str | None,
+        recorder: EdgeRecorder,
+    ) -> None:
+        if registry is not None and choreography is None:
+            msg = "registry= publishes the map of a choreography: give choreography="
+            raise SagaDefinitionError(msg)
+        self.registry, self.recorder = registry, recorder
+        self.instance = instance or default_instance()
+        self._name = "" if choreography is None else choreography.name
+        self._task: asyncio.Task[None] | None = None
+
+    async def start(self) -> None:
+        if self.registry is not None and self._task is None:
+            self._task = asyncio.create_task(self._beat(), name="sagaz-choreography-observed")
+
+    async def stop(self) -> None:
+        if self._task is None:
+            return
+        self._task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await self._task
+        self._task = None
+        try:
+            await self.publish()
+        except Exception:  # the map is observation: never fail a stop for it
+            logger.exception("could not publish the observed edges")
+
+    async def publish(self) -> None:
+        """Write the edges seen so far."""
+        registry = self.registry
+        if registry is None:
+            return
+        edges = tuple(self.recorder.edges())
+        observation = Observation(self._name, self.instance, edges, registry.clock(), registry.ttl)
+        await registry.publish_observation(observation)
+
+    async def _beat(self) -> None:
+        registry = self.registry
+        assert registry is not None  # started only with one
+        while True:
+            await asyncio.sleep(registry.heartbeat)
+            try:
+                await self.publish()
+            except Exception:  # retried at the next beat
+                logger.exception("could not publish the observed edges")
