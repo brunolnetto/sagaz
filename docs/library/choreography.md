@@ -953,6 +953,39 @@ the events it publishes ([#758], [Versioning](../reference/choreography-protocol
 The types, the checks, the serialized form and what is protocol versus local policy are in
 [The protocol of a choreography](../reference/choreography-protocol.md).
 
+## The map across services
+
+The participants of a choreography run in different services, so no single engine sees
+all of them ([#627]). Each engine can publish what it runs to a registry that every service
+shares, the **registered** view of the map ([#751], [#752]):
+
+```python
+from sagaz.choreography import ChoreographyEngine, StorageManifestRegistry
+
+registry = StorageManifestRegistry(saga_storage, heartbeat=30, ttl=90)
+engine = ChoreographyEngine(bus, choreography=checkout, service="stock", registry=registry)
+```
+
+- **A manifest per participant and instance:** the choreography, the participant, its
+  service and instance, the event types it handles and what each emits, its entry
+  points, compensations, pivots and joins, and the sagaz and definition versions
+  (`definition_version`, `definition_digest`).
+- **Where they live:** `StorageManifestRegistry` keeps them as reserved records of a
+  `SagaStorage` (memory, SQLite, PostgreSQL, Redis) under
+  `__sagaz_choreography__:<name>`, in the default tenant's partition, as the tenant
+  registry does; every process with the storage reads them. `InMemoryManifestRegistry`
+  keeps them in one process.
+- **The lifecycle:** `start()` publishes them; every `heartbeat` seconds the engine
+  refreshes them, publishes participants registered since and withdraws those
+  unregistered; `stop()` withdraws them. An instance that dies without stopping leaves
+  the map once `ttl` (more than `heartbeat`) passed: `registry.manifests(name)` lists live
+  ones, `registry.prune(name)` deletes the expired. A failed refresh is logged and retried
+  at the next beat: the map never stands in a handler's way.
+- **Rolling deployments:** two instances of one participant on different definition
+  versions are both listed, each with its version and digest.
+- **Required:** `choreography=` (its name names the map) and `service=`; `instance=`
+  defaults to the host, the pid and a random suffix.
+
 ## Invalid input is refused
 
 A mistake raises where it is written, with a message naming the parameter and the
@@ -985,3 +1018,5 @@ value, instead of misbehaving later (#731):
 [#757]: https://github.com/brunolnetto/sagaz/issues/757
 [#758]: https://github.com/brunolnetto/sagaz/issues/758
 [#627]: https://github.com/brunolnetto/sagaz/issues/627
+[#751]: https://github.com/brunolnetto/sagaz/issues/751
+[#752]: https://github.com/brunolnetto/sagaz/issues/752

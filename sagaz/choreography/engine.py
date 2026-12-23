@@ -22,9 +22,11 @@ from sagaz.choreography._attempts import (
 from sagaz.choreography._control import SUBSCRIBED
 from sagaz.choreography._deadlines import DeadlineWatcher
 from sagaz.choreography._dispatch import Dispatcher, RetryDefaults
+from sagaz.choreography._engine_views import EngineViews
 from sagaz.choreography._holds import DEFAULT_HOLD, Holds
 from sagaz.choreography._identity import Identity, claim
 from sagaz.choreography._lateness import DeadlinePolicy
+from sagaz.choreography._manifests import Manifests
 from sagaz.choreography._observe import DEFAULT_LISTENER_TIMEOUT, Listeners
 from sagaz.choreography._operating import Operator
 from sagaz.choreography._owned import Owned
@@ -38,6 +40,7 @@ from sagaz.choreography.state._base import require_recovery
 
 if TYPE_CHECKING:
     from sagaz.choreography.protocol import Choreography
+    from sagaz.choreography.registry import ManifestRegistry
     from sagaz.core.listeners import SagaListener
     from sagaz.core.storage.saga_log import SagaLogStore
     from sagaz.core.tenant import TenantRegistry
@@ -45,7 +48,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-class ChoreographyEngine(Operator):
+class ChoreographyEngine(EngineViews, Operator):
     """
     Routes events from an ``EventBus`` to registered ``ChoreographedSaga``
     instances.
@@ -125,6 +128,11 @@ class ChoreographyEngine(Operator):
         the engine announces its participants on the bus when it starts, and reports
         (an error log, and ``engine.identity.conflicts``) a participant name that
         another service announced too. Without it nothing is announced.
+    registry / instance:
+        A ``ManifestRegistry`` (#752): with *choreography* and *service*, the engine
+        publishes a manifest per participant when it starts, refreshes them every
+        ``registry.heartbeat`` seconds, and withdraws them when it stops. *instance*
+        names this process on the map (default: host, pid and a random suffix).
     tenant_registry:
         The ``TenantRegistry`` an event's tenant is checked against (#564); default,
         the global configuration's (``SagaConfig.tenant_registry``). With one, a
@@ -190,6 +198,8 @@ class ChoreographyEngine(Operator):
         listener_timeout: float | None = DEFAULT_LISTENER_TIMEOUT,
         tenant_registry: TenantRegistry | None = None,
         service: str | None = None,
+        registry: ManifestRegistry | None = None,
+        instance: str | None = None,
     ) -> None:
         # Refused here, before anything is built (#731).
         _checks.number("deadline_poll_interval", deadline_poll_interval)
@@ -237,6 +247,10 @@ class ChoreographyEngine(Operator):
         self.holds = self._dispatcher.holds = Holds(late_completion_hold, deadline_poll_interval)
         self._sagas: dict[str, ChoreographedSaga] = {}
         self.identity = Identity(bus, service, lambda: self._sagas.values())
+        #: The manifests this engine publishes on ``registry=`` (#752).
+        self.manifests = Manifests(
+            registry, self.choreography, service, instance, lambda: self._sagas.values()
+        )
         self._running = False
         # Tracks dispatch closures created per saga so they can be properly unsubscribed.
         self._closures: dict[str, dict[str, HandlerT]] = {}
@@ -260,6 +274,7 @@ class ChoreographyEngine(Operator):
         if self.relay is not None:
             await self.relay.start()
         await self.identity.start()
+        await self.manifests.start()
         for saga in self._sagas.values():  # set-ups a pivot cannot rely on (#571)
             if (why := fragile(saga, durable=self._state is not None)) is not None:
                 logger.warning(why)
@@ -274,6 +289,7 @@ class ChoreographyEngine(Operator):
         await self.deadlines.stop()
         await self.holds.stop()
         await self.identity.stop()
+        await self.manifests.stop()
         if self.relay is not None:
             await self.relay.close()
         for saga in list(self._sagas.values()):
@@ -370,26 +386,6 @@ class ChoreographyEngine(Operator):
     def registered_sagas(self) -> list[ChoreographedSaga]:
         """List of all currently registered sagas."""
         return list(self._sagas.values())
-
-    def to_mermaid(self, direction: str = "LR", show_compensation: bool = True) -> str:
-        """A Mermaid flowchart of the registered participants and their events (#565).
-
-        Each participant is drawn with the event types it handles (marked
-        ``compensable`` when it can undo them) and, for handlers that declared
-        ``emits=``, the events they publish. Completion events are final nodes. See
-        :func:`sagaz.choreography.choreography_mermaid`."""
-        from sagaz.choreography._diagram import choreography_mermaid
-
-        return choreography_mermaid(
-            self._sagas.values(),
-            completion_events=self._completion_events,
-            direction=direction,
-            show_compensation=show_compensation,
-        )
-
-    def to_mermaid_markdown(self, direction: str = "LR", show_compensation: bool = True) -> str:
-        """:meth:`to_mermaid`, in a fenced ``mermaid`` block."""
-        return f"```mermaid\n{self.to_mermaid(direction, show_compensation)}\n```"
 
     @property
     def is_running(self) -> bool:
