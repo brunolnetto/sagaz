@@ -1,7 +1,7 @@
 # Scoped Release Plan — sagaz 2026
 
 > **Last updated**: 2026-12-22
-> **Latest release**: v2.11.0 (2026-12-22) | **In development**: v2.12.0 | **Next**: v3.0.0
+> **Latest release**: v2.12.0 (2026-12-23) | **In development**: v3.0.0 | **Next**: v3.1.0
 > **Strategy**: Minimum-disruption, scoped releases. Each wave ships only additive/isolated features. Core-invasive changes are deferred to later waves.
 
 ---
@@ -454,8 +454,8 @@ ADR-041 unified saga log ──────────────────�
 | v2.9.0  | 12d  | Orchestration Resilience | Released 2026-12-21 |
 | v2.10.0 | 12e  | Choreography Retries & Joins | Released 2026-12-22 |
 | v2.11.0 | 12f  | Deployment Topologies | Released 2026-12-22 |
-| v2.12.0 | —    | Choreography Map, Signing & Nesting | In development |
-| v3.0.0  | 13   | Removals | Planned |
+| v2.12.0 | 12g  | Choreography Map, Signing & Nesting | Released 2026-12-23 |
+| v3.0.0  | 13   | Removals | In development |
 
 ---
 
