@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import logging
 import warnings
-from collections.abc import Awaitable, Callable, Iterable, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Protocol
 
@@ -91,7 +91,7 @@ class _Join(Protocol):
 
 
 class _Joins(Protocol):
-    def all(self) -> list[_Join]: ...
+    def all(self) -> Sequence[_Join]: ...
 
 
 class Participant(Protocol):
@@ -105,8 +105,10 @@ class Participant(Protocol):
     _role: Role | None
     _expected: dict[str, frozenset[str]]
     _stamp: str | None
-    _joins: _Joins
     _convergent: frozenset[str]
+
+    @property
+    def _joins(self) -> _Joins: ...
 
 
 # ----------------------------------------------------------------------
