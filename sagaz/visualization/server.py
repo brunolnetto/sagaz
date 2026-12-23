@@ -10,6 +10,7 @@ from typing import Any, Literal
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 
+from sagaz.visualization._choreography_api import register_choreography_routes
 from sagaz.visualization._server_hub import (
     EventHub,
     EventType,
@@ -112,6 +113,7 @@ def create_app(
     sagas = list(registered_sagas or [])
     dashboard_html = _load_dashboard_html()
     register_analytics_routes(app)
+    register_choreography_routes(app)
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
     async def dashboard() -> str:

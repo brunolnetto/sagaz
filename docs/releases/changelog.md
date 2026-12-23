@@ -16,6 +16,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Choreography:** the map of a choreography across services (#753). A tracker given
+  `registry=` publishes the edges it saw (the observed view), engines publish their
+  definition (the declared view), and `sagaz.choreography.map.load_map()` returns the
+  declared, registered and observed views with each instance's freshness. `cycles()`
+  checks every view for cycles across services, and an engine whose manifests close one
+  reports it, or refuses to start with `on_cycle="refuse"`. `drift()` lists where the
+  views differ (`DRIFT_KINDS`)
+- **CLI and monitor:** `sagaz choreography map NAME` shows the map as text, JSON or
+  Mermaid, and the monitor answers `GET /api/v1/choreographies/{name}/map` (#754)
 - **Choreography:** the registered view of a choreography's map (#751, #752). Given
   `registry=` (with `choreography=` and `service=`), an engine publishes a `Manifest` per
   participant on `start()`: its service and instance, what it handles and emits, its
