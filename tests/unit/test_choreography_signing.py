@@ -54,7 +54,8 @@ class TestEnvelope:
         signed = canonical_bytes(event())
         assert signed.startswith(b"sagaz-choreography-event-signature-v1\n")
         assert b'"lineage":[["c-1","inventory"]]' in signed
-        assert b"trace_context" not in signed and b"recorded_at" not in signed
+        assert b"trace_context" not in signed
+        assert b"recorded_at" not in signed
         assert canonical_bytes(event(trace_context={"traceparent": "x"})) == signed
         assert canonical_bytes(event(data={"qty": 2, "sku": "a"})) == signed  # key order
 
@@ -248,7 +249,8 @@ class TestEngines:
         await orders.begin("order.created", {})
         assert inventory.reserved
         published = [e for e in bus.published if e.source]
-        assert published and all(ring.check(e) is None for e in published)
+        assert published
+        assert all(ring.check(e) is None for e in published)
         assert bus.published[-1].event_type == "order.completed"
         for engine in engines:
             await engine.stop()
@@ -287,7 +289,8 @@ class TestEngines:
         with caplog.at_level(logging.WARNING):
             await bus.publish(Event(COMPENSATE, {"reason": "forged"}, saga_id="o-1"))
         assert inventory.released == ["o-1"]
-        assert "would refuse" in caplog.text and "unsigned" in caplog.text
+        assert "would refuse" in caplog.text
+        assert "unsigned" in caplog.text
         await engine.stop()
 
     async def test_scope_control_lets_business_events_through_and_all_does_not(self):
@@ -327,7 +330,8 @@ class TestEngines:
         await orders.begin("order.created", {}, correlation_id="o-4")
         assert inventory.released == ["o-4"]
         controls = [e for e in bus.published if e.event_type in CONTROL_EVENTS]
-        assert controls and all(ring.check(e) is None for e in controls)
+        assert controls
+        assert all(ring.check(e) is None for e in controls)
         await stock.stop()
         await shop_engine.stop()
 
@@ -381,6 +385,7 @@ class TestEngines:
         assert await engine.deadlines.expire(expired) == 1
         await engine.relay.relay()
         types = [e.event_type for e in bus.published]
-        assert "order.created" in types and COMPENSATE in types
+        assert "order.created" in types
+        assert COMPENSATE in types
         assert all(ring.check(e) is None for e in bus.published if e.source == "orders")
         await engine.stop()
