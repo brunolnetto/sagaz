@@ -139,8 +139,14 @@ fulfilment.on_all({"order.created", "payment.received"}, ship, recall)  # withou
 - **Retries:** `max_retries`, `timeout_seconds`, `retry` and `emits` are `@on_event`'s.
 - **One handler per event type:** an event type that feeds a join has no other handler,
   and feeds one join only.
+- **In the protocol:** a blueprint declares it, `Role(joins=[{"order.created",
+  "payment.received"}], compensates={join_key(...)})`; `register()` compares it with the
+  participant's `@on_all`, and `check_graph()` reports a join that would wait forever
+  ([joins in the protocol](../reference/choreography-protocol.md#the-graph), #1034).
 - **Entry points:** two sources that each `begin()` the same correlation id on one state
-  are refused, as before (#562): send the second as a plain event on the bus for now.
+  are refused (#562), unless a blueprint shows they converge on a join: then each begins
+  it once ([convergent entry points](../reference/choreography-protocol.md#convergent-entry-points)).
+  Without a blueprint, send the second as a plain event on the bus.
 
 ## What travels with an event
 
@@ -479,6 +485,24 @@ While a participant waits in [forward recovery](#forward-recovery-after-a-pivot)
 deadline is suspended: it cannot expire, whatever process checks it, restarts included.
 Once every stop is resumed, it goes on with the time that was left at the stop, and a
 resolution ends it.
+
+
+### A participant that runs a saga
+
+A participant whose work is an orchestrated saga declares it with `saga=` (#711):
+
+```python
+payments = ChoreographedSaga(name="payments").on(
+    "stock.reserved", saga=PaymentSaga, emits={"payment.captured"},
+    context=lambda event: {"total": event.data["total"]},  # default: event.data
+)
+```
+
+The saga runs as a node: its pivot is announced when its pivot step completes, its
+outcome is translated for the transaction (it stops for a person when the saga does,
+and reports a compensation that failed inside), a redelivered event reads the stored
+run, and a later compensation undoes it as far as its pivot allows. The contract, for a
+saga inside another saga's step too, is in [A saga as a node](../concepts/nesting.md).
 
 ### Event-time deadlines and allowed lateness
 
@@ -953,6 +977,112 @@ the events it publishes ([#758], [Versioning](../reference/choreography-protocol
 The types, the checks, the serialized form and what is protocol versus local policy are in
 [The protocol of a choreography](../reference/choreography-protocol.md).
 
+## The map across services
+
+The participants of a choreography run in different services, so no single engine sees
+all of them ([#627]). Each engine can publish what it runs to a registry that every service
+shares, the **registered** view of the map ([#751], [#752]):
+
+```python
+from sagaz.choreography import ChoreographyEngine, StorageManifestRegistry
+
+registry = StorageManifestRegistry(saga_storage, heartbeat=30, ttl=90)
+engine = ChoreographyEngine(bus, choreography=checkout, service="stock", registry=registry)
+```
+
+- **A manifest per participant and instance:** the choreography, the participant, its
+  service and instance, the event types it handles and what each emits, its entry
+  points, compensations, pivots and joins, and the sagaz and definition versions
+  (`definition_version`, `definition_digest`).
+- **Where they live:** `StorageManifestRegistry` keeps them as reserved records of a
+  `SagaStorage` (memory, SQLite, PostgreSQL, Redis) under
+  `__sagaz_choreography__:<name>`, in the default tenant's partition, as the tenant
+  registry does; every process with the storage reads them. `InMemoryManifestRegistry`
+  keeps them in one process.
+- **The lifecycle:** `start()` publishes them; every `heartbeat` seconds the engine
+  refreshes them, publishes participants registered since and withdraws those
+  unregistered; `stop()` withdraws them. An instance that dies without stopping leaves
+  the map once `ttl` (more than `heartbeat`) passed: `registry.manifests(name)` lists live
+  ones, `registry.prune(name)` deletes the expired. A failed refresh is logged and retried
+  at the next beat: the map never stands in a handler's way.
+- **Rolling deployments:** two instances of one participant on different definition
+  versions are both listed, each with its version and digest.
+- **Required:** `choreography=` (its name names the map) and `service=`; `instance=`
+  defaults to the host, the pid and a random suffix.
+
+A `ChoreographyTracker(..., choreography=checkout, registry=registry)` publishes the
+edges it saw, `participant: handled -> emitted` (an entry point has no handled type), the
+**observed** view. The engines publish their definition too, so the **declared** view is
+there without the shared package ([#753]):
+
+```python
+from sagaz.choreography.map import load_map
+
+found = await load_map(registry, "checkout")   # or load_map(registry, "checkout", checkout)
+found.declared, found.registered, found.observed  # MapView: participants and edges
+found.cycles()   # per view: events that lead back to themselves, across services
+found.drift()    # where the views differ
+```
+
+- **Cycles across services:** a cycle is usually closed by participants of different
+  services, so no engine sees it alone. Each engine checks the registered map when it
+  starts: one whose manifests close a cycle logs an error (`engine.manifests.cycles`),
+  or, with `registry=...(on_cycle="refuse")`, withdraws them and raises
+  `SagaDefinitionError`. `found.cycles()` checks every view.
+- **Drift** (`sagaz.choreography.map.DRIFT_KINDS`): a declared role no instance registered
+  (`unregistered_role`), a registered participant that plays no role
+  (`undeclared_participant`), handlers or emissions that differ from the role
+  (`handler_differs`, `emission_differs`), one definition version with two digests
+  (`digest_mismatch`, a defect), instances on another version than the declared one or on
+  several at once (`version_differs`, `version_overlap`: a rollout), and observed edges
+  nobody declared or from an unregistered participant (`undeclared_edge`,
+  `unregistered_edge`).
+- **Freshness:** each instance carries its last heartbeat (`age_seconds` in
+  `to_dict()`), each observed edge its count and when it was last seen.
+- **Where to see it** ([#754]): `sagaz choreography map checkout --storage-url URL`
+  (`--view`, `--format text|json|mermaid`, `--definition file.json|module:attr`), the
+  monitor's `GET /api/v1/choreographies/checkout/map` (`?format=mermaid&view=observed`),
+  and `view.to_mermaid()`.
+
+## Signed events
+
+Whoever can publish on a shared bus can otherwise publish a `choreography.compensate`
+that undoes a transaction, or events in another participant's name ([#672]). With
+`signing=`, each participant has an Ed25519 key, and every engine verifies what its
+participants receive (`pip install 'sagaz[signing]'`):
+
+```python
+from sagaz.choreography.signing import KeyRing, ParticipantKey, Signing
+
+key = ParticipantKey.from_private_bytes("inventory", "inv-2026-12", secret_bytes)
+trusted = KeyRing([orders_public, inventory_public, payments_public])  # PublicKey each
+engine = ChoreographyEngine(bus, signing=Signing([key], trusted, verify="enforce"))
+```
+
+- **What is signed** ([#724]): every field of the envelope but `trace_context` and
+  `recorded_at`, the lineage and `source` included, as canonical JSON behind a domain
+  prefix (`sagaz.choreography.signing.canonical_bytes`). The signature travels in the
+  envelope's `signature` field, on every bus and in the schema registry's envelope
+  (optional, null by default); an unsigned event's envelope is unchanged.
+- **Who signs** ([#726]): the engine, with the key of the event's `source`, right before
+  it reaches the bus or the outbox relay: what a participant emits or begins, and the
+  control events the engine publishes for it (a compensation request or report, a pivot,
+  a deadline's compensation).
+- **Keys** ([#725]): a `KeyRing` trusts public keys by participant and key id. Several
+  keys of one participant are valid at once, so a rotation overlaps; `ring.revoke(key_id)`
+  refuses one for good. With `registry=`, each manifest carries its participant's public
+  key, and `KeyRing.from_manifests(await registry.manifests("checkout"))` builds a ring from
+  the map: trust then follows who can write the registry's storage.
+- **Verifying** ([#727]): before a delivery is claimed. `verify="report"` (the default)
+  logs and counts an event that fails, and handles it: deploy it first, service by
+  service. `"enforce"` refuses it: not handled, not claimed. `scope="control"` (the
+  default) checks the events that decide a transaction's fate (`choreography.compensate`,
+  `.pivoted`, `.compensated`, `.participant`); `"all"` every event. Failures count in
+  `sagaz_choreography_events_unverified_total` with a `reason`.
+- **Out of scope:** a participant that lies about its own lineage, and confidentiality:
+  events are signed, not encrypted. An event a business payload type does not round-trip
+  through (a schema that turns an integer into a float) fails verification.
+
 ## Invalid input is refused
 
 A mistake raises where it is written, with a message naming the parameter and the
@@ -985,3 +1115,12 @@ value, instead of misbehaving later (#731):
 [#757]: https://github.com/brunolnetto/sagaz/issues/757
 [#758]: https://github.com/brunolnetto/sagaz/issues/758
 [#627]: https://github.com/brunolnetto/sagaz/issues/627
+[#751]: https://github.com/brunolnetto/sagaz/issues/751
+[#752]: https://github.com/brunolnetto/sagaz/issues/752
+[#753]: https://github.com/brunolnetto/sagaz/issues/753
+[#754]: https://github.com/brunolnetto/sagaz/issues/754
+[#672]: https://github.com/brunolnetto/sagaz/issues/672
+[#724]: https://github.com/brunolnetto/sagaz/issues/724
+[#725]: https://github.com/brunolnetto/sagaz/issues/725
+[#726]: https://github.com/brunolnetto/sagaz/issues/726
+[#727]: https://github.com/brunolnetto/sagaz/issues/727

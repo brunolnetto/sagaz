@@ -20,6 +20,8 @@ class _DecoratorPivotMixin:
     _completed_pivots: set[str]
     _tainted_steps: set[str]
     _pivot_reached: bool
+    #: Steps whose saga, run as a node, reached its pivot in this run (#712).
+    _node_pivots: set[str]
 
     def get_pivot_steps(self) -> list[str]:
         """Get names of all pivot steps in this saga."""
@@ -32,6 +34,7 @@ class _DecoratorPivotMixin:
         step_names = {step.step_id for step in self._steps}
         dependencies = {step.step_id: set(step.depends_on) for step in self._steps}
         pivots = {step.step_id for step in self._steps if step.pivot}
+        pivots |= getattr(self, "_node_pivots", set())  # set by each run (#712)
 
         return TaintPropagator(
             step_names=step_names,

@@ -85,11 +85,22 @@ class StepMetadata:
     context, or a function of the context. Per tenant, a key runs once across sagas."""
     retry: RetryPolicy | None = None
     """How the step is retried (#973); None: backoff, permanent errors and retry_after."""
+    saga: Any = None
+    """The saga the step runs as a node (#712): a ``Saga`` subclass or a factory."""
 
     def __post_init__(self) -> None:
         """Refuse what cannot be right where the step is declared (#729)."""
         check_retry(f"step {self.name!r}", self.retry, self.max_retries)
         error = SagaDefinitionError
+        if self.saga is not None:  # a node: its category is its saga's, per run (#710)
+            from sagaz.core.decorators._nodes import node_factory
+
+            self.saga = node_factory(self.saga, self.name)
+            if self.max_retries is None and self.retry is None:
+                self.max_retries = 0  # run again, its saga answers what it did: no retry
+            if self.pivot:
+                msg = f"step {self.name!r}: saga= and pivot= exclude each other: it is computed"
+                raise error(msg)
         _checks.text("a step's name", self.name, error=error)
         where = f"step {self.name!r}:"
         self.depends_on = _checks.texts(f"{where} depends_on", self.depends_on, error=error)
@@ -152,6 +163,7 @@ def step(
     region: str | None = None,
     idempotency_key: StepKey | None = None,
     retry: RetryPolicy | None = None,
+    saga: object = None,
 ) -> Callable[[F], F]:
     """
     Decorator to mark a method as a saga step.
@@ -182,6 +194,13 @@ def step(
                ``StepInDoubtError``.
         retry: A ``RetryPolicy`` (#973): errors not to retry, a slow phase, the waits.
                Its ``max_retries`` and *max_retries* cannot both be given.
+        saga: Run a saga in this step, as a node (#712): a ``Saga`` subclass or a function
+               returning a new one. The method builds the child's context (``None``: the
+               parent's); the child's context is the step's result, under its name. The
+               step is a point of no return when the child's pivot completed in the run
+               (so ``pivot=`` is refused with it), its compensation undoes the child
+               (``Saga.compensate_completed``), and a child that stops for a person stops
+               the parent. See ``sagaz.core.nesting``.
 
     Example:
         >>> class OrderSaga(Saga):
@@ -213,6 +232,7 @@ def step(
             region=region,
             idempotency_key=idempotency_key,
             retry=retry,
+            saga=saga,
         )
         return func
 

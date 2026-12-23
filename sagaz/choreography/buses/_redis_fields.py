@@ -7,7 +7,7 @@ from datetime import UTC
 
 from sagaz.choreography._shared_deadline import carried
 from sagaz.choreography.events import Event
-from sagaz.core._bus import stamp_of
+from sagaz.core._bus import signature_of, stamp_of
 
 __all__ = ["event_to_fields", "fields_to_event"]
 
@@ -40,6 +40,8 @@ def event_to_fields(event: Event) -> dict[str, str]:
         fields["deadline"] = json.dumps(event.deadline.to_dict())
     if event.choreography is not None:
         fields["choreography"] = event.choreography
+    if event.signature is not None:  # #724
+        fields["signature"] = json.dumps(event.signature)
     return fields
 
 
@@ -61,6 +63,12 @@ def fields_to_event(fields: dict[bytes, bytes]) -> Event:
         source=fields.get(b"source", b"").decode() or None,
         trace_context=json.loads(fields.get(b"trace_context", b"") or b"{}"),
         lineage=tuple((h[0], h[1]) for h in json.loads(fields.get(b"lineage", b"") or b"[]")),
-        deadline=carried(json.loads(fields.get(b"deadline", b"") or b"null")),
+        deadline=carried(_json(fields, b"deadline")),
         choreography=stamp_of(fields.get(b"choreography", b"").decode()),
+        signature=signature_of(_json(fields, b"signature")),
     )
+
+
+def _json(fields: dict[bytes, bytes], name: bytes) -> object:
+    """The JSON field *name*, or ``None`` when absent or blank."""
+    return json.loads(fields.get(name, b"") or b"null")

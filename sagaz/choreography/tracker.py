@@ -23,7 +23,9 @@ import sagaz.choreography._roles as _roles
 from sagaz.choreography._fold import LogFolds, stored_events
 from sagaz.choreography._fold import change as _change
 from sagaz.choreography._listener_dispatch import INLINE, ListenerDispatch
+from sagaz.choreography._manifests import Observing
 from sagaz.choreography._observe import DEFAULT_LISTENER_TIMEOUT, Listeners
+from sagaz.choreography._observed import EdgeRecorder
 from sagaz.choreography._retention import (
     DEFAULT_MAX_TRANSACTIONS,
     DEFAULT_RETENTION_GRACE,
@@ -50,6 +52,7 @@ from sagaz.core.types import SagaStatus
 
 if TYPE_CHECKING:
     from sagaz.choreography.protocol import Choreography
+    from sagaz.choreography.registry import ManifestRegistry
     from sagaz.core.listeners import SagaListener
     from sagaz.core.storage.interfaces import SagaStorage
     from sagaz.core.storage.saga_log import SagaLogStore
@@ -121,6 +124,10 @@ class ChoreographyTracker:
         The ``Choreography`` the transactions follow (#758): its completion events are the
         tracker's, as they are its participants' engines'. A different
         ``completion_events=`` is refused.
+    registry / instance:
+        A ``ManifestRegistry`` (#753): with *choreography*, the tracker publishes the
+        edges it saw (``participant: handled -> emitted``, :attr:`edges`) every
+        ``registry.heartbeat`` seconds, the observed view of the map. *instance* names it.
     """
 
     def __init__(
@@ -139,6 +146,8 @@ class ChoreographyTracker:
         max_transactions: int = DEFAULT_MAX_TRANSACTIONS,
         *,
         choreography: Choreography | None = None,
+        registry: ManifestRegistry | None = None,
+        instance: str | None = None,
     ) -> None:
         #: The blueprint whose completion events it uses (#758), or ``None``.
         self.choreography, self._completion_events = _roles.completion_events(
@@ -162,12 +171,17 @@ class ChoreographyTracker:
         self._memory: dict[str, TransactionStatus] = {}
         self._locks: dict[str, asyncio.Lock] = {}
         self._start_claim = uuid4().hex  # this tracker's claim on announcing a start
+        #: The edges the tracker saw: the observed view of the map (#753).
+        self.edges = EdgeRecorder()
+        self.observing = Observing(registry, self.choreography, instance, self.edges)
 
     async def start(self) -> None:
         self._bus.subscribe("*", self.observe)
+        await self.observing.start()
 
     async def stop(self) -> None:
         self._bus.unsubscribe("*", self.observe)
+        await self.observing.stop()
         await self._dispatch.stop()  # queued announcements are made, or logged
 
     async def _observe_log(self, event: Event) -> Change | None:
@@ -207,6 +221,7 @@ class ChoreographyTracker:
 
     async def observe(self, event: Event) -> None:
         """Record *event* in its transaction (events without a correlation id are ignored)."""
+        self.edges.note(event)
         if not event.saga_id:
             return
         key = event.saga_id
