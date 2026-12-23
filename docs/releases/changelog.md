@@ -16,6 +16,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Partitioned RabbitMQ trackers** (#855): `RabbitMQEventBusConfig(partitioned=True)`
+  binds a tracker's queue to a consistent-hash exchange on the `saga_id` header that
+  every message now carries, so each tracker receives only its share of the
+  transactions (broker plugin `rabbitmq_consistent_hash_exchange`). An integration test
+  forces a Kafka rebalance mid-transaction and checks each start and end is announced
+  once on the unified log
+- **Partitioned Redis Streams** (#855): `RedisStreamsBusConfig(partitions=n)` sends each
+  event to `<stream_name>.<i>` by its correlation id, and `read_partitions=` lets a
+  partition's tracker read only its own stream, so it receives only its share
+  (`SAGAZ_BUS_REDIS_PARTITIONS`). On the unified saga log, `on_saga_start` is now
+  announced at most once across trackers, through a claim on the log
 - **Listeners off the hot path** (#851): `SagaConfig(listener_dispatch="queued")` and
   `ChoreographyEngine(listener_dispatch="queued")` make step and compensation listener
   calls through a bounded queue, in order, once, with backpressure, as the tracker's

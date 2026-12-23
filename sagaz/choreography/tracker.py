@@ -16,6 +16,7 @@ import asyncio
 from collections.abc import Iterable
 from datetime import timedelta
 from typing import TYPE_CHECKING
+from uuid import uuid4
 
 import sagaz.choreography._lateness as _lateness
 import sagaz.choreography._roles as _roles
@@ -169,6 +170,7 @@ class ChoreographyTracker:
         self._storage = storage
         self._memory: dict[str, TransactionStatus] = {}
         self._locks: dict[str, asyncio.Lock] = {}
+        self._start_claim = uuid4().hex  # this tracker's claim on announcing a start
         #: The edges the tracker saw: the observed view of the map (#753).
         self.edges = EdgeRecorder()
         self.observing = Observing(registry, self.choreography, instance, self.edges)
@@ -201,6 +203,8 @@ class ChoreographyTracker:
         key = (current.tenant_id, current.transaction_id)
         self._retention.note(key, status.status, _lateness.utcnow())
         started = bool(status.events) and status.events[0]["event_id"] == event.event_id
+        if started:  # once across processes: a redelivery to a new owner is not (#855)
+            started = await _claim_start(log, current.transaction_id, self._start_claim)
         if current.status == status.status:
             return _change(started, status.status, status)
         change = StatusChange(
@@ -298,3 +302,25 @@ class ChoreographyTracker:
             [],
             {**status.to_dict(), "events": stored_events(status.events, self._completion_events)},
         )
+
+
+#: The activity that says which tracker announced a transaction's start (#855).
+START_CLAIM = ("sagaz:saga_start", "__sagaz_tracker", "on_saga_start")
+
+
+async def _claim_start(log: SagaLogStore, transaction_id: str, holder: str) -> bool:
+    """True if this tracker (*holder*) is the one that announces *transaction_id*'s start.
+
+    An insert-if-absent of a reserved activity on the unified log: of every tracker that
+    sees the first event (a redelivery after a rebalance included), one wins. A store
+    that cannot claim leaves it to this process, as before.
+    """
+    from sagaz.core.storage.saga_log import Activity
+
+    activity_id, participant, name = START_CLAIM
+    claim = Activity(transaction_id, activity_id, participant, name, "completed", result=holder)
+    try:
+        stored = await log.claim_activity(claim)
+    except NotImplementedError:
+        return True
+    return bool(stored.result == holder)
