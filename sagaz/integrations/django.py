@@ -18,6 +18,7 @@ from sagaz.integrations._base import (
     generate_correlation_id,
 )
 from sagaz.integrations._webhook_loop import run_sync, submit
+from sagaz.integrations._webhook_responses import missing_idempotency_key
 from sagaz.integrations.webhook_status import (
     build_status_response,
     ensure_listener_registered,
@@ -169,9 +170,9 @@ def sagaz_webhook_view(request: "HttpRequest", source: str) -> "HttpResponse":
 
     correlation_id = request.headers.get("X-Correlation-ID") or generate_correlation_id()
 
-    is_valid, error_response = _validate_idempotency_requirements(source, payload)
-    if not is_valid:
-        return error_response
+    rejection = missing_idempotency_key(source, payload)
+    if rejection is not None:
+        return JsonResponse(rejection, status=400)
 
     run_sync(webhook_accepted(correlation_id, source))
 
@@ -188,53 +189,6 @@ def sagaz_webhook_view(request: "HttpRequest", source: str) -> "HttpResponse":
         },
         status=202,
     )
-
-
-def _validate_idempotency_requirements(
-    source: str, payload: dict
-) -> "tuple[bool, HttpResponse | None]":
-    """Validate idempotency requirements for triggers.
-
-    Returns:
-        Tuple of (is_valid, error_response)
-    """
-    try:
-        from sagaz.core.exceptions import IdempotencyKeyMissingInPayloadError
-        from sagaz.core.triggers.registry import TriggerRegistry
-
-        triggers = TriggerRegistry.get_triggers(source)
-        for trigger in triggers:
-            metadata = trigger.metadata
-            if metadata.idempotency_key:
-                key_name = (
-                    metadata.idempotency_key if isinstance(metadata.idempotency_key, str) else None
-                )
-                if key_name and isinstance(payload, dict) and key_name not in payload:
-                    raise IdempotencyKeyMissingInPayloadError(
-                        saga_name=trigger.saga_class.__name__,
-                        source=source,
-                        key_name=key_name,
-                        payload_keys=list(payload.keys()) if isinstance(payload, dict) else [],
-                    )
-    except IdempotencyKeyMissingInPayloadError as e:
-        from django.http import JsonResponse
-
-        return False, JsonResponse(
-            {
-                "status": "rejected",
-                "source": source,
-                "error": "missing_idempotency_key",
-                "message": f"Required field '{e.key_name}' is missing from payload",
-                "details": {
-                    "saga": e.saga_name,
-                    "required_field": e.key_name,
-                    "payload_keys": e.payload_keys,
-                },
-                "help": f"Include '{e.key_name}' in your request payload to ensure idempotent processing",
-            },
-            status=400,
-        )
-    return True, None
 
 
 def sagaz_webhook_status_view(

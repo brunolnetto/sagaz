@@ -465,3 +465,27 @@ async def test_snapshots_older_than_a_time_are_found_through_the_index(tmp_path)
     found = await storage.get_snapshot_at_time(saga_id, now - timedelta(seconds=90))
     assert found.step_name == "a"
     assert found.context["card"] == SECRET
+
+
+class TestEdges:
+    def test_what_is_already_sealed_is_not_sealed_again(self):
+        encryption = keys(("k1", NEW_KEY))
+        sealed = encryption.seal_snapshot(snapshot())
+        assert encryption.seal_snapshot(sealed) is sealed
+        sealed_replay = encryption.seal_replay(replay(uuid4()))
+        assert encryption.seal_replay(sealed_replay) is sealed_replay
+
+    def test_an_encrypted_replay_log_needs_a_key(self):
+        from sagaz.core.storage.snapshot_encryption import open_replay_log
+
+        sealed = keys(("k1", NEW_KEY)).seal_replay(replay(uuid4()))
+        log = {"replay_id": str(sealed.replay_id), "context_override": sealed.context_override}
+        with pytest.raises(SnapshotKeyMissingError):
+            open_replay_log(log, None)
+
+    async def test_a_snapshot_passed_by_keyword_is_sealed_too(self):
+        storage = InMemorySnapshotStorage(encryption=keys(("k1", NEW_KEY)))
+        taken = snapshot()
+        await storage.save_snapshot(snapshot=taken)
+        stored = storage._snapshots[taken.snapshot_id]
+        assert SECRET not in json.dumps(stored.context)

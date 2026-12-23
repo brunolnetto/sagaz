@@ -1,8 +1,36 @@
-"""Bodies of the webhook status endpoints, shared by the FastAPI, Flask and Django integrations."""
+"""Bodies of the webhook endpoints, shared by the FastAPI, Flask and Django integrations."""
 
 from __future__ import annotations
 
 from typing import Any
+
+
+def missing_idempotency_key(source: str, payload: object) -> dict[str, Any] | None:
+    """Body of the 400 answer when *payload* lacks a trigger's idempotency key, else None.
+
+    Checked before the event is accepted, so the client learns at once that the field
+    is missing instead of finding a failed event later.
+    """
+    from sagaz.core.triggers.registry import TriggerRegistry
+
+    if not isinstance(payload, dict):
+        return None
+    for trigger in TriggerRegistry.get_triggers(source):
+        key_name = trigger.metadata.idempotency_key
+        if isinstance(key_name, str) and key_name and key_name not in payload:
+            return {
+                "status": "rejected",
+                "source": source,
+                "error": "missing_idempotency_key",
+                "message": f"Required field '{key_name}' is missing from payload",
+                "details": {
+                    "saga": trigger.saga_class.__name__,
+                    "required_field": key_name,
+                    "payload_keys": list(payload),
+                },
+                "help": f"Include '{key_name}' in your request payload to ensure idempotent processing",
+            }
+    return None
 
 
 def not_found_response(correlation_id: str, source: str) -> dict[str, Any]:

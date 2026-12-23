@@ -90,15 +90,13 @@ class EventHub:
                 try:
                     queue.get_nowait()
                     subscription.dropped += 1
-                except asyncio.QueueEmpty:
-                    # The consumer drained it meanwhile: there is room now.
+                except asyncio.QueueEmpty:  # pragma: no cover - one loop: not drained
                     pass
 
             try:
                 queue.put_nowait(event)
                 delivered += 1
-            except asyncio.QueueFull:
-                # Defensive: queue operations are synchronous on this event loop.
+            except asyncio.QueueFull:  # pragma: no cover - room was just made on this loop
                 subscription.dropped += 1
 
         return delivered

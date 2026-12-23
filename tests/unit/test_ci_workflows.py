@@ -357,6 +357,7 @@ def test_each_job_syncs_its_python_version_groups_and_extras() -> None:
             "",
         ),
         "test-gates.yml:coverage-gate": ("3.14", "dev", "", ""),
+        "test-gates.yml:coverage-combined": ("3.14", "dev", "", ""),
         "test-gates.yml:integration-tests": (
             "3.14",
             "dev",
@@ -419,6 +420,7 @@ GATED = {
     "test-gates.yml": {
         "unit-tests": "Unit Tests (Python ${{ matrix.python-version }})",
         "coverage-gate": "Coverage Gate (codebase-stats)",
+        "coverage-combined": "Coverage (unit + integration)",
         "integration-tests": "Integration Tests",
         "benchmark": "Run Benchmarks",
     },

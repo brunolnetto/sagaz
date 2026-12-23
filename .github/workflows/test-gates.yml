@@ -134,6 +134,17 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Upload the coverage data for the combined report
+        # coverage-combined, below, adds the integration tests' data to this (#1060).
+        if: matrix.python-version == '3.13' && !cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-data-unit
+          path: .coverage
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
   # One check for branch protection (#894): a matrix job skipped as a whole by the
   # promotion gate may report its name unexpanded, so the protection requires this one.
   unit-tests-result:
@@ -227,6 +238,52 @@ jobs:
           files: ./coverage-integration.xml
           flags: integration
           name: integration-tests
+
+      - name: Upload the coverage data for the combined report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-data-integration
+          path: .coverage
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  # What the unit and the integration tests cover together (#1060): the PostgreSQL,
+  # Redis and broker backends are covered by the integration tests only.
+  coverage-combined:
+    name: Coverage (unit + integration)
+    runs-on: ubuntu-latest
+    needs: [gate, unit-tests, integration-tests]
+    if: ${{ !cancelled() && needs.unit-tests.result == 'success' && needs.integration-tests.result == 'success' && needs.gate.outputs.skip != 'true' }}
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Python 3.14
+        uses: ./.github/actions/setup-uv-env
+        with:
+          python-version: '3.14'
+          groups: dev
+
+      - name: Download the coverage data
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: coverage-data-*
+
+      - name: Combine, report and gate
+        run: |
+          uv run coverage combine --keep coverage-data-unit/.coverage coverage-data-integration/.coverage
+          {
+            echo "## Coverage, unit and integration tests"
+            uv run coverage report --format=total | sed 's/^/Total: /; s/$/%/'
+            echo
+            uv run coverage report --format=markdown --skip-covered --sort=-miss
+          } >> "$GITHUB_STEP_SUMMARY"
+          uv run coverage report --skip-covered --sort=-miss
+          uv run coverage report --fail-under=98 --format=total
 
 # ─── Performance Benchmarks ───────────────────────────────────────────────────
 

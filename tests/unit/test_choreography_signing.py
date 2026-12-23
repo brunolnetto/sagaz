@@ -389,3 +389,18 @@ class TestEngines:
         assert COMPENSATE in types
         assert all(ring.check(e) is None for e in bus.published if e.source == "orders")
         await engine.stop()
+
+
+class TestSigningBus:
+    async def test_it_delegates_everything_but_publishing(self):
+        from sagaz.choreography._signing_bus import SigningBus
+
+        inner = EventBus()
+        bus = SigningBus(inner, Signing([INVENTORY]))
+        await bus.start()
+        await bus.publish(event())
+        assert bus.published == inner.published
+        assert inner.published[0].signature is not None
+        bus.clear_history()
+        assert inner.published == []
+        await bus.stop()

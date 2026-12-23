@@ -355,3 +355,55 @@ def _url(path: str) -> str:
 def cli_saga() -> Saga:
     """The order saga over the stopped saga's SQLite store, for ``--saga``."""
     return order(_CLI["world"], Layout(storage=SQLiteSagaStorage(_CLI["path"])))
+
+
+class TestWaitLimitEdges:
+    async def test_no_storage_no_pass(self):
+        config = SagaConfig()
+        config.storage = None  # the field is optional; the default fills it in
+        assert await RecoveryWorker([], config=config).run_once() == []
+
+    async def test_a_saga_of_a_class_it_does_not_run_is_left(self):
+        world, layout = World(), Layout(storage=InMemorySagaStorage())
+        await stop(world, layout, max_wait=60)
+        layout.storage._sagas["o-1"]["updated_at"] = "2000-01-01T00:00:00+00:00"
+        saga = order(world, layout, max_wait=60)
+        assert await RecoveryWorker([], config=saga._config).run_once() == []
+        assert await layout.status() == "forward_recovery"
+
+    async def test_a_saga_decided_meanwhile_is_left(self, monkeypatch):
+        from sagaz.core.storage.saga_log import NotAwaitingRecoveryError
+
+        world, layout = World(), Layout(storage=InMemorySagaStorage())
+        await stop(world, layout, max_wait=60)
+        layout.storage._sagas["o-1"]["updated_at"] = "2000-01-01T00:00:00"  # naive: UTC
+        saga = order(world, layout, max_wait=60)
+
+        async def decided(self, *args, **kwargs):
+            msg = "a person decided first"
+            raise NotAwaitingRecoveryError(msg)
+
+        monkeypatch.setattr(type(saga), "compensate_stopped", decided)
+        assert await RecoveryWorker([type(saga)], config=saga._config).run_once() == []
+
+    def test_a_record_without_a_time_has_waited_nothing(self):
+        from sagaz.core.recovery_worker import _waited
+
+        assert _waited({}) == 0.0
+
+    async def test_a_failed_pass_is_logged_and_the_worker_goes_on(self, monkeypatch, caplog):
+        worker = RecoveryWorker([], interval=0.01)
+        passes = 0
+
+        async def failing() -> list:
+            nonlocal passes
+            passes += 1
+            if passes >= 2:
+                worker.stop()
+            msg = "storage down"
+            raise ConnectionError(msg)
+
+        monkeypatch.setattr(worker, "run_once", failing)
+        await worker.run()
+        assert passes == 2
+        assert "Recovery pass failed" in caplog.text
