@@ -486,6 +486,24 @@ deadline is suspended: it cannot expire, whatever process checks it, restarts in
 Once every stop is resumed, it goes on with the time that was left at the stop, and a
 resolution ends it.
 
+
+### A participant that runs a saga
+
+A participant whose work is an orchestrated saga declares it with `saga=` (#711):
+
+```python
+payments = ChoreographedSaga(name="payments").on(
+    "stock.reserved", saga=PaymentSaga, emits={"payment.captured"},
+    context=lambda event: {"total": event.data["total"]},  # default: event.data
+)
+```
+
+The saga runs as a node: its pivot is announced when its pivot step completes, its
+outcome is translated for the transaction (it stops for a person when the saga does,
+and reports a compensation that failed inside), a redelivered event reads the stored
+run, and a later compensation undoes it as far as its pivot allows. The contract, for a
+saga inside another saga's step too, is in [A saga as a node](../concepts/nesting.md).
+
 ### Event-time deadlines and allowed lateness
 
 By default a deadline is measured in processing time, on the owner's clock from when

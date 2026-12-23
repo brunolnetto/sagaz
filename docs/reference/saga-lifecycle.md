@@ -181,6 +181,7 @@ The same table holds for event-sourced sagas (the projection) and the unified lo
 | `forward_recovery` | `SagaResumed` | `executing` | A person resumes it: `resume_forward` continues the run (#716, #717) |
 | `forward_recovery` | `SagaResolved` | `completed`, `partially_committed` | A person settles it without running it (#717, #835) |
 | `forward_recovery` | `CompensationStarted` with `ordered_by` | `compensating` | A person has a saga stopped before any pivot compensated: `compensate_stopped` (#974) |
+| `completed` | `CompensationStarted` | `compensating` | The whole the saga is a node of compensates after it completed: `compensate_completed` (#713). It then ends `rolled_back`, `partially_committed` (a pivot stays) or `failed`, and listeners get `on_saga_failed` |
 
 What #720 changed in the recorder:
 

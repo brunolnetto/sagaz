@@ -116,6 +116,13 @@ class DecoratorCollectionManager:
         if meta.name in self.saga._step_registry:
             msg = f"two steps are named {meta.name!r}: step names must be unique"
             raise SagaDefinitionError(msg)
+        if meta.saga is not None:  # the step runs a saga as a node (#712)
+            from sagaz.core.decorators._nodes import node_step
+
+            step_def.forward_fn, step_def.compensation_fn = node_step(
+                self.saga, meta.name, method, meta.saga
+            )
+            step_def.compensation_max_retries = 0  # the child retries its own compensations
         self.saga._steps.append(step_def)
         self.saga._step_registry[meta.name] = step_def
 
