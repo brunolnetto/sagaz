@@ -218,7 +218,7 @@ class RabbitMQEventBus(AbstractEventBus):
             self._config.queue_name,
         )
 
-    async def _by_saga(self) -> Any:
+    async def _by_saga(self) -> object:
         """The consistent-hash exchange fed by the topic exchange: one share per queue."""
         name = f"{self._config.exchange_name}.by-saga"
         try:
