@@ -16,6 +16,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Choreography:** the registered view of a choreography's map (#751, #752). Given
+  `registry=` (with `choreography=` and `service=`), an engine publishes a `Manifest` per
+  participant on `start()`: its service and instance, what it handles and emits, its
+  compensations, pivots and joins, and its sagaz and definition versions. It refreshes
+  them every `heartbeat`, follows participants registered or unregistered since, and
+  withdraws them on `stop()`; a dead instance leaves the map after `ttl`.
+  `StorageManifestRegistry` keeps them as reserved records of a shared `SagaStorage`,
+  `InMemoryManifestRegistry` in one process
 - **Choreography:** joins in the protocol (#1034). `Role(joins=)` declares a participant's
   joins, compensated by `join_key`; they enter the digest (only when declared), the
   release diff (`join_added`, `join_removed`, major) and `check_graph()`, which follows a
