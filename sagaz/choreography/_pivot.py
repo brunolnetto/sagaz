@@ -35,6 +35,7 @@ class Participant(Protocol):
     formerly: tuple[str, ...]
     _pivots: set[str]
     _pivoting: set[str]
+    _node_pivoted: set[str]
     _recovers: dict[str, Any]
     _state: ParticipantState
     _publish: Callable[[Event], Awaitable[None]] | None
@@ -102,8 +103,10 @@ async def announce(saga: Participant, cause: Event | None) -> bool:
     in-process bus the rest of the transaction runs inside ``emit``) and when it returns.
     Returns True when it announced it now.
     """
-    if cause is None or not cause.saga_id or cause.event_type not in saga._pivots:
+    if cause is None or not cause.saga_id:
         return False
+    if cause.event_type not in saga._pivots and cause.event_id not in saga._node_pivoted:
+        return False  # neither a pivot handler, nor a saga that reached its pivot (#711)
     if cause.event_id in saga._pivoting or saga._publish is None or _recovery.asking():
         return False  # announced already, not registered, or a recovery handler (#665)
     saga._pivoting.add(cause.event_id)

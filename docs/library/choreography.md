@@ -139,8 +139,14 @@ fulfilment.on_all({"order.created", "payment.received"}, ship, recall)  # withou
 - **Retries:** `max_retries`, `timeout_seconds`, `retry` and `emits` are `@on_event`'s.
 - **One handler per event type:** an event type that feeds a join has no other handler,
   and feeds one join only.
+- **In the protocol:** a blueprint declares it, `Role(joins=[{"order.created",
+  "payment.received"}], compensates={join_key(...)})`; `register()` compares it with the
+  participant's `@on_all`, and `check_graph()` reports a join that would wait forever
+  ([joins in the protocol](../reference/choreography-protocol.md#the-graph), #1034).
 - **Entry points:** two sources that each `begin()` the same correlation id on one state
-  are refused, as before (#562): send the second as a plain event on the bus for now.
+  are refused (#562), unless a blueprint shows they converge on a join: then each begins
+  it once ([convergent entry points](../reference/choreography-protocol.md#convergent-entry-points)).
+  Without a blueprint, send the second as a plain event on the bus.
 
 ## What travels with an event
 
@@ -479,6 +485,24 @@ While a participant waits in [forward recovery](#forward-recovery-after-a-pivot)
 deadline is suspended: it cannot expire, whatever process checks it, restarts included.
 Once every stop is resumed, it goes on with the time that was left at the stop, and a
 resolution ends it.
+
+
+### A participant that runs a saga
+
+A participant whose work is an orchestrated saga declares it with `saga=` (#711):
+
+```python
+payments = ChoreographedSaga(name="payments").on(
+    "stock.reserved", saga=PaymentSaga, emits={"payment.captured"},
+    context=lambda event: {"total": event.data["total"]},  # default: event.data
+)
+```
+
+The saga runs as a node: its pivot is announced when its pivot step completes, its
+outcome is translated for the transaction (it stops for a person when the saga does,
+and reports a compensation that failed inside), a redelivered event reads the stored
+run, and a later compensation undoes it as far as its pivot allows. The contract, for a
+saga inside another saga's step too, is in [A saga as a node](../concepts/nesting.md).
 
 ### Event-time deadlines and allowed lateness
 

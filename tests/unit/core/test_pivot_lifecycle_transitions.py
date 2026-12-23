@@ -72,6 +72,7 @@ PATHS: dict[str, list[str]] = {
     "executing": ["SagaStarted"],
     "compensating": ["SagaStarted", "CompensationStarted"],
     "forward_recovery": ["SagaStarted", "SagaStoppedForRecovery"],
+    "completed": ["SagaStarted", "SagaCompleted"],  # a node compensated later (#713)
 }
 ROWS = orchestrated()
 #: One case per row and status it may reach: ``SagaResolved`` ends in either of two.
@@ -145,8 +146,8 @@ async def log(request, tmp_path):
 
 class TestTheContractReadsAsTheCode:
     def test_the_tables_are_read(self):
-        assert len(ROWS) == 10
-        assert len(RECORDED) == 11  # SagaResolved: completed or partially_committed
+        assert len(ROWS) == 11
+        assert len(RECORDED) == 12  # SagaResolved: completed or partially_committed
         leaving = {r["Event"] for r in ROWS if r["From"] == "forward_recovery"}
         assert leaving == {"SagaResumed", "SagaResolved", "CompensationStarted" + ORDERED}
         assert len(choreographed()) == 15

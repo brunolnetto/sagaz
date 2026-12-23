@@ -22,6 +22,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   since #740; `drain_listeners(config)` waits for them, the engine drains on `stop()`.
   Counted in `sagaz_listener_queue_waits_total` and `sagaz_listener_queue_discarded_total`.
   Inline stays the default
+- **A saga as a node** (#677, #710-#714): a step can run a saga,
+  `@action("pay", saga=PaymentSaga)`, and so can a choreography participant,
+  `ChoreographedSaga(...).on("stock.reserved", saga=PaymentSaga, emits={...})`. The node's
+  outcome is translated for its parent (`completed`, `rolled_back`, `partially_committed`
+  keeping its ancestors, `forward_recovery` stopping the parent, `failed` failing it); it
+  is a point of no return when its pivot completed in the run, and a choreography
+  announces `choreography.pivoted` then; its id is stable, so a node run again reads its
+  stored outcome or continues an interrupted run. `Saga.compensate_completed(saga_id)`
+  undoes a completed saga as far as its pivots allow. See `sagaz.core.nesting` and
+  [A saga as a node](../concepts/nesting.md)
 - **Choreography:** signed events (#672, #724-#727). `ChoreographyEngine(signing=Signing(...))`
   signs what its participants publish with their Ed25519 keys, control events included,
   right before the bus or the outbox relay; the envelope gains an optional `signature`
@@ -48,6 +58,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   withdraws them on `stop()`; a dead instance leaves the map after `ttl`.
   `StorageManifestRegistry` keeps them as reserved records of a shared `SagaStorage`,
   `InMemoryManifestRegistry` in one process
+
+
+
+- **Choreography:** joins in the protocol (#1034). `Role(joins=)` declares a participant's
+  joins, compensated by `join_key`; they enter the digest (only when declared), the
+  release diff (`join_added`, `join_removed`, major) and `check_graph()`, which follows a
+  join's edges once all its types are reached and reports `join_unreachable`.
+  `register()` compares a participant's `@on_all` with its role. Entry points that
+  converge on a join (`Choreography.convergent_entries`) each `begin()` the same
+  correlation id once; alternative ones still share one claim
+- **Choreography:** joins are tested under redelivery after they fired, a retried run,
+  concurrent contributions, a restart and a late contribution (#745)
 - **Docs:** [Formations](../infrastructure/formations.md) describes deployments without
   products: the roles, the rules that combine them, and the orchestrated, choreographed
   and overlay formations they make, each with its local template (#1047)

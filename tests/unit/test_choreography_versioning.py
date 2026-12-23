@@ -82,6 +82,20 @@ CLASSIFIED = {
         ),
         [("patch", "description_changed")],
     ),
+    "a join": (
+        blueprint(
+            "2.0.0",
+            orders=Role(
+                emits={"order.created"},
+                handles={
+                    "payment.done": {"order.completed"},
+                    "stock.reserved": {"order.completed"},
+                },
+                joins=[{"payment.done", "stock.reserved"}],
+            ),
+        ),
+        [("major", "join_added"), ("minor", "handler_added")],
+    ),
     "new role": (
         blueprint("1.3.0", audit=Role(handles={"order.created": set()})),
         [("minor", "role_added")],
@@ -300,7 +314,8 @@ class TestClasses:
     def test_every_kind_has_a_class(self):
         assert set(CHANGE_KINDS.values()) == {"patch", "minor", "major"}
         seen = {kind for _, expected in CLASSIFIED.values() for _, kind in expected}
-        others = {"formerly_removed", "entry_point_removed"}  # below
+        # below, and in test_choreography_protocol_joins.py
+        others = {"formerly_removed", "entry_point_removed", "join_removed"}
         assert set(CHANGE_KINDS) - seen - others == set()
         change = CLASSIFIED["compensation removed"][0].release_diff(checkout).changes[0]
         assert isinstance(change, ProtocolChange)

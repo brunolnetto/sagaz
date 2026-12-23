@@ -68,7 +68,7 @@ class Joiner(Protocol):
 
 if TYPE_CHECKING:
 
-    class Contributor(Handled, Judge, Joiner, Protocol):
+    class Contributor(Joiner, Handled, Judge, Protocol):
         """What contributing to a join reads of a ``ChoreographedSaga``."""
 
 
