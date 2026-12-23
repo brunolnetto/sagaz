@@ -107,6 +107,15 @@ _FIELDS: dict[str, list[tuple[str, Any, Any, bool]]] = {
         # The stamp "<name>@<version>" of the publisher's choreography blueprint (#758),
         # nullable with a null default, like the above.
         ("choreography", *_NULLABLE, False),
+        # The publisher's signature (#724), as a map of strings (v, alg, key, sig);
+        # nullable with a null default, like the above: unsigned events and older
+        # readers are unchanged.
+        (
+            "signature",
+            ["null", {"type": "map", "values": "string"}],
+            {"type": ["object", "null"], "additionalProperties": {"type": "string"}},
+            False,
+        ),
         # No recorded_at (#747): it is set only on an event read back from a store,
         # never on one being published, so it never reaches a bus. Adding it would
         # change every registered envelope, and fail serializers that do not

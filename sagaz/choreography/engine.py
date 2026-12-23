@@ -11,7 +11,6 @@ import logging
 from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
-import sagaz.choreography._joins as _joins
 import sagaz.choreography._roles as _roles
 import sagaz.core._checks as _checks
 from sagaz.choreography._attempts import (
@@ -19,25 +18,29 @@ from sagaz.choreography._attempts import (
     DEFAULT_RETRY_BACKOFF_BASE,
     DEFAULT_TIMEOUT,
 )
-from sagaz.choreography._control import SUBSCRIBED
 from sagaz.choreography._deadlines import DeadlineWatcher
 from sagaz.choreography._dispatch import Dispatcher, RetryDefaults
+from sagaz.choreography._engine_registration import EngineRegistration
+from sagaz.choreography._engine_views import EngineViews
 from sagaz.choreography._holds import DEFAULT_HOLD, Holds
-from sagaz.choreography._identity import Identity, claim
+from sagaz.choreography._identity import Identity
 from sagaz.choreography._lateness import DeadlinePolicy
+from sagaz.choreography._manifests import Manifests
 from sagaz.choreography._observe import DEFAULT_LISTENER_TIMEOUT, Listeners
 from sagaz.choreography._operating import Operator
 from sagaz.choreography._owned import Owned
 from sagaz.choreography._pivot import fragile
+from sagaz.choreography._signing_bus import SigningBus
 from sagaz.choreography._tenancy import Tenancy
-from sagaz.choreography.events import AbstractEventBus, Event, HandlerT
+from sagaz.choreography.events import AbstractEventBus, HandlerT
 from sagaz.choreography.relay import ChoreographyRelay
 from sagaz.choreography.saga import ChoreographedSaga
 from sagaz.choreography.state import ParticipantState, create_participant_state
-from sagaz.choreography.state._base import require_recovery
 
 if TYPE_CHECKING:
     from sagaz.choreography.protocol import Choreography
+    from sagaz.choreography.registry import ManifestRegistry
+    from sagaz.choreography.signing import Signing
     from sagaz.core.listeners import SagaListener
     from sagaz.core.storage.saga_log import SagaLogStore
     from sagaz.core.tenant import TenantRegistry
@@ -45,7 +48,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-class ChoreographyEngine(Operator):
+class ChoreographyEngine(EngineRegistration, EngineViews, Operator):
     """
     Routes events from an ``EventBus`` to registered ``ChoreographedSaga``
     instances.
@@ -125,6 +128,16 @@ class ChoreographyEngine(Operator):
         the engine announces its participants on the bus when it starts, and reports
         (an error log, and ``engine.identity.conflicts``) a participant name that
         another service announced too. Without it nothing is announced.
+    registry / instance:
+        A ``ManifestRegistry`` (#752): with *choreography* and *service*, the engine
+        publishes a manifest per participant when it starts, refreshes them every
+        ``registry.heartbeat`` seconds, and withdraws them when it stops. *instance*
+        names this process on the map (default: host, pid and a random suffix).
+    signing:
+        A ``Signing`` (#672): the engine signs what its participants publish with their
+        keys, verifies what they receive before claiming it (``report`` or ``enforce``),
+        and publishes their public keys in their manifests. See
+        :mod:`sagaz.choreography.signing`.
     tenant_registry:
         The ``TenantRegistry`` an event's tenant is checked against (#564); default,
         the global configuration's (``SagaConfig.tenant_registry``). With one, a
@@ -190,6 +203,9 @@ class ChoreographyEngine(Operator):
         listener_timeout: float | None = DEFAULT_LISTENER_TIMEOUT,
         tenant_registry: TenantRegistry | None = None,
         service: str | None = None,
+        registry: ManifestRegistry | None = None,
+        instance: str | None = None,
+        signing: Signing | None = None,
     ) -> None:
         # Refused here, before anything is built (#731).
         _checks.number("deadline_poll_interval", deadline_poll_interval)
@@ -205,6 +221,8 @@ class ChoreographyEngine(Operator):
         retries = (default_max_retries, default_timeout, retry_backoff_base, delivery_lease)
         defaults = RetryDefaults(*retries, compensation_backoff_base, retry_max_delay)
         self._bus = bus
+        #: What the engine publishes through: *bus*, signing with ``signing=`` (#726).
+        self._publisher = bus if signing is None else SigningBus(bus, signing)
         self._tenancy = Tenancy(tenant_registry)
         self._listeners = Listeners(listeners, listener_timeout)
         #: The engine's listeners; add to it before registering participants.
@@ -223,10 +241,10 @@ class ChoreographyEngine(Operator):
 
             self._state = UnifiedParticipantState(saga_log)
             self.relay = ChoreographyRelay(
-                saga_log.outbox_storage(), bus, poll_interval=relay_interval
+                saga_log.outbox_storage(), self._publisher, poll_interval=relay_interval
             )
         self._dispatcher = Dispatcher(
-            bus.publish,
+            self._publisher.publish,
             self._completion_events,
             defaults,
             self._tenancy,
@@ -236,12 +254,17 @@ class ChoreographyEngine(Operator):
         #: Late completions the participants hold until the owner compensates (#817).
         self.holds = self._dispatcher.holds = Holds(late_completion_hold, deadline_poll_interval)
         self._sagas: dict[str, ChoreographedSaga] = {}
-        self.identity = Identity(bus, service, lambda: self._sagas.values())
+        self._dispatcher.signing = signing  # verified before a delivery is claimed (#727)
+        self.identity = Identity(self._publisher, service, lambda: self._sagas.values())
+        #: The manifests this engine publishes on ``registry=`` (#752).
+        self.manifests = Manifests(
+            registry, self.choreography, service, instance, lambda: self._sagas.values(), signing
+        )
         self._running = False
         # Tracks dispatch closures created per saga so they can be properly unsubscribed.
         self._closures: dict[str, dict[str, HandlerT]] = {}
         self.deadlines = DeadlineWatcher(
-            bus.publish,
+            self._publisher.publish,
             lambda: self._sagas.values(),
             poll_interval=deadline_poll_interval,
             lease=deadline_lease,
@@ -260,6 +283,7 @@ class ChoreographyEngine(Operator):
         if self.relay is not None:
             await self.relay.start()
         await self.identity.start()
+        await self.manifests.start()
         for saga in self._sagas.values():  # set-ups a pivot cannot rely on (#571)
             if (why := fragile(saga, durable=self._state is not None)) is not None:
                 logger.warning(why)
@@ -274,6 +298,7 @@ class ChoreographyEngine(Operator):
         await self.deadlines.stop()
         await self.holds.stop()
         await self.identity.stop()
+        await self.manifests.stop()
         if self.relay is not None:
             await self.relay.close()
         for saga in list(self._sagas.values()):
@@ -284,85 +309,6 @@ class ChoreographyEngine(Operator):
         logger.info("ChoreographyEngine stopped")
 
     # ------------------------------------------------------------------
-    # Registration
-    # ------------------------------------------------------------------
-
-    def register(self, saga: ChoreographedSaga) -> None:
-        """
-        Register *saga* and subscribe its handlers to the bus.
-
-        Parameters
-        ----------
-        saga:
-            A ``ChoreographedSaga`` with handlers (``@on_event``, ``@on_all``).
-
-        Raises:
-            SagaDefinitionError: *saga* plays no role of ``choreography=``, or differs
-                from it; or its recovery handlers or joins need what its state lacks.
-        """
-        _roles.bind(self.choreography, saga)  # with a blueprint: plays its role (#757)
-        if saga._recovers:  # its stops are kept in the state it will use (#665)
-            require_recovery(self._state or saga._state, saga.name)
-        _joins.require(self._state or saga._state, saga)  # and its joins' contributions
-        if saga.saga_id in self._sagas:
-            logger.warning("Saga %r is already registered; replacing.", saga.saga_id)
-            self._deregister(self._sagas[saga.saga_id])
-        # One name, one participant (#571); the instance being replaced does not count.
-        claim(saga, [s for s in self._sagas.values() if s.saga_id != saga.saga_id])
-
-        self._sagas[saga.saga_id] = saga
-        saga._publish = self._bus.publish
-        saga._watch_deadlines = self._watch_deadlines
-        saga._listeners = self._listeners
-        saga._tenancy = self._tenancy
-        saga._deadline_scope.engine = self._deadline_policy
-        saga._undo_defaults = self._dispatcher.undo_defaults
-        saga._waits.max_delay = self._dispatcher.max_delay
-        if self._state is not None:
-            saga._state = self._state
-
-        for event_type in self._subscriptions(saga):
-            # Capture saga via default arg to avoid closure-over-loop-variable.
-            async def _dispatch(event: Event, _saga: ChoreographedSaga = saga) -> None:
-                await self._dispatcher.dispatch(_saga, event)
-
-            # Store the closure so _deregister() can later call bus.unsubscribe().
-            self._closures.setdefault(saga.saga_id, {})[event_type] = _dispatch
-            self._bus.subscribe(event_type, _dispatch)
-
-        logger.debug("Registered saga %r (%s)", saga.saga_id, saga.name)
-
-    def _watch_deadlines(self) -> None:
-        """A participant set a deadline: poll for expiry while the engine runs."""
-        if self._running:
-            self.deadlines.start()
-
-    def _subscriptions(self, saga: ChoreographedSaga) -> list[str]:
-        """Event types to route to *saga*: its handlers, compensation, and completion.
-
-        Every participant receives ``COMPENSATE`` (and reports, even with nothing to
-        undo) so a tracker can tell when a failed transaction is fully compensated.
-        """
-        # Completion events also clear the deadline of the participant that began the
-        # transaction, so every participant receives them, as it does the control events
-        # (SUBSCRIBED): compensation, pivots (#571), stops and their answers (#665).
-        types = [*saga._handlers, *SUBSCRIBED, *sorted(self._completion_events)]
-        return list(dict.fromkeys(types))
-
-    def _deregister(self, saga: ChoreographedSaga) -> None:
-        """Unsubscribe the saga's dispatch closures from the bus."""
-        closures = self._closures.pop(saga.saga_id, {})
-        for event_type, closure in closures.items():
-            self._bus.unsubscribe(event_type, closure)
-        logger.debug("Deregistered saga %r", saga.saga_id)
-
-    def unregister(self, saga_id: str) -> None:
-        """Remove a saga from the engine by its *saga_id*."""
-        saga = self._sagas.pop(saga_id, None)
-        if saga:
-            self._deregister(saga)
-
-    # ------------------------------------------------------------------
     # Introspection
     # ------------------------------------------------------------------
 
@@ -370,26 +316,6 @@ class ChoreographyEngine(Operator):
     def registered_sagas(self) -> list[ChoreographedSaga]:
         """List of all currently registered sagas."""
         return list(self._sagas.values())
-
-    def to_mermaid(self, direction: str = "LR", show_compensation: bool = True) -> str:
-        """A Mermaid flowchart of the registered participants and their events (#565).
-
-        Each participant is drawn with the event types it handles (marked
-        ``compensable`` when it can undo them) and, for handlers that declared
-        ``emits=``, the events they publish. Completion events are final nodes. See
-        :func:`sagaz.choreography.choreography_mermaid`."""
-        from sagaz.choreography._diagram import choreography_mermaid
-
-        return choreography_mermaid(
-            self._sagas.values(),
-            completion_events=self._completion_events,
-            direction=direction,
-            show_compensation=show_compensation,
-        )
-
-    def to_mermaid_markdown(self, direction: str = "LR", show_compensation: bool = True) -> str:
-        """:meth:`to_mermaid`, in a fenced ``mermaid`` block."""
-        return f"```mermaid\n{self.to_mermaid(direction, show_compensation)}\n```"
 
     @property
     def is_running(self) -> bool:

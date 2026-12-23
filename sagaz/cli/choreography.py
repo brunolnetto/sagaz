@@ -16,7 +16,7 @@ import click
 from sagaz.choreography._status import COMPENSATING, ENDED, EXECUTING, FORWARD_RECOVERY
 from sagaz.choreography._stops_fold import error, open_stops
 from sagaz.choreography.tracker import TransactionStatus, load_status, stalled_view
-from sagaz.cli import _choreography_recovery_cmds, _listing
+from sagaz.cli import _choreography_map_cmd, _choreography_recovery_cmds, _listing
 from sagaz.cli._url_option import RenamedOption
 from sagaz.core.tenant import DEFAULT_TENANT, TenantError, tenant_scope
 
@@ -75,6 +75,7 @@ def choreography_cli() -> None:
 
 choreography_cli.add_command(_choreography_recovery_cmds.resume_cmd)
 choreography_cli.add_command(_choreography_recovery_cmds.resolve_cmd)
+choreography_cli.add_command(_choreography_map_cmd.map_cmd)
 
 
 @choreography_cli.command("status")

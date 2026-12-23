@@ -91,6 +91,12 @@ from sagaz.choreography.protocol import (
     ReleaseDiff,
     Role,
 )
+from sagaz.choreography.registry import (
+    InMemoryManifestRegistry,
+    Manifest,
+    ManifestRegistry,
+    StorageManifestRegistry,
+)
 from sagaz.choreography.saga import ChoreographedSaga
 from sagaz.choreography.tracker import ChoreographyTracker, TransactionStatus, load_status
 
@@ -125,8 +131,11 @@ __all__ = [
     "Event",
     "EventBus",
     "GraphFinding",
+    "InMemoryManifestRegistry",
     "KafkaEventBus",
     "KafkaEventBusConfig",
+    "Manifest",
+    "ManifestRegistry",
     "PartitionedBus",
     "PartitionedTrackers",
     "ProtocolChange",
@@ -138,6 +147,7 @@ __all__ = [
     "Role",
     "RoleScript",
     "SharedDeadline",
+    "StorageManifestRegistry",
     "TransactionStatus",
     "choreography_mermaid",
     "compensate",

@@ -96,6 +96,9 @@ cdc = [
 encryption = [
     "cryptography>=46.0.7",
 ]
+signing = [
+    "cryptography>=46.0.7",  # Ed25519 signatures on choreography events (#672)
+]
 compression = [
     "zstandard>=0.22.0",  # For snapshot compression
 ]
