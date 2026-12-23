@@ -17,13 +17,25 @@ A choreography spread across services is drawn whole from its shared definition 
 
 from __future__ import annotations
 
-from collections.abc import Iterable
-from typing import TYPE_CHECKING
+from collections.abc import Iterable, Mapping, Set
+from typing import Protocol
 
 from sagaz.choreography.events import COMPENSATE
 
-if TYPE_CHECKING:
-    from sagaz.choreography.saga import ChoreographedSaga
+
+class Drawable(Protocol):
+    """What the diagram reads of a participant: a ``ChoreographedSaga``, or a map node."""
+
+    @property
+    def name(self) -> str: ...
+    @property
+    def _handlers(self) -> Mapping[str, object]: ...
+    @property
+    def _compensators(self) -> Mapping[str, object]: ...
+    @property
+    def _pivots(self) -> Set[str]: ...
+    def emits(self, event_type: str) -> frozenset[str] | None: ...
+
 
 _DIRECTIONS = frozenset({"TB", "TD", "BT", "LR", "RL"})
 
@@ -44,7 +56,7 @@ def label(text: str) -> str:
 
 
 def choreography_mermaid(
-    participants: Iterable[ChoreographedSaga],
+    participants: Iterable[Drawable],
     *,
     completion_events: Iterable[str] = (),
     direction: str = "LR",
@@ -75,7 +87,7 @@ def choreography_mermaid(
 class _Diagram:
     """The participants' declarations, as nodes and edges."""
 
-    def __init__(self, participants: list[ChoreographedSaga], completion: frozenset[str]) -> None:
+    def __init__(self, participants: list[Drawable], completion: frozenset[str]) -> None:
         self.participants = participants
         self.completion = completion
         # participant -> {event type it handles -> what it declared it emits, or None}

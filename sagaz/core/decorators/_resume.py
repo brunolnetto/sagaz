@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Any
 
 import sagaz.core.decorators._stored_run as _stored
 from sagaz.core.decorators._context import public_context
+from sagaz.core.decorators._nodes import _DecoratorNodeMixin, _EngineNodeMixin
 from sagaz.core.events import SagaEvent, SagaResumed, json_safe
 from sagaz.core.exceptions import SagaPersistenceError
 from sagaz.core.storage.saga_log._model import ConcurrencyError, NotAwaitingRecoveryError
@@ -42,7 +43,7 @@ if TYPE_CHECKING:
 _RUN_KEYS = ("saga_id", "tenant_id")
 
 
-class _EngineForwardResumeMixin:
+class _EngineForwardResumeMixin(_EngineNodeMixin):
     """``resume_forward``, ``continue_resumed`` and ``pending_steps`` for the engine."""
 
     saga: Saga
@@ -260,7 +261,7 @@ def _checked_update(update: dict[str, Any] | None, context: dict[str, Any]) -> d
     return dict(update)
 
 
-class _DecoratorForwardResumeMixin:
+class _DecoratorForwardResumeMixin(_DecoratorNodeMixin):
     """The internal forward resume entry points of the declarative Saga (#716).
 
     The public ``resume_forward(saga_id, skip=, context=, resumed_by=, note=)`` and

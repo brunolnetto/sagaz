@@ -28,7 +28,9 @@ CONTROL_EVENTS = frozenset({COMPENSATE, COMPENSATED, PIVOTED, PARTICIPANT}) | RE
 SEMVER = re.compile(
     r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?"
 )
-ROLE_KEYS = frozenset({"handles", "emits", "compensates", "pivots", "formerly", "description"})
+ROLE_KEYS = frozenset(
+    {"handles", "emits", "compensates", "pivots", "joins", "formerly", "description"}
+)
 KEYS = frozenset({"schema", "kind", "name", "version", "description", "completion_events", "roles"})
 REQUIRED = frozenset({"schema", "kind", "name", "version", "completion_events", "roles"})
 
@@ -151,3 +153,12 @@ def header(data: Mapping[object, object]) -> None:
     if data["schema"] != SCHEMA_VERSION or isinstance(data["schema"], bool):
         msg = f"schema {data['schema']!r} is not supported (this sagaz reads {SCHEMA_VERSION})"
         raise fail(msg)
+
+
+def join_lists(data: Mapping[str, object]) -> list[list[str]]:
+    """The ``joins`` of a serialized role: lists of event types, checked as on construction."""
+    value = data.get("joins", [])
+    if not isinstance(value, list) or not all(isinstance(item, list) for item in value):
+        msg = f"joins must be a list of lists of event types, not {value!r}"
+        raise fail(msg)
+    return [_checks.texts("each join", item, error=SagaDefinitionError) for item in value]

@@ -115,11 +115,13 @@ nav:
     - Introduction: concepts/index.md
     - Orchestration and choreography: concepts/orchestration-and-choreography.md
     - Pivots: concepts/pivots.md
+    - A saga as a node: concepts/nesting.md
     - Idempotency and at-least-once delivery: concepts/idempotency.md
     - Time and ordering: concepts/time-and-ordering.md
 
   - Infrastructure:
     - Deployment topologies: infrastructure/topologies.md
+    - Formations: infrastructure/formations.md
     - Kubernetes topology: infrastructure/k8s-topology.md
     - Deploy:
       - Kubernetes: infrastructure/deployment/kubernetes.md

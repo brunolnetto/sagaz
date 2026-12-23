@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.11"
 resolution-markers = [
     "python_full_version >= '3.15' and sys_platform == 'win32'",
@@ -5618,7 +5618,7 @@ wheels = [
 
 [[package]]
 name = "sagaz"
-version = "2.11.0"
+version = "2.12.0"
 source = { editable = "." }
 dependencies = [
     { name = "aiofiles" },
@@ -5693,6 +5693,9 @@ redis = [
 ]
 schema-registry = [
     { name = "confluent-kafka", extra = ["avro", "json", "schemaregistry"] },
+]
+signing = [
+    { name = "cryptography" },
 ]
 sqlite = [
     { name = "aiosqlite" },
@@ -5799,6 +5802,7 @@ requires-dist = [
     { name = "click", specifier = ">=8.1.0" },
     { name = "confluent-kafka", extras = ["avro", "json", "schemaregistry"], marker = "extra == 'schema-registry'", specifier = ">=2.10.0" },
     { name = "cryptography", marker = "extra == 'encryption'", specifier = ">=46.0.7" },
+    { name = "cryptography", marker = "extra == 'signing'", specifier = ">=46.0.7" },
     { name = "duckdb", marker = "extra == 'analytics'", specifier = ">=1.0.0" },
     { name = "duckdb", marker = "extra == 'iceberg'", specifier = ">=1.0.0" },
     { name = "fastapi", marker = "extra == 'visualization'", specifier = ">=0.100.0" },
@@ -5831,7 +5835,7 @@ requires-dist = [
     { name = "zstandard", marker = "extra == 'compression'", specifier = ">=0.22.0" },
     { name = "zstandard", marker = "extra == 'integration-tests'", specifier = ">=0.22.0" },
 ]
-provides-extras = ["storage", "demo", "integration-tests", "redis", "sqlite", "postgres", "kafka", "rabbitmq", "tracing", "prometheus", "analytics", "visualization", "monitor", "gradio", "schema-registry", "aws", "iceberg", "fluss", "cdc", "encryption", "compression"]
+provides-extras = ["storage", "demo", "integration-tests", "redis", "sqlite", "postgres", "kafka", "rabbitmq", "tracing", "prometheus", "analytics", "visualization", "monitor", "gradio", "schema-registry", "aws", "iceberg", "fluss", "cdc", "encryption", "signing", "compression"]
 
 [package.metadata.requires-dev]
 ai = [

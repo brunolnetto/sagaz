@@ -432,3 +432,25 @@ async def test_every_event_the_engine_publishes_is_keyed_by_its_correlation_id()
     assert len(published) == len(bus.published)
     for event in published:
         assert partition_key(event) == (event.saga_id or "").encode()
+
+
+async def test_a_first_event_redelivered_to_another_tracker_does_not_announce_the_start_again() -> (
+    None
+):
+    """The start is claimed on the log (#855): of every tracker that sees the first event,
+    a redelivery after a rebalance included, one announces it."""
+    log = InMemorySagaLogStore()
+    cid = "t-start"
+    first = make("order.placed", f"{cid}-a", None, "svc-a", 0, cid)
+    listeners = [Announcements(), Announcements()]
+    trackers = [
+        ChoreographyTracker(EventBus(), completion_events=DONE, saga_log=log, listeners=[one])
+        for one in listeners
+    ]
+    with tenant_scope("default"):
+        await write(log, cid, [first], first=True)
+        for tracker in trackers:
+            await tracker.observe(first)
+        await trackers[0].observe(first)  # and again to the first owner
+    starts = [c for one in listeners for c in one.calls if c[0] == "start"]
+    assert starts == [("start", cid)]

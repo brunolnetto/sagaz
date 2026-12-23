@@ -135,6 +135,7 @@ Label values are in [Saga choreography](../library/choreography.md#metrics).
 | `sagaz_choreography_events_total` | Counter | `participant`, `event_type`, `outcome` | Events delivered to participants, by outcome |
 | `sagaz_choreography_handler_seconds` | Histogram | `participant`, `event_type` | Time spent in event handlers |
 | `sagaz_choreography_handler_retries_total` | Counter | `participant`, `event_type` | Retries of a handler: attempts after one that failed (since 2.10.0). A handler that succeeds only after retries shows here before it fails |
+| `sagaz_choreography_events_unverified_total` | Counter | `participant`, `event_type`, `reason` | Events that failed signature verification before a participant claimed them (since 2.12.0). `reason`: `unsigned`, `malformed`, `unknown_key`, `revoked_key`, `wrong_signer`, `bad_signature`. Counted with `verify="report"` (handled anyway) and `"enforce"` (refused) |
 | `sagaz_choreography_compensations_total` | Counter | `participant`, `outcome` | Compensations run by participants, by outcome ([late handlers](#a-choreography-handler-that-completes-after-its-compensation)) |
 | `sagaz_choreography_deadlines_expired_total` | Counter | `participant` | Transactions compensated because their deadline expired |
 | `sagaz_choreography_events_without_lineage_total` | Counter | `participant`, `source` | Events delivered with a cause and no lineage leading to it (an older producer) |
@@ -144,6 +145,8 @@ Label values are in [Saga choreography](../library/choreography.md#metrics).
 | `sagaz_choreography_version_mismatch_total` | Counter | `participant`, `source`, `major` | Events stamped with another major of the receiving participant's choreography |
 | `sagaz_choreography_listener_waits_total` | Counter | none | Tracker observations that waited for room in the full listener queue ([below](#the-choreography-trackers-listener-queue)) |
 | `sagaz_choreography_listener_discarded_total` | Counter | none | Tracker announcements discarded because `stop()` timed out draining the queue |
+| `sagaz_listener_queue_waits_total` | Counter | `queue` | Listener calls that waited for room in a full listener queue (since 2.12.0): `queue` is `engine` (a `ChoreographyEngine(listener_dispatch="queued")`) or `saga` (`SagaConfig(listener_dispatch="queued")`) |
+| `sagaz_listener_queue_discarded_total` | Counter | `queue` | Listener calls discarded because a queue's stop timed out draining it (since 2.12.0) |
 | `sagaz_choreography_tracker_transactions` | Gauge | none | Transactions the trackers of the process hold in memory ([below](#the-choreography-trackers-memory)) |
 
 ## Multi-region

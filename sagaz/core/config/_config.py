@@ -54,9 +54,7 @@ class SagaConfig:
     # Outbox storage - defaults to same as saga storage for transactional guarantees
     outbox_storage: Any | None = None  # OutboxStorage, but avoiding circular import
 
-    # NEW: StorageManager for unified storage access
-    # (alternative to storage + outbox_storage)
-    # If provided, storage and outbox_storage are extracted from the manager
+    # A StorageManager instead of storage + outbox_storage, which are taken from it
     storage_manager: Any | None = None  # StorageManager, avoiding circular import
 
     # Message broker for outbox pattern (optional)
@@ -67,7 +65,6 @@ class SagaConfig:
     tracing: bool | SagaListener = False
     logging: bool | SagaListener = True
 
-    # Saga execution defaults
     # Multi-tenancy (ADR-020): resolves tenant ids given to Saga.run(tenant_context=...)
     tenant_registry: Any | None = None  # TenantRegistry, avoiding circular import
 
@@ -120,6 +117,10 @@ class SagaConfig:
     # Seconds an async listener call may take before it is cancelled, logged and
     # skipped (#633): listeners run on the hot path. None waits as long as it takes.
     listener_timeout: float | None = 5.0
+    # "queued": listener calls go through a bounded queue, off the steps' path (#851).
+    listener_dispatch: str = "inline"
+    listener_queue_size: int = 1000
+    listener_drain_timeout: float | None = 10.0
 
     # Seconds a classic-storage claim on a resume/resolve holds until a takeover (#915).
     recovery_claim_lease: float = 60.0
@@ -130,7 +131,6 @@ class SagaConfig:
     # region per step, whose configuration says where every step is. Off by default.
     use_step_statechart: bool = False
 
-    # Internal: cached listeners list
     _listeners: list[SagaListener] = field(default_factory=list, repr=False)
     _derived_outbox_storage: Any = field(default=None, repr=False)
     _storage_manager: Any = field(default=None, repr=False)

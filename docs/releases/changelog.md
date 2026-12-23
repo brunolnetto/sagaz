@@ -7,12 +7,90 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.12.0] - 2026-12-23
+
+Choreography map, signing & nesting: what a choreography looks like across services and
+where it drifts, events a participant cannot forge, a saga as a node of another saga or
+of a participant, and joins in the protocol. Additive: without the new options nothing
+changes, envelopes and digests included.
+
 ### Fixed
 
 - **CDC:** a logical replication stream no longer dies when the sink is down for longer
   than PostgreSQL's `wal_sender_timeout`: the reader thread answers the server while it
   waits on a full queue, and `SagaLogCDCReader` reopens a failed stream, skipping what
   was already acknowledged (#1045)
+
+### Added
+
+- **Partitioned RabbitMQ trackers** (#855): `RabbitMQEventBusConfig(partitioned=True)`
+  binds a tracker's queue to a consistent-hash exchange on the `saga_id` header that
+  every message now carries, so each tracker receives only its share of the
+  transactions (broker plugin `rabbitmq_consistent_hash_exchange`). An integration test
+  forces a Kafka rebalance mid-transaction and checks each start and end is announced
+  once on the unified log
+- **Partitioned Redis Streams** (#855): `RedisStreamsBusConfig(partitions=n)` sends each
+  event to `<stream_name>.<i>` by its correlation id, and `read_partitions=` lets a
+  partition's tracker read only its own stream, so it receives only its share
+  (`SAGAZ_BUS_REDIS_PARTITIONS`). On the unified saga log, `on_saga_start` is now
+  announced at most once across trackers, through a claim on the log
+- **Listeners off the hot path** (#851): `SagaConfig(listener_dispatch="queued")` and
+  `ChoreographyEngine(listener_dispatch="queued")` make step and compensation listener
+  calls through a bounded queue, in order, once, with backpressure, as the tracker's
+  since #740; `drain_listeners(config)` waits for them, the engine drains on `stop()`.
+  Counted in `sagaz_listener_queue_waits_total` and `sagaz_listener_queue_discarded_total`.
+  Inline stays the default
+- **A saga as a node** (#677, #710-#714): a step can run a saga,
+  `@action("pay", saga=PaymentSaga)`, and so can a choreography participant,
+  `ChoreographedSaga(...).on("stock.reserved", saga=PaymentSaga, emits={...})`. The node's
+  outcome is translated for its parent (`completed`, `rolled_back`, `partially_committed`
+  keeping its ancestors, `forward_recovery` stopping the parent, `failed` failing it); it
+  is a point of no return when its pivot completed in the run, and a choreography
+  announces `choreography.pivoted` then; its id is stable, so a node run again reads its
+  stored outcome or continues an interrupted run. `Saga.compensate_completed(saga_id)`
+  undoes a completed saga as far as its pivots allow. See `sagaz.core.nesting` and
+  [A saga as a node](../concepts/nesting.md)
+- **Choreography:** signed events (#672, #724-#727). `ChoreographyEngine(signing=Signing(...))`
+  signs what its participants publish with their Ed25519 keys, control events included,
+  right before the bus or the outbox relay; the envelope gains an optional `signature`
+  (Redis Streams and the schema registry's envelope carry it). Every engine verifies
+  before claiming a delivery: `verify="report"` logs and counts in
+  `sagaz_choreography_events_unverified_total`, `"enforce"` refuses; `scope="control"` or
+  `"all"`. A `KeyRing` trusts keys by participant and id, with rotation and revocation,
+  and can be read from the manifests, which carry each participant's public key. New
+  extra: `sagaz[signing]`
+- **Choreography:** the map of a choreography across services (#753). A tracker given
+  `registry=` publishes the edges it saw (the observed view), engines publish their
+  definition (the declared view), and `sagaz.choreography.map.load_map()` returns the
+  declared, registered and observed views with each instance's freshness. `cycles()`
+  checks every view for cycles across services, and an engine whose manifests close one
+  reports it, or refuses to start with `on_cycle="refuse"`. `drift()` lists where the
+  views differ (`DRIFT_KINDS`)
+- **CLI and monitor:** `sagaz choreography map NAME` shows the map as text, JSON or
+  Mermaid, and the monitor answers `GET /api/v1/choreographies/{name}/map` (#754)
+- **Choreography:** the registered view of a choreography's map (#751, #752). Given
+  `registry=` (with `choreography=` and `service=`), an engine publishes a `Manifest` per
+  participant on `start()`: its service and instance, what it handles and emits, its
+  compensations, pivots and joins, and its sagaz and definition versions. It refreshes
+  them every `heartbeat`, follows participants registered or unregistered since, and
+  withdraws them on `stop()`; a dead instance leaves the map after `ttl`.
+  `StorageManifestRegistry` keeps them as reserved records of a shared `SagaStorage`,
+  `InMemoryManifestRegistry` in one process
+
+
+
+- **Choreography:** joins in the protocol (#1034). `Role(joins=)` declares a participant's
+  joins, compensated by `join_key`; they enter the digest (only when declared), the
+  release diff (`join_added`, `join_removed`, major) and `check_graph()`, which follows a
+  join's edges once all its types are reached and reports `join_unreachable`.
+  `register()` compares a participant's `@on_all` with its role. Entry points that
+  converge on a join (`Choreography.convergent_entries`) each `begin()` the same
+  correlation id once; alternative ones still share one claim
+- **Choreography:** joins are tested under redelivery after they fired, a retried run,
+  concurrent contributions, a restart and a late contribution (#745)
+- **Docs:** [Formations](../infrastructure/formations.md) describes deployments without
+  products: the roles, the rules that combine them, and the orchestrated, choreographed
+  and overlay formations they make, each with its local template (#1047)
 
 ## [2.11.0] - 2026-12-22
 

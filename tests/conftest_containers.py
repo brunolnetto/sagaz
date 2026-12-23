@@ -104,6 +104,8 @@ class ContainerManager:
             c = RabbitMqContainer("rabbitmq:3.12-alpine")
             # Note: RabbitMqContainer does not accept timeout parameter (unlike KafkaContainer)
             c.start()
+            # Partitioned choreography buses hash saga ids on a consistent-hash exchange (#855).
+            c.exec(["rabbitmq-plugins", "enable", "rabbitmq_consistent_hash_exchange"])
             return c
 
         self._start("rabbitmq", _factory)

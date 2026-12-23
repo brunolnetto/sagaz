@@ -34,19 +34,18 @@ variables follow the same naming as ``RedisBrokerConfig``.
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import os
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import UTC
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 import sagaz.core._checks as _checks
-from sagaz.choreography._shared_deadline import carried
+from sagaz.choreography._partition import partition_of
+from sagaz.choreography.buses._redis_fields import event_to_fields as _event_to_fields
+from sagaz.choreography.buses._redis_fields import fields_to_event as _fields_to_event
 from sagaz.choreography.events import AbstractEventBus, Event, HandlerT
-from sagaz.core._bus import stamp_of
 from sagaz.core.exceptions import MissingDependencyError
 
 # mypy reads the imports alone: no ignore is needed with or without the dependency.
@@ -65,11 +64,6 @@ else:
 
 logger = logging.getLogger(__name__)
 
-_FIELD_EVENT_TYPE = b"event_type"
-_FIELD_DATA = b"data"
-_FIELD_EVENT_ID = b"event_id"
-_FIELD_SAGA_ID = b"saga_id"
-_FIELD_CREATED_AT = b"created_at"
 _FIELD_ENVELOPE = b"envelope"
 
 _LAST_DELIVERED = ">"  # consume only new messages per consumer group
@@ -109,6 +103,12 @@ class RedisStreamsBusConfig:
     observer:
         Read from now on in a group of its own, deleted by ``stop()``, instead of taking
         messages from *consumer_group* (#908): ``create_event_bus(observer=True)``.
+    partitions / read_partitions:
+        With *partitions* above 1, events go to ``<stream_name>.<i>``, where *i* is
+        ``partition_of(saga_id, partitions)``: a transaction's events stay in one stream,
+        in order (#855). The bus reads *read_partitions* (default: all of them): a
+        partition's tracker reads only its own, in a consumer group of its own, so it
+        receives only its share. Every participant reads them all.
     """
 
     url: str = "redis://localhost:6379/0"
@@ -120,12 +120,29 @@ class RedisStreamsBusConfig:
     read_count: int = 100
     serializer: Any = None
     observer: bool = False
+    partitions: int = 1
+    read_partitions: tuple[int, ...] | None = None
 
     def __post_init__(self) -> None:
         # 0 ms blocks until a message arrives, as XREADGROUP BLOCK 0 does (#731).
         _checks.number("block_timeout_ms", self.block_timeout_ms, inclusive=True, integer=True)
         _checks.number("max_stream_length", self.max_stream_length, integer=True)
         _checks.number("read_count", self.read_count, integer=True)
+        _checks.number("partitions", self.partitions, integer=True)
+        if self.read_partitions is not None:
+            outside = sorted(set(self.read_partitions) - set(range(self.partitions)))
+            if outside or not self.read_partitions:
+                msg = f"read_partitions must be some of range({self.partitions}), not {outside or '()'}"
+                raise ValueError(msg)
+
+    def stream(self, partition: int) -> str:
+        """The stream of *partition*: the stream name itself without partitions."""
+        return self.stream_name if self.partitions == 1 else f"{self.stream_name}.{partition}"
+
+    def read_streams(self) -> list[str]:
+        """The streams this bus reads."""
+        read = range(self.partitions) if self.read_partitions is None else self.read_partitions
+        return [self.stream(i) for i in sorted(set(read))]
 
     @classmethod
     def from_env(cls) -> RedisStreamsBusConfig:
@@ -136,55 +153,8 @@ class RedisStreamsBusConfig:
             consumer_group=os.environ.get("SAGAZ_BUS_REDIS_CONSUMER_GROUP", "sagaz"),
             consumer_name=os.environ.get("SAGAZ_BUS_REDIS_CONSUMER_NAME", "worker-1"),
             block_timeout_ms=int(os.environ.get("SAGAZ_BUS_REDIS_BLOCK_TIMEOUT_MS", "1000")),
+            partitions=int(os.environ.get("SAGAZ_BUS_REDIS_PARTITIONS", "1")),
         )
-
-
-def _event_to_fields(event: Event) -> dict[str, str]:
-    """Serialise an ``Event`` to Redis stream field mapping.
-
-    ``deadline`` (#817) and the ``choreography`` stamp (#758) are fields only when the
-    event carries them, as in ``to_dict``.
-    """
-    fields = {
-        "event_type": event.event_type,
-        "data": json.dumps(event.data),
-        "event_id": event.event_id,
-        "saga_id": event.saga_id or "",
-        "created_at": event.created_at.isoformat(),
-        "tenant_id": event.tenant_id,
-        "causation_id": event.causation_id or "",
-        "source": event.source or "",
-        "trace_context": json.dumps(event.trace_context),
-        "lineage": json.dumps([list(hop) for hop in event.lineage]),
-    }
-    if event.deadline is not None:
-        fields["deadline"] = json.dumps(event.deadline.to_dict())
-    if event.choreography is not None:
-        fields["choreography"] = event.choreography
-    return fields
-
-
-def _fields_to_event(fields: dict[bytes, bytes]) -> Event:
-    """Deserialise Redis stream fields back to an ``Event``."""
-    from datetime import datetime
-
-    saga_id_raw = fields.get(_FIELD_SAGA_ID, b"").decode()
-    raw_dt = datetime.fromisoformat(fields[_FIELD_CREATED_AT].decode())
-    created_at = raw_dt.astimezone(UTC) if raw_dt.tzinfo else raw_dt.replace(tzinfo=UTC)
-    return Event(
-        event_type=fields[_FIELD_EVENT_TYPE].decode(),
-        data=json.loads(fields[_FIELD_DATA].decode()),
-        event_id=fields[_FIELD_EVENT_ID].decode(),
-        saga_id=saga_id_raw or None,
-        created_at=created_at,
-        tenant_id=fields.get(b"tenant_id", b"").decode() or "default",
-        causation_id=fields.get(b"causation_id", b"").decode() or None,
-        source=fields.get(b"source", b"").decode() or None,
-        trace_context=json.loads(fields.get(b"trace_context", b"") or b"{}"),
-        lineage=tuple((h[0], h[1]) for h in json.loads(fields.get(b"lineage", b"") or b"[]")),
-        deadline=carried(json.loads(fields.get(b"deadline", b"") or b"null")),
-        choreography=stamp_of(fields.get(b"choreography", b"").decode()),
-    )
 
 
 class RedisStreamsEventBus(AbstractEventBus):
@@ -228,18 +198,14 @@ class RedisStreamsEventBus(AbstractEventBus):
         if self._reader_task is not None and not self._reader_task.done():
             return
         self._client = aioredis.from_url(self._config.url, decode_responses=False)
-        # Create consumer group (idempotent — OK if already exists)
-        try:
-            await self._client.xgroup_create(
-                self._config.stream_name,
-                self._group,
-                id="$" if self._config.observer else "0",
-                mkstream=True,
-            )
-        except Exception as exc:
-            # BUSYGROUP means the group already exists — not an error
-            if "BUSYGROUP" not in str(exc):
-                raise
+        for stream in self._config.read_streams():  # idempotent: BUSYGROUP if it exists
+            try:
+                await self._client.xgroup_create(
+                    stream, self._group, id="$" if self._config.observer else "0", mkstream=True
+                )
+            except Exception as exc:
+                if "BUSYGROUP" not in str(exc):
+                    raise
         self._reader_task = asyncio.create_task(self._reader_loop(), name="sagaz-chorus-reader")
         logger.info(
             "RedisStreamsEventBus started (stream=%s, group=%s)",
@@ -258,7 +224,8 @@ class RedisStreamsEventBus(AbstractEventBus):
             self._reader_task = None
         if self._client:
             if self._config.observer:
-                await self._client.xgroup_destroy(self._config.stream_name, self._group)
+                for stream in self._config.read_streams():
+                    await self._client.xgroup_destroy(stream, self._group)
             await self._client.aclose()
             self._client = None
         logger.info("RedisStreamsEventBus stopped")
@@ -295,8 +262,9 @@ class RedisStreamsEventBus(AbstractEventBus):
             msg = "Call start() before publish()"
             raise RuntimeError(msg)
         fields = await self._encode(event)
+        partition = partition_of(event.saga_id, self._config.partitions)
         await self._client.xadd(
-            self._config.stream_name,
+            self._config.stream(partition),
             fields,
             maxlen=self._config.max_stream_length,
             approximate=True,
@@ -339,20 +307,16 @@ class RedisStreamsEventBus(AbstractEventBus):
                 results = await self._client.xreadgroup(
                     self._group,
                     self._config.consumer_name,
-                    {self._config.stream_name: _LAST_DELIVERED},
+                    dict.fromkeys(self._config.read_streams(), _LAST_DELIVERED),
                     count=self._config.read_count,
                     block=self._config.block_timeout_ms,
                 )
                 if not results:
                     continue
-                for _stream, messages in results:
+                for stream, messages in results:
                     for msg_id, fields in messages:
                         await self._dispatch(fields)
-                        await self._client.xack(
-                            self._config.stream_name,
-                            self._group,
-                            msg_id,
-                        )
+                        await self._client.xack(stream, self._group, msg_id)
             except asyncio.CancelledError:
                 break
             except Exception:

@@ -228,6 +228,16 @@ call, a write to another system) to a queue of your own. `listener_timeout=None`
 as long as each call takes. A synchronous listener cannot be interrupted.
 Choreography applies the same bound (`ChoreographyEngine(listener_timeout=...)`).
 
+`SagaConfig(listener_dispatch="queued")` takes listener calls off the steps' path
+(#851): each call is queued, with its arguments taken then, and one worker makes them in
+order, so a slow listener does not delay a step. When more than `listener_queue_size`
+calls are pending (default 1000), a step waits for room instead of losing one.
+`await drain_listeners(config)` (from `sagaz.core.listeners`) waits until they are made;
+`drain_listeners(config, stop=True)` gives them `listener_drain_timeout` seconds (default
+10), then logs and counts what it discards. A `ChoreographyEngine(listener_dispatch=
+"queued")` does the same for participants' step and compensation hooks, and drains in
+`stop()`, as the tracker's `listener_dispatch` does since 2.8.0. Inline stays the default.
+
 ---
 
 ## Configuration Hierarchy

@@ -35,6 +35,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 from sagaz.core.decorators._steps import ForwardRecoveryMetadata
 from sagaz.core.execution._pivot_types import RecoveryAction
 from sagaz.core.logger import get_logger
+from sagaz.core.nesting import NodeStoppedError
 
 logger = get_logger("sagaz.core.decorators")
 
@@ -129,6 +130,9 @@ class _ForwardRecoveryMixin:
                 return await self._attempt_keyed(step)
             except Exception as error:
                 runs += self._step_retries(step) + 1  # an attempt raises after its last retry
+                if isinstance(error, NodeStoppedError):  # its saga waits for a person (#712)
+                    self._stop(step.step_id, RecoveryAction.MANUAL_INTERVENTION, runs)
+                    raise
                 reversible = not self._after_completed_pivot(step)
                 if handler is None or not self._asked(handler, reversible):
                     raise

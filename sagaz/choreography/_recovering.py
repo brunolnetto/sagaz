@@ -42,6 +42,7 @@ from sagaz.choreography.events import Event
 from sagaz.choreography.saga import current_cause
 from sagaz.choreography.state._stop import Stop
 from sagaz.core.execution._pivot_types import RecoveryAction
+from sagaz.core.nesting import NodeStoppedError
 
 if TYPE_CHECKING:
     from sagaz.choreography.saga import ChoreographedSaga
@@ -137,7 +138,11 @@ async def deliver(
     """
     recovery = _recovery.of(saga, event.event_type)
     if recovery is None:
-        await run(event)
+        try:
+            await run(event)
+        except NodeStoppedError as error:  # its saga waits for a person: so does it (#711)
+            await _stop(saga, event, MANUAL, attempts, error)
+            return STOPPED, error
         return HANDLED, None
     if (open_stop := await _open_stop(saga, event)) is not None:
         await stopped(saga, open_stop)  # a redelivery of a stopped event (ADR-045 §3)

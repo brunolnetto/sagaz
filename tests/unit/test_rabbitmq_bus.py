@@ -405,3 +405,57 @@ async def test_an_observer_has_a_queue_of_its_own() -> None:
     ):
         await bus.start()
     channel.declare_queue.assert_awaited_once_with(exclusive=True, auto_delete=True)
+
+
+# -- partitioned trackers (#855) -------------------------------------------------------
+
+
+def _mocked(declare_exchange: AsyncMock) -> tuple[AsyncMock, AsyncMock]:
+    connection, channel, queue = AsyncMock(), AsyncMock(), AsyncMock()
+    queue.consume = AsyncMock(return_value="tag")
+    connection.channel = AsyncMock(return_value=channel)
+    channel.declare_exchange = declare_exchange
+    channel.declare_queue = AsyncMock(return_value=queue)
+    return connection, queue
+
+
+@pytest.mark.asyncio
+async def test_a_partitioned_queue_binds_to_the_consistent_hash_exchange() -> None:
+    topic, by_saga = AsyncMock(), AsyncMock()
+    connection, queue = _mocked(AsyncMock(side_effect=[topic, by_saga]))
+    bus = _make_bus(RabbitMQEventBusConfig(exchange_name="x", partitioned=True, partition_weight=3))
+    with patch(
+        "sagaz.choreography.buses.rabbitmq.aio_pika.connect_robust", return_value=connection
+    ):
+        await bus.start()
+    declared = bus._channel.declare_exchange.await_args_list[1]
+    assert declared.args == ("x.by-saga", "x-consistent-hash")
+    assert declared.kwargs["arguments"] == {"hash-header": "saga_id"}
+    by_saga.bind.assert_awaited_once_with(topic, routing_key="#")
+    queue.bind.assert_awaited_once_with(by_saga, routing_key="3")
+
+
+@pytest.mark.asyncio
+async def test_without_the_plugin_it_says_which_to_enable() -> None:
+    refused = AsyncMock(side_effect=[AsyncMock(), RuntimeError("invalid exchange type")])
+    connection, _ = _mocked(refused)
+    bus = _make_bus(RabbitMQEventBusConfig(partitioned=True))
+    with (
+        patch("sagaz.choreography.buses.rabbitmq.aio_pika.connect_robust", return_value=connection),
+        pytest.raises(RuntimeError, match="rabbitmq_consistent_hash_exchange"),
+    ):
+        await bus.start()
+
+
+@pytest.mark.asyncio
+async def test_every_message_carries_its_saga_id_header() -> None:
+    bus = _make_bus()
+    bus._exchange = AsyncMock()
+    await bus.publish(_make_event(saga_id="s-9"))
+    message = bus._exchange.publish.await_args.args[0]
+    assert message.headers["saga_id"] == "s-9"
+
+
+def test_the_weight_is_checked() -> None:
+    with pytest.raises(ValueError, match="partition_weight"):
+        RabbitMQEventBusConfig(partition_weight=0)
