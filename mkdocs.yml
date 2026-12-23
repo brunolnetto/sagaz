@@ -115,6 +115,7 @@ nav:
     - Introduction: concepts/index.md
     - Orchestration and choreography: concepts/orchestration-and-choreography.md
     - Pivots: concepts/pivots.md
+    - A saga as a node: concepts/nesting.md
     - Idempotency and at-least-once delivery: concepts/idempotency.md
     - Time and ordering: concepts/time-and-ordering.md
 

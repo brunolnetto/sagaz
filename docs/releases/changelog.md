@@ -16,6 +16,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A saga as a node** (#677, #710-#714): a step can run a saga,
+  `@action("pay", saga=PaymentSaga)`, and so can a choreography participant,
+  `ChoreographedSaga(...).on("stock.reserved", saga=PaymentSaga, emits={...})`. The node's
+  outcome is translated for its parent (`completed`, `rolled_back`, `partially_committed`
+  keeping its ancestors, `forward_recovery` stopping the parent, `failed` failing it); it
+  is a point of no return when its pivot completed in the run, and a choreography
+  announces `choreography.pivoted` then; its id is stable, so a node run again reads its
+  stored outcome or continues an interrupted run. `Saga.compensate_completed(saga_id)`
+  undoes a completed saga as far as its pivots allow. See `sagaz.core.nesting` and
+  [A saga as a node](../concepts/nesting.md)
 - **Docs:** [Formations](../infrastructure/formations.md) describes deployments without
   products: the roles, the rules that combine them, and the orchestrated, choreographed
   and overlay formations they make, each with its local template (#1047)

@@ -29,6 +29,7 @@ from sagaz.choreography._identity import identify, was_compensated
 from sagaz.choreography._joining import _JoiningMixin
 from sagaz.choreography._late import DEFAULT_UNDO, announce_pivot, remember_or_undo, undo_late
 from sagaz.choreography._lateness import UNDECLARED, DeadlinePolicy, PolicyScope
+from sagaz.choreography._nesting import node_or_handler
 from sagaz.choreography._observe import Listeners, span, with_trace_context
 from sagaz.choreography._tenancy import Tenancy
 from sagaz.choreography.decorators import (
@@ -96,6 +97,7 @@ class ChoreographedSaga(_JoiningMixin, _TransactionEndMixin):
         self._emits: dict[str, frozenset[str]] = {}  # event_type → what it declared it emits
         self._pivots: set[str] = set()  # event types whose handler is a pivot (#571)
         self._pivoting: set[str] = set()  # pivot deliveries in hand, already announced
+        self._node_pivoted: set[str] = set()  # deliveries whose saga reached its pivot (#711)
         self._recovers: dict[str, Any] = {}  # event_type → forward recovery handler (#665)
         self._role: Role | None = None  # set by an engine with choreography= (#757)
         self._stamp: str | None = None  # and its blueprint's "<name>@<version>" (#758)
@@ -147,9 +149,11 @@ class ChoreographedSaga(_JoiningMixin, _TransactionEndMixin):
     def on(
         self,
         event_type: str,
-        handler: Callable[[Event, ChoreographedSaga], Any],
+        handler: Callable[[Event, ChoreographedSaga], Any] | None = None,
         compensation: Callable[[Event, ChoreographedSaga], Any] | None = None,
         *,
+        saga: object = None,
+        context: Callable[[Event], dict[str, Any]] | None = None,
         max_retries: int | None = None,
         timeout_seconds: float | None = None,
         emits: Iterable[str] | None = None,
@@ -167,6 +171,10 @@ class ChoreographedSaga(_JoiningMixin, _TransactionEndMixin):
         *emits* and *pivot* are those of ``@on_event``. *recover* is the handler's
         ``@forward_recovery``, called as ``recover(event, error, participant)`` (#665).
         *retry* is ``@on_event``'s, *compensation_when* ``@compensate``'s ``when`` (#1021).
+        *saga* (a ``Saga`` subclass or factory) runs that saga as the handler, a node
+        (#711): *context* builds its context from the event (default ``event.data``), the
+        one type in *emits* is emitted with its result, its pivot is announced when it
+        completes, and its compensation undoes it (``sagaz.choreography._nesting``).
 
         Raises:
             SagaDefinitionError: *event_type* already has a handler, the participant
@@ -179,6 +187,16 @@ class ChoreographedSaga(_JoiningMixin, _TransactionEndMixin):
         if self._publish is not None:
             msg = f"{self.name} is registered with an engine: add handlers before registering"
             raise SagaDefinitionError(msg)
+        handler, compensation, max_retries = node_or_handler(  # saga=: a node (#711)
+            event_type,
+            saga,
+            context,
+            handler,
+            compensation,
+            pivot or recover is not None,
+            emits,
+            max_retries if max_retries is not None or retry is not None else None,
+        )
 
         declared = declaration(
             event_type,

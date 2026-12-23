@@ -198,6 +198,7 @@ class ExecutionEngine(
         self.saga._context = initial_context.copy()
         self.saga._context["saga_id"] = self.saga._saga_id
         self.saga._compensation_graph.reset_execution()
+        self.saga._node_pivots = set()  # steps whose saga reached its pivot in this run (#712)
         self._ledger = StepLedger([step.step_id for step in self.saga._steps])
         self._step_keys = StepKeys(self._storage(), self.saga._saga_id)  # idempotency (#569)
         name, saga_id = self._get_saga_name(), self.saga._saga_id
@@ -310,6 +311,7 @@ class ExecutionEngine(
                 self._ledger.finished(step.step_id, error)
                 await self._chart_step(step.step_id, "fail")
                 self._cover_start(step, error)
+                await self._node_failed(step.step_id, error)  # its saga's outcome (#712)
                 raise
             self._ledger.finished(step.step_id)
             await self._chart_step(step.step_id, "succeed")
@@ -330,7 +332,7 @@ class ExecutionEngine(
             await self._snapshot("after", step.step_id)
 
             # Handle pivot step completion - propagate taint to ancestors
-            if step.pivot:
+            if step.pivot or step.step_id in self.saga._node_pivots:
                 await self._chart_taint(self.saga._propagate_taint_from_pivot(step.step_id))
                 logger.info(f"Pivot step '{step.step_id}' completed - ancestors are now tainted")
 
