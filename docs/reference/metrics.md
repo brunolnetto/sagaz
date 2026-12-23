@@ -135,6 +135,7 @@ Label values are in [Saga choreography](../library/choreography.md#metrics).
 | `sagaz_choreography_events_total` | Counter | `participant`, `event_type`, `outcome` | Events delivered to participants, by outcome |
 | `sagaz_choreography_handler_seconds` | Histogram | `participant`, `event_type` | Time spent in event handlers |
 | `sagaz_choreography_handler_retries_total` | Counter | `participant`, `event_type` | Retries of a handler: attempts after one that failed (since 2.10.0). A handler that succeeds only after retries shows here before it fails |
+| `sagaz_choreography_events_unverified_total` | Counter | `participant`, `event_type`, `reason` | Events that failed signature verification before a participant claimed them (since 2.12.0). `reason`: `unsigned`, `malformed`, `unknown_key`, `revoked_key`, `wrong_signer`, `bad_signature`. Counted with `verify="report"` (handled anyway) and `"enforce"` (refused) |
 | `sagaz_choreography_compensations_total` | Counter | `participant`, `outcome` | Compensations run by participants, by outcome ([late handlers](#a-choreography-handler-that-completes-after-its-compensation)) |
 | `sagaz_choreography_deadlines_expired_total` | Counter | `participant` | Transactions compensated because their deadline expired |
 | `sagaz_choreography_events_without_lineage_total` | Counter | `participant`, `source` | Events delivered with a cause and no lineage leading to it (an older producer) |

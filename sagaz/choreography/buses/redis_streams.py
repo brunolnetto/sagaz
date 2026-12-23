@@ -46,7 +46,7 @@ from uuid import uuid4
 import sagaz.core._checks as _checks
 from sagaz.choreography._shared_deadline import carried
 from sagaz.choreography.events import AbstractEventBus, Event, HandlerT
-from sagaz.core._bus import stamp_of
+from sagaz.core._bus import signature_of, stamp_of
 from sagaz.core.exceptions import MissingDependencyError
 
 # mypy reads the imports alone: no ignore is needed with or without the dependency.
@@ -161,6 +161,8 @@ def _event_to_fields(event: Event) -> dict[str, str]:
         fields["deadline"] = json.dumps(event.deadline.to_dict())
     if event.choreography is not None:
         fields["choreography"] = event.choreography
+    if event.signature is not None:  # #724
+        fields["signature"] = json.dumps(event.signature)
     return fields
 
 
@@ -182,9 +184,14 @@ def _fields_to_event(fields: dict[bytes, bytes]) -> Event:
         source=fields.get(b"source", b"").decode() or None,
         trace_context=json.loads(fields.get(b"trace_context", b"") or b"{}"),
         lineage=tuple((h[0], h[1]) for h in json.loads(fields.get(b"lineage", b"") or b"[]")),
-        deadline=carried(json.loads(fields.get(b"deadline", b"") or b"null")),
+        deadline=carried(_json(fields, b"deadline")),
         choreography=stamp_of(fields.get(b"choreography", b"").decode()),
+        signature=signature_of(_json(fields, b"signature")),
     )
+
+
+def _json(fields: dict[bytes, bytes], name: bytes, empty: bytes = b"null") -> object:
+    return json.loads(fields.get(name, b"") or empty)
 
 
 class RedisStreamsEventBus(AbstractEventBus):

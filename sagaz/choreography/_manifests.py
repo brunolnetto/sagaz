@@ -32,6 +32,7 @@ if TYPE_CHECKING:
     from sagaz.choreography._protocol_graph import GraphFinding
     from sagaz.choreography.protocol import Choreography
     from sagaz.choreography.saga import ChoreographedSaga
+    from sagaz.choreography.signing import Signing
 
 logger = logging.getLogger("sagaz.choreography")
 
@@ -86,8 +87,9 @@ class Manifests:
         service: str | None,
         instance: str | None,
         sagas: Callable[[], Iterable[ChoreographedSaga]],
+        signing: Signing | None = None,
     ) -> None:
-        self.registry = registry
+        self.registry, self._signing = registry, signing
         self.instance = instance or default_instance()
         self._choreography, self._service, self._sagas = choreography, service, sagas
         self._published: dict[ManifestKey, Manifest] = {}
@@ -160,7 +162,8 @@ class Manifests:
             previous = self._published.get(key)
             started = now if previous is None else previous.started_at
             manifest = manifest_of(saga, choreography, self._service, self.instance, now)
-            current[key] = replace(manifest, started_at=started, ttl=registry.ttl)
+            keys = {} if self._signing is None else self._signing.public_keys(saga.name)
+            current[key] = replace(manifest, started_at=started, ttl=registry.ttl, keys=keys)
         for key in set(self._published) - set(current):
             await registry.withdraw(key)
             del self._published[key]

@@ -89,6 +89,8 @@ class Manifest:
     started_at: datetime = field(default_factory=_now)
     heartbeat_at: datetime = field(default_factory=_now)
     ttl: float = 90.0
+    #: The public keys the participant's events are signed with, by key id (#725).
+    keys: Mapping[str, str] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         error = SagaDefinitionError
@@ -143,6 +145,7 @@ class Manifest:
             "started_at": self.started_at.isoformat(),
             "heartbeat_at": self.heartbeat_at.isoformat(),
             "ttl": self.ttl,
+            "keys": dict(sorted(self.keys.items())),
         }
 
     @classmethod
@@ -169,6 +172,7 @@ class Manifest:
             started_at=datetime.fromisoformat(data["started_at"]),
             heartbeat_at=datetime.fromisoformat(data["heartbeat_at"]),
             ttl=float(data.get("ttl", 90.0)),
+            keys=dict(data.get("keys") or {}),
         )
 
 

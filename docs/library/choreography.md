@@ -1026,6 +1026,45 @@ found.drift()    # where the views differ
   monitor's `GET /api/v1/choreographies/checkout/map` (`?format=mermaid&view=observed`),
   and `view.to_mermaid()`.
 
+## Signed events
+
+Whoever can publish on a shared bus can otherwise publish a `choreography.compensate`
+that undoes a transaction, or events in another participant's name ([#672]). With
+`signing=`, each participant has an Ed25519 key, and every engine verifies what its
+participants receive (`pip install 'sagaz[signing]'`):
+
+```python
+from sagaz.choreography.signing import KeyRing, ParticipantKey, Signing
+
+key = ParticipantKey.from_private_bytes("inventory", "inv-2026-12", secret_bytes)
+trusted = KeyRing([orders_public, inventory_public, payments_public])  # PublicKey each
+engine = ChoreographyEngine(bus, signing=Signing([key], trusted, verify="enforce"))
+```
+
+- **What is signed** ([#724]): every field of the envelope but `trace_context` and
+  `recorded_at`, the lineage and `source` included, as canonical JSON behind a domain
+  prefix (`sagaz.choreography.signing.canonical_bytes`). The signature travels in the
+  envelope's `signature` field, on every bus and in the schema registry's envelope
+  (optional, null by default); an unsigned event's envelope is unchanged.
+- **Who signs** ([#726]): the engine, with the key of the event's `source`, right before
+  it reaches the bus or the outbox relay: what a participant emits or begins, and the
+  control events the engine publishes for it (a compensation request or report, a pivot,
+  a deadline's compensation).
+- **Keys** ([#725]): a `KeyRing` trusts public keys by participant and key id. Several
+  keys of one participant are valid at once, so a rotation overlaps; `ring.revoke(key_id)`
+  refuses one for good. With `registry=`, each manifest carries its participant's public
+  key, and `KeyRing.from_manifests(await registry.manifests("checkout"))` builds a ring from
+  the map: trust then follows who can write the registry's storage.
+- **Verifying** ([#727]): before a delivery is claimed. `verify="report"` (the default)
+  logs and counts an event that fails, and handles it: deploy it first, service by
+  service. `"enforce"` refuses it: not handled, not claimed. `scope="control"` (the
+  default) checks the events that decide a transaction's fate (`choreography.compensate`,
+  `.pivoted`, `.compensated`, `.participant`); `"all"` every event. Failures count in
+  `sagaz_choreography_events_unverified_total` with a `reason`.
+- **Out of scope:** a participant that lies about its own lineage, and confidentiality:
+  events are signed, not encrypted. An event a business payload type does not round-trip
+  through (a schema that turns an integer into a float) fails verification.
+
 ## Invalid input is refused
 
 A mistake raises where it is written, with a message naming the parameter and the
@@ -1062,3 +1101,8 @@ value, instead of misbehaving later (#731):
 [#752]: https://github.com/brunolnetto/sagaz/issues/752
 [#753]: https://github.com/brunolnetto/sagaz/issues/753
 [#754]: https://github.com/brunolnetto/sagaz/issues/754
+[#672]: https://github.com/brunolnetto/sagaz/issues/672
+[#724]: https://github.com/brunolnetto/sagaz/issues/724
+[#725]: https://github.com/brunolnetto/sagaz/issues/725
+[#726]: https://github.com/brunolnetto/sagaz/issues/726
+[#727]: https://github.com/brunolnetto/sagaz/issues/727

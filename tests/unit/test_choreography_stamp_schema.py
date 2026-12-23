@@ -134,5 +134,6 @@ class TestSchemaRegistry:
             lineage=(("e", "orders"),),
             deadline=SharedDeadline("orders", STAMPED.created_at, STAMPED.created_at),
             choreography="checkout@1.2.0",
+            signature={"v": "1", "alg": "ed25519", "key": "k", "sig": "s"},
         )
         assert set(full.to_dict()) == {name for name, *_ in _FIELDS["choreography"]}
