@@ -16,7 +16,8 @@ reviewer's job, as for the feature matrix.
 Only these combinations are supported. Anything else is either refused when it is
 configured, or listed under [Where a guarantee is weaker](#where-a-guarantee-is-weaker).
 The services each one needs, and the templates that run them, are in
-[Deployment topologies](../infrastructure/topologies.md).
+[Deployment topologies](../infrastructure/topologies.md), and the roles they combine in
+[Formations](../infrastructure/formations.md).
 
 | Coordination | Engine | Layout | State and history stores | Transport |
 |---|---|---|---|---|

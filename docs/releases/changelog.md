@@ -14,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   waits on a full queue, and `SagaLogCDCReader` reopens a failed stream, skipping what
   was already acknowledged (#1045)
 
+### Added
+
+- **Docs:** [Formations](../infrastructure/formations.md) describes deployments without
+  products: the roles, the rules that combine them, and the orchestrated, choreographed
+  and overlay formations they make, each with its local template (#1047)
+
 ## [2.11.0] - 2026-12-22
 
 Deployment topologies: every topology that needs a service has a local template and a
