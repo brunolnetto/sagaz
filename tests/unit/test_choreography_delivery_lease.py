@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import sqlite3
 from collections.abc import Awaitable, Callable
+from contextlib import closing
 from datetime import timedelta
 from uuid import uuid4
 
@@ -123,7 +124,7 @@ async def test_stores_without_leases_deliver_at_most_once(old):
 
 async def test_old_sqlite_participant_rows_still_block_a_redelivery(tmp_path):
     path = str(tmp_path / "old.db")
-    with sqlite3.connect(path) as conn:
+    with closing(sqlite3.connect(path)) as conn, conn:
         conn.execute(
             "CREATE TABLE choreography_deliveries (tenant_id TEXT NOT NULL,"
             " participant TEXT NOT NULL, event_id TEXT NOT NULL, handled_at TEXT NOT NULL,"
@@ -144,7 +145,7 @@ async def test_old_sqlite_participant_rows_still_block_a_redelivery(tmp_path):
 
 async def test_old_sqlite_saga_log_rows_still_block_a_redelivery(tmp_path):
     path = str(tmp_path / "old-log.db")
-    with sqlite3.connect(path) as conn:
+    with closing(sqlite3.connect(path)) as conn, conn:
         conn.execute(
             "CREATE TABLE saga_delivery (tenant_id TEXT NOT NULL, participant TEXT NOT NULL,"
             " event_id TEXT NOT NULL, consumed_at TEXT NOT NULL,"

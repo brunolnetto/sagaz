@@ -11,6 +11,7 @@ old rows and takes the new ones.
 from __future__ import annotations
 
 import sqlite3
+from contextlib import closing
 
 import pytest
 
@@ -144,7 +145,8 @@ class TestTheMigrateException:
 class TestASqliteFileFrom260:
     async def test_it_opens_reads_its_old_rows_and_takes_new_ones(self, tmp_path, monkeypatch):
         path = await old_sqlite_file(tmp_path)
-        columns = [r[1] for r in sqlite3.connect(path).execute("PRAGMA table_info(saga_log_event)")]
+        with closing(sqlite3.connect(path)) as conn:
+            columns = [r[1] for r in conn.execute("PRAGMA table_info(saga_log_event)")]
         assert "recorded_at" not in columns
         log = SQLiteSagaLogStore(path)
         try:

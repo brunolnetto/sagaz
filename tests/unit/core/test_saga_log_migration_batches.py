@@ -166,12 +166,13 @@ def test_the_cli_exits_1_when_the_copy_is_incomplete(old_db, monkeypatch):
 async def test_progress_is_reported_every_so_many_items():
     rows = [{"consumer_name": "billing", "event_id": f"e-{n}"} for n in range(5)]
     seen: list[tuple[str, int]] = []
-    report = await unify(
-        SQLiteSagaStorage(":memory:"),
-        InMemorySagaLogStore(),
-        ListedOldTables({"consumer_inbox": rows}, batch_size=2),
-        progress=lambda kind, count: seen.append((kind, count)),
-    )
+    async with SQLiteSagaStorage(":memory:") as storage:
+        report = await unify(
+            storage,
+            InMemorySagaLogStore(),
+            ListedOldTables({"consumer_inbox": rows}, batch_size=2),
+            progress=lambda kind, count: seen.append((kind, count)),
+        )
     assert report.counts["deliveries"] == 5
     assert seen == []  # under progress_every
     report.progress_every = 2

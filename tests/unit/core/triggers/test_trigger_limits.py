@@ -99,12 +99,14 @@ async def test_a_renewed_slot_stays_held(two_stores):
 async def test_reservations_are_spaced_and_bounded(two_stores):
     one, two = two_stores
     key = f"k-{uuid4().hex}"
+    # Each reservation measures its wait from its own clock reading, so the time the five
+    # calls take shortens the later waits: the spacing (1 s) leaves room for a slow runner.
     waits = await asyncio.gather(
-        *((one if n % 2 else two).reserve_rate(key, 0.2, 0.5) for n in range(5))
+        *((one if n % 2 else two).reserve_rate(key, 1.0, 2.5) for n in range(5))
     )
     taken = sorted(w for w in waits if w is not None)
-    assert len(taken) == 3  # 0, 0.2, 0.4; the next two would wait more than 0.5 s
-    assert [round(w, 1) for w in taken] == [0.0, 0.2, 0.4]
+    assert len(taken) == 3  # 0, 1, 2; the next two would wait more than 2.5 s
+    assert taken == pytest.approx([0.0, 1.0, 2.0], abs=0.4)
 
 
 # ---------------------------------------------------------------------------

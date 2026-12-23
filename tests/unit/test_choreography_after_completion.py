@@ -8,6 +8,7 @@ counted, logged with both times, and deduplicated first.
 from __future__ import annotations
 
 import sqlite3
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -224,7 +225,10 @@ class TestLimits:
     async def test_a_store_written_before_816_already_has_its_tombstones(self, tmp_path):
         """No migration: the end of each transaction was stored since #448."""
         path = tmp_path / "old.db"
-        with sqlite3.connect(path) as conn:  # the table as releases since #448 made it
+        with (
+            closing(sqlite3.connect(path)) as conn,
+            conn,
+        ):  # the table as releases since #448 made it
             conn.execute(
                 "CREATE TABLE choreography_transactions (tenant_id TEXT NOT NULL,"
                 " participant TEXT NOT NULL, correlation_id TEXT NOT NULL,"

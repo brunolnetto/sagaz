@@ -98,6 +98,7 @@ class TestTheReadRule:
 async def test_a_live_stop_is_stored_with_the_recovery_kind(tmp_path):
     """The column itself, as a v2.7.0 reader finds it: it reads ``recovery`` (#910)."""
     import sqlite3
+    from contextlib import closing
 
     from tests.unit.test_choreography_resume_resolve import Desk
     from tests.unit.test_choreography_stop_notice import stopping
@@ -108,7 +109,7 @@ async def test_a_live_stop_is_stored_with_the_recovery_kind(tmp_path):
         assert await desk.status() == "forward_recovery"
         read = {e.event_type: e for e in await store.events("t-1")}
     assert read["choreography.stopped"].classified_kind == EventKind.RECOVERY
-    with sqlite3.connect(path) as db:
+    with closing(sqlite3.connect(path)) as db, db:
         rows = dict(db.execute("SELECT event_type, kind FROM saga_log_event"))
     assert rows["choreography.stopped"] == "recovery"
     assert rows["order.created"] == "business"

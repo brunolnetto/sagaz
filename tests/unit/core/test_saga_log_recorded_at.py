@@ -7,6 +7,7 @@ PostgreSQL in ``tests/integration/test_saga_log_postgresql.py``.
 from __future__ import annotations
 
 import sqlite3
+from contextlib import closing
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
@@ -79,7 +80,7 @@ INSERT INTO saga_log_event VALUES
 
 async def test_sqlite_adds_the_column_and_old_entries_read_as_none(tmp_path):
     path = tmp_path / "old.db"
-    with sqlite3.connect(path) as conn:
+    with closing(sqlite3.connect(path)) as conn, conn:
         conn.executescript(_OLD_EVENT_TABLE)
     async with SQLiteSagaLogStore(str(path)) as log:
         (old,) = await log.events("t-1")
