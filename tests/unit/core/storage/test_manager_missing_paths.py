@@ -143,6 +143,7 @@ class TestCreateOutboxStoragePaths:
         manager = StorageManager()
         outbox = await manager._create_outbox_storage("sqlite", "sqlite://:memory:")
         assert outbox is not None
+        await outbox.close()
 
 
 class TestStorageManagerClose:
@@ -282,6 +283,7 @@ class TestManagerAdditionalMissingPaths:
         manager = StorageManager()
         result = await manager._create_saga_storage("sqlite", "sqlite://:memory:")
         assert result.__class__.__name__ == "SQLiteSagaStorage"
+        await result.close()
 
     @pytest.mark.asyncio
     async def test_create_outbox_storage_postgresql(self):

@@ -14,6 +14,7 @@ moment relative to the first event's ``created_at``, and give each event its own
 from __future__ import annotations
 
 import sqlite3
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -339,7 +340,10 @@ class TestDurable:
     async def test_a_deadline_stored_before_749_reads_as_processing_time(self, tmp_path):
         path = str(tmp_path / "old.db")
         due = datetime(2026, 1, 1, tzinfo=UTC)
-        with sqlite3.connect(path) as conn:  # the table as releases before #749 made it
+        with (
+            closing(sqlite3.connect(path)) as conn,
+            conn,
+        ):  # the table as releases before #749 made it
             conn.execute(
                 "CREATE TABLE choreography_deadlines (tenant_id TEXT NOT NULL,"
                 " participant TEXT NOT NULL, correlation_id TEXT NOT NULL,"
@@ -363,7 +367,7 @@ class TestDurable:
     async def test_a_log_deadline_stored_before_749_reads_as_processing_time(self, tmp_path):
         path = str(tmp_path / "log.db")
         due = datetime(2026, 1, 1, tzinfo=UTC)
-        with sqlite3.connect(path) as conn:
+        with closing(sqlite3.connect(path)) as conn, conn:
             conn.execute(
                 "CREATE TABLE saga_deadline (tenant_id TEXT NOT NULL,"
                 " transaction_id TEXT NOT NULL, owner TEXT NOT NULL,"

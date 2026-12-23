@@ -23,6 +23,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Unused internal code: the path of `_StepExecutor` that ran a step without a saga (its
   only caller always passes one), and `_transaction_hooks.announce`.
 
+### Fixed
+
+- **CLI:** `sagaz saga pending | resume | resolve | compensate` close the stores of the
+  saga they load before the command ends. Before, an SQLite store's thread reported to
+  an event loop that had already closed (#1062).
+
 ## [2.12.0] - 2026-12-23
 
 Choreography map, signing & nesting: what a choreography looks like across services and
