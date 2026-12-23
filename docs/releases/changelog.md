@@ -27,6 +27,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   partition's tracker read only its own stream, so it receives only its share
   (`SAGAZ_BUS_REDIS_PARTITIONS`). On the unified saga log, `on_saga_start` is now
   announced at most once across trackers, through a claim on the log
+- **Listeners off the hot path** (#851): `SagaConfig(listener_dispatch="queued")` and
+  `ChoreographyEngine(listener_dispatch="queued")` make step and compensation listener
+  calls through a bounded queue, in order, once, with backpressure, as the tracker's
+  since #740; `drain_listeners(config)` waits for them, the engine drains on `stop()`.
+  Counted in `sagaz_listener_queue_waits_total` and `sagaz_listener_queue_discarded_total`.
+  Inline stays the default
 - **A saga as a node** (#677, #710-#714): a step can run a saga,
   `@action("pay", saga=PaymentSaga)`, and so can a choreography participant,
   `ChoreographedSaga(...).on("stock.reserved", saga=PaymentSaga, emits={...})`. The node's
@@ -63,6 +69,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   withdraws them on `stop()`; a dead instance leaves the map after `ttl`.
   `StorageManifestRegistry` keeps them as reserved records of a shared `SagaStorage`,
   `InMemoryManifestRegistry` in one process
+
 
 
 - **Choreography:** joins in the protocol (#1034). `Role(joins=)` declares a participant's

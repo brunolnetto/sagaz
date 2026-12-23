@@ -27,6 +27,9 @@ execution defaults. How to set it up: [the configuration guide](../library/confi
 | `failure_grace_period` | `float` | `2.0` | Seconds `FAIL_FAST_WITH_GRACE` gives the steps still running to finish |
 | `extra_listeners` | `list` | `[]` | Listeners added to the logging, metrics, tracing and outbox ones (a saga class's `listeners` attribute replaces them all instead; `saga.add_listener()` adds to one saga) |
 | `listener_timeout` | `float \| None` | `5.0` | Seconds an async listener call may take before it is cancelled, logged and skipped; `None` waits as long as it takes |
+| `listener_dispatch` | `str` | `"inline"` | `"queued"` makes listener calls through a bounded queue, off the steps' path (#851) |
+| `listener_queue_size` | `int` | `1000` | Calls pending before a step waits for room (`"queued"`) |
+| `listener_drain_timeout` | `float \| None` | `10.0` | Seconds `drain_listeners(config, stop=True)` waits for the queue |
 | `recovery_claim_lease` | `float` | `60.0` | Seconds a claim on a resume or resolve decision holds on the classic storage before another request may take it over: see [One operator wins](saga-lifecycle.md#one-operator-wins) |
 | `tolerate_persistence_errors` | `bool` | `False` | `False`: a failure to save the saga state, or to record a transition on the unified saga log, raises `SagaPersistenceError` (the saga stops and compensates what ran). `True`: log it and go on |
 | `storage_manager` | `StorageManager` | `None` | Alternative to `storage` + `outbox_storage`: both are taken from the manager |

@@ -145,6 +145,8 @@ Label values are in [Saga choreography](../library/choreography.md#metrics).
 | `sagaz_choreography_version_mismatch_total` | Counter | `participant`, `source`, `major` | Events stamped with another major of the receiving participant's choreography |
 | `sagaz_choreography_listener_waits_total` | Counter | none | Tracker observations that waited for room in the full listener queue ([below](#the-choreography-trackers-listener-queue)) |
 | `sagaz_choreography_listener_discarded_total` | Counter | none | Tracker announcements discarded because `stop()` timed out draining the queue |
+| `sagaz_listener_queue_waits_total` | Counter | `queue` | Listener calls that waited for room in a full listener queue (since 2.12.0): `queue` is `engine` (a `ChoreographyEngine(listener_dispatch="queued")`) or `saga` (`SagaConfig(listener_dispatch="queued")`) |
+| `sagaz_listener_queue_discarded_total` | Counter | `queue` | Listener calls discarded because a queue's stop timed out draining it (since 2.12.0) |
 | `sagaz_choreography_tracker_transactions` | Gauge | none | Transactions the trackers of the process hold in memory ([below](#the-choreography-trackers-memory)) |
 
 ## Multi-region
