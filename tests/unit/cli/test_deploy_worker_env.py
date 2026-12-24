@@ -63,32 +63,18 @@ def test_the_worker_starts_on_the_generated_environment(
 
 
 class TestPostgresUrlAlias:
-    """POSTGRES_URL, which earlier ``sagaz deploy`` releases wrote, still works."""
+    """POSTGRES_URL, which ``sagaz deploy`` wrote before 2.7.0, is not read since 3.0."""
 
-    def test_it_is_read_with_a_deprecation_warning(self, monkeypatch):
-        from sagaz.core.outbox._worker_bootstrap import get_storage
+    def test_it_is_not_read(self, monkeypatch):
+        from sagaz.core.outbox._worker_bootstrap import database_url
 
         monkeypatch.delenv("DATABASE_URL", raising=False)
         monkeypatch.setenv("POSTGRES_URL", "postgresql://old@db/sagaz")
-        with pytest.warns(DeprecationWarning, match="POSTGRES_URL"):
-            storage = get_storage()
-        assert storage.connection_string == "postgresql://old@db/sagaz"
+        assert database_url() is None
 
-    def test_database_url_wins_when_both_are_set(self, monkeypatch, recwarn):
+    def test_database_url_is_read(self, monkeypatch):
         from sagaz.core.outbox._worker_bootstrap import get_storage
 
         monkeypatch.setenv("DATABASE_URL", "postgresql://new@db/sagaz")
         monkeypatch.setenv("POSTGRES_URL", "postgresql://old@db/sagaz")
         assert get_storage().connection_string == "postgresql://new@db/sagaz"
-        assert not [w for w in recwarn if issubclass(w.category, DeprecationWarning)]
-
-    def test_pg_logical_cdc_falls_back_to_it(self, monkeypatch):
-        from sagaz.core.outbox._worker_bootstrap import get_cdc_source
-
-        for name in ("DATABASE_URL", "SAGAZ_CDC_DSN"):
-            monkeypatch.delenv(name, raising=False)
-        monkeypatch.setenv("SAGAZ_OUTBOX_MODE", "cdc")
-        monkeypatch.setenv("POSTGRES_URL", "postgresql://old@db/sagaz")
-        with pytest.warns(DeprecationWarning, match="POSTGRES_URL"):
-            source = get_cdc_source()
-        assert source is not None
