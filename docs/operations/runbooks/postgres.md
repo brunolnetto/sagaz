@@ -16,15 +16,21 @@ worker image):
 ```python
 from datetime import UTC, datetime, timedelta
 
+from sagaz.core.outbox import ConsumerInbox
 from sagaz.core.storage.backends.postgresql.outbox import PostgreSQLOutboxStorage
 from sagaz.core.storage.backends.postgresql.saga import PostgreSQLSagaStorage
+from sagaz.core.storage.saga_log.postgresql import PostgreSQLSagaLogStore
 from sagaz.integrations.webhook_status import cleanup_webhook_status
 
 outbox = PostgreSQLOutboxStorage(database_url)
 await outbox.initialize()
 await outbox.archive_sent_events(older_than_days=7)  # sent events -> saga_outbox_archive
-await outbox.cleanup_inbox("order-service", older_than_days=90)
 await outbox.close()
+
+log = PostgreSQLSagaLogStore(database_url)
+# a consumer's finished deliveries in saga_delivery (current tenant scope)
+await ConsumerInbox(log, "order-service").cleanup_old_entries(older_than_days=90)
+await log.close()
 
 async with PostgreSQLSagaStorage(database_url) as sagas:
     await sagas.cleanup_completed_sagas(older_than=datetime.now(UTC) - timedelta(days=90))
@@ -179,7 +185,7 @@ docker-compose exec postgres-primary psql -U postgres -d sagaz -c \
 ```
 
 2. Run the [retention methods](#retention) with shorter periods (`archive_sent_events`,
-   `cleanup_inbox`, `cleanup_completed_sagas`).
+   `cleanup_old_entries`, `cleanup_completed_sagas`).
 3. `VACUUM` reclaims the space for reuse; `VACUUM FULL` returns it to the file system,
    but locks the table while it runs.
 
@@ -258,7 +264,7 @@ REINDEX INDEX CONCURRENTLY idx_outbox_pending;
 - [ ] Monitor table growth weekly
 - [ ] Review replication lag daily
 - [ ] Check PgBouncer pool saturation
-- [ ] Check autovacuum keeps up on `saga_outbox` and `consumer_inbox`
+- [ ] Check autovacuum keeps up on `saga_outbox` and `saga_delivery`
 - [ ] Test backups & restore procedures
 - [ ] Update PostgreSQL minor versions
 - [ ] Audit security settings quarterly

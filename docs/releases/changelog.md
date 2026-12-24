@@ -83,6 +83,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Redis in `local/choreography/`, PostgreSQL in the others; `TRACKER_STORAGE_URL` is
   gone), and their demonstrations read the statuses there. `sagaz migrate unify` still
   copies the 2.x records.
+- **Breaking (3.0):** the `consumer_inbox` table and the inbox methods of
+  `PostgreSQLOutboxStorage` (`check_and_insert_inbox`, `update_inbox_duration`,
+  `cleanup_inbox`, `inbox_transaction`) (#700; decision 5 of the cutover).
+  `ConsumerInbox(log, consumer_name, lease=...)` takes a `SagaLogStore` and deduplicates
+  in the log's `saga_delivery`, with the consumer's name as the participant and no saga
+  transaction. Passing an outbox storage raises a `TypeError` that names the migration
+  guide. `process_idempotent` runs on every saga log (memory, SQLite, PostgreSQL,
+  Redis): the event is reserved for `lease` while the handler runs, released if it
+  raises and finished after it. `process_in_transaction` keeps its guarantee on
+  `PostgreSQLSagaLogStore`: the claim and the handler's writes commit in one
+  transaction. `cleanup_old_entries` deletes the consumer's finished deliveries; the
+  `processing_duration_ms` column is gone (the duration histogram stays). The saga log
+  stores gain `release_delivery` and `delete_deliveries`. `sagaz migrate unify` still
+  copies `consumer_inbox` rows into `saga_delivery`.
 - **Breaking (3.0):** the ADR-033 event store backends, `InMemoryEventStore`,
   `SQLiteEventStore` and `PostgreSQLEventStore`, with `create_event_store` and their
   `saga_events` and `saga_event_snapshots` tables (#700). Every saga records on the

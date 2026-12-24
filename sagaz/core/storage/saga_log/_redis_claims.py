@@ -21,6 +21,10 @@ T = TypeVar("T")
 CONSUMED = b"consumed"  # a delivery handled for good; else the ISO end of its reservation
 
 
+def _now() -> float:
+    return datetime.now(UTC).timestamp()
+
+
 def _held(deadline: Deadline, now: datetime) -> bool:
     """Not claimable at *now*: claimed, or suspended for forward recovery (#665)."""
     taken = deadline.claimed_until is not None and deadline.claimed_until > now
@@ -124,8 +128,12 @@ class RedisClaimsMixin:
 
     async def claim_delivery(self, participant: str, event_id: str) -> bool:
         client = await self._client()
-        key = self._keys.delivery(write_tenant(), participant, event_id)
-        return bool(await client.set(key, CONSUMED, nx=True))
+        tenant = write_tenant()
+        key = self._keys.delivery(tenant, participant, event_id)
+        if not await client.set(key, CONSUMED, nx=True):
+            return False
+        await client.zadd(self._keys.consumed(tenant, participant), {event_id: _now()})
+        return True
 
     async def lease_delivery(self, participant: str, event_id: str, lease: timedelta) -> bool:
         key = self._keys.delivery(write_tenant(), participant, event_id)
@@ -146,7 +154,37 @@ class RedisClaimsMixin:
 
     async def finish_delivery(self, participant: str, event_id: str) -> None:
         client = await self._client()
-        await client.set(self._keys.delivery(write_tenant(), participant, event_id), CONSUMED)
+        tenant = write_tenant()
+        async with client.pipeline(transaction=True) as pipe:
+            pipe.set(self._keys.delivery(tenant, participant, event_id), CONSUMED)
+            pipe.zadd(self._keys.consumed(tenant, participant), {event_id: _now()})
+            await pipe.execute()
+
+    async def release_delivery(self, participant: str, event_id: str) -> None:
+        key = self._keys.delivery(write_tenant(), participant, event_id)
+
+        async def step(pipe: rk.Pipe, raw: bytes | None) -> None:
+            if raw is None or raw == CONSUMED:
+                return
+            pipe.multi()
+            pipe.delete(key)
+            await pipe.execute()
+
+        await self._watching(key, step)
+
+    async def delete_deliveries(self, participant: str, before: datetime) -> int:
+        client = await self._client()
+        tenant = write_tenant()
+        index = self._keys.consumed(tenant, participant)
+        found = await client.zrangebyscore(index, "-inf", f"({before.timestamp()}")
+        old = [raw.decode() if isinstance(raw, bytes) else str(raw) for raw in found]
+        if not old:
+            return 0
+        async with client.pipeline(transaction=True) as pipe:
+            pipe.delete(*(self._keys.delivery(tenant, participant, e) for e in old))
+            pipe.zrem(index, *old)
+            await pipe.execute()
+        return len(old)
 
     # -- activities ----------------------------------------------------------------
 

@@ -543,7 +543,7 @@ tenant.
 
 | Backend | Saga storage | Outbox |
 |---|---|---|
-| PostgreSQL | `tenant_id` column, key `(tenant_id, saga_id)`, explicit filters **and** a FORCE row-level-security policy `sagaz_tenant_isolation` on `app.tenant_id`, set on every connection sagaz acquires | Same, on `saga_outbox`, `saga_outbox_archive` and `consumer_inbox` |
+| PostgreSQL | `tenant_id` column, key `(tenant_id, saga_id)`, explicit filters **and** a FORCE row-level-security policy `sagaz_tenant_isolation` on `app.tenant_id`, set on every connection sagaz acquires | Same, on `saga_outbox` and `saga_outbox_archive` (and `consumer_inbox` before 3.0) |
 | Redis | Keys of tenant `T` under `sagaz:T:…`; default-tenant keys unchanged | Per-tenant streams and hashes, plus a `{prefix}:tenants` index set used by the worker |
 | SQLite | `tenant_id` column, key `(tenant_id, saga_id)`, filters | `tenant_id` column, filters |
 | In-memory | Partitioned by tenant | Filtered by tenant |
