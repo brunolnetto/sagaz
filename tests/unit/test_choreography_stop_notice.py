@@ -22,7 +22,6 @@ from sagaz.choreography.state._stop import Stop
 from sagaz.choreography.state.saga_log import SagaLogParticipantState
 from sagaz.choreography.tracker import ChoreographyTracker
 from sagaz.core.listeners import SagaListener
-from sagaz.core.storage.memory import InMemorySagaStorage
 from sagaz.core.storage.saga_log import (
     Activity,
     ConcurrencyError,
@@ -305,21 +304,6 @@ class TestTheStatus:
         assert status.stops["stop-1"]["reason"] == "manual_intervention"
         assert status.participants == ["orders", "payments"]
         assert (status.failure, status.ended_at) == (None, None)
-
-    async def test_it_waits_for_a_person_in_a_saga_storage(self):
-        storage = InMemorySagaStorage()
-        run = Run(stopping())
-        run.tracker = ChoreographyTracker(
-            run.bus, choreography=ending(COMPLETIONS), storage=storage
-        )
-        assert await run.go() == "forward_recovery"
-        record = await storage.load_saga_state("t-1")
-        assert record is not None
-        assert record["status"] == "forward_recovery"
-        waiting = await storage.saga_attention_summary()
-        assert [(w.saga_name, w.status, w.sagas) for w in waiting] == [
-            ("choreography", "forward_recovery", 1)
-        ]
 
     async def test_the_reports_count_it(self):
         log = InMemorySagaLogStore()

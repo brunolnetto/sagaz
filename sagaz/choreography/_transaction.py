@@ -1,9 +1,10 @@
 """What the tracker knows of one choreographed transaction, and how it is read back.
 
 :class:`TransactionStatus` is the fold of a transaction's events (ADR-029); the functions
-read it from a saga storage (:func:`load_status`) or project it from the unified saga
-log (:func:`status_from_log`), and tell a stalled one (:func:`stalled_view`). Moved out of
-:mod:`sagaz.choreography.tracker`, which re-exports them: import them from there.
+project it from the unified saga log (:func:`status_from_log`) and tell a stalled one
+(:func:`stalled_view`). Moved out of :mod:`sagaz.choreography.tracker`, which re-exports
+them: import them from there. 3.0 removed ``load_status``, which read a tracker's saga
+record.
 """
 
 from __future__ import annotations
@@ -23,7 +24,6 @@ from sagaz.choreography._status import (
     EXECUTING,
     FAILED,
     PARTIALLY_COMMITTED,
-    RECORD_NAME,
     ROLLED_BACK,
     transaction_status,
 )
@@ -32,7 +32,6 @@ from sagaz.choreography.events import ASKED, COMPENSATE, COMPENSATED, PIVOTED, E
 from sagaz.core.storage.saga_log._model import Transaction, ended_at
 
 if TYPE_CHECKING:
-    from sagaz.core.storage.interfaces import SagaStorage
     from sagaz.core.storage.saga_log import SagaLogStore
 
 
@@ -243,11 +242,3 @@ def _completed_view(status: TransactionStatus, row: Transaction | None) -> Trans
         return status
     ended = row.ended_at.isoformat() if row.ended_at is not None else None
     return replace(status, status=COMPLETED, ended_at=ended)
-
-
-async def load_status(storage: SagaStorage, correlation_id: str) -> TransactionStatus | None:
-    """Read a transaction's status from *storage* (current tenant scope)."""
-    record = await storage.load_saga_state(correlation_id)
-    if not record or record.get("saga_name") != RECORD_NAME:
-        return None
-    return TransactionStatus.from_dict(record.get("context") or {})

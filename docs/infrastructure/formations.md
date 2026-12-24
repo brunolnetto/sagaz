@@ -91,10 +91,10 @@ placement, projection, telemetry, monitor) add to any base that satisfies their 
 | Formation | Participant state | History | Transport | Observer | Local template |
 |---|---|---|---|---|---|
 | C1. In process | in process | in process | in process | optional | none needed |
-| C2. Distributed, state in memory | in process, per participant | none | a stream, log or queue | one tracker | `local/choreography/` |
+| C2. Distributed, state in memory | in process, per participant | none | a stream, log or queue | one tracker | `local/choreography/` without `SAGA_LOG_URL` |
 | C3. Distributed, shared state | relational, shared by replicas | none | as C2 | one tracker | `local/choreography_kafka/` |
-| C4. Distributed, unified log | in the log | relational, unified | the log's outbox relayed to the bus | one tracker | `local/choreography_rabbitmq/` |
-| C5. Partitioned, with a schema contract | in process, per participant | tracker records, relational | a partitioned log with a registry | one tracker per partition | `local/choreography_redpanda/` |
+| C4. Distributed, unified log | in the log | relational or key-value, unified | the log's outbox relayed to the bus | one tracker | `local/choreography_rabbitmq/`, `local/choreography/` (Redis) |
+| C5. Partitioned, with a schema contract | in the log | relational, unified | a partitioned log with a registry, fed by the log's outbox | one tracker per partition | `local/choreography_redpanda/` |
 
 ### Overlays
 

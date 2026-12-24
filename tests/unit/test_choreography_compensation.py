@@ -15,10 +15,10 @@ from sagaz.choreography import (
     EventBus,
     TransactionStatus,
     compensate,
-    load_status,
     on_event,
 )
 from sagaz.choreography.state import InMemoryParticipantState
+from sagaz.choreography.tracker import status_from_log
 from sagaz.core.tenant import current_tenant_id, tenant_scope
 from tests.unit._blueprint import blueprint
 
@@ -79,7 +79,13 @@ class Shipping(ChoreographedSaga):
 
 
 class Stack:
-    def __init__(self, inventory: Inventory | None = None, storage=None) -> None:
+    """The four participants and a tracker on one bus: in memory, or on *saga_log*.
+
+    On a saga log the events leave through its outbox: :meth:`settle` relays them (the
+    background relay is stopped, for deterministic tests).
+    """
+
+    def __init__(self, inventory: Inventory | None = None, saga_log=None) -> None:
         self.bus = EventBus()
         self.orders = Orders(name="orders")
         self.inventory = inventory or Inventory()
@@ -87,15 +93,24 @@ class Stack:
         self.shipping = Shipping()
         participants = (self.orders, self.inventory, self.payments, self.shipping)
         protocol = blueprint(participants, "order.shipped", entries={"orders": {"order.created"}})
-        self.engine = ChoreographyEngine(self.bus, choreography=protocol)
-        self.tracker = ChoreographyTracker(self.bus, storage, choreography=protocol)
+        self.engine = ChoreographyEngine(
+            self.bus, choreography=protocol, saga_log=saga_log, relay_interval=3600
+        )
+        self.tracker = ChoreographyTracker(self.bus, choreography=protocol, saga_log=saga_log)
         for participant in participants:
             self.engine.register(participant)
 
     async def __aenter__(self) -> Stack:
         await self.tracker.start()
         await self.engine.start()
+        if self.engine.relay is not None:
+            await self.engine.relay.stop()
         return self
+
+    async def settle(self) -> None:
+        """Publish what waits in the log's outbox (nothing to do in memory)."""
+        if self.engine.relay is not None:
+            await self.engine.relay.relay()
 
     async def __aexit__(self, *exc) -> None:
         await self.engine.stop()
@@ -296,18 +311,21 @@ class TestEmitting:
 
 class TestTracker:
     async def test_status_is_persisted_per_tenant(self, tmp_path):
-        from sagaz.core.storage.backends.sqlite.saga import SQLiteSagaStorage
+        from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
 
-        async with SQLiteSagaStorage(str(tmp_path / "c.db")) as storage:
-            async with Stack(storage=storage) as stack:
+        async with SQLiteSagaLogStore(str(tmp_path / "c.db")) as log:
+            async with Stack(saga_log=log) as stack:
                 first = await stack.orders.begin(
                     "order.created", {"order_id": "o-5"}, tenant="acme"
                 )
+                await stack.settle()
+        # Another process reads it back from the log.
+        async with SQLiteSagaLogStore(str(tmp_path / "c.db")) as log:
             with tenant_scope("acme"):
-                status = await load_status(storage, first.saga_id)
+                status = await status_from_log(log, first.saga_id)
             with tenant_scope("globex"):
-                other = await load_status(storage, first.saga_id)
-            assert await load_status(storage, "nope") is None
+                other = await status_from_log(log, first.saga_id)
+            assert await status_from_log(log, "nope") is None
 
         assert status.status == "completed"
         assert status.tenant_id == "acme"

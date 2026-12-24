@@ -26,7 +26,7 @@ def database(database_url) -> Database:  # noqa: F811
         made, close = make_state("unified", database_url)
         return {"saga_log": made.log}, close  # type: ignore[attr-defined]
 
-    return Database(unified, None)
+    return Database(unified)
 
 
 class TestRestarts(RestartScenarios):

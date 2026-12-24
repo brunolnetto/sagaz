@@ -7,7 +7,8 @@ event, the business ones and the engine's control events, is serialised against 
 schema in Redpanda's schema registry, so a participant that sends a malformed payload is
 refused at the producer. Two trackers share one consumer group: the bus keys each message
 by correlation id, so a transaction stays on one partition and is folded by the one
-tracker that owns it. Both save to PostgreSQL, where this process reads the outcomes.
+tracker that owns it. Participants, trackers and this initiator share one saga log in
+PostgreSQL, where this process reads the outcomes.
 
 Template: ``sagaz/deployment/resources/local/choreography_redpanda/`` (``redpanda``,
 ``topic``, ``postgres``, ``inventory``, ``payments``, ``tracker-1``, ``tracker-2``).
@@ -30,7 +31,7 @@ from typing import TYPE_CHECKING
 
 from sagaz.demonstrations.topologies._template import check, eventually, intro
 from sagaz.demonstrations.topologies.choreography_kafka.main import DATABASE_URL, TOPIC
-from sagaz.demonstrations.topologies.choreography_redis.main import initiate
+from sagaz.demonstrations.topologies.choreography_redis.main import checkout, initiate
 
 if TYPE_CHECKING:
     from sagaz.choreography.events import AbstractEventBus
@@ -74,19 +75,24 @@ def subjects() -> list[str]:
 
 async def _run() -> None:
     """Initiate two orders through the registry; check their schemas and outcomes."""
-    from sagaz.choreography.tracker import load_status
-    from sagaz.core.storage.backends.postgresql.saga import PostgreSQLSagaStorage
+    from sagaz.choreography._transaction import status_from_log
+    from sagaz.core.storage.saga_log.postgresql import PostgreSQLSagaLogStore
 
     intro(
         "Choreography on Redpanda",
         "choreography_redpanda",
         "Redpanda (Kafka API and schema registry), PostgreSQL, the participants, two trackers",
     )
-    storage = PostgreSQLSagaStorage(DATABASE_URL)
+    log = PostgreSQLSagaLogStore(DATABASE_URL)
+    ending = checkout().completion_events
     try:
-        await initiate(registry_bus(), lambda saga_id: load_status(storage, saga_id))
+        await initiate(
+            registry_bus(),
+            lambda saga_id: status_from_log(log, saga_id, ending),
+            saga_log=log,  # the order begins on the log too, published by its relay
+        )
     finally:
-        await storage.close()
+        await log.close()
 
     print("4. Every event type was registered with its schema:")
 

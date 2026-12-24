@@ -1,6 +1,6 @@
 """A choreography in several processes on one durable state (#909, ADR-045).
 
-Each :class:`Process` opens its own state, tracker, engine and bus on the same database,
+Each :class:`Process` opens its own saga log, tracker, engine and bus on the same database,
 with participants of its own, as a restarted service or another replica does. The
 scenarios run on SQLite (tests/unit/test_choreography_recovery_restarts.py) and PostgreSQL
 (tests/integration/test_choreography_recovery_restarts_postgresql.py).
@@ -17,11 +17,9 @@ from typing import Any
 import pytest
 
 from sagaz import RecoveryAction
-from sagaz.choreography import ChoreographyTracker, Event
+from sagaz.choreography import Event
 from sagaz.choreography.events import PIVOTED, RECOVERY_REFUSED, RESUME, RESUMED
-from sagaz.core.storage import create_storage_manager
-from tests.unit._blueprint import ending
-from tests.unit.test_choreography_recovery_handlers import COMPLETIONS, Shop
+from tests.unit.test_choreography_recovery_handlers import Shop
 from tests.unit.test_choreography_resume_resolve import Desk
 from tests.unit.test_choreography_stop_notice import stopping
 
@@ -30,10 +28,9 @@ MANUAL = RecoveryAction.MANUAL_INTERVENTION
 
 @dataclass
 class Database:
-    """One database: how a process opens its state, and where its tracker saves."""
+    """One database: how a process opens its saga log (its tracker reads it too)."""
 
     open: Callable[[], Awaitable[tuple[dict[str, Any], Callable[[], Awaitable[None]]]]]
-    tracker_url: str | None  # None: the tracker reads the unified log
 
     @asynccontextmanager
     async def process(
@@ -44,26 +41,13 @@ class Database:
         Each process here has a bus of its own, where replicas share a broker. Two that
         relayed one unified log's outbox would split its events between their buses, out
         of order: one relay per outbox, as #920 documents.
-
-        On a saga storage, only the relaying process's tracker saves there. Each tracker
-        folds only its own bus's events, and two trackers that save one record lose each
-        other's writes (docs/operations/choreography.md: fixed owners only), which made
-        the replica scenarios time out (#1006). The other keeps its tracker in memory.
         """
         backend, close = await self.open()
         desk = Process(shop, **backend, **engine)
         if not relays:
             desk.engine.relay = None
-        if self.tracker_url is None or not relays:
-            async with desk:
-                yield desk
-        else:
-            async with create_storage_manager(url=self.tracker_url) as manager:
-                desk.tracker = ChoreographyTracker(
-                    desk.bus, storage=manager.saga, choreography=ending(COMPLETIONS)
-                )
-                async with desk:
-                    yield desk
+        async with desk:
+            yield desk
         await close()
 
 

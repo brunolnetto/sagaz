@@ -30,7 +30,6 @@ from sagaz.choreography import (
 from sagaz.choreography import _retention as retention
 from sagaz.choreography.buses.kafka import partition_key
 from sagaz.core.listeners import SagaListener
-from sagaz.core.storage import InMemorySagaStorage
 from sagaz.core.storage.saga_log import InMemorySagaLogStore
 from sagaz.core.tenant import tenant_scope
 from tests.unit._blueprint import ending
@@ -286,22 +285,6 @@ class TestPartitionedTrackers:
         finally:
             await trackers.stop()
             await single.stop()
-
-    async def test_with_a_shared_saga_storage(self) -> None:
-        bus = EventBus()
-        storage = InMemorySagaStorage()
-        listener = Announcements()
-        trackers = PartitionedTrackers(
-            bus, 3, storage=storage, choreography=ending(COMPLETIONS), listeners=[listener]
-        )
-        await trackers.start()
-        try:
-            await run_shop(bus)
-            found = [await trackers.status(f"t-{n}") for n in range(4)]
-        finally:
-            await trackers.stop()
-        assert [s.status if s else None for s in found] == ["completed", "rolled_back"] * 2
-        assert Counter(listener.calls) == expected_calls()
 
     async def test_on_the_unified_log(self) -> None:
         bus = EventBus()

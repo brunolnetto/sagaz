@@ -11,9 +11,9 @@ The sources:
   ``updated_at`` as when it stopped, the failed step from the last
   ``SagaPartiallyCommitted`` / ``SagaStoppedForRecovery``). Since 3.0 the log is their
   only record.
-- **Choreographed transactions**: the records a ``ChoreographyTracker`` keeps in a saga
-  storage (saga name ``choreography``), or the unified saga log's choreographed rows;
-  the failed participant is the tracker's ``failure``, or the one that stopped.
+- **Choreographed transactions**: the saga log's choreographed rows; the failed
+  participant is the tracker's ``failure``, or the one that stopped. Since 3.0 the log
+  is their only record too.
 
 Every read runs in one tenant's scope, or in the system scope when the caller asks for
 every tenant; each row names its tenant. Results are a page: ``limit`` rows after
@@ -23,7 +23,7 @@ every tenant; each row names its tenant. Results are a page: ``limit`` rows afte
 from __future__ import annotations
 
 import json
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
@@ -32,21 +32,16 @@ import click
 
 from sagaz.choreography._stops_fold import error as stop_error
 from sagaz.choreography._stops_fold import open_stops
-from sagaz.choreography.tracker import RECORD_NAME, TransactionStatus, status_from_log
-from sagaz.core.storage._tenancy import TENANT_FIELD
+from sagaz.choreography.tracker import TransactionStatus, status_from_log
 from sagaz.core.tenant import DEFAULT_TENANT, system_scope, tenant_scope
-from sagaz.core.types import SagaStatus
 
 if TYPE_CHECKING:
-    from sagaz.core.storage.interfaces import SagaStorage
     from sagaz.core.storage.saga_log import SagaLogStore, Transaction
 
 #: The statuses that wait for a person (docs/reference/saga-lifecycle.md).
 WAITING = ("partially_committed", "forward_recovery")
 #: The log events that record where an orchestrated saga stopped.
 _STOP_EVENTS = ("SagaPartiallyCommitted", "SagaStoppedForRecovery")
-#: Rows read from storage per call while a page is filled.
-_BATCH = 100
 
 #: The fields of a listed saga, in output order.
 SAGA_FIELDS = (
@@ -85,40 +80,10 @@ def listing_scope(tenant: str, all_tenants: bool) -> Iterator[None]:
             yield
 
 
-async def scan(
-    fetch: Callable[[int, int], Awaitable[list[Row]]],
-    keep: Callable[[Row], bool],
-    limit: int,
-    offset: int,
-) -> list[Row]:
-    """*limit* rows that *keep* accepts, after skipping *offset* of them.
-
-    *fetch(count, position)* reads the source in batches, so rows the listing leaves out
-    (sagaz's own records) do not shorten a page nor shift the next one.
-    """
-    found: list[Row] = []
-    skipped = position = 0
-    while len(found) < limit:
-        batch = await fetch(_BATCH, position)
-        position += len(batch)
-        for row in filter(keep, batch):
-            if skipped < offset:
-                skipped += 1
-            elif len(found) < limit:
-                found.append(row)
-        if len(batch) < _BATCH:
-            break
-    return found
-
-
 def _iso(value: object) -> str | None:
     if isinstance(value, datetime):
         return value.isoformat()
     return None if value is None else str(value)
-
-
-def _row_tenant(row: Row) -> str:
-    return str(row.get(TENANT_FIELD) or DEFAULT_TENANT)
 
 
 def _error(payload: dict[str, Any]) -> str | None:
@@ -181,30 +146,6 @@ def _transaction_row(
         "stopped_at": transaction.ended_at or _iso(stopped),
         "open_stops": [stop.get("stop_id") for stop in stops],
     }
-
-
-async def _tracker_row(storage: SagaStorage, summary: Row) -> Row:
-    tenant = _row_tenant(summary)
-    with tenant_scope(tenant):
-        record = await storage.load_saga_state(summary["saga_id"]) or {}
-    context = record.get("context") or {"correlation_id": summary["saga_id"]}
-    transaction = TransactionStatus.from_dict({**context, "tenant_id": tenant})
-    return _transaction_row(transaction, summary["status"], None, summary.get("updated_at"))
-
-
-async def list_transactions(
-    storage: SagaStorage, status: str, limit: int, offset: int
-) -> list[Row]:
-    """Choreographed transactions of *status* a tracker keeps in a saga storage."""
-
-    async def fetch(count: int, position: int) -> list[Row]:
-        return await storage.list_sagas(
-            status=SagaStatus(status), saga_name=RECORD_NAME, limit=count, offset=position
-        )
-
-    # Some backends match the name as a pattern: keep the tracker's records only.
-    page = await scan(fetch, lambda row: row.get("saga_name") == RECORD_NAME, limit, offset)
-    return [await _tracker_row(storage, summary) for summary in page]
 
 
 async def _log_transaction_row(log: SagaLogStore, transaction: Transaction) -> Row:

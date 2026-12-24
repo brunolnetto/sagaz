@@ -72,7 +72,7 @@ async def read_storage(
     storage: object,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
     """One pass over ``storage``: orchestrated sagas, their steps, and the
-    choreographed transactions a ``ChoreographyTracker`` saved (#459)."""
+    choreographed transactions a 2.x ``ChoreographyTracker(storage=...)`` saved (#459)."""
     saga_records: list[dict[str, Any]] = []
     step_records: list[dict[str, Any]] = []
     choreography: list[dict[str, Any]] = []
