@@ -351,7 +351,7 @@ class Saga(
                 ``ctx["tenant_id"]`` is set. A tenant id is resolved through
                 ``SagaConfig.tenant_registry`` when one is configured.
             allow_rerun: Run an existing ``saga_id`` again, all its steps included
-                (an event-sourced stream or unified-log transaction continues).
+                (its saga log transaction continues).
             deadline: Seconds (or a ``timedelta``) for all the steps together (#568);
                 default, the class's ``deadline``. Past it, the steps still running
                 are cancelled and the saga compensates and fails, caused by a

@@ -232,7 +232,7 @@ or weakens it in a documented way:
 |---|---|
 | Logs | every component |
 | Metrics | saga, outbox, inbox, DLQ and export metrics, with every metric an alert queries registered ✅ `tests/unit/observability/test_alert_metrics.py::test_every_queried_metric_is_registered`; stalled sagas (`sagaz_saga_stalled`, polled from storage) ✅ `tests/unit/observability/test_saga_stall.py::TestMonitor::test_a_poll_sets_both_gauges_per_name_and_status` and storage errors (`sagaz_storage_errors_total`) are in the [metrics reference](metrics.md) |
-| Durable history | the unified log, or the ADR-033 event store (best effort) |
+| Durable history | the unified saga log (the ADR-033 view reads it) |
 
 ## Keeping this current
 

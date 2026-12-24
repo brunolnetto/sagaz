@@ -18,7 +18,6 @@ from sagaz.core.decorators._resolve import resolve_stored
 from sagaz.core.events import SagaResolved
 from sagaz.core.storage.backends.memory.saga import InMemorySagaStorage
 from sagaz.core.storage.event_store._summary import load_projection
-from sagaz.core.storage.event_store.memory import InMemoryEventStore
 from sagaz.core.storage.saga_log import (
     ConcurrencyError,
     InMemorySagaLogStore,

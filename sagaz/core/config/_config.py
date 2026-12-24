@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field, fields
+from dataclasses import InitVar, dataclass, field, fields
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -18,7 +18,7 @@ from sagaz.core.config._default_log import DefaultSagaLogMixin
 from sagaz.core.config._outbox_storage import outbox_listener, outbox_storage_from_file
 from sagaz.core.config._sources import section, settings_from_env, settings_from_file
 from sagaz.core.config._storage import StorageConfigManager
-from sagaz.core.config._validation import check
+from sagaz.core.config._validation import check, check_removed_settings
 
 logger = logging.getLogger("sagaz.core.config")
 
@@ -69,12 +69,11 @@ class SagaConfig(DefaultSagaLogMixin):
     # Multi-tenancy (ADR-020): resolves tenant ids given to Saga.run(tenant=...)
     tenant_registry: Any | None = None  # TenantRegistry, avoiding circular import
 
-    # Event sourcing (ADR-033): defaults for sagas whose Meta does not set them.
-    # "event_sourced" records every state change in event_store (a
-    # SagaEventStore or a URL such as "postgresql://...").
-    storage_strategy: str = "snapshot"
-    event_store: Any | None = None  # SagaEventStore | str, avoiding circular import
+    # Events between two snapshots of a saga's projection on the saga log (ADR-033 view).
     snapshot_threshold: int = 50
+    # Removed in 3.0.0 (#700): accepted only to refuse them with the migration guide.
+    storage_strategy: InitVar[str | None] = None
+    event_store: InitVar[object] = None
 
     # The saga log (ADR-041) every saga records on, as participant: a SagaLogStore or a
     # URL; without one, default_saga_log. 3.0.0 refuses "classic" and "legacy" layouts.
@@ -134,8 +133,9 @@ class SagaConfig(DefaultSagaLogMixin):
     _storage_manager: Any = field(default=None, repr=False)
     _default_saga_log: Any = field(default=None, repr=False)
 
-    def __post_init__(self) -> None:
+    def __post_init__(self, storage_strategy: str | None, event_store: object) -> None:
         """Initialize storage and build listeners list."""
+        check_removed_settings("SagaConfig", storage_strategy, event_store)
         check(self)  # an invalid setting fails here, naming the field (#730)
         # Validate: cannot mix storage_manager with storage/outbox_storage
         if self.storage_manager is not None:

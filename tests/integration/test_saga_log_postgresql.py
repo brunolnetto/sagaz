@@ -179,8 +179,8 @@ async def test_unify_migrates_a_postgresql_database(store, database_url):
 
     from sagaz.cli.app import cli
     from sagaz.core.storage.backends.postgresql.saga import PostgreSQLSagaStorage
-    from sagaz.core.storage.event_store.postgresql import PostgreSQLEventStore
     from sagaz.core.tenant import system_scope
+    from tests.old_layout.event_store_postgresql import PostgreSQLEventStore
     from tests.old_layout.participant_state_postgresql import PostgreSQLParticipantState
     from tests.unit.core.test_saga_log_migration import fill_old_layout
 

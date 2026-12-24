@@ -13,7 +13,6 @@ from sagaz.core.config import SagaConfig
 from sagaz.core.exceptions import SagaFailedError
 from sagaz.core.storage.backends.memory.saga import InMemorySagaStorage
 from sagaz.core.storage.backends.sqlite.saga import SQLiteSagaStorage
-from sagaz.core.storage.event_store.sqlite import SQLiteEventStore
 from sagaz.core.storage.saga_log import (
     InMemorySagaLogStore,
     SnapshotKind,
@@ -21,6 +20,7 @@ from sagaz.core.storage.saga_log import (
 from sagaz.core.storage.saga_log.migrate import read_old_tables, unify
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
 from sagaz.core.tenant import system_scope, tenant_scope
+from tests.old_layout.event_store_sqlite import SQLiteEventStore
 from tests.old_layout.participant_state_sqlite import SQLiteParticipantState
 from tests.unit._blueprint import ending
 from tests.unit.core._old_layout import old_run

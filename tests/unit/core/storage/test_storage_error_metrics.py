@@ -51,12 +51,6 @@ BACKEND_CLASSES = {
         "snapshot",
         "filesystem",
     ),
-    "sagaz.core.storage.event_store.memory.InMemoryEventStore": ("event_store", "memory"),
-    "sagaz.core.storage.event_store.sqlite.SQLiteEventStore": ("event_store", "sqlite"),
-    "sagaz.core.storage.event_store.postgresql.PostgreSQLEventStore": (
-        "event_store",
-        "postgresql",
-    ),
     "sagaz.core.storage.saga_log.memory.InMemorySagaLogStore": ("saga_log", "memory"),
     "sagaz.core.storage.saga_log.sqlite.SQLiteSagaLogStore": ("saga_log", "sqlite"),
     "sagaz.core.storage.saga_log.postgresql.PostgreSQLSagaLogStore": ("saga_log", "postgresql"),
@@ -72,7 +66,6 @@ CALLS = {
     "saga": ("load_saga_state", ("missing",)),
     "outbox": ("get_by_id", ("missing",)),
     "snapshot": ("list_snapshots", (uuid4(),)),
-    "event_store": ("load_stream", ("missing",)),
     "saga_log": ("get_transaction", ("missing",)),
 }
 PARTICIPANT_CALL = ("was_compensated", ("participant", "missing"))
@@ -317,4 +310,4 @@ def test_the_label_values_are_the_contract():
         "other",
     )
     stores = {store for store, _ in BACKEND_CLASSES.values()}
-    assert stores == {"saga", "outbox", "snapshot", "event_store", "saga_log"}
+    assert stores == {"saga", "outbox", "snapshot", "saga_log"}
