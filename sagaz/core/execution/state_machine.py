@@ -27,13 +27,22 @@ Usage:
     >>> await sm.start()  # Transitions pending -> executing
 """
 
-from typing import TYPE_CHECKING, Any, Optional
+from typing import Any, Optional, Protocol
 
 from statemachine import State, StateChart
 from statemachine.exceptions import TransitionNotAllowed
 
-if TYPE_CHECKING:
-    from sagaz.core.saga import Saga
+
+class _ChartedSaga(Protocol):
+    """The lifecycle callbacks a chart makes into the saga it runs for."""
+
+    async def _on_enter_executing(self) -> None: ...
+    async def _on_enter_compensating(self) -> None: ...
+    async def _on_enter_completed(self) -> None: ...
+    async def _on_enter_rolled_back(self) -> None: ...
+    async def _on_enter_failed(self) -> None: ...
+    async def _on_exit_pending(self) -> None: ...
+    async def _on_exit_executing(self) -> None: ...
 
 
 class _SagaChartBase(StateChart):
@@ -47,7 +56,7 @@ class _SagaChartBase(StateChart):
     atomic_configuration_update = True
     catch_errors_as_events = False
 
-    def __init__(self, saga: Optional["Saga"] = None, **kwargs: Any) -> None:
+    def __init__(self, saga: Optional["_ChartedSaga"] = None, **kwargs: Any) -> None:
         """
         Initialize the saga state machine.
 

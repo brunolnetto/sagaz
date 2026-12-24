@@ -14,59 +14,6 @@ from sagaz.core.execution.state_machine import (
     get_valid_next_states,
     validate_state_transition,
 )
-from sagaz.core.saga import Saga
-
-
-class TestSagaStateMachine:
-    """Tests for SagaStateMachine - tested through Saga integration"""
-
-    @pytest.mark.asyncio
-    async def test_state_machine_through_saga_execution(self):
-        """Test state machine transitions during saga execution"""
-        saga = Saga("StateMachineTest")
-
-        # Initial state - status is an Enum with lowercase values
-        assert saga.status.value == "pending"
-
-        # Add step
-        async def step_action(ctx):
-            return "success"
-
-        await saga.add_step("step1", step_action)
-
-        # Execute saga
-        await saga.execute()
-
-        # Final state
-        assert saga.status.value == "completed"
-
-    @pytest.mark.asyncio
-    async def test_state_machine_compensation_flow(self):
-        """Test state machine during compensation"""
-        saga = Saga("CompensationTest")
-
-        async def step1(ctx):
-            return "step1_result"
-
-        async def comp1(result, ctx):
-            pass
-
-        async def step2(ctx):
-            msg = "Step 2 failed"
-            raise ValueError(msg)
-
-        async def comp2(result, ctx):
-            pass
-
-        await saga.add_step("step1", step1, comp1)
-        await saga.add_step("step2", step2, comp2)
-
-        # Execute - should compensate
-        result = await saga.execute()
-
-        # Should be rolled back - status is an Enum with lowercase values
-        assert saga.status.value == "rolled_back"
-        assert not result.success
 
 
 class TestSagaStepStateMachine:
@@ -452,48 +399,3 @@ class TestStateValidation:
     def test_get_valid_next_states_unknown(self):
         """Test getting valid states for unknown state"""
         assert get_valid_next_states("UnknownState") == []
-
-
-@pytest.mark.asyncio
-async def test_saga_state_configuration_tracks_real_statechart_lifecycle():
-    """Ensure snapshot configuration follows the real StateChart lifecycle."""
-    from sagaz.core.execution.state_machine import SagaStateMachine
-    from sagaz.core.saga._snapshot import _SagaSnapshotMixin
-    from sagaz.core.types import SagaStatus
-
-    class SagaStub:
-        steps = [object()]
-
-    class SnapshotView(_SagaSnapshotMixin):
-        def __init__(self, state_machine):
-            self._state_machine = state_machine
-            self.status = SagaStatus.PENDING
-
-    machine = SagaStateMachine(SagaStub())
-    view = SnapshotView(machine)
-
-    def assert_configuration_matches_active_states():
-        active_states = list(machine.configuration)
-        assert len(active_states) == 1
-
-        values = [str(value) for value in machine.configuration_values]
-        assert values
-        assert view.state_configuration == values
-        return values
-
-    # StateChart requires explicit initial-state activation.
-    await machine.activate_initial_state()
-    pending_configuration = assert_configuration_matches_active_states()
-
-    # Pending -> Executing (the SagaStub satisfies the has_steps guard).
-    await machine.start()
-    view.status = SagaStatus.EXECUTING
-    executing_configuration = assert_configuration_matches_active_states()
-    assert executing_configuration != pending_configuration
-
-    # Executing -> Completed.
-    await machine.succeed()
-    view.status = SagaStatus.COMPLETED
-    completed_configuration = assert_configuration_matches_active_states()
-    assert completed_configuration != executing_configuration
-    assert completed_configuration != pending_configuration

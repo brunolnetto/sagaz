@@ -82,53 +82,13 @@ Legend: ✅ supported · ⚠️ partial · ❌ missing · — does not apply to 
 | Triggers and web framework helpers | ✅ `tests/unit/core/triggers/test_triggers.py` | — `@on_event` and `begin()` are its triggers |
 | Storage for its state | memory, SQLite, PostgreSQL, Redis `tests/unit/core/test_saga_durability.py` | memory, SQLite, PostgreSQL, unified log `tests/unit/test_choreography_state.py::TestFactory::test_urls` |
 
-## Classic engine (deprecated, removed in 3.0)
+## Classic engine (removed in 3.0)
 
-Orchestration has one more implementation, `sagaz.core.saga.Saga` (`await add_step()`,
-`execute() -> SagaResult`). It came before `sagaz.Saga`. Nothing runs only on it any more:
-`sagaz.Saga` has what it had, so creating one emits a `DeprecationWarning` since 2.6.0
-(`tests/unit/core/test_classic_saga_deprecation.py::test_creating_a_classic_saga_warns_and_names_the_replacement`, [#544]),
-and 3.0 removes it with this section. [Migrating from the classic Saga](../releases/migrating-from-the-classic-saga.md)
-maps one to the other.
-
-- **`SagaOrchestrator`** runs both kinds: `tests/unit/test_orchestrator_runs_sagaz_saga.py::TestBothKinds::test_statistics_and_counts_cover_classic_and_sagaz_sagas`
-- **Compensation resume:** `sagaz.Saga` resumes and lists what is pending: `tests/unit/core/test_statechart_phase3.py::TestResume::test_pending_compensations_are_what_a_resume_would_undo`
-- **Snapshots and replay:** `SagaReplay` runs both kinds: `tests/unit/core/test_saga_snapshot_replay.py::TestSagaReplay::test_from_checkpoint_runs_a_sagaz_saga` (classic: `tests/unit/core/test_replay.py::TestSagaReplay::test_replay_from_checkpoint_success`, CLI `tests/unit/cli/test_replay_real_storage.py::test_replay_runs_the_saga_again_from_a_checkpoint`)
-
-**Missing or partial in the classic engine.** These stay as they are: the class is
-deprecated, and `sagaz.Saga` has each of them.
-
-- **State persistence**: ❌ writes no `SagaStorage`
-- **A saga id runs once**: ❌
-- **Definition checks**: ⚠️ at `execute()`, as a failed result `tests/unit/core/test_core.py::TestSagaEdgeCases::test_missing_dependencies`
-- **Versioning**: ❌
-- **Step hooks (`on_enter`, …)**: ❌
-- **Event sourcing**: ⚠️ constructor only, ignores `SagaConfig` `tests/unit/core/test_classic_saga_event_sourcing.py::TestSequential::test_completed`
-- **Unified saga log**: ⚠️ constructor only `tests/unit/core/test_unified_orchestration.py::TestClassic::test_sequential_with_retries_and_participant`
-- **Transactional outbox**: ❌
-- **Schema registry**: ❌
-- **Tenancy: scope**: ⚠️ through `SagaOrchestrator` `tests/unit/core/tenant/test_tenant_execution.py::TestOrchestrator::test_sagas_run_in_the_orchestrator_tenant`
-- **Tenancy: quotas, registry**: ⚠️ through `SagaOrchestrator`
-- **Multi-region steps**: ❌
-- **Listeners (logging, metrics, custom)**: ❌
-- **Prometheus metrics**: ⚠️ event-store counters only
-- **OpenTelemetry tracing**: ⚠️ manual decorators
-- **Analytics pipeline**: ⚠️ from the log only
-- **Gradio monitor**: ⚠️ from the log
-- **`sagaz saga show`**: ❌ nothing stored
-- **Triggers and web framework helpers**: ❌
-
-**Different defaults and signatures:**
-
-| Topic | `sagaz.Saga` | Classic engine |
-|---|---|---|
-| Storage for its state | memory, SQLite, PostgreSQL, Redis `tests/unit/core/test_saga_durability.py` | snapshots: memory, filesystem, Redis, PostgreSQL, S3 |
-| Step timeout default | `SagaConfig.default_timeout` (60 s) | 30 s fixed |
-| No dependencies declared | steps run in parallel | steps run in sequence |
-| Compensation signature | `undo(ctx)` | `undo(result, ctx)` |
-| `compensation_errors` | dict | list |
-| Tenant entry point | `run(tenant=)` | `SagaOrchestrator(tenant=)` |
-| Metric prefixes | `sagaz_saga_*` | `sagaz_event_store_*` |
+`sagaz.core.saga.Saga` (`await add_step()`, `execute() -> SagaResult`), the imperative
+engine that came before `sagaz.Saga`, was deprecated in 2.6.0 and is removed in 3.0, with
+`SagaOrchestrator.execute_saga` ([#544]). `sagaz.Saga` has everything it had:
+[Migrating from the classic Saga](../releases/migrating-from-the-classic-saga.md) maps one
+to the other (`tests/unit/core/test_one_public_saga.py::test_the_classic_saga_package_is_gone`).
 
 ## Intrinsic to a mode, or a gap
 

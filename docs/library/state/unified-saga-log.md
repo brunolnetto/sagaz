@@ -23,9 +23,6 @@ class OrderSaga(Saga):
 configure(SagaConfig(storage_layout="unified", saga_log="postgresql://..."))  # all sagas
 ```
 
-The classic `sagaz.core.saga.Saga` (deprecated since 2.6.0) takes `saga_log=` and
-`participant=` as constructor arguments.
-
 Each lifecycle transition is **one** atomic write: the event (`SagaStarted`,
 `StepExecuted`, `StepFailed`, `CompensationStarted`, `StepCompensated`,
 `StepCompensationFailed`, `SagaCompleted`, `SagaRolledBack`, `SagaFailed`,
@@ -73,8 +70,7 @@ class OrderSaga(Saga):
         )
 ```
 
-`SagaConfig(publish=...)` sets a default for every unified saga. The deprecated
-`sagaz.core.saga.Saga` does not take one. In the classic layout, a `Publication` is
+`SagaConfig(publish=...)` sets a default for every unified saga. In the classic layout, a `Publication` is
 refused: there, `OutboxSagaListener` publishes after the callback, through its own storage,
 not atomically with the saga's state.
 

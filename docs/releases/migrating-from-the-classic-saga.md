@@ -1,8 +1,9 @@
 # Migrating from the classic Saga
 
 `sagaz.core.saga.Saga` is the imperative engine that came before `sagaz.Saga`. Since 2.6.0
-`sagaz.Saga` has everything it had, so creating a classic saga emits a
-`DeprecationWarning`, and 3.0 removes the class. This page maps one to the other.
+`sagaz.Saga` has everything it had, so creating a classic saga emitted a
+`DeprecationWarning`, and **3.0 removes the class**, with `SagaStep` and
+`SagaOrchestrator.execute_saga`. This page maps one to the other.
 
 ## The same saga, both ways
 

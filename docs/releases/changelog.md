@@ -20,6 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **Breaking (3.0):** the classic imperative engine, `sagaz.core.saga.Saga`, with `SagaStep`
+  (also gone from `sagaz` and `sagaz.core`) and `SagaOrchestrator.execute_saga`. It was
+  deprecated in 2.6.0. Use `sagaz.Saga` and `SagaOrchestrator.run(saga, context)`;
+  [Migrating from the classic Saga](migrating-from-the-classic-saga.md) maps one to the
+  other. `SagaReplay` replays `sagaz.Saga` only (#544).
 - **Breaking (3.0):** `tenant_context=` on `Saga.run()`, `tenant_id=` on
   `SagaOrchestrator()` and on `ChoreographedSaga.begin()`, and `tenant_argument`. Use
   `tenant=` (#694).

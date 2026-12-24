@@ -56,62 +56,6 @@ class TestCompensationGraphTo100:
             graph.get_compensation_order()
 
 
-class TestCoreTo100:
-    """Cover missing lines in core.py"""
-
-    @pytest.mark.asyncio
-    async def test_saga_no_completed_steps_compensation_attempt(self):
-        """Test compensation when no steps completed"""
-        from sagaz import SagaContext
-        from sagaz.core.saga import Saga as ClassicSaga
-
-        saga = ClassicSaga(name="TestSaga")
-
-        async def failing_action(ctx: SagaContext):
-            msg = "Immediate failure"
-            raise Exception(msg)
-
-        await saga.add_step("step1", failing_action)
-
-        result = await saga.execute()
-
-        # Should fail without compensation (no completed steps)
-        assert not result.success
-        assert result.status.value == "rolled_back"
-        assert result.completed_steps == 0
-
-    @pytest.mark.asyncio
-    async def test_saga_already_executing_error(self):
-        """Test that executing saga twice raises error"""
-        import asyncio
-
-        from sagaz import SagaContext, SagaExecutionError
-        from sagaz.core.saga import Saga as ClassicSaga
-
-        saga = ClassicSaga(name="TestSaga")
-
-        async def slow_action(ctx: SagaContext):
-            await asyncio.sleep(0.1)  # Reduced for faster test
-            return {}
-
-        await saga.add_step("step1", slow_action)
-
-        # Start first execution
-        task1 = asyncio.create_task(saga.execute())
-        await asyncio.sleep(0.01)  # Let it start
-
-        # Try second execution - should raise
-        with pytest.raises(SagaExecutionError):
-            await saga.execute()
-
-        # Clean up
-        task1.cancel()
-        try:
-            await task1
-        except asyncio.CancelledError:
-            pass
-
-
 class TestDecoratorsTo100:
     """Cover missing lines in decorators.py"""
 
@@ -158,29 +102,6 @@ class TestDecoratorsTo100:
         # Should handle compensation error gracefully
         with pytest.raises(Exception):
             await saga.run({})
-
-
-class TestStateMachineTo100:
-    """Cover missing lines in state_machine.py"""
-
-    @pytest.mark.asyncio
-    async def test_state_machine_transitions(self):
-        """Test state machine transition callbacks"""
-        from sagaz import SagaContext
-        from sagaz.core.saga import Saga as ClassicSaga
-
-        saga = ClassicSaga(name="TestSaga")
-
-        async def action(ctx: SagaContext):
-            return {}
-
-        await saga.add_step("step1", action)
-
-        # Execute the saga which uses the state machine
-        result = await saga.execute()
-
-        assert result.success
-        assert result.status.value == "completed"
 
 
 class TestStorageTo100:
@@ -263,35 +184,6 @@ class TestBrokerTo100:
             assert "message brokers" in output.lower()
         finally:
             sys.stdout = old_stdout
-
-
-class TestOrchestratorTo100:
-    """Cover missing orchestrator lines"""
-
-    @pytest.mark.asyncio
-    async def test_orchestrator_verbose_logging(self):
-        """Test orchestrator with verbose logging enabled"""
-        import logging
-
-        from sagaz import SagaContext
-        from sagaz.core.execution.orchestrator import SagaOrchestrator
-        from sagaz.core.saga import Saga as ClassicSaga
-
-        # Create orchestrator with verbose mode
-        logger = logging.getLogger("test")
-        orch = SagaOrchestrator(logger=logger, verbose=True)
-
-        saga = ClassicSaga(name="TestSaga")
-
-        async def action(ctx: SagaContext):
-            return {}
-
-        await saga.add_step("step1", action)
-
-        # Execute - should log verbosely
-        result = await orch.execute_saga(saga)
-
-        assert result.success
 
 
 class TestMonitoringTo100:

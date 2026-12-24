@@ -38,20 +38,6 @@ class TestFinalCoverage:
         assert event.status == OutboxStatus.PENDING
 
     @pytest.mark.asyncio
-    async def test_state_machine_callbacks(self):
-        """Test state machine optional callbacks"""
-        from sagaz.core.execution.state_machine import SagaStateMachine
-        from sagaz.core.saga import Saga as ClassicSaga
-
-        saga = ClassicSaga(name="TestSaga")
-        sm = SagaStateMachine(saga)
-
-        # Test callbacks that are no-ops
-        await sm.on_start()
-        await sm.on_succeed()
-        await sm.on_fail()
-
-    @pytest.mark.asyncio
     async def test_compensation_graph_reset(self):
         """Test compensation graph reset_execution"""
         from sagaz.core.execution.graph import SagaExecutionGraph

@@ -10,7 +10,6 @@ from sagaz import Saga, action, compensate
 from sagaz.core.config import SagaConfig
 from sagaz.core.exceptions import SagaFailedError
 from sagaz.core.execution.orchestrator import SagaOrchestrator
-from sagaz.core.saga import Saga as ImperativeSaga
 from sagaz.core.tenant import (
     CrossTenantAccessError,
     QuotaEnforcer,
@@ -127,52 +126,8 @@ class TestQuotasDuringExecution:
         with pytest.raises(SagaFailedError, match="0.05s"):
             await SlowSaga().run({"sleep": 0.5}, tenant=tenant)
 
-    async def test_retry_quota_caps_imperative_step_attempts(self):
-        attempts = {"n": 0}
-
-        async def flaky(ctx):
-            attempts["n"] += 1
-            msg = "boom"
-            raise RuntimeError(msg)
-
-        saga = ImperativeSaga("flaky", retry_backoff_base=0.001)
-        await saga.add_step("charge", flaky, max_retries=5)
-        tenant = TenantContext("acme", quotas=TenantQuotas(max_retries=1))
-
-        result = await SagaOrchestrator(tenant=tenant).execute_saga(saga)
-
-        assert not result.success
-        assert result.status == SagaStatus.ROLLED_BACK
-        assert attempts["n"] == 2  # initial attempt + 1 retry instead of 5
-
-    async def test_imperative_timeout_quota(self):
-        async def slow(ctx):
-            await asyncio.sleep(0.5)
-
-        saga = ImperativeSaga("slow-imperative", retry_backoff_base=0.001)
-        await saga.add_step("wait", slow, timeout=30.0, max_retries=0)
-        tenant = TenantContext("acme", quotas=TenantQuotas(max_step_duration_seconds=0.05))
-
-        started = asyncio.get_running_loop().time()
-        result = await SagaOrchestrator(tenant=tenant).execute_saga(saga)
-
-        assert not result.success
-        assert asyncio.get_running_loop().time() - started < 0.4  # 0.05s cap, not 30s
-
 
 class TestOrchestrator:
-    async def test_sagas_run_in_the_orchestrator_tenant(self):
-        async def observe(ctx):
-            SEEN.append(current_tenant_id())
-
-        saga = ImperativeSaga("observe")
-        await saga.add_step("observe", observe)
-
-        result = await SagaOrchestrator(tenant="acme").execute_saga(saga)
-
-        assert result.success
-        assert SEEN == ["acme"]
-
     async def test_tenant_ids_are_resolved_through_the_registry(self):
         registry = TenantRegistry()
         registry.register(TenantContext("acme", plan="premium"))
@@ -180,44 +135,6 @@ class TestOrchestrator:
         assert orchestrator.tenant.plan == "premium"
         with pytest.raises(TenantNotFoundError):
             SagaOrchestrator(tenant="ghost", tenant_registry=registry)
-
-    async def test_without_tenant_the_orchestrator_is_unchanged(self):
-        async def observe(ctx):
-            SEEN.append(current_tenant_id())
-
-        saga = ImperativeSaga("observe")
-        await saga.add_step("observe", observe)
-        orchestrator = SagaOrchestrator()
-
-        await orchestrator.execute_saga(saga)
-
-        assert orchestrator.tenant is None
-        assert SEEN == ["default"]
-
-
-async def test_retry_quota_caps_imperative_compensation_attempts():
-    attempts = {"n": 0}
-
-    async def reserve(ctx):
-        return {"reserved": True}
-
-    async def release(result, ctx):
-        attempts["n"] += 1
-        msg = "still down"
-        raise RuntimeError(msg)
-
-    async def charge(ctx):
-        msg = "declined"
-        raise RuntimeError(msg)
-
-    saga = ImperativeSaga("compensating", retry_backoff_base=0.001)
-    await saga.add_step("reserve", reserve, release, max_retries=0)
-    await saga.add_step("charge", charge, max_retries=0)
-    tenant = TenantContext("acme", quotas=TenantQuotas(max_retries=0))
-
-    await SagaOrchestrator(tenant=tenant).execute_saga(saga)
-
-    assert attempts["n"] == 1  # 3 attempts by default, 1 with max_retries=0
 
 
 def test_config_copies_keep_the_tenant_registry():

@@ -55,6 +55,11 @@ Note: You cannot mix both approaches. Once you use decorators,
 # Configuration
 # =============================================================================
 from sagaz.core.config import SagaConfig, configure, get_config
+
+# =============================================================================
+# Core Saga Classes
+# =============================================================================
+from sagaz.core.context import SagaContext
 from sagaz.core.decorators import (
     Saga,
     SagaStepDefinition,
@@ -137,11 +142,6 @@ from sagaz.core.replay import ReplayConfig, SnapshotStrategy
 # Retries (#973)
 # =============================================================================
 from sagaz.core.retry import PermanentError, RetryPolicy
-
-# =============================================================================
-# Core Saga Classes
-# =============================================================================
-from sagaz.core.saga import SagaContext, SagaStep
 from sagaz.core.storage import create_storage_manager
 from sagaz.core.types import ParallelFailureStrategy, SagaResult, SagaStatus, SagaStepStatus
 
@@ -254,7 +254,6 @@ __all__ = [
     # =========================================================================
     "SagaResult",
     "SagaStatus",
-    "SagaStep",
     "SagaStepDefinition",
     "SagaStepError",
     "SagaStepStatus",

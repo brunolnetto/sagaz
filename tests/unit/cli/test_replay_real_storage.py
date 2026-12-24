@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime
+from uuid import uuid4
 
 from click.testing import CliRunner
 
+from sagaz import Saga, SagaConfig, action
 from sagaz.cli.app import cli
 from sagaz.core.replay import ReplayConfig, SnapshotStrategy
-from sagaz.core.saga import Saga as ClassicSaga
 from sagaz.core.storage.backends.filesystem_snapshot import FilesystemSnapshotStorage
 
 REPLAYED: list[str] = []
@@ -24,29 +25,34 @@ async def _charge(ctx):
     return {"charged": ctx.get("amount", 0)}
 
 
-async def make_order_saga(name: str) -> ClassicSaga:
+class OrderSaga(Saga):
+    saga_name = "order"
+
+    @action("reserve")
+    async def reserve(self, ctx):
+        return await _reserve(ctx)
+
+    @action("charge", depends_on=["reserve"])
+    async def charge(self, ctx):
+        return await _charge(ctx)
+
+
+def make_order_saga(name: str) -> Saga:
     """The factory `--saga tests.unit.cli.test_replay_real_storage:make_order_saga` loads."""
-    saga = ClassicSaga(name)
-    await saga.add_step("reserve", _reserve)
-    await saga.add_step("charge", _charge)
-    return saga
+    return OrderSaga()
 
 
 def record_run(directory) -> str:
     async def run() -> str:
-        storage = FilesystemSnapshotStorage(base_path=str(directory))
-        saga = ClassicSaga(
-            "order",
+        config = SagaConfig(
             replay_config=ReplayConfig(
                 enable_snapshots=True, snapshot_strategy=SnapshotStrategy.BEFORE_EACH_STEP
             ),
-            snapshot_storage=storage,
+            snapshot_storage=FilesystemSnapshotStorage(base_path=str(directory)),
         )
-        saga.context.set("amount", 40)
-        await saga.add_step("reserve", _reserve)
-        await saga.add_step("charge", _charge)
-        await saga.execute()
-        return saga.saga_id
+        saga_id = str(uuid4())
+        await OrderSaga(config=config).run({"amount": 40}, saga_id)
+        return saga_id
 
     return asyncio.run(run())
 

@@ -27,7 +27,6 @@ from sagaz.core.decorators import (
     StepMetadata,
 )
 from sagaz.core.exceptions import SagaFailedError
-from sagaz.core.saga import SagaStep
 
 
 class TestRecoveryAction:
@@ -291,38 +290,6 @@ class TestTaintPropagator:
         zones = propagator.calculate_zones()
         assert "pre_step" in zones.reversible
         assert "pivot" not in zones.reversible
-
-
-class TestSagaStepPivot:
-    """Tests for SagaStep pivot support."""
-
-    def test_pivot_default_false(self):
-        """Test that pivot defaults to False."""
-        step = SagaStep(name="test", action=lambda x: x)
-        assert step.pivot is False
-        assert step.tainted is False
-
-    def test_pivot_can_be_set(self):
-        """Test that pivot can be set to True."""
-        step = SagaStep(name="charge", action=lambda x: x, pivot=True)
-        assert step.pivot is True
-
-    def test_can_compensate_not_tainted(self):
-        """Test can_compensate when not tainted."""
-        step = SagaStep(name="test", action=lambda x: x, compensation=lambda x: x)
-        assert step.can_compensate() is True
-
-    def test_can_compensate_tainted(self):
-        """Test can_compensate when tainted."""
-        step = SagaStep(name="test", action=lambda x: x, compensation=lambda x: x)
-        step.mark_tainted()
-        assert step.can_compensate() is False
-        assert step.status == SagaStepStatus.TAINTED
-
-    def test_can_compensate_no_compensation(self):
-        """Test can_compensate without compensation function."""
-        step = SagaStep(name="test", action=lambda x: x, compensation=None)
-        assert step.can_compensate() is False
 
 
 class TestStepMetadataPivot:
@@ -660,31 +627,6 @@ class TestPivotSagaIntegration:
         # Pivot was still marked as reached
         assert saga._pivot_reached is True
         assert "reserve" in saga._tainted_steps
-
-
-class TestImperativeSagaPivot:
-    """Tests for pivot support in imperative saga API."""
-
-    @pytest.mark.asyncio
-    async def test_add_step_with_pivot(self):
-        """Test adding step with pivot=True in imperative API."""
-        from sagaz.core.saga import Saga as ImperativeSaga
-        from sagaz.core.saga import SagaContext
-
-        async def charge_action(ctx):
-            ctx.set("charged", True)
-            return {"charge_id": "CHG-123"}
-
-        async def refund_comp(result, ctx):
-            pass
-
-        saga = ImperativeSaga(name="test")
-        await saga.add_step("charge", charge_action, refund_comp, pivot=True)
-
-        # Verify step was added with pivot flag
-        step = saga.steps[0]
-        assert step.pivot is True
-        assert step.name == "charge"
 
 
 # =============================================================================

@@ -53,10 +53,6 @@ nor its status change.
 | `SagaCompleted` | `SagaPersistenceError`: every step ran, but the run does not report success, and no `on_saga_complete` listener is called |
 | An event of a failing run (`StepFailed`, `CompensationStarted`, `StepCompensated`, the outcome) | Logged, and added as a note to the error raised; the original failure stays the cause |
 
-The imperative `sagaz.core.saga.Saga` follows the same rules: `execute()` returns a
-failed `SagaResult` whose `error` is the `SagaPersistenceError`, and raises it for a
-failed `SagaCompleted`.
-
 Sagaz cannot undo a step's own effects through the log: an HTTP call or a write to
 another database is committed by the step, not by sagaz. What the rule guarantees is that
 sagaz never reports a durable success the log does not hold, and that the steps it ran
