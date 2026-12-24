@@ -82,7 +82,6 @@ def sagaz_tables() -> dict[str, frozenset[str] | None]:
         _schema_version,
         _snapshot_schema,
     )
-    from sagaz.core.storage.event_store import postgresql as event_store
     from sagaz.core.storage.saga_log import _pg_schema
 
     ddl = "\n".join(
@@ -91,7 +90,6 @@ def sagaz_tables() -> dict[str, frozenset[str] | None]:
             _saga_schema.SAGA_TABLES_SQL,
             _snapshot_schema.SNAPSHOT_TABLES_SQL,
             _schema_version.VERSION_TABLE,
-            event_store.SCHEMA,
             _pg_schema.SCHEMA_SQL,
         ]
     )

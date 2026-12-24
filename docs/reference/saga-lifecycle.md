@@ -166,7 +166,7 @@ was (`forward_recovery`), as it does for any newer event; see
 
 ## Transitions: orchestrated sagas
 
-The same table holds for event-sourced sagas (the projection) and the unified log (the
+The same table holds for the projection of a saga's events and for the saga log (the
 `saga_transaction` row): the log's adapter derives the row's status from the event.
 
 | From | Event | To | When |

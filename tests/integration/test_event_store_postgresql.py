@@ -1,4 +1,4 @@
-"""The PostgreSQL event store with real sagas (ADR-033, #57).
+"""The ADR-033 event store view of a PostgreSQL saga log, with real sagas (#57, ADR-041).
 
 Runs against the PostgreSQL container, or the server in ``SAGAZ_TEST_POSTGRES_URL``,
 in a database of its own.
@@ -6,16 +6,12 @@ in a database of its own.
 
 from __future__ import annotations
 
-import asyncio
 from uuid import uuid4
 
 import pytest
 
 from sagaz import Saga
 from sagaz.core.config import SagaConfig
-from sagaz.core.events import StepExecuted
-from sagaz.core.storage.event_store.postgresql import PostgreSQLEventStore
-from sagaz.core.tenant import tenant_scope
 from sagaz.projections import build_projection, load_projection
 
 asyncpg = pytest.importorskip("asyncpg")
@@ -42,12 +38,6 @@ def database_url(postgres_container):
     admin(f"CREATE DATABASE {name}")
     yield base.rsplit("/", 1)[0] + f"/{name}"
     admin(f"DROP DATABASE {name} WITH (FORCE)")
-
-
-@pytest.fixture
-async def store(database_url):
-    async with PostgreSQLEventStore(database_url) as event_store:
-        yield event_store
 
 
 @pytest.fixture
@@ -110,45 +100,6 @@ async def test_load_uses_the_snapshot_and_the_tail(view, monkeypatch):
     assert tails == [(10, 3)]
     assert state == build_projection(saga_id, await store.load_stream(saga_id))
     assert (state.status, state.last_sequence) == ("completed", 13)
-
-
-async def test_concurrent_writers_never_share_a_sequence(store, database_url):
-    saga_id = f"race-{uuid4().hex[:6]}"
-    async with PostgreSQLEventStore(database_url) as other:
-        await asyncio.gather(
-            *(
-                (store if i % 2 else other).append(StepExecuted(saga_id, step_name=str(i)))
-                for i in range(40)
-            )
-        )
-    assert [e.sequence for e in await store.load_stream(saga_id)] == list(range(1, 41))
-
-
-async def test_row_level_security_isolates_tenants(store, database_url):
-    saga_id = f"rls-{uuid4().hex[:6]}"
-    for tenant in ("acme", "globex"):
-        with tenant_scope(tenant):
-            await store.append(StepExecuted(saga_id, tenant_id=tenant))
-
-    role = f"sagaz_app_{uuid4().hex[:6]}"
-    admin = await asyncpg.connect(database_url)
-    try:
-        await admin.execute(f"CREATE ROLE {role} LOGIN PASSWORD 'app'")
-        await admin.execute(f"GRANT SELECT ON saga_events TO {role}")
-        user, rest = database_url.split("://", 1)[1].split("@", 1)
-        app = await asyncpg.connect(f"postgresql://{role}:app@{rest}")
-        try:
-            await app.execute("SELECT set_config('app.tenant_id', 'acme', false)")
-            tenants = await app.fetch(
-                "SELECT tenant_id FROM saga_events WHERE saga_id = $1", saga_id
-            )
-        finally:
-            await app.close()
-        await admin.execute(f"REVOKE ALL ON saga_events FROM {role}")
-        await admin.execute(f"DROP ROLE {role}")
-    finally:
-        await admin.close()
-    assert [row["tenant_id"] for row in tenants] == ["acme"]
 
 
 @pytest.mark.parametrize("stops", [False, True])

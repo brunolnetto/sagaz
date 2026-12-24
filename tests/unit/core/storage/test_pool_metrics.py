@@ -82,9 +82,9 @@ def test_untracking_removes_the_series():
 
 def test_a_closed_pool_is_dropped_at_the_next_scrape():
     pool = FakePool(maximum=5)
-    track_pool(pool, "event_store")
+    track_pool(pool, "saga_log")
     pool.closing = True
-    assert gauge("sagaz_db_pool_max", "event_store") is None
+    assert gauge("sagaz_db_pool_max", "saga_log") is None
     assert _pool_metrics._tracked == {}  # forgotten, not kept
 
 
@@ -96,7 +96,7 @@ def test_only_asyncpg_pools_are_tracked():
 def test_the_pool_name_is_bounded():
     with pytest.raises(ValueError, match="unknown pool name"):
         track_pool(FakePool(maximum=5), "postgresql://user:secret@db/sagaz")
-    assert POOLS == ("saga", "outbox", "snapshot", "event_store", "saga_log", "shared")
+    assert POOLS == ("saga", "outbox", "snapshot", "saga_log", "shared")
 
 
 def test_the_families_exist_with_no_pool():

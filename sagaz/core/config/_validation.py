@@ -19,8 +19,6 @@ class Settings(Protocol):
     @property
     def tenant_registry(self) -> object: ...
     @property
-    def storage_strategy(self) -> object: ...
-    @property
     def storage_layout(self) -> object: ...
     @property
     def snapshot_threshold(self) -> object: ...
@@ -66,6 +64,13 @@ def check(config: Settings) -> None:
     _check_snapshots(config)
 
 
+def check_removed_settings(where: str, strategy: object, event_store: object) -> None:
+    """Refuse ``storage_strategy`` and ``event_store``, removed in 3.0.0 (#700)."""
+    from sagaz.core.storage.event_store.recorder import check_removed_settings as removed
+
+    removed(where, strategy, event_store, stacklevel=5)  # the SagaConfig(...) call
+
+
 def _check_components(config: Settings) -> None:
     from sagaz.core.storage.interfaces.saga import SagaStorage
     from sagaz.core.tenant._registry import TenantRegistry
@@ -83,22 +88,8 @@ def _check_components(config: Settings) -> None:
 
 
 def _check_storage_choices(config: Settings) -> None:
-    from sagaz.core.storage.event_store.recorder import (
-        EVENT_SOURCED,
-        MIGRATION_GUIDE,
-        SNAPSHOT,
-        check_layout,
-    )
+    from sagaz.core.storage.event_store.recorder import check_layout
 
-    _checks.one_of(
-        "SagaConfig.storage_strategy", config.storage_strategy, (SNAPSHOT, EVENT_SOURCED)
-    )
-    if config.storage_strategy == EVENT_SOURCED:
-        msg = (
-            "SagaConfig.storage_strategy='event_sourced' was removed in 3.0.0: the unified "
-            f"saga log records every event ({MIGRATION_GUIDE})."
-        )
-        raise ValueError(msg)
     check_layout("SagaConfig.storage_layout", config.storage_layout)
     _checks.number("SagaConfig.snapshot_threshold", config.snapshot_threshold, integer=True)
     from sagaz.core.outbox.publication import Publication

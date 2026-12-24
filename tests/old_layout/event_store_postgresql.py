@@ -1,4 +1,4 @@
-"""PostgreSQL event store (ADR-033, #57).
+"""The 2.x PostgreSQL event store (ADR-033, #57), removed from sagaz in 3.0.
 
 Events go to ``saga_events``, numbered per saga and tenant. Appends to one
 stream are serialized by a transaction-scoped advisory lock, so concurrent
@@ -16,7 +16,6 @@ from typing import TYPE_CHECKING, Any
 
 from sagaz.core.events import SagaEvent
 from sagaz.core.exceptions import MissingDependencyError
-from sagaz.core.storage._pool_metrics import track_pool, untrack_pool
 from sagaz.core.storage._tenancy import scoped_tenant, write_tenant
 from sagaz.core.storage.backends.postgresql._schema_version import apply_schema
 from sagaz.core.storage.backends.postgresql._tenancy import (
@@ -101,7 +100,6 @@ class PostgreSQLEventStore(SagaEventStore):
                 async with pool.acquire() as conn:
                     await apply_schema(conn, "event_store", SCHEMA)
                 self._pool = pool
-                track_pool(pool, "event_store")
         return self._pool
 
     async def append(self, event: SagaEvent) -> SagaEvent:
@@ -186,6 +184,5 @@ class PostgreSQLEventStore(SagaEventStore):
 
     async def close(self) -> None:
         if self._pool is not None:
-            untrack_pool(self._pool)
             await self._pool.close()
             self._pool = None

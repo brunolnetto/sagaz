@@ -337,7 +337,8 @@ OutboxConfig(batch_size=0)
 | `SagaConfig.default_max_retries` | an integer >= 0 |
 | `SagaConfig.failure_grace_period` | a number >= 0 |
 | `SagaConfig.retry_max_delay`, `compensation_backoff_base`, `compensation_max_delay` | a number >= 0, or `None` |
-| `SagaConfig.storage_layout` / `storage_strategy` | `unified` / `snapshot` (the 2.x values name [Migrating to 3.0](../releases/migrating-to-3.0.md)) |
+| `SagaConfig.storage_layout` | `unified` (the 2.x values name [Migrating to 3.0](../releases/migrating-to-3.0.md)) |
+| `storage_strategy`, `event_store` (removed in 3.0) | refused, naming [Migrating to 3.0](../releases/migrating-to-3.0.md); `storage_strategy="snapshot"` only warns |
 | `SagaConfig.replay_config` | a `ReplayConfig`; enabling snapshots needs `snapshot_storage` |
 | `OutboxConfig.batch_size`, `poll_interval_seconds`, `claim_timeout_seconds` | > 0 |
 | `OutboxConfig.max_retries`, `cdc_sweep_min_age_seconds` | >= 0 |
