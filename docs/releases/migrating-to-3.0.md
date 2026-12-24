@@ -3,7 +3,8 @@
 sagaz 3.0.0 records every saga in the **unified saga log**
 ([ADR-041](../architecture/adr/adr-041-unified-saga-log.md)). The classic layout, which
 kept a saga's state in a saga storage and its history in an optional event store, is
-gone. This page lists what to change and how to move existing data over. The
+gone. This page lists what to change in your code, then the runbook that moves an
+existing deployment's data over ([the cutover runbook](#the-cutover-runbook)). The
 decisions behind it are in the
 [cutover plan](https://github.com/brunolnetto/sagaz/blob/develop/project/planning/unified-layout-cutover.md).
 
@@ -42,31 +43,194 @@ decisions behind it are in the
 | `sagaz monitor --storage-url URL` (web reports) | `sagaz monitor --saga-log-url URL`. The reports read the log; `--storage-url` still opens what the storage keeps, such as choreography manifests. |
 | `sagaz choreography status ID --storage-url URL`, `sagaz choreography list --storage-url URL` | `--saga-log-url URL` (or `SAGAZ_SAGA_LOG_URL`); give `--completion-event` to `status` for a transaction no tracker marked completed. |
 
-## Moving existing data: a maintenance window
+## The cutover runbook
 
-`sagaz migrate unify` copies the classic tables into the log: sagas and their steps, the
-tracker's choreography records, the ADR-033 event store, participant state, consumer
-inboxes and replay snapshots. It does not change the old tables, and running it again
-adds nothing.
+A 2.x deployment moves to 3.0 in one maintenance window: stop the writers, back up,
+copy the classic tables into the saga log with `sagaz migrate unify`, then start the
+3.0 processes on the log. The steps below are what the cutover drills run
+(`tests/unit/core/test_cutover_drill.py` on SQLite,
+`tests/integration/test_cutover_drill_postgresql.py` on PostgreSQL).
 
-1. **Stop or drain the writers.** Start no new sagas, and let the running ones finish
-   or stop them. `unify` copies what the tables hold when it runs: a saga still being
-   written by a 2.x process is not followed afterwards.
-2. **Back up the database.**
-3. **Copy:** `sagaz migrate unify --source <storage URL> [--target <saga log URL>]`.
-   Without `--target`, the log goes into the same database. It reads a batch at a time
-   (`--batch-size`), reports progress on stderr, and then checks that everything is in
-   the log (`--no-verify` skips the check). If the check fails, run it again: the copy
-   finishes where it stopped.
-4. **Upgrade every process to 3.0.0**, set `saga_log` to the log, and start them.
-5. **Keep the old tables** until you no longer need them. sagaz never drops them. Once
-   the check has passed and the backup is kept, drop them yourself, for example on
-   PostgreSQL: `DROP TABLE sagas, saga_steps, saga_events, saga_event_snapshots,
-   consumer_inbox, choreography_actions, choreography_transactions,
-   choreography_deliveries, choreography_deadlines;`.
+`unify` reads every classic schema 2.1.0 or later wrote: sagas and their steps, the
+tracker's `choreography` records, the ADR-033 event store (`saga_events`,
+`saga_event_snapshots`), participant state (`choreography_actions`,
+`choreography_transactions`, `choreography_deliveries`, `choreography_deadlines`),
+`consumer_inbox` and the replay snapshots (`saga_snapshots`). It never changes or drops
+the old tables. sagaz's own records in the saga storage (names starting `__sagaz_`:
+tenants, versions, idempotency keys, manifests, webhook status) are not copied: 3.0
+still reads them from `SagaConfig.storage`.
 
-Redis users can run the same command: `--source redis://...` copies the classic Redis
-records into a Redis saga log, on the same server unless `--target` names another.
+### 0. Before the window
 
-Do not run 2.x and 3.0 processes against the same data at the same time: a 2.x process
-writes saga state where 3.0 does not read it.
+- **Upgrade every process to the last 2.x release** and keep the classic layout. `unify`
+  is the 3.0 one: install 3.0.0 where you run it.
+- **Answer every open choreography stop** (`sagaz choreography list --status
+  forward_recovery`, then resume or resolve it in 2.x). `unify` does not copy
+  `choreography_stops`, and it copies a deadline that a stop suspended as an active one:
+  after the cutover the stop is gone and the deadline can compensate around the person
+  who was asked to decide. The same goes for `choreography_settled`, which is not copied.
+- **Decide where `SagaConfig.storage` points in 3.0.** Keep it on the same database
+  (simplest): the run leases, idempotency keys, tenants and versions stay where they are.
+
+### 1. Stop or drain the writers
+
+Start no new sagas or choreographed transactions, and let the running ones finish, or
+stop the processes. `unify` copies what the tables hold when it runs and does not follow
+them afterwards:
+
+- a saga a 2.x process starts after the copy is not in the log; the check reports it as
+  missing, and running `unify` again copies it;
+- a change a 2.x process makes to a saga already copied (a step completing, a status
+  change) is never carried over, and the check does not see it, since the saga is there.
+
+Runs that are stopped are fine to leave: an orchestrated run left `executing` or
+`compensating` is picked up by a 3.0 `RecoveryWorker`, a run stopped in
+`forward_recovery` is resumed or resolved with the 3.0 commands, and a choreographed
+transaction waiting on its deadline is compensated by the 3.0 participants (step 4).
+
+### 2. Back up, after the writers stopped
+
+A backup taken now holds exactly what `unify` copies, so a rollback loses nothing written
+before the window.
+
+| Backend | Backup | Restore |
+|---|---|---|
+| PostgreSQL | `pg_dump -Fc -f sagaz-2x.dump "$DATABASE_URL"` | `pg_restore --clean --if-exists -d "$DATABASE_URL" sagaz-2x.dump` (or restore into a new database) |
+| SQLite | `sqlite3 sagaz.db ".backup sagaz-2x.db"` | copy `sagaz-2x.db` back over `sagaz.db` while no process has it open |
+| Redis | `redis-cli --rdb sagaz-2x.rdb` | stop the server, put the file in place as its `dump.rdb` (AOF off while loading), start it |
+
+### 3. Copy: `sagaz migrate unify`
+
+```bash
+sagaz migrate unify --source "$DATABASE_URL" --dry-run   # counts only, writes nothing
+sagaz migrate unify --source "$DATABASE_URL"             # copies, then checks
+```
+
+| Option | Default | What |
+|---|---|---|
+| `--source URL` | required | The classic storage: `postgresql://`, `sqlite://<path>` or `redis://` |
+| `--target URL` | the source | The saga log to write to; another database or server if you want one |
+| `--batch-size N` | 1000 | Rows read from each old table per query. Lower it if memory is tight; the result is the same |
+| `--dry-run` | off | Count what would be copied, by kind; nothing is written and nothing checked |
+| `--verify` / `--no-verify` | verify | After copying, check that everything is in the log |
+
+What it prints:
+
+- progress on stderr, every 1000 items of a kind: `  ... orchestrated transactions: 3000`;
+- the copy, by kind: `Copied into the unified saga log (<target>):`, then `actions`,
+  `choreographed transactions`, `deadlines`, `deliveries`, `event streams`, `markers`,
+  `orchestrated transactions`, `snapshots` with their counts (`nothing to migrate` for
+  an empty database);
+- the check: `Checked: every item is in the unified saga log.` and exit code 0; or
+  `Missing from the unified saga log after the copy:` with the missing count per kind,
+  `Run it again to finish the copy; the old tables are untouched.` and exit code 1.
+  The check looks every transaction, event, activity, deadline and snapshot up in the
+  log. It does not check deliveries: the log can only test one by claiming it.
+
+**If it stops part way** (the process is killed, the database goes away) or the check
+fails, run the same command again. What was copied is skipped or rewritten with the
+same values (a transaction is inserted once, its events only while its log is empty,
+deliveries are claimed once), and the rest is copied. Repeat until the check passes.
+
+**Do not run `unify` once a 3.0 process has written to the log.** A rerun then writes
+the 2.x values of steps and participant actions over what 3.0 recorded since, and puts
+back deadlines that 3.0 has already claimed. To copy again after 3.0 ran, restore the
+backup first (step 6).
+
+### 4. Start 3.0 on the log
+
+Upgrade every process to 3.0.0 and change its configuration (the tables above):
+
+- `SagaConfig(saga_log="<the target URL>", storage="<the storage URL>")`, without
+  `storage_layout`, `storage_strategy` or `event_store`;
+- `ChoreographyEngine(bus, saga_log=...)`, `ChoreographyTracker(bus, saga_log=...)`,
+  `ConsumerInbox(saga_log, "name")`;
+- run a `RecoveryWorker([YourSaga, ...], config=config)` to finish the orchestrated
+  runs the 2.x processes left `executing` or `compensating`; the choreography engines'
+  deadline watchers compensate the transactions whose deadline passed.
+
+### 5. Verify
+
+```bash
+export SAGAZ_SAGA_LOG_URL="$DATABASE_URL"
+sagaz saga list --status executing --all-tenants         # runs left open; the worker takes them
+sagaz saga list --status forward_recovery --all-tenants  # stopped runs: resume or resolve them
+sagaz saga show <saga id> --tenant <tenant>              # a run, its steps and context
+sagaz event-log <saga id> --tenant <tenant>              # its history
+sagaz choreography list --status executing --all-tenants
+sagaz choreography status <correlation id> --tenant <tenant>
+```
+
+A stopped orchestrated run is decided as before: `sagaz saga pending | resume | resolve
+| compensate` (`resume` and `compensate` take `--saga module:attr`; `resolve` works with
+`--saga-log-url` alone). A run that 2.x recorded without the event store shows no
+failed step in `saga list`, because the 2.x row kept it outside the steps; `pending`
+and `resume` still find the step from the copied step statuses.
+
+### 6. Rollback
+
+- **Before any 3.0 process wrote:** start the 2.x processes again. `unify` did not
+  change the old tables, so nothing is lost; the saga log tables can be dropped.
+- **After 3.0 processes wrote:** stop them and restore the backup (step 2), then start
+  the 2.x processes. Everything 3.0 wrote is lost: sagas started on 3.0, the progress and
+  outcomes of the runs it finished, deliveries it recorded and the outbox messages it
+  queued and had not yet published. 2.x does not read the log, so there is no way to
+  carry that back.
+- To try the cutover again, restore the backup and start at step 3: the copy gives the
+  same log as the first time.
+
+### 7. Drop the old tables, by hand
+
+sagaz never drops them. Do it once the check has passed, the backup is kept, and you no
+longer intend to roll back. Keep `saga_snapshots` and `saga_replay_log` (replay keeps its
+snapshot storages), the outbox tables (`saga_outbox`, `saga_outbox_archive`,
+`outbox_events` on SQLite), `sagaz_trigger_slots`, `sagaz_trigger_rates` and
+`sagaz_schema_version`.
+
+PostgreSQL, as the owner of the tables:
+
+```sql
+SET app.tenant_id = '*';  -- every tenant: the tables have row-level security
+DROP TABLE IF EXISTS saga_events, saga_event_snapshots,
+    choreography_actions, choreography_transactions, choreography_deliveries,
+    choreography_deadlines, choreography_settled, choreography_stops, consumer_inbox;
+-- The 2.x runs and tracker records; sagaz's own records stay (3.0 reads them).
+-- Their saga_steps rows go with them (ON DELETE CASCADE).
+DELETE FROM sagas WHERE saga_name NOT LIKE '\_\_sagaz\_%' ESCAPE '\';
+```
+
+If 3.0's `SagaConfig.storage` is another database, drop `sagas` and `saga_steps` instead
+of deleting from them.
+
+SQLite:
+
+```sql
+DROP TABLE IF EXISTS saga_events;
+DROP TABLE IF EXISTS saga_event_snapshots;
+DROP TABLE IF EXISTS choreography_actions;
+DROP TABLE IF EXISTS choreography_transactions;
+DROP TABLE IF EXISTS choreography_deliveries;
+DROP TABLE IF EXISTS choreography_deadlines;
+DROP TABLE IF EXISTS choreography_settled;
+DROP TABLE IF EXISTS choreography_stops;
+DELETE FROM sagas WHERE saga_name NOT LIKE '\_\_sagaz\_%' ESCAPE '\';
+VACUUM;
+```
+
+Redis: the classic records are the saga storage's keys (prefix `saga:` by default, per
+tenant). 3.0's Redis saga storage still keeps sagaz's own records under the same
+prefix, so sagaz gives no command to delete the old ones; leaving them costs memory only.
+
+### Known gaps in 3.0.0
+
+- **No retention for the log's deliveries and finished choreographed transactions.**
+  `ParticipantState.prune()` on the SQL states has no successor yet. Consumers can delete
+  their old deliveries with `ConsumerInbox.cleanup_old_entries(days)` or
+  `SagaLogStore.delete_deliveries(consumer_name, before)`.
+- **Analytics over a saga storage still reads 2.x records.** `sagaz.analytics.sources`
+  `read_storage` reads the orchestrated rows and the 2.x tracker's `choreography`
+  records of a saga storage; on 3.0 point the pipeline at the log
+  (`SagaAnalyticsPipeline(saga_log)`).
+- **`unify` does not copy choreography stops** (`choreography_stops`), the
+  `choreography_settled` records, or a deadline's suspension (step 0), nor the
+  `forward_recovery` metadata of a 2.x run recorded without the event store (step 5).

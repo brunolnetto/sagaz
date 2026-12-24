@@ -122,7 +122,7 @@ The statuses and their transitions are in the
 | `backends/` | memory, SQLite, PostgreSQL and Redis saga and outbox storage; snapshot storage on PostgreSQL, Redis, S3 and the filesystem |
 | `manager.py`, `factory.py` | `StorageManager` (`create_storage_manager(url)`): one facade for saga and outbox storage, on one backend or two ([ADR-016](adr/adr-016-unified-storage-layer.md)); `create_storage()` for saga storage alone |
 | `event_store/` | The `SagaEventStore` interface, the projection and the recorder that appends a run's lifecycle events, with snapshots, to the saga log ([ADR-033](adr/adr-033-event-sourcing-integration.md)); the 2.x backends were removed in 3.0 |
-| `saga_log/` | The unified saga log, `SagaLogStore` on memory, SQLite and PostgreSQL ([ADR-041](adr/adr-041-unified-saga-log.md)); see below |
+| `saga_log/` | The unified saga log, `SagaLogStore` on memory, SQLite, PostgreSQL and Redis ([ADR-041](adr/adr-041-unified-saga-log.md)); see below |
 | `transfer/` | `TransferService`: copying saga and outbox data between backends. `SagaStorageMigrator` (`sagaz.core.storage.migration`) wraps it for `sagaz migrate`. The former paths `sagaz.storage.transfer` and `sagaz.storage.migration` are deprecated, removed in 3.0 (#775) |
 | `core/` | Shared errors, serialization, health checks and connection management |
 
