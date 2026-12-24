@@ -68,7 +68,6 @@ class _EngineForwardResumeMixin(_EngineNodeMixin):
         async def _chart_step(self, step_id: str, event: str) -> None: ...
         async def _chart_taint(self, step_ids: set[str]) -> None: ...
         async def _open_recorder(self, saga_name: str) -> None: ...
-        async def _persist(self, status: SagaStatus, phase: str | None = None) -> None: ...
         async def _drive(
             self, name: str, body: Callable[[], Awaitable[None]]
         ) -> dict[str, Any]: ...
@@ -84,16 +83,13 @@ class _EngineForwardResumeMixin(_EngineNodeMixin):
         context_update: dict[str, Any] | None = None,
         resumed_by: str = "",
         note: str = "",
-        fence: Callable[[], Awaitable[None]] | None = None,
     ) -> dict[str, Any]:
         """Resume *saga_id*, stopped in ``forward_recovery``: its pending steps run.
 
         Raises ``NotAwaitingRecoveryError`` unless the stored saga is in
         ``forward_recovery`` (a ``partially_committed`` saga is ended, and a resumed one
         is ``executing``), and ``ValueError`` for a step *skip* cannot name, before
-        anything is recorded. *fence*, awaited right before the decision is recorded,
-        may refuse too (the classic storage's claim, #915). Returns the final context,
-        or raises ``SagaFailedError`` as ``run`` does (``forward_recovery`` again, if it
+        anything is recorded. Returns the final context, or raises ``SagaFailedError`` as ``run`` does (``forward_recovery`` again, if it
         stops again).
         """
         run = await self._load_stored(saga_id)
@@ -108,8 +104,6 @@ class _EngineForwardResumeMixin(_EngineNodeMixin):
             self._ledger.skipped(step_id)
         self._passed |= frozenset(skipped)
         name = self._get_saga_name()
-        if fence is not None:
-            await fence()
         await self._record_resumed(
             failed_step=run.failed_step,
             resumed_by=resumed_by,
@@ -123,7 +117,6 @@ class _EngineForwardResumeMixin(_EngineNodeMixin):
             "skipped_steps": skipped,
             "resumed_at": datetime.now(UTC).isoformat(),
         }
-        await self._persist(SagaStatus.EXECUTING, "resume")  # out of forward_recovery first
         return await self._drive(name, self._execute_all_levels)
 
     async def continue_resumed(self, saga_id: str) -> dict[str, Any]:
@@ -157,20 +150,16 @@ class _EngineForwardResumeMixin(_EngineNodeMixin):
     # -- rebuilding the run --------------------------------------------------------------
 
     async def _load_stored(self, saga_id: str) -> _stored.StoredRun:
-        """The run's stored state: from the unified log when the saga uses it (ADR-041)."""
+        """The run's stored state, from the saga log the saga records on (ADR-041)."""
         from sagaz.core.storage.event_store.recorder import event_sourcing_settings
         from sagaz.core.storage.saga_log.event_store import SagaLogEventStore
 
         settings = event_sourcing_settings(self.saga)
         store = settings[0] if settings else None
-        storage = self.saga._config.storage if self.saga._config else None
-        if isinstance(store, SagaLogEventStore):
-            run = await _stored.load_log(store.log, saga_id)
-        elif storage is not None:
-            run = await _stored.load_record(storage, saga_id)
-        else:
-            msg = "resume_forward needs SagaConfig.storage or storage_layout='unified'"
+        if not isinstance(store, SagaLogEventStore):
+            msg = "resume_forward needs the saga log the saga records on"
             raise ValueError(msg)
+        run = await _stored.load_log(store.log, saga_id)
         if run is None:
             msg = f"no stored state for saga {saga_id}"
             raise ValueError(msg)
@@ -281,7 +270,6 @@ class _DecoratorForwardResumeMixin(_DecoratorNodeMixin):
         context_update: dict[str, Any] | None = None,
         resumed_by: str = "",
         note: str = "",
-        fence: Callable[[], Awaitable[None]] | None = None,
     ) -> dict[str, Any]:
         """Resume *saga_id* from ``forward_recovery``: ``ExecutionEngine.resume_forward``."""
         return await self._resume_engine().resume_forward(
@@ -290,7 +278,6 @@ class _DecoratorForwardResumeMixin(_DecoratorNodeMixin):
             context_update=context_update,
             resumed_by=resumed_by,
             note=note,
-            fence=fence,
         )
 
     async def _continue_resumed(self, saga_id: str) -> dict[str, Any]:

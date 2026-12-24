@@ -72,6 +72,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **Breaking (3.0):** the classic orchestration path (#700). `resume_forward`, `resolve`,
+  `pending_compensations`, `resume_compensation` and `RecoveryWorker` read the saga log
+  only, and the engine writes no classic record or checkpoint. Gone with it: the classic
+  claim on a resume or resolve decision, with its lease, takeover and fence (#915), and
+  `SagaConfig.recovery_claim_lease` / `SAGAZ_RECOVERY_CLAIM_LEASE`.
+  `to_mermaid_with_execution(saga_id, log)` reads the saga log instead of a storage.
+  [Migrating to 3.0](migrating-to-3.0.md) lists the changes.
+
 - **Breaking (3.0):** `SagaResult`, from `sagaz` and `sagaz.core.types`: it was what the
   classic engine's `execute()` returned. `Saga.run()` returns the final context and
   raises `SagaFailedError`, whose `status` says how the saga ended. The public-name audit,

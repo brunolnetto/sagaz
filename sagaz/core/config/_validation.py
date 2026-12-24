@@ -47,7 +47,6 @@ class Settings(Protocol):
     @property
     def listener_drain_timeout(self) -> object: ...
     @property
-    def recovery_claim_lease(self) -> object: ...
     @property
     def run_lease(self) -> object: ...
     @property
@@ -135,7 +134,6 @@ def _check_execution(config: Settings) -> None:
         inclusive=True,
         optional=True,
     )
-    _checks.number("SagaConfig.recovery_claim_lease", config.recovery_claim_lease)
     _checks.number("SagaConfig.run_lease", config.run_lease)
 
 

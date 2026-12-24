@@ -17,6 +17,9 @@ decisions behind it are in the
 | `storage_strategy="event_sourced"`, `event_store=` | Remove them. The log records every event, and the ADR-033 view (projections, snapshots, `sagaz event-log`) reads the log. |
 | `EncryptedSagaStorage` around the saga storage | Wrap the log as well: `EncryptedSagaLogStore(log, provider)` encrypts each tenant's context, step results, event payloads and snapshots. |
 | `SagaConfig.storage` | Still used for everything that is not a saga's state: run leases (`RecoveryWorker`), trigger slots, step idempotency keys, tenants, webhook status, manifests and versions. It no longer receives saga state, so a classic record does not move as the saga runs. |
+| `SagaConfig.recovery_claim_lease`, `SAGAZ_RECOVERY_CLAIM_LEASE` | Remove them. Of two operators the log lets one win by a version check, so no claim record or lease is needed. |
+| `saga.to_mermaid_with_execution(saga_id, storage)` | Pass the saga log: `saga.to_mermaid_with_execution(saga_id, log)`. |
+| `resume_forward`, `resolve`, `resume_compensation`, `RecoveryWorker` on a 2.x record | They read the log only. Move the runs that are still open before upgrading (below). |
 | A saga id already used | Still raises `SagaAlreadyExistsError`, which is now checked in the log. `allow_rerun=True` runs the id again. |
 
 ## What changes on the command line

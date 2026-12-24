@@ -29,7 +29,6 @@ class Settings(TypedDict, total=False):
     compensation_backoff_base: float
     compensation_max_delay: float
     listener_timeout: float | None
-    recovery_claim_lease: float
     run_lease: float
 
 
@@ -50,7 +49,6 @@ _EXECUTION: dict[str, type] = {
     "compensation_backoff_base": float,
     "compensation_max_delay": float,
     "listener_timeout": float,
-    "recovery_claim_lease": float,
     "run_lease": float,
 }
 

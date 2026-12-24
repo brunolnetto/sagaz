@@ -122,8 +122,6 @@ class SagaConfig(DefaultSagaLogMixin):
     listener_queue_size: int = 1000
     listener_drain_timeout: float | None = 10.0
 
-    # Seconds a classic-storage claim on a resume/resolve holds until a takeover (#915).
-    recovery_claim_lease: float = 60.0
     # Seconds a running saga's lease holds unrenewed; RecoveryWorker resumes it after (#971).
     run_lease: float = 60.0
 
@@ -270,8 +268,7 @@ class SagaConfig(DefaultSagaLogMixin):
             SAGAZ_TRACING (or SAGAZ_TRACING_ENABLED): Enable tracing (true/false)
             SAGAZ_LOGGING (or SAGAZ_LOGGING_ENABLED): Enable logging (true/false)
             SAGAZ_DEFAULT_TIMEOUT, SAGAZ_DEFAULT_MAX_RETRIES, SAGAZ_FAILURE_STRATEGY,
-            SAGAZ_FAILURE_GRACE_PERIOD, SAGAZ_LISTENER_TIMEOUT,
-            SAGAZ_RECOVERY_CLAIM_LEASE: Execution defaults
+            SAGAZ_FAILURE_GRACE_PERIOD, SAGAZ_LISTENER_TIMEOUT: Execution defaults
 
         A value that cannot be read (``SAGAZ_METRICS=maybe``) raises ``ValueError``
         naming the variable (#730).

@@ -15,6 +15,7 @@ from sagaz.core.decorators import (
 )
 from sagaz.core.exceptions import SagaFailedError
 from sagaz.core.execution.graph import CompensationType
+from sagaz.core.storage.saga_log import InMemorySagaLogStore
 
 
 class TestStepDecorator:
@@ -661,7 +662,7 @@ class TestDecoratorsMissingBranches:
         with pytest.raises(ValueError, match="already exists"):
             saga.add_step(name="step_a", action=act)
 
-    # ---- 753: to_mermaid_with_execution with no storage data ----
+    # ---- to_mermaid_with_execution reads the saga log ----
 
     @pytest.mark.asyncio
     async def test_to_mermaid_with_execution_no_data(self):
@@ -676,10 +677,7 @@ class TestDecoratorsMissingBranches:
                 return {}
 
         saga = SimpleSaga()
-        storage = AsyncMock()
-        storage.load_saga_state = AsyncMock(return_value=None)
-
-        result = await saga.to_mermaid_with_execution("fake-id", storage)
+        result = await saga.to_mermaid_with_execution("fake-id", InMemorySagaLogStore())
         assert "flowchart" in result or "graph" in result
 
     # ---- 770: failed step in to_mermaid_with_execution ----
@@ -701,16 +699,8 @@ class TestDecoratorsMissingBranches:
                 return {}
 
         saga = SimpleSaga()
-        storage = AsyncMock()
-        storage.load_saga_state = AsyncMock(
-            return_value={
-                "steps": [
-                    {"name": "s1", "status": "completed"},
-                    {"name": "s2", "status": "failed"},
-                ]
-            }
-        )
-        result = await saga.to_mermaid_with_execution("fake-id", storage)
+        log = await _trail_log(("s1", "completed"), ("s2", "failed"))
+        result = await saga.to_mermaid_with_execution("fake-id", log)
         assert isinstance(result, str)
 
     @pytest.mark.asyncio
@@ -726,15 +716,8 @@ class TestDecoratorsMissingBranches:
                 return {}
 
         saga = SimpleSaga()
-        storage = AsyncMock()
-        storage.load_saga_state = AsyncMock(
-            return_value={
-                "steps": [
-                    {"name": "s1", "status": "compensated"},
-                ]
-            }
-        )
-        result = await saga.to_mermaid_with_execution("fake-id", storage)
+        log = await _trail_log(("s1", "compensated"))
+        result = await saga.to_mermaid_with_execution("fake-id", log)
         assert isinstance(result, str)
 
     @pytest.mark.asyncio
@@ -750,15 +733,8 @@ class TestDecoratorsMissingBranches:
                 return {}
 
         saga = SimpleSaga()
-        storage = AsyncMock()
-        storage.load_saga_state = AsyncMock(
-            return_value={
-                "steps": [
-                    {"name": "s1", "status": "compensating"},
-                ]
-            }
-        )
-        result = await saga.to_mermaid_with_execution("fake-id", storage)
+        log = await _trail_log(("s1", "compensating"))
+        result = await saga.to_mermaid_with_execution("fake-id", log)
         assert isinstance(result, str)
 
     # ---- 880->892: run() with no storage (skip persist start) ----
@@ -937,24 +913,23 @@ class TestCoreDecoratorsBranches:
 
         saga = SimpleSaga()
 
-        # Mock storage that returns saga_data with steps having various statuses
-        mock_storage = AsyncMock()
-        mock_storage.load_saga_state = AsyncMock(
-            return_value={
-                "steps": [
-                    {"name": "step1", "status": "completed"},
-                    {"name": "step2", "status": "compensating"},  # triggers 775->True
-                    {"name": "step3", "status": "pending"},  # triggers 775->763 (unknown status)
-                ]
-            }
+        log = await _trail_log(
+            ("step1", "completed"), ("step2", "compensating"), ("step3", "pending")
         )
-
-        result = await saga.to_mermaid_with_execution(
-            saga_id="test-saga-id",
-            storage=mock_storage,
-        )
+        result = await saga.to_mermaid_with_execution("fake-id", log)
         assert isinstance(result, str)
 
 
 # ==========================================================================
 # core/listeners.py  – 194->exit, 198
+
+
+async def _trail_log(*steps: tuple[str, str]) -> InMemorySagaLogStore:
+    """A saga log holding run ``fake-id`` with these step activities."""
+    from sagaz.core.storage.saga_log import Activity, Coordination, LogWrite, Transaction
+
+    log = InMemorySagaLogStore()
+    run = Transaction("fake-id", "vis", Coordination.ORCHESTRATED, initiator="orchestrator")
+    activities = [Activity("fake-id", name, "orchestrator", name, status) for name, status in steps]
+    await log.write(LogWrite(transaction=run, activities=activities))
+    return log

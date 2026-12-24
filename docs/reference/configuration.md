@@ -30,7 +30,6 @@ execution defaults. How to set it up: [the configuration guide](../library/confi
 | `listener_dispatch` | `str` | `"inline"` | `"queued"` makes listener calls through a bounded queue, off the steps' path (#851) |
 | `listener_queue_size` | `int` | `1000` | Calls pending before a step waits for room (`"queued"`) |
 | `listener_drain_timeout` | `float \| None` | `10.0` | Seconds `drain_listeners(config, stop=True)` waits for the queue |
-| `recovery_claim_lease` | `float` | `60.0` | Seconds a claim on a resume or resolve decision holds on the classic storage before another request may take it over: see [One operator wins](saga-lifecycle.md#one-operator-wins) |
 | `tolerate_persistence_errors` | `bool` | `False` | `False`: a failure to record a transition on the saga log raises `SagaPersistenceError` (the saga stops and compensates what ran). `True`: log it and go on |
 | `storage_manager` | `StorageManager` | `None` | Alternative to `storage` + `outbox_storage`: both are taken from the manager |
 | `tenant_registry` | `TenantRegistry` | `None` | Resolves the tenant ids given to `Saga.run(tenant_context=...)`: see [multi-tenancy](../library/orchestration/multi-tenancy.md) |
@@ -93,7 +92,6 @@ setting. Set `failure_strategy="WAIT_ALL"` to keep that behaviour.
 | `SAGAZ_COMPENSATION_BACKOFF_BASE` | `0.5` | First wait between a compensation's attempts (seconds, >= 0) |
 | `SAGAZ_COMPENSATION_MAX_DELAY` | `30` | Longest wait between a compensation's attempts (seconds, >= 0) |
 | `SAGAZ_LISTENER_TIMEOUT` | `5` | Seconds an async listener call may take (> 0) |
-| `SAGAZ_RECOVERY_CLAIM_LEASE` | `60` | Seconds a recovery claim holds on the classic storage (> 0) |
 
 Booleans are `true`/`false`, `1`/`0`, `yes`/`no` or `on`/`off`. A value that cannot be
 read, such as `SAGAZ_METRICS=maybe` or `SAGAZ_DEFAULT_TIMEOUT=abc`, raises `ValueError`

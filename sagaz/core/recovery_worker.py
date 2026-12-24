@@ -121,7 +121,7 @@ class RecoveryWorker:
         """Where the given classes record their runs, each store once with its classes."""
         found: dict[int, tuple[Runs, set[str]]] = {}
         for name, cls in self._classes.items():
-            runs = runs_of(cls(config=self.config), self.config.storage)
+            runs = runs_of(cls(config=self.config))
             if runs is not None:
                 found.setdefault(runs.key, (runs, set()))[1].add(name)
         return list(found.values())

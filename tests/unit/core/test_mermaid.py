@@ -8,7 +8,9 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from sagaz import Saga, action, compensate
+from sagaz.core.storage.saga_log import InMemorySagaLogStore
 from sagaz.observability.visualization.mermaid import HighlightTrail, MermaidGenerator, StepInfo
+from tests.unit._stored import seed
 
 
 class TestMermaidGeneratorEdgeCases:
@@ -580,16 +582,11 @@ class TestMermaidGeneration:
 
         saga = MySaga()
 
-        # Mock storage
-        mock_data = {
-            "steps": [
-                {"name": "step1", "status": "compensated"},
-            ]
-        }
-        mock_storage = MagicMock()
-        mock_storage.load_saga_state = AsyncMock(return_value=mock_data)
+        log = InMemorySagaLogStore()
 
-        mermaid = await saga.to_mermaid_with_execution("saga-1", mock_storage)
+        await seed(log, "saga-id", "executing", {"step1": "compensated"})
+
+        mermaid = await saga.to_mermaid_with_execution("saga-id", log)
 
         # Should show step1 as success (because it completed to be compensated)
         # And comp_step1 as compensation
@@ -697,13 +694,11 @@ class TestMermaidGeneration:
 
         saga = ExecSaga()
 
-        # Mock saga state dict
-        mock_data = {"steps": [{"name": "step", "status": "completed"}]}
+        log = InMemorySagaLogStore()
 
-        mock_storage = MagicMock()
-        mock_storage.load_saga_state = AsyncMock(return_value=mock_data)
+        await seed(log, "saga-id", "executing", {"step": "completed"})
 
-        mermaid = await saga.to_mermaid_with_execution("saga-id", mock_storage)
+        mermaid = await saga.to_mermaid_with_execution("saga-id", log)
 
         assert "class step success" in mermaid
 

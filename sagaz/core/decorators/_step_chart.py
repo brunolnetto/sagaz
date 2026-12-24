@@ -138,7 +138,6 @@ class _EngineStepChartMixin:
         async def _record(self, event_type: Any, **fields: Any) -> None: ...
         async def _record_resumed_outcome(self, status: SagaStatus) -> None: ...
         async def _compensate(self) -> None: ...
-        async def _persist(self, status: SagaStatus, phase: str | None = None) -> None: ...
         def _elapsed_ms(self, since: float | None = None) -> float: ...
         def _raise_unrecorded(self) -> None: ...
 
@@ -276,22 +275,6 @@ class _EngineStepChartMixin:
             return SagaStatus.PARTIALLY_COMMITTED  # the pivot and its ancestors stay done
         return SagaStatus.ROLLED_BACK
 
-    def _configuration_to_store(self) -> list[str] | None:
-        """The chart configuration stored with the saga state (None without a chart)."""
-        return configuration_values(self._chart) if self._chart is not None else None
-
-    async def _checkpoint(self) -> None:
-        """After a compensated step: the configuration to resume the compensation from.
-
-        A failure to save it is logged, not raised: the compensation itself succeeded.
-        """
-        if self._chart is None:
-            return
-        try:
-            await self._persist(SagaStatus.COMPENSATING, "compensation checkpoint")
-        except SagaPersistenceError as e:
-            logger.error(str(e))
-
     # -- re-entry ----------------------------------------------------------------------
 
     async def resume_compensation(self, saga_id: str) -> SagaStatus:
@@ -309,7 +292,6 @@ class _EngineStepChartMixin:
         await self._chart_compensation_done()
         status = self._failure_status()
         await self._record_resumed_outcome(status)  # SagaPartiallyCommitted after a pivot (#720)
-        await self._persist(status)
         self._raise_unrecorded()  # a compensation the unified log missed (#688)
         return status
 
