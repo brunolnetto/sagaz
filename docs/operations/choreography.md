@@ -79,22 +79,22 @@ The guarantees, with several trackers:
 | The tracker's state | Several trackers |
 |---|---|
 | The unified saga log (`saga_log=`) | **Safe**, also across rebalances. The status is a projection of the log, and the tracker moves the transaction row with a compare-and-set, recording a `TransactionStatusChanged` entry: of two trackers that fold the same change, the one whose write succeeds tells its listeners, and the other, refused with a `ConcurrencyError` or finding the row already moved, tells nobody. So `on_saga_complete` and `on_saga_failed` are announced at most once across trackers, and so is `on_saga_start` (#855): the tracker that sees a transaction's first event claims its start on the log (an insert-if-absent of a reserved activity, `__sagaz_tracker` / `sagaz:saga_start`), and only the one whose claim is stored announces it, a first event redelivered to a new owner included |
-| A saga storage (`storage=`) | Safe with fixed owners. On Kafka, during a rebalance two trackers can read and write the same record at once, and the last write wins: an event's fold can be lost, and an end announced twice |
-| In memory (neither) | Fixed owners only. On Kafka, a moved partition's new owner knows nothing of its transactions: it folds them from the next event it receives, and announces their start again |
+| In memory (no `saga_log`) | Fixed owners only. On Kafka, a moved partition's new owner knows nothing of its transactions: it folds them from the next event it receives, and announces their start again |
 
 So on Kafka, keep the trackers' state in the unified saga log, or keep their number
 fixed while they run.
 
 ## Analytics
 
-With `sagaz[analytics]`, the analytics pipeline reads the tracker's records from the
-same saga storage and reports on choreographed transactions:
+With `sagaz[analytics]`, the analytics pipeline reads the choreographed transactions from
+the saga log (or, for data written by 2.x, the tracker's records in a saga storage) and
+reports on them:
 
 ```python
 from sagaz.analytics import SagaAnalyticsPipeline, SagaQueries
 from sagaz.core.tenant import system_scope
 
-with SagaAnalyticsPipeline(saga_storage) as pipeline:
+with SagaAnalyticsPipeline(saga_log) as pipeline:
     with system_scope():                       # every tenant
         await pipeline.run()
     pipeline.query(SagaQueries.CHOREOGRAPHY_SUMMARY)       # per flow: outcomes, compensation rate, durations
@@ -108,7 +108,7 @@ A transaction's **flow** is the type of its first business event, such as
 `order.created`. **Hop latency** is the time from an event to the event a participant
 published in response: handling plus bus delivery. **Arrival delay** is the time from
 an event's `created_at` to when the tracker (or the saga log) recorded it: delivery only,
-clock skew included ([time axes](../reference/time-axes.md#arrival-delay)). `sagaz monitor --storage-url ...`
+clock skew included ([time axes](../reference/time-axes.md#arrival-delay)). `sagaz monitor --saga-log-url ...`
 serves the same reports at `/api/v1/analytics/choreography*`.
 
 ## Metrics

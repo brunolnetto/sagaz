@@ -22,7 +22,7 @@ The services each one needs, and the templates that run them, are in
 | Coordination | Engine | Layout | State and history stores | Transport |
 |---|---|---|---|---|
 | Orchestrated | `sagaz.Saga` | unified (the only layout since 3.0) | saga log: memory, SQLite, PostgreSQL, Redis | outbox brokers: the events a `Publication` selects, queued in the log write ([#687]); `OutboxSagaListener` is not atomic |
-| Choreographed | `ChoreographyEngine` | in memory (no `saga_log`) | participant state in memory (the SQLite and PostgreSQL ones were removed in 3.0). Tracker records: any saga storage, or in process | choreography buses: in-memory `EventBus`, Redis Streams, Kafka, RabbitMQ |
+| Choreographed | `ChoreographyEngine` | in memory (no `saga_log`) | participant state in memory (the SQLite and PostgreSQL ones were removed in 3.0). Tracker statuses in process (3.0 removed its saga records) | choreography buses: in-memory `EventBus`, Redis Streams, Kafka, RabbitMQ |
 | Choreographed | `ChoreographyEngine(saga_log=...)` | unified | saga log: memory, SQLite, PostgreSQL, Redis | the log's outbox, relayed to a choreography bus |
 
 Brokers and buses are separate things. An **outbox broker** (`sagaz.core.outbox.brokers`:
@@ -46,7 +46,7 @@ else is derived from it, or is an optional history that may lag behind.
 | Configuration | Authoritative | Derived (projections and histories) |
 |---|---|---|
 | Orchestrated, unified | the saga log: `saga_transaction`, `saga_activity` and `saga_log_event`, written together ✅ `tests/unit/core/test_unified_log_required_writes.py::TestDeclarativeUnified::test_a_failed_step_record_stops_and_compensates` | the event-sourcing view and its snapshots, the Fluss and Iceberg export, dashboards |
-| Choreographed, classic | each participant's state store, for the actions it completed ✅ `tests/unit/test_choreography_state.py::TestAcrossProcesses::test_a_restarted_participant_compensates_earlier_actions` | the tracker's record, built from the events it observes; there is no global authority |
+| Choreographed, classic | each participant's state store, for the actions it completed ✅ `tests/unit/test_choreography_state.py::TestAcrossProcesses::test_a_restarted_participant_compensates_earlier_actions` | the tracker's statuses in its memory, built from the events it observes; there is no global authority |
 | Choreographed, unified | the saga log, for every participant ✅ `tests/unit/test_choreography_unified.py::TestAtomicity::test_a_failed_write_records_neither_state_nor_event` | the tracker, which derives a transaction's status from its log entries (incrementally, the same status as a full fold, #738 ✅ `tests/unit/test_choreography_incremental_fold.py::TestLogFold::test_the_incremental_fold_equals_the_full_fold`), and the export |
 
 Orchestration and choreography share the log's storage contract (one atomic `LogWrite`,

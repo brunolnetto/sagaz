@@ -633,11 +633,11 @@ The tracker can also report transactions that have stopped moving, without
 compensating them:
 
 ```python
-tracker = ChoreographyTracker(bus, storage=saga_storage, stall_after=300)
+tracker = ChoreographyTracker(bus, saga_log=log, stall_after=300)
 ```
 
 ```bash
-sagaz choreography status <correlation-id> --stall-after 300
+sagaz choreography status <correlation-id> --saga-log-url postgresql://... --stall-after 300
 ```
 
 An executing transaction with no event for `stall_after` seconds is reported as
@@ -792,22 +792,35 @@ they were recorded, never by the services' clocks. An event that arrives before 
 cause is marked `cause_pending` until the cause arrives. `started_at` and `ended_at` are
 the event times of the events that started and ended the transaction, not of the last
 one to arrive ([time axes](../reference/time-axes.md)). Run **one** tracker (or one per
-partition, see [Scaling the tracker](../operations/choreography.md#scaling-the-tracker)) with a saga storage so that
-other processes can read it:
+partition, see [Scaling the tracker](../operations/choreography.md#scaling-the-tracker)).
+Without a store it keeps the statuses in its memory. On the saga log the participants
+write (`saga_log=`, ADR-041), a status is a projection of the log, and every process
+reads it there:
 
 ```python
 from sagaz.choreography import ChoreographyTracker
+from sagaz.core.storage.saga_log import create_saga_log_store
 
-tracker = ChoreographyTracker(bus, storage=saga_storage, choreography=checkout)
+log = create_saga_log_store("postgresql://...")  # the participants' saga log
+tracker = ChoreographyTracker(bus, saga_log=log, choreography=checkout)
 await tracker.start()
 ```
 
 ```bash
-sagaz choreography status <correlation-id> --tenant acme --storage-url postgresql://...
-sagaz choreography status <correlation-id> --events      # every event seen, causally
-sagaz choreography status <correlation-id> --json
-sagaz choreography list --status partially_committed --storage-url postgresql://...
+sagaz choreography status <correlation-id> --tenant acme --saga-log-url postgresql://...
+sagaz choreography status <correlation-id> --saga-log-url ... --events  # every event, causally
+sagaz choreography status <correlation-id> --saga-log-url ... --json
+sagaz choreography list --status partially_committed --saga-log-url postgresql://...
 ```
+
+On the log a participant's events go out through the log's outbox, which its engine's
+relay publishes. The tracker reads the log, so it sees a status as soon as the log has
+it, possibly before the bus carries the event.
+
+3.0 removed `ChoreographyTracker(bus, storage=...)`, the saga records named
+`choreography` it saved, `load_status` and `--storage-url` on `choreography status` and
+`list`. A storage given to the tracker raises `ValueError`; `sagaz migrate unify` copies
+the records onto the log ([migrating to 3.0](../releases/migrating-to-3.0.md)).
 
 The tracker folds each event into the status it already has, so a transaction's events
 cost the same each, however many came before (#738):
@@ -818,15 +831,13 @@ cost the same each, however many came before (#738):
   one it folded (a transaction recreated under the same id), it folds the transaction
   again from its first entry: a restart or a second tracker makes it slower once, never
   wrong. It keeps the 10 000 transactions it observed last this way.
-- With a saga storage, the record keeps the latest 100 events, plus the ones that decide
-  when the transaction started and ended (uncaused events, compensation orders and
-  reports, pivot notices, completion events), and `event_count`, how many events it
-  folded. The facts the status comes from (the failure, the compensations, the pivots,
+- In memory, a status keeps the latest 100 events, plus the ones that decide when the
+  transaction started and ended (uncaused events, compensation orders and reports,
+  pivot notices, completion events), and `event_count`, how many events it folded
+  (#739). The facts the status comes from (the failure, the compensations, the pivots,
   the participants) are kept whole, so the status never depends on the cap. Once events
   were dropped, none is marked `cause_pending` (a dropped cause cannot be told from one
-  never seen), and `--events` lists the events kept. Records stored before are read as
-  they are, and capped at their next event. A tracker without a store caps its
-  in-memory statuses the same way (#739).
+  never seen).
 
 What a tracker keeps in memory is bounded too (#739). An ended transaction (`completed`,
 `rolled_back`, `partially_committed` or `failed`) leaves memory `retention_grace` seconds
@@ -846,7 +857,6 @@ tracker = ChoreographyTracker(bus, choreography=checkout,
 | The tracker | What leaves memory | An event of a transaction that left |
 |---|---|---|
 | On the unified saga log | The transaction's fold of the log (#738) | Folded again from the log: the same status, the same announcements |
-| With a saga storage | Nothing: the record is read for each event | Folded into the record, as before |
 | In memory | The whole status: `status()` returns `None` | Not folded. Logged as a warning; the transaction keeps the status it ended with and is never announced again |
 
 Without a store, the tracker remembers how each of the last 100 000 transactions it
@@ -855,8 +865,8 @@ dropped ended, so a late event of one is never taken for a new transaction: no s
 reused for a new transaction there). An event that would still have
 changed the status, such as the compensation that answers a completion late for its
 deadline (#817), is not folded after the grace: give a grace at least as long as the
-participants' `allowed_lateness` plus their engines' `late_completion_hold`, or use a
-store. On the log and in a store, `on_saga_start` is still announced once per transaction
+participants' `allowed_lateness` plus their engines' `late_completion_hold`, or use the
+saga log. On the log, `on_saga_start` is still announced once per transaction
 for the last 10 000 transactions announced, eviction or not.
 `sagaz_choreography_tracker_transactions` is the number of transactions held, summed
 over the trackers of the process ([metrics reference](../reference/metrics.md#the-choreography-trackers-memory)).
@@ -864,8 +874,7 @@ over the trackers of the process ([metrics reference](../reference/metrics.md#th
 `sagaz choreography list --status <status>` lists the transactions in a status, with the
 participant whose failure started the compensation and when the transaction ended:
 `partially_committed` ones failed after a [pivot](#pivots) and wait for a person. It reads
-the tracker's records (`--storage-url`) or the unified saga log (`--saga-log-url`), one
-tenant (`--tenant`) or every tenant (`--all-tenants`), a page at a time (`--limit`,
+the saga log (`--saga-log-url`), one tenant (`--tenant`) or every tenant (`--all-tenants`), a page at a time (`--limit`,
 `--offset`), and prints a table or, with `--json`, a list.
 
 Scaling the tracker across processes is in

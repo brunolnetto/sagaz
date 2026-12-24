@@ -3,4 +3,5 @@
 3.0 removed the classic participant states (``SQLiteParticipantState`` and
 ``PostgreSQLParticipantState``). ``sagaz migrate unify`` still copies their tables into the
 saga log, so the tests that check the copy fill those tables with the 2.x code, moved here.
+The same holds for the 2.x tracker's saga records (``tracker_records``).
 """

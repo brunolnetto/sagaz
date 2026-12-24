@@ -23,6 +23,9 @@ decisions behind it are in the
 | `ChoreographyEngine(state="sqlite://...")` or `"postgresql://..."`, `SQLiteParticipantState`, `PostgreSQLParticipantState` | `ChoreographyEngine(saga_log="sqlite://...")` (or `postgresql://`, `redis://`). Events go out through the log's outbox: the engine's relay publishes them every `relay_interval` seconds, or call `await engine.relay.relay()`. `sagaz migrate unify` copies the `choreography_*` tables. |
 | `UnifiedParticipantState` (`sagaz.choreography.state.unified`) | `SagaLogParticipantState` (`sagaz.choreography.state.saga_log`, or `sagaz.choreography.state`). |
 | `ParticipantState.prune()` on a SQL state | The saga log keeps deliveries and finished transactions; there is no retention for them yet. |
+| `ChoreographyTracker(bus, storage=...)`, or `ChoreographyTracker(bus, storage)` | `ChoreographyTracker(bus, saga_log=...)`, on the log the participants write, or no store to keep the statuses in memory. A storage raises a `ValueError` that names this page. The tracker reads the log, so it sees a status as soon as the log has it, possibly before the bus carries the event. `sagaz migrate unify` copies the tracker's `choreography` records. |
+| `load_status(storage, correlation_id)` (`sagaz.choreography`, `sagaz.choreography.tracker`) | `status_from_log(log, correlation_id, completion_events)` (`sagaz.choreography.tracker`), or `await tracker.status(correlation_id)`. |
+| `TRACKER_STORAGE_URL` in the choreography templates (`services.py`) | `SAGA_LOG_URL`, for participants and tracker alike: `local/choreography/` keeps the log in Redis, the other templates in PostgreSQL. |
 | A saga id already used | Still raises `SagaAlreadyExistsError`, which is now checked in the log. `allow_rerun=True` runs the id again. |
 
 ## What changes on the command line
@@ -34,6 +37,7 @@ decisions behind it are in the
 | `sagaz saga resolve ID --storage-url URL` | `sagaz saga resolve ID --saga-log-url URL`, or `--saga module:attr` |
 | `sagaz event-log ID --event-store-url URL [--layout unified]` | `sagaz event-log ID --saga-log-url URL` |
 | `sagaz monitor --storage-url URL` (web reports) | `sagaz monitor --saga-log-url URL`. The reports read the log; `--storage-url` still opens what the storage keeps, such as choreography manifests. |
+| `sagaz choreography status ID --storage-url URL`, `sagaz choreography list --storage-url URL` | `--saga-log-url URL` (or `SAGAZ_SAGA_LOG_URL`); give `--completion-event` to `status` for a transaction no tracker marked completed. |
 
 ## Moving existing data: a maintenance window
 

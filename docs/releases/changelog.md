@@ -72,6 +72,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **Breaking (3.0):** the choreography tracker's saga records (#700): the `sagas` rows
+  named `choreography` that `ChoreographyTracker(bus, storage=...)` saved. A tracker keeps
+  its statuses in memory, or on the saga log (`ChoreographyTracker(bus, saga_log=...)`),
+  where every process reads them. A storage given to the tracker, by keyword or in second
+  place as in 2.x, raises a `ValueError` that names `saga_log=` and the migration guide.
+  `load_status` is gone (`status_from_log` reads the log), and so is `--storage-url` on
+  `sagaz choreography status` and `list`, which read `--saga-log-url` only. The
+  choreography templates keep participants and trackers on one saga log (`SAGA_LOG_URL`:
+  Redis in `local/choreography/`, PostgreSQL in the others; `TRACKER_STORAGE_URL` is
+  gone), and their demonstrations read the statuses there. `sagaz migrate unify` still
+  copies the 2.x records.
+
 - **Breaking (3.0):** the SQLite and PostgreSQL participant states,
   `SQLiteParticipantState` and `PostgreSQLParticipantState`, with their `choreography_*`
   tables (#700). A durable participant keeps its state on the saga log:

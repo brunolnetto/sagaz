@@ -16,7 +16,7 @@ def database(tmp_path) -> Database:
         log = SQLiteSagaLogStore(str(tmp_path / "log.db"))
         return {"saga_log": log}, log.close
 
-    return Database(unified, None)
+    return Database(unified)
 
 
 class TestRestarts(RestartScenarios):

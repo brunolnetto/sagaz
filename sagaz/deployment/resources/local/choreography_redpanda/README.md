@@ -6,7 +6,8 @@ the engine's control events, is serialised against its schema in Redpanda's sche
 registry (`SCHEMA_REGISTRY_URL`, the Avro schemas of `PAYLOADS` in `services.py`). Two
 trackers share the consumer group `tracker`: the bus keys each message by correlation id,
 so a transaction stays on one partition, and the group gives each partition to one
-tracker.
+tracker. Participants and trackers share one saga log in PostgreSQL (`SAGA_LOG_URL`,
+ADR-041): each transaction's status is a row of the log.
 
 ## Services
 
@@ -14,7 +15,7 @@ tracker.
 |---------|-------|-----------|------|
 | `redpanda` | `redpandadata/redpanda` | yes | the bus, Kafka API (host port 9092), and the schema registry (host port 8081) |
 | `topic` | `redpandadata/redpanda`, once | yes | creates `sagaz.orders` with four partitions |
-| `postgres` | `postgres:19-alpine` | yes for this topology | the trackers' records (`TRACKER_STORAGE_URL`); host port 5433 |
+| `postgres` | `postgres:19-alpine` | yes for this topology | the saga log (`SAGA_LOG_URL`): participant state and the trackers' statuses; host port 5433 |
 | `inventory`, `payments` | built from `../choreography/Dockerfile` | yes | the participants of `../choreography/services.py` |
 | `tracker-1`, `tracker-2` | built from `../choreography/Dockerfile` | one is enough | `ChoreographyTracker`s in one consumer group (`CONSUMER_NAME`) |
 

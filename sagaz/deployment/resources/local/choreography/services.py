@@ -6,10 +6,10 @@ environment picks the topology (``local/choreography/`` and its siblings):
 
 - ``BUS``: ``redis`` (the default, Redis Streams at ``REDIS_URL``), ``kafka``
   (``SAGAZ_BUS_KAFKA_*``) or ``rabbitmq`` (``SAGAZ_BUS_RABBITMQ_*``);
-- ``SAGA_LOG_URL``: the saga log, where participants keep their state (shared by a
-  participant's replicas) and the tracker reads each status (default: in memory);
-- ``TRACKER_STORAGE_URL``: where the tracker saves each status without a log, a
-  ``redis://`` or ``postgresql://`` URL (default: ``REDIS_URL``);
+- ``SAGA_LOG_URL``: the saga log (a ``redis://``, ``postgresql://`` or ``sqlite://``
+  URL), where participants keep their state (shared by a participant's replicas) and
+  the tracker keeps each status. Without it everything is in memory: a restart forgets
+  it, and no other process can read a status;
 - ``SCHEMA_REGISTRY_URL``: on Kafka, every event is checked against its schema in
   this registry (``PAYLOADS``);
 - ``CONSUMER_NAME``: this process's name in its consumer group, so several trackers
@@ -19,9 +19,9 @@ environment picks the topology (``local/choreography/`` and its siblings):
   transaction is compensated;
 - **payments** charges on ``stock.reserved`` and declines amounts over 100, which
   fails the transaction and makes inventory compensate;
-- **tracker** projects every event into the transaction's status and saves it, where
-  any process reads it: ``sagaz.choreography.tracker.load_status`` from its storage,
-  or the transaction on the saga log.
+- **tracker** projects every event into the transaction's status on the saga log, where
+  any process reads it (``sagaz.choreography.tracker.status_from_log``, or
+  ``sagaz choreography status --saga-log-url``).
 
 An initiator (your application) starts a transaction with
 ``ChoreographedSaga.begin("order.created", {"order_id": ..., "amount": ...})``.
@@ -48,14 +48,12 @@ from sagaz.choreography.buses.factory import create_event_bus
 from sagaz.choreography.buses.redis_streams import RedisStreamsBusConfig, RedisStreamsEventBus
 from sagaz.choreography.events import AbstractEventBus
 from sagaz.choreography.protocol import Choreography, Role
-from sagaz.core.storage.interfaces import SagaStorage
 
 logger = logging.getLogger("choreography")
 
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379")
 BUS = os.getenv("BUS", "redis")
 SAGA_LOG_URL = os.getenv("SAGA_LOG_URL") or None
-TRACKER_STORAGE_URL = os.getenv("TRACKER_STORAGE_URL") or REDIS_URL
 SCHEMA_REGISTRY_URL = os.getenv("SCHEMA_REGISTRY_URL") or None
 CONSUMER_NAME = os.getenv("CONSUMER_NAME") or None
 #: The payload schema of each business event, for a schema registry (Avro).
@@ -139,29 +137,16 @@ def bus(group: str) -> AbstractEventBus:
     return create_event_bus(BUS, rabbitmq)
 
 
-def tracker_storage() -> SagaStorage:
-    """Where the tracker saves each status when there is no saga log."""
-    if TRACKER_STORAGE_URL.startswith("postgresql"):
-        from sagaz.core.storage.backends.postgresql.saga import PostgreSQLSagaStorage
-
-        return PostgreSQLSagaStorage(TRACKER_STORAGE_URL)
-    from sagaz.core.storage.backends.redis.saga import RedisSagaStorage
-
-    return RedisSagaStorage(TRACKER_STORAGE_URL)
-
-
 async def serve(role: str) -> None:
     events = bus(role)
     await events.start()
     if role == "tracker":
+        log = None
         if SAGA_LOG_URL is not None:
             from sagaz.core.storage.saga_log import create_saga_log_store
 
             log = create_saga_log_store(SAGA_LOG_URL)
-            tracker = ChoreographyTracker(events, saga_log=log, choreography=CHECKOUT)
-        else:
-            storage = tracker_storage()
-            tracker = ChoreographyTracker(events, storage=storage, choreography=CHECKOUT)
+        tracker = ChoreographyTracker(events, saga_log=log, choreography=CHECKOUT)
         await tracker.start()
     else:
         participant = {"inventory": Inventory, "payments": Payments}[role](name=role)

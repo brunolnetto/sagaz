@@ -1,9 +1,11 @@
 """Choreographed sagas in the analytics pipeline (#459, ADR-029, ADR-043).
 
-A :class:`~sagaz.choreography.ChoreographyTracker` with a saga storage saves
-each choreographed transaction as a saga record named ``choreography``, with
-its events, participants, failure and compensation reports in ``context``.
-This module turns those records into two Silver tables:
+A choreographed transaction is read as a tracker record: a saga record named
+``choreography``, with its events, participants, failure and compensation reports
+in ``context``. The unified saga log gives each transaction in that shape
+(:func:`sagaz.analytics.sources.read_saga_log`); a 2.x saga storage holds such
+records, written by a 2.x ``ChoreographyTracker(storage=...)``. This module turns
+them into Silver tables:
 
 - ``fact_choreography_event``: one row per event, with the hop latency from
   the event that caused it (``causation_id``) and its arrival delay;

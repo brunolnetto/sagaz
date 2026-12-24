@@ -1,6 +1,7 @@
 # Choreography on Redpanda: the services of local/choreography on a Kafka topic with
 # four partitions, every event checked against its schema in Redpanda's schema
-# registry, and two trackers that share the work in one consumer group. See README.md.
+# registry, and two trackers that share the work in one consumer group, all on one saga
+# log in PostgreSQL. See README.md.
 
 x-service: &service
   image: sagaz-choreography-redpanda:local
@@ -28,7 +29,7 @@ x-environment: &environment
   SAGAZ_BUS_KAFKA_BOOTSTRAP_SERVERS: redpanda:29092
   SAGAZ_BUS_KAFKA_TOPIC: sagaz.orders
   SCHEMA_REGISTRY_URL: http://redpanda:8081
-  TRACKER_STORAGE_URL: postgresql://postgres:postgres@postgres:5432/sagaz
+  SAGA_LOG_URL: postgresql://postgres:postgres@postgres:5432/sagaz
 
 services:
   # The bus (Kafka API) and the schema registry.
@@ -63,7 +64,7 @@ services:
       redpanda:
         condition: service_healthy
 
-  # The trackers' records.
+  # The saga log of participants and trackers.
   postgres:
     image: postgres:19-alpine
     container_name: sagaz-choreography-redpanda-postgres

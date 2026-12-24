@@ -18,13 +18,17 @@ from sagaz.core.storage.backends.sqlite.saga import SQLiteSagaStorage  # noqa: E
 from sagaz.core.tenant import system_scope  # noqa: E402
 from sagaz.core.types import SagaStatus  # noqa: E402
 from sagaz.visualization.server import create_app  # noqa: E402
+from tests.old_layout.tracker_records import save_statuses  # noqa: E402
 from tests.unit.test_choreography_compensation import Inventory, Stack  # noqa: E402
 
 
 async def record(storage) -> None:
     """Three completed orders, one declined (compensated), one whose release fails,
-    one still in flight, and one order in another tenant."""
-    async with Stack(storage=storage) as stack:
+    one still in flight, and one order in another tenant.
+
+    The analytics read a 2.x saga storage too: the statuses are saved there as the 2.x
+    tracker saved them (``tests/old_layout``)."""
+    async with Stack() as stack:
         for i in range(3):
             await stack.orders.begin("order.created", {"order_id": f"ok-{i}", "amount": 40})
         await stack.orders.begin(
@@ -35,10 +39,12 @@ async def record(storage) -> None:
         )
         # In flight: only the first event, nobody reacts to this type.
         await stack.bus.publish(Event("refund.requested", saga_id="in-flight", source="orders"))
-    async with Stack(storage=storage, inventory=Inventory(fail_release=True)) as stack:
+    await save_statuses(storage, stack.tracker._memory.values())
+    async with Stack(inventory=Inventory(fail_release=True)) as stack:
         await stack.orders.begin(
             "order.created", {"order_id": "stuck", "amount": 500}, correlation_id="stuck"
         )
+    await save_statuses(storage, stack.tracker._memory.values())
 
 
 @pytest.fixture(params=["memory", "sqlite"])

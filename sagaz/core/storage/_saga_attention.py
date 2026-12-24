@@ -8,9 +8,9 @@ PostgreSQL) implement ``saga_attention_summary``; :class:`SagaStallMonitor
 ``sagaz_saga_needs_attention`` gauge (docs/reference/metrics.md, "Sagas that wait for a person").
 
 The summary covers the current scope; call it in ``system_scope()`` to span every
-tenant. sagaz's own records (reserved saga names) are left out. Choreographed
-transactions that a ``ChoreographyTracker`` keeps in the storage count under the saga
-name ``choreography``. A saga stops counting when its record leaves the storage
+tenant. sagaz's own records (reserved saga names) are left out. Records a 2.x
+``ChoreographyTracker`` kept in the storage count under the saga name ``choreography``
+(3.0 trackers keep statuses on the saga log). A saga stops counting when its record leaves the storage
 (``cleanup_completed_sagas(statuses=[...])`` or ``delete_saga_state``).
 """
 

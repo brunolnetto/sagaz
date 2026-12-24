@@ -266,6 +266,22 @@ def test_the_tracker_refuses_invalid_options(options, message):
         ChoreographyTracker(EventBus(), **options)
 
 
+def test_a_storage_names_the_saga_log_and_the_migration_guide():
+    """3.0 removed the tracker's saga records (#700): by keyword or in second place (2.x)."""
+    from sagaz.choreography import PartitionedTrackers
+    from sagaz.core.storage.backends.memory.saga import InMemorySagaStorage
+
+    storage = InMemorySagaStorage()
+    expected = r"removed in 3\.0.*saga_log=.*migrating-to-3\.0\.md"
+    for build in (
+        lambda: ChoreographyTracker(EventBus(), storage=storage),
+        lambda: ChoreographyTracker(EventBus(), storage),
+        lambda: PartitionedTrackers(EventBus(), 2, storage=storage),
+    ):
+        with pytest.raises(ValueError, match=expected):
+            build()
+
+
 def test_the_tracker_accepts_valid_options_and_boundaries():
     # stall_after=0 reports anything still executing as stalled, as `--stall-after 0` does.
     ChoreographyTracker(EventBus(), choreography=ending(("done",)), stall_after=0)

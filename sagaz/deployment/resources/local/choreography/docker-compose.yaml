@@ -1,5 +1,6 @@
 # Choreography: services react to each other's events on a shared Redis Streams
-# bus, and a tracker records each transaction's status. See README.md.
+# bus, and a tracker records each transaction's status. Participants and tracker keep
+# what they record on a saga log in the same Redis. See README.md.
 
 x-service: &service
   image: sagaz-choreography:local
@@ -10,6 +11,7 @@ x-service: &service
       SAGAZ_SOURCE: ${SAGAZ_SOURCE:-}
   environment:
     REDIS_URL: redis://redis:6379
+    SAGA_LOG_URL: redis://redis:6379
   volumes:
     - ./services.py:/app/services.py:ro
   restart: unless-stopped
@@ -23,7 +25,7 @@ x-service: &service
       condition: service_healthy
 
 services:
-  # The event bus, and the store of the tracker.
+  # The event bus, and the saga log of participants and tracker.
   redis:
     image: redis:8-alpine
     container_name: sagaz-choreography-redis

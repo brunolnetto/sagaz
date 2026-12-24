@@ -6,8 +6,9 @@ This process is the initiator: it begins two orders on the template's bus. The t
 runs the participants, inventory and payments, each in its own container, and a tracker.
 Payments charges the first order and the transaction completes; it declines the second,
 so inventory releases its stock and the transaction is rolled back. Nobody orchestrates:
-each participant reacts to events, and the tracker records each transaction's outcome in
-Redis, where this process reads it.
+each participant reacts to events, and the tracker records each transaction's outcome on
+the saga log in Redis, where this process reads it. Participants and this initiator keep
+their state on the same log and publish through its outbox.
 
 Template: ``sagaz/deployment/resources/local/choreography/`` (``redis``, ``inventory``,
 ``payments``, ``tracker``). Topology: "Redis Streams bus" in
@@ -106,12 +107,12 @@ async def initiate(bus: AbstractEventBus, status: Status, **engine: Any) -> None
 
 async def _run() -> None:
     """Initiate two orders; the template's participants and tracker do the rest."""
+    from sagaz.choreography._transaction import status_from_log
     from sagaz.choreography.buses.redis_streams import (
         RedisStreamsBusConfig,
         RedisStreamsEventBus,
     )
-    from sagaz.choreography.tracker import load_status
-    from sagaz.core.storage.backends.redis.saga import RedisSagaStorage
+    from sagaz.core.storage.saga_log.redis import RedisSagaLogStore
 
     intro(
         "Choreography over Redis Streams",
@@ -123,11 +124,16 @@ async def _run() -> None:
             url=REDIS_URL, stream_name=STREAM, consumer_group="orders", consumer_name="orders-1"
         )
     )
-    storage = RedisSagaStorage(REDIS_URL)
+    log = RedisSagaLogStore(REDIS_URL)
+    ending = checkout().completion_events
     try:
-        await initiate(bus, lambda saga_id: load_status(storage, saga_id))
+        await initiate(
+            bus,
+            lambda saga_id: status_from_log(log, saga_id, ending),
+            saga_log=log,  # the order begins on the log too, published by its relay
+        )
     finally:
-        await storage.close()
+        await log.close()
 
 
 def main() -> None:

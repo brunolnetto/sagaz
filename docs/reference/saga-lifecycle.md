@@ -942,8 +942,8 @@ it stopped.
   and the `failed_step` from the last `SagaPartiallyCommitted` /
   `SagaStoppedForRecovery`. A saga on the unified layout is on the log, and in the saga
   storage only if it also has `SagaConfig.storage`: list the log for it.
-- **Choreographed**, `sagaz choreography list --status <status>`: the tracker's records
-  (`--storage-url`) or the log's choreographed rows (`--saga-log-url`) with that status;
+- **Choreographed**, `sagaz choreography list --status <status> --saga-log-url ...`: the
+  log's choreographed rows with that status (3.0 removed the tracker's records);
   the failed participant is in the tracker's `failure`, and when it stopped is the
   transaction's `ended_at`.
 - Both read one tenant (`--tenant`, default `default`), or every tenant with

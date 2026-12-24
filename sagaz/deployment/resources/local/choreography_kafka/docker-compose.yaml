@@ -1,5 +1,6 @@
 # Choreography over Kafka: the services of local/choreography on a Kafka topic, each
-# participant with its state in PostgreSQL, and the tracker's records there too.
+# participant with its state on the saga log in PostgreSQL, and the tracker's statuses
+# there too.
 # See README.md.
 
 x-service: &service
@@ -57,7 +58,7 @@ services:
       timeout: 10s
       retries: 10
 
-  # The participants' state and the tracker's records.
+  # The saga log: the participants' state and the tracker's statuses.
   postgres:
     image: postgres:19-alpine
     container_name: sagaz-choreography-kafka-postgres

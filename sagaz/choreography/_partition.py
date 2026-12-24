@@ -105,8 +105,8 @@ class PartitionedBus(AbstractEventBus):
 class PartitionedTrackers:
     """*partitions* trackers on *bus*, each owning one partition of the correlation ids.
 
-    Each takes the tracker's own arguments (*options*: ``storage``, ``saga_log``,
-    ``completion_events``, ``listeners``…), so they share a store and listeners. Each
+    Each takes the tracker's own arguments (*options*: ``saga_log``,
+    ``choreography``, ``listeners``…), so they share a saga log and listeners. Each
     transaction is observed, and announced to the listeners, by its owner alone.
 
     Parameters
