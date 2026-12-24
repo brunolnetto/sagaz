@@ -13,9 +13,8 @@ Variable              Meaning                                             Defaul
                       ``/health/ready``; ``0`` serves nothing
 ====================  ==================================================  ========
 
-``SAGAZ_LOG_LEVEL``, ``SAGAZ_LOG_JSON`` (true for ``json``) and ``SAGAZ_METRICS_PORT``,
-which the files of earlier ``sagaz deploy`` releases set, still work with a
-``DeprecationWarning`` until 3.0; the names above win when both are set.
+``SAGAZ_LOG_LEVEL``, ``SAGAZ_LOG_JSON`` and ``SAGAZ_METRICS_PORT``, which the files of
+``sagaz deploy`` before 2.7.0 set, are not read since 3.0.
 """
 
 from __future__ import annotations
@@ -24,7 +23,7 @@ import logging
 from dataclasses import dataclass
 
 import sagaz.core._checks as _checks
-from sagaz.core.outbox.types import _env, _flag, _integer
+from sagaz.core.outbox.types import _env, _integer
 
 LOG_FORMATS = ("text", "json")
 _LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
@@ -65,7 +64,7 @@ class WorkerProcessSettings:
 
 
 def _log_level() -> str:
-    found = _env("LOG_LEVEL", old="SAGAZ_LOG_LEVEL")
+    found = _env("LOG_LEVEL")
     if found is None:
         return "INFO"
     name, value = found
@@ -79,7 +78,7 @@ def _log_level() -> str:
 def _log_format() -> str:
     found = _env("LOG_FORMAT")
     if found is None:
-        return "json" if _old_json_flag() else "text"
+        return "text"
     name, value = found
     log_format = value.strip().lower()
     if log_format not in LOG_FORMATS:
@@ -88,25 +87,9 @@ def _log_format() -> str:
     return log_format
 
 
-def _old_json_flag() -> bool:
-    """``SAGAZ_LOG_JSON``, the boolean ``sagaz deploy`` wrote before ``LOG_FORMAT``."""
-    if _env("SAGAZ_LOG_JSON") is None:
-        return False
-    import warnings
-
-    warnings.warn(
-        "the environment variable SAGAZ_LOG_JSON is deprecated and will be ignored in 3.0: "
-        "set LOG_FORMAT=json (or text) instead",
-        DeprecationWarning,
-        stacklevel=4,
-    )
-    return _flag("SAGAZ_LOG_JSON", default=False)
-
-
 def _metrics_port() -> int:
-    port = _integer("METRICS_PORT", 8000, old="SAGAZ_METRICS_PORT")
+    port = _integer("METRICS_PORT", 8000)
     if not 0 <= port <= 65535:
-        name = "METRICS_PORT" if _env("METRICS_PORT") is not None else "SAGAZ_METRICS_PORT"
-        msg = f"{name} must be a port from 0 (no server) to 65535, not {port}"
+        msg = f"METRICS_PORT must be a port from 0 (no server) to 65535, not {port}"
         raise ValueError(msg)
     return port

@@ -30,28 +30,18 @@ class TestComplianceConfig:
         assert config.enable_gdpr is False
         assert config.enable_access_control is False
         assert config.enable_audit_trail is True
-        assert config.retention_days == 2555  # 7 years
+        assert not hasattr(config, "retention_days")  # removed in 3.0 (#964)
 
     def test_custom_config(self):
-        with pytest.warns(DeprecationWarning, match="retention_days is deprecated, ignored"):
-            config = ComplianceConfig(
-                enable_encryption=True,
-                encryption_key=KEY,
-                enable_gdpr=True,
-                retention_days=365,
-            )
+        config = ComplianceConfig(enable_encryption=True, encryption_key=KEY, enable_gdpr=True)
 
         assert config.enable_encryption is True
         assert config.encryption_key == KEY
         assert config.enable_gdpr is True
-        assert config.retention_days == 365
 
-    def test_the_default_retention_does_not_warn(self):
-        import warnings
-
-        with warnings.catch_warnings():
-            warnings.simplefilter("error")
-            assert ComplianceConfig().retention_days == 2555
+    def test_retention_days_is_refused_since_3_0(self):
+        with pytest.raises(TypeError, match="retention_days"):
+            ComplianceConfig(retention_days=365)
 
 
 class TestEncryption:
@@ -300,26 +290,11 @@ class TestComplianceMissingBranches:
         result = manager.decrypt_context(context)
         assert result == context
 
-    def test_simple_encrypt_no_key_returns_plaintext(self):
-        """The deprecated XOR helper returns text unchanged without a key."""
-        from sagaz.core.compliance import simple_encrypt
+    def test_the_xor_helpers_are_gone(self):
+        import sagaz.core.compliance as compliance
 
-        with pytest.warns(DeprecationWarning, match="not encryption"):
-            assert simple_encrypt("hello", "") == "hello"
-
-    def test_simple_decrypt_no_key_returns_input(self):
-        """The deprecated XOR helper returns its input unchanged without a key."""
-        from sagaz.core.compliance import simple_decrypt
-
-        with pytest.warns(DeprecationWarning, match="not encryption"):
-            assert simple_decrypt("abc123", "") == "abc123"
-
-    def test_simple_decrypt_invalid_hex_returns_input(self):
-        """The deprecated XOR helper returns input that is not hex unchanged."""
-        from sagaz.core.compliance import simple_decrypt
-
-        with pytest.warns(DeprecationWarning, match="not encryption"):
-            assert simple_decrypt("notvalidhex!", "mykey") == "notvalidhex!"
+        assert not hasattr(compliance, "simple_encrypt")
+        assert not hasattr(compliance, "simple_decrypt")
 
     def test_create_audit_log_when_log_all_disabled(self):
         """Lines 251->254: create_audit_log skips logger.info when log_all_operations=False."""

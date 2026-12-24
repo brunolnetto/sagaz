@@ -21,7 +21,6 @@ NAMES = (
     "OUTBOX_MAX_RETRIES",
     "OUTBOX_OPTIMISTIC",
     "OUTBOX_OPTIMISTIC_TIMEOUT_MS",
-    "OUTBOX_ARCHIVE_DAYS",
     "SAGAZ_CDC_SWEEP_INTERVAL",
     "SAGAZ_CDC_SWEEP_MIN_AGE",
     "OUTBOX_METRICS_INTERVAL",
@@ -69,11 +68,15 @@ def test_every_field_has_one_name(monkeypatch):
     )
 
 
-def test_the_archive_days_name_is_deprecated(monkeypatch):
-    """``OutboxConfig.archive_after_days`` is ignored (#962): its variable warns."""
-    monkeypatch.setenv("OUTBOX_ARCHIVE_DAYS", "30")
-    with pytest.warns(DeprecationWarning, match="archive_after_days is deprecated"):
-        assert OutboxConfig.from_env().archive_after_days == 30
+def test_the_names_removed_in_3_0_are_not_read(monkeypatch):
+    """``OUTBOX_ARCHIVE_DAYS`` and the pre-2.6.1 names went in 3.0 (#962, #630)."""
+    for name, value in (("OUTBOX_ARCHIVE_DAYS", "30"), ("BATCH_SIZE", "7"), ("MAX_RETRIES", "3")):
+        monkeypatch.setenv(name, value)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        config = OutboxConfig.from_env()
+    assert (config.batch_size, config.max_retries) == (100, 10)
+    assert not hasattr(config, "archive_after_days")
 
 
 def test_a_zero_metrics_interval_disables_the_health_poll(monkeypatch):
@@ -84,29 +87,6 @@ def test_a_zero_metrics_interval_disables_the_health_poll(monkeypatch):
 def test_a_zero_sweep_interval_disables_the_sweep(monkeypatch):
     monkeypatch.setenv("SAGAZ_CDC_SWEEP_INTERVAL", "0")
     assert OutboxConfig.from_env().cdc_sweep_interval_seconds is None
-
-
-@pytest.mark.parametrize(
-    ("old", "new", "field", "value", "expected"),
-    [
-        ("BATCH_SIZE", "OUTBOX_BATCH_SIZE", "batch_size", "7", 7),
-        ("POLL_INTERVAL", "OUTBOX_POLL_INTERVAL", "poll_interval_seconds", "2.5", 2.5),
-        ("MAX_RETRIES", "OUTBOX_MAX_RETRIES", "max_retries", "3", 3),
-    ],
-)
-def test_the_old_names_still_work_with_a_warning(monkeypatch, old, new, field, value, expected):
-    monkeypatch.setenv(old, value)
-    with pytest.warns(DeprecationWarning, match=f"{old} is deprecated.*set {new}"):
-        config = OutboxConfig.from_env()
-    assert getattr(config, field) == expected
-
-
-def test_the_new_name_wins_over_the_old_one(monkeypatch):
-    monkeypatch.setenv("MAX_RETRIES", "5")
-    monkeypatch.setenv("OUTBOX_MAX_RETRIES", "12")
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")  # the old name is not even read
-        assert OutboxConfig.from_env().max_retries == 12
 
 
 class _CapturedError(Exception):
@@ -151,15 +131,6 @@ def test_an_unreadable_number_names_its_variable(monkeypatch, name):
     monkeypatch.setenv(name, "abc")
     with pytest.raises(ValueError, match=rf"^{name} must be an? (integer|number), not 'abc'"):
         OutboxConfig.from_env()
-
-
-@pytest.mark.parametrize(("old", "new"), [("BATCH_SIZE", "OUTBOX_BATCH_SIZE")])
-def test_a_deprecated_name_is_named_when_it_is_the_one_read(monkeypatch, old, new):
-    monkeypatch.setenv(old, "lots")
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)
-        with pytest.raises(ValueError, match=rf"^{old} must be an integer, not 'lots'"):
-            OutboxConfig.from_env()
 
 
 def test_a_float_is_not_an_integer(monkeypatch):

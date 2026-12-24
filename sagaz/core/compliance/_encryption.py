@@ -7,17 +7,18 @@ data. It needs ``cryptography`` (``pip install 'sagaz[encryption]'``).
 
 The key is ``<key-id>:<base64 32-byte key>`` entries separated by commas (a bare base64
 key is id ``1``): the first encrypts, every one decrypts, by the key id in the
-envelope. Any other string is taken as a passphrase, deprecated: an AES key is derived
-from it with scrypt, with a ``DeprecationWarning``.
+envelope. A passphrase is refused since 3.0. Values that 2.x encrypted with a key
+derived from a passphrase decrypt with the entry :func:`passphrase_key` gives for it.
 
-Earlier releases XOR-obfuscated the value (a hex string in ``_value``), which is not
-encryption. :func:`decrypt_context` still reads such values, with a
-``DeprecationWarning``; :func:`simple_encrypt` and :func:`simple_decrypt`, the XOR
-itself, are deprecated and will be removed in 3.0.
+Releases before 2.7.0 XOR-obfuscated the value (a hex string in ``_value``), which is
+not encryption. :func:`decrypt_context` still reads such values, with a
+``DeprecationWarning``, so that stored data stays readable; nothing writes them since
+3.0, which removed ``simple_encrypt`` and ``simple_decrypt``.
 """
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import logging
@@ -31,9 +32,9 @@ logger = logging.getLogger(__name__)
 
 _FEATURE = "ComplianceConfig encryption (#947)"
 _PASSPHRASE_KEY_ID = "passphrase"
-_XOR_DEPRECATED = (
-    "XOR obfuscation (simple_encrypt/simple_decrypt, and the hex values they wrote) is "
-    "not encryption and will be removed in 3.0: encrypt_context now uses AES-256-GCM"
+_XOR_READ = (
+    "a context value XOR-obfuscated by a release before 2.7.0 was read: it is not "
+    "encrypted, so save the context again to store it encrypted with AES-256-GCM"
 )
 
 
@@ -64,19 +65,25 @@ def compliance_keys(encryption_key: str) -> dict[str, bytes]:
     _aead.require_cryptography(_FEATURE)
     try:
         return _aead.parse_keys(encryption_key, "ComplianceConfig.encryption_key")
-    except ValueError:
-        pass
-    warnings.warn(
-        "ComplianceConfig.encryption_key is not a base64 32-byte key, so an AES key is "
-        "derived from it as a passphrase; pass '<key-id>:<base64 key>' entries instead "
-        "(passphrases are deprecated and will be refused in 3.0)",
-        DeprecationWarning,
-        stacklevel=4,
-    )
+    except ValueError as exc:
+        msg = (
+            f"{exc}. A passphrase is refused since 3.0: give '<key-id>:<base64 32-byte key>' "
+            "entries, and add passphrase_key(<passphrase>) to them to read what 2.x "
+            "encrypted with that passphrase"
+        )
+        raise ValueError(msg) from exc
+
+
+def passphrase_key(passphrase: str) -> str:
+    """The key entry under which 2.x encrypted with *passphrase*: ``passphrase:<base64>``.
+
+    Add it after your own key, so that the values it encrypted still decrypt while new
+    values are encrypted with your key: ``f"k1:{new_key},{passphrase_key(old)}"``.
+    """
     derived = hashlib.scrypt(
-        encryption_key.encode(), salt=b"sagaz-compliance-key-v1", n=2**14, r=8, p=1, dklen=32
+        passphrase.encode(), salt=b"sagaz-compliance-key-v1", n=2**14, r=8, p=1, dklen=32
     )
-    return {_PASSPHRASE_KEY_ID: derived}
+    return f"{_PASSPHRASE_KEY_ID}:{base64.b64encode(derived).decode()}"
 
 
 def _aad(field: str) -> bytes:
@@ -88,28 +95,12 @@ def _xor(data: bytes, encryption_key: str) -> bytes:
     return bytes(b ^ key_bytes[i % len(key_bytes)] for i, b in enumerate(data))
 
 
-def simple_encrypt(text: str, encryption_key: str | None) -> str:
-    """XOR obfuscation, not encryption. Deprecated: use :func:`encrypt_context`."""
-    warnings.warn(_XOR_DEPRECATED, DeprecationWarning, stacklevel=2)
-    if not encryption_key:
-        return text
-    return _xor(text.encode(), encryption_key).hex()
-
-
 def _xor_decrypt(encrypted_hex: str, encryption_key: str) -> str:
     try:
         return _xor(bytes.fromhex(encrypted_hex), encryption_key).decode()
     except Exception as e:
         logger.error(f"Decryption failed: {e}")
         return encrypted_hex
-
-
-def simple_decrypt(encrypted_hex: str, encryption_key: str | None) -> str:
-    """Undo :func:`simple_encrypt`. Deprecated: use :func:`decrypt_context`."""
-    warnings.warn(_XOR_DEPRECATED, DeprecationWarning, stacklevel=2)
-    if not encryption_key:
-        return encrypted_hex
-    return _xor_decrypt(encrypted_hex, encryption_key)
 
 
 def encrypt_context(context: dict[str, Any], encryption_key: str | None) -> dict[str, Any]:
@@ -133,7 +124,7 @@ def encrypt_context(context: dict[str, Any], encryption_key: str | None) -> dict
 
 def _decrypt_value(name: str, sealed: object, encryption_key: str) -> object:
     if isinstance(sealed, str):  # XOR-obfuscated by an earlier release
-        warnings.warn(_XOR_DEPRECATED, DeprecationWarning, stacklevel=4)
+        warnings.warn(_XOR_READ, DeprecationWarning, stacklevel=4)
         return _xor_decrypt(sealed, encryption_key)
     if not isinstance(sealed, dict) or not _aead.supported(sealed):
         msg = f"context value {name!r} is encrypted in an unsupported format"

@@ -31,7 +31,6 @@ class TestReplayConfig:
         assert config.enable_snapshots is False
         assert config.snapshot_strategy == SnapshotStrategy.ON_FAILURE
         assert config.retention_days == 30
-        assert config.compression is None
 
     def test_custom_config(self):
         config = ReplayConfig(
