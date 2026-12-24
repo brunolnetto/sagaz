@@ -10,7 +10,10 @@ the log; issue #57.
 
 It answers "what happened to this order, and when?" and serves as an audit trail,
 such as for compliance (GDPR, HIPAA, PCI-DSS). There is nothing to opt in to:
-`storage_strategy="event_sourced"` and `event_store=` were removed in 3.0.0
+`storage_strategy` and `event_store` were removed in 3.0.0, with the 2.x event store
+backends (`InMemoryEventStore`, `SQLiteEventStore`, `PostgreSQLEventStore`,
+`create_event_store`) and their `saga_events` and `saga_event_snapshots` tables.
+`sagaz migrate unify` copies those tables into the log
 ([Migrating to 3.0](../../releases/migrating-to-3.0.md)).
 
 ```python

@@ -1,8 +1,9 @@
-"""Event-sourced saga storage (ADR-033, #57)."""
+"""Saga events and their ADR-033 view (#57), read from the saga log (ADR-041)."""
 
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 from datetime import UTC, datetime
 
 import pytest
@@ -21,15 +22,10 @@ from sagaz.core.events import (
     json_safe,
 )
 from sagaz.core.exceptions import SagaFailedError
-from sagaz.core.storage.event_store import (
-    InMemoryEventStore,
-    SagaEventRecorder,
-    SagaSnapshot,
-    create_event_store,
-    event_sourcing_settings,
-)
-from sagaz.core.storage.event_store import recorder as recorder_module
-from sagaz.core.storage.event_store.sqlite import SQLiteEventStore
+from sagaz.core.storage.event_store import SagaSnapshot, event_sourcing_settings
+from sagaz.core.storage.saga_log import InMemorySagaLogStore
+from sagaz.core.storage.saga_log.event_store import SagaLogEventStore
+from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
 from sagaz.core.tenant import system_scope, tenant_scope
 from sagaz.projections import SagaSummaryProjection, build_projection, load_projection
 
@@ -40,11 +36,13 @@ def _sample(name, **labels):
 
 @pytest.fixture(params=["memory", "sqlite"])
 async def store(request, tmp_path):
+    """The event store view of a saga log: where every saga records since 3.0."""
     if request.param == "memory":
-        yield InMemoryEventStore()
+        yield SagaLogEventStore(InMemorySagaLogStore())
         return
-    async with SQLiteEventStore(str(tmp_path / "events.db")) as sqlite_store:
-        yield sqlite_store
+    log = SQLiteSagaLogStore(str(tmp_path / "log.db"))
+    yield SagaLogEventStore(log)
+    await log.close()
 
 
 def make_saga(log, *, threshold=50, fail_charge=False, fail_release=False, slow=False):
@@ -154,25 +152,51 @@ class TestStores:
             assert sorted(e.tenant_id for e in await store.load_stream("a")) == ["acme", "globex"]
 
     async def test_a_tenant_cannot_write_for_another(self, store):
-        with tenant_scope("acme"), pytest.raises(Exception, match="globex"):
+        """The saga log writes in the scope's tenant, whatever the event names."""
+        with tenant_scope("acme"):
             await store.append(SagaStarted("a", tenant_id="globex"))
-
-    def test_factory(self, tmp_path):
-        assert isinstance(create_event_store("memory://"), InMemoryEventStore)
-        sqlite_store = create_event_store(f"sqlite://{tmp_path / 'e.db'}")
-        assert sqlite_store.db_path == str(tmp_path / "e.db")
-        assert create_event_store("sqlite://").db_path == ":memory:"
-        assert type(create_event_store("postgresql://u@h/db")).__name__ == "PostgreSQLEventStore"
-        with pytest.raises(ValueError, match="Unsupported"):
-            create_event_store("mongodb://x")
+        with system_scope():
+            assert [e.tenant_id for e in await store.load_stream("a")] == ["acme"]
 
 
 class TestRemovedInThree:
-    """``storage_strategy="event_sourced"`` was removed in 3.0.0: the log records events."""
+    """``storage_strategy`` and ``event_store`` were removed in 3.0.0 (#700)."""
 
     def test_the_config_refuses_it(self):
-        with pytest.raises(ValueError, match="removed in 3.0.0"):
-            SagaConfig(storage_strategy="event_sourced", event_store="memory://")
+        with pytest.raises(ValueError, match="removed in 3.0.0.*migrating-to-3.0.md"):
+            SagaConfig(storage_strategy="event_sourced")
+
+    @pytest.mark.parametrize("value", ["memory://", "postgresql://u@h/db", object()])
+    def test_the_config_refuses_an_event_store(self, value):
+        with pytest.raises(ValueError, match=r"event_store was removed in 3\.0\.0.*unify"):
+            SagaConfig(event_store=value)
+
+    def test_a_value_2x_refused_is_still_refused(self):
+        with pytest.raises(ValueError, match="storage_strategy='event-sourced' was removed"):
+            SagaConfig(storage_strategy="event-sourced")
+
+    def test_the_old_default_only_warns(self):
+        with pytest.warns(DeprecationWarning, match="storage_strategy .*no effect") as caught:
+            config = SagaConfig(storage_strategy="snapshot", metrics=False, logging=False)
+        assert caught[0].filename == __file__  # points at the SagaConfig(...) call
+        assert "storage_strategy" not in {f.name for f in dataclasses.fields(config)}
+        assert config.with_storage(config.storage).snapshot_threshold == 50  # copies work
+
+    def test_a_saga_meta_refuses_an_event_store(self):
+        class Sourced(Saga):
+            class Meta:
+                event_store = "sqlite://events.db"
+
+        with pytest.raises(ValueError, match="Meta.event_store was removed"):
+            event_sourcing_settings(Sourced(name="s", config=SagaConfig()))
+
+    def test_a_saga_meta_with_the_old_default_only_warns(self):
+        class Plain(Saga):
+            class Meta:
+                storage_strategy = "snapshot"
+
+        with pytest.warns(DeprecationWarning, match="Meta.storage_strategy"):
+            assert event_sourcing_settings(Plain(name="s", config=SagaConfig())) is not None
 
     def test_a_saga_meta_refuses_it(self):
         class Sourced(Saga):
@@ -202,4 +226,4 @@ class TestProjection:
         assert restored == projection
 
     async def test_load_projection_of_unknown_saga(self):
-        assert await load_projection(InMemoryEventStore(), "none") is None
+        assert await load_projection(SagaLogEventStore(InMemorySagaLogStore()), "none") is None

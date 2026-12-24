@@ -72,6 +72,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **Breaking (3.0):** the ADR-033 event store backends, `InMemoryEventStore`,
+  `SQLiteEventStore` and `PostgreSQLEventStore`, with `create_event_store` and their
+  `saga_events` and `saga_event_snapshots` tables (#700). Every saga records on the
+  saga log, and `SagaLogEventStore` reads it as an event stream. `SagaConfig` loses its
+  `storage_strategy` and `event_store` fields: `event_store`, or a `storage_strategy`
+  other than `"snapshot"`, on `SagaConfig` or a saga's `Meta`, raises a `ValueError`
+  naming the migration guide; `"snapshot"`, the 2.x default, emits a
+  `DeprecationWarning` and does nothing. The `event_store` value of the `pool` label
+  of `sagaz_db_pool_*` and of the `store` label of `sagaz_storage_errors_total` is no
+  longer emitted. `sagaz migrate unify` still copies the old tables into the log.
+
 - **Breaking (3.0):** the SQLite and PostgreSQL participant states,
   `SQLiteParticipantState` and `PostgreSQLParticipantState`, with their `choreography_*`
   tables (#700). A durable participant keeps its state on the saga log:

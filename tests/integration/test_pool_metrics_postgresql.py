@@ -87,19 +87,13 @@ async def test_the_storage_manager_exports_its_shared_pool(database_url):
     assert gauge("sagaz_db_pool_max", "shared") is None
 
 
-async def test_the_outbox_and_event_store_pools_are_named(database_url):
+async def test_the_outbox_pool_is_named(database_url):
     from sagaz.core.storage.backends.postgresql.outbox import PostgreSQLOutboxStorage
-    from sagaz.core.storage.event_store.postgresql import PostgreSQLEventStore
 
     outbox = PostgreSQLOutboxStorage(database_url, pool_min_size=1, pool_max_size=2)
-    events = PostgreSQLEventStore(database_url, pool_min_size=1, pool_max_size=2)
     await outbox.initialize()
-    await events._get_pool()
     try:
         assert gauge("sagaz_db_pool_max", "outbox") == 2
-        assert gauge("sagaz_db_pool_max", "event_store") == 2
     finally:
         await outbox.close()
-        await events.close()
     assert tracked_pools().get("outbox", 0) == 0
-    assert tracked_pools().get("event_store", 0) == 0

@@ -29,7 +29,7 @@ def _snapshot(url):
 
 
 def _event_store(url):
-    from sagaz.core.storage.event_store.postgresql import PostgreSQLEventStore
+    from tests.old_layout.event_store_postgresql import PostgreSQLEventStore
 
     return PostgreSQLEventStore(url)
 

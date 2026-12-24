@@ -37,7 +37,6 @@ PACKAGE = "sagaz"
 #: ``Class.field`` nothing reads, with the reason.
 UNREAD = {
     "SagaConfig.saga_log": "read by name: setting('saga_log') in storage/event_store/recorder.py",
-    "SagaConfig.event_store": "read by name: setting('event_store') in event_store/recorder.py",
     "SagaConfig.participant": "read by name: setting('participant') in event_store/recorder.py",
     # ConnectionConfig configures the abstract ConnectionManager, an extension point:
     # the subclass that opens the connection or pool reads these; sagaz ships none.
@@ -85,6 +84,13 @@ def _is_config(node: ast.ClassDef) -> bool:
     return False
 
 
+def _init_var(annotation: ast.expr) -> bool:
+    """``InitVar[...]``: an ``__init__`` argument, not a field."""
+    target = annotation.value if isinstance(annotation, ast.Subscript) else annotation
+    name = target.attr if isinstance(target, ast.Attribute) else getattr(target, "id", "")
+    return name == "InitVar"
+
+
 def _own_fields(node: ast.ClassDef) -> list[str]:
     """The public fields declared in the class body (not internal state)."""
     return [
@@ -93,6 +99,7 @@ def _own_fields(node: ast.ClassDef) -> list[str]:
         if isinstance(s, ast.AnnAssign)
         and isinstance(s.target, ast.Name)
         and not s.target.id.startswith("_")
+        and not _init_var(s.annotation)
     ]
 
 

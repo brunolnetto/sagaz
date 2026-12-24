@@ -1,4 +1,4 @@
-"""SQLite event store, for development, tests and single-node deployments."""
+"""The 2.x SQLite event store (ADR-033, #57), removed from sagaz in 3.0."""
 
 from __future__ import annotations
 

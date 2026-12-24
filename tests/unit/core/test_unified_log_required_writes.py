@@ -1,8 +1,8 @@
 """The unified saga log is required persistence for orchestrated sagas (#688).
 
 A transition the log cannot record stops the run: no later step runs, completed
-steps are compensated, and the run never reports a durable success. An optional
-ADR-033 event store keeps its best-effort contract, and
+steps are compensated, and the run never reports a durable success. A store that is not
+authoritative (a test double) keeps the best-effort contract, and
 ``tolerate_persistence_errors=True`` is the explicit way to get it on the log.
 """
 
@@ -14,8 +14,8 @@ from sagaz import Saga, action, compensate
 from sagaz.core.config import SagaConfig
 from sagaz.core.exceptions import SagaFailedError, SagaPersistenceError, SagaStepError
 from sagaz.core.storage.event_store import (
-    InMemoryEventStore,
     SagaEventRecorder,
+    SagaEventStore,
     recording_required,
 )
 from sagaz.core.storage.saga_log import InMemorySagaLogStore, LogWrite
@@ -37,14 +37,28 @@ class FailingLog(InMemorySagaLogStore):
         return await super().write(batch)
 
 
-class FailingEventStore(InMemoryEventStore):
+class FailingEventStore(SagaEventStore):
+    """A store that is not authoritative, whose appends fail."""
+
     async def append(self, event):
         msg = "event store unavailable"
         raise ConnectionError(msg)
 
+    async def load_stream(self, saga_id):
+        return []
+
+    async def load_stream_after(self, saga_id, after_sequence):
+        return []
+
+    async def save_snapshot(self, snapshot):
+        pass
+
+    async def load_latest_snapshot(self, saga_id):
+        return None
+
 
 def order_saga(*, tolerate: bool = False, fail_charge: bool = False, ran=None, **meta):
-    """reserve -> charge -> ship, recording on ``meta`` (``saga_log`` or ``event_store``)."""
+    """reserve -> charge -> ship, recording on ``meta`` (its ``saga_log``)."""
     ran = ran if ran is not None else []
 
     class OrderSaga(Saga):
@@ -91,7 +105,7 @@ def unified(log, **kwargs):
 class TestPolicy:
     def test_the_unified_log_is_authoritative(self):
         assert SagaLogEventStore.authoritative is True
-        assert InMemoryEventStore.authoritative is False
+        assert SagaEventStore.authoritative is False
 
     def test_required_on_the_log_unless_tolerated(self):
         log = SagaLogEventStore(InMemorySagaLogStore())
@@ -100,9 +114,9 @@ class TestPolicy:
         assert recording_required(log, tolerant) is False
         assert recording_required(log, None) is True
 
-    def test_never_required_on_an_optional_event_store(self):
+    def test_never_required_on_a_store_that_is_not_authoritative(self):
         config = SagaConfig(metrics=False, logging=False)
-        assert recording_required(InMemoryEventStore(), config) is False
+        assert recording_required(FailingEventStore(), config) is False
 
     async def test_a_required_recorder_raises_and_counts(self):
         from sagaz.core.events import SagaStarted

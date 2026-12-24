@@ -379,8 +379,8 @@ it.
 (`sagaz_db_pool_available == 0` for a minute): the next acquire waits, and sagas and the
 outbox slow down or time out.
 
-1. The `pool` label names the component (`saga`, `outbox`, `snapshot`, `event_store`,
-   `saga_log`, `shared`). `1 - sagaz_db_pool_available / sagaz_db_pool_max` plots its
+1. The `pool` label names the component (`saga`, `outbox`, `snapshot`, `saga_log`,
+   `shared`). `1 - sagaz_db_pool_available / sagaz_db_pool_max` plots its
    saturation.
 2. Look for slow queries or long transactions holding connections (`pg_stat_activity`).
 3. If the load is legitimate, raise the pool's maximum size, within the database's

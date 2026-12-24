@@ -1,13 +1,13 @@
-"""Records a saga run's events (ADR-033, #57).
+"""Records a saga run's events on the saga log (ADR-041; ADR-033's recorder, #57).
 
-The execution engine creates one :class:`SagaEventRecorder` per run of an
-event-sourced saga and hands it each lifecycle event. The recorder appends
+The execution engine creates one :class:`SagaEventRecorder` per saga run and hands it
+each lifecycle event. The recorder appends
 the event, keeps the run's projection current and, every
 ``snapshot_threshold`` events, saves that projection as a snapshot.
 
-An append that fails is logged and counted (``outcome="error"``). On an optional
-event store (ADR-033) the saga goes on, as with the snapshot storage writes. A
-recorder created with ``required=True`` (the unified saga log, ADR-041) raises
+An append that fails is logged and counted (``outcome="error"``). On a store that is
+not authoritative (a test double) the saga goes on. A recorder created with
+``required=True`` (the unified saga log, ADR-041) raises
 :class:`~sagaz.core.exceptions.SagaPersistenceError` instead: the saga must not go
 on, or report success, without its record (#688). Snapshots stay best effort.
 """
@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import warnings
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
@@ -30,7 +31,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-#: The default and the opt-in values of ``Meta.storage_strategy``.
+#: The values 2.x took for ``storage_strategy``, a setting removed in 3.0.0 (#700).
 SNAPSHOT, EVENT_SOURCED = "snapshot", "event_sourced"
 #: ``Meta.storage_layout`` (ADR-041): the unified layout, recording on the saga log, is
 #: the only one since 3.0.0. The classic layout and its former name are refused.
@@ -55,6 +56,40 @@ def check_layout(where: str, layout: object) -> None:
     if layout != UNIFIED:
         msg = f"{where} must be {UNIFIED!r}, got {layout!r}"
         raise ValueError(msg)
+
+
+def check_removed_settings(
+    where: str, strategy: object, event_store: object, *, stacklevel: int = 3
+) -> None:
+    """Refuse the ADR-033 settings 3.0.0 removed (#700), naming the migration guide.
+
+    ``storage_strategy="snapshot"``, 2.x's default, changed nothing: it is accepted with a
+    ``DeprecationWarning``. ``"event_sourced"``, any other value and an ``event_store``
+    are refused.
+    """
+    if event_store is not None:
+        msg = (
+            f"{where}.event_store was removed in 3.0.0: the unified saga log records every "
+            "event, and the ADR-033 view reads it. Drop the setting, and copy the old "
+            f"saga_events tables into the log with `sagaz migrate unify` ({MIGRATION_GUIDE})."
+        )
+        raise ValueError(msg)
+    if strategy is None:
+        return
+    if strategy == SNAPSHOT:
+        warnings.warn(
+            f"{where}.storage_strategy was removed in 3.0.0 and has no effect: "
+            f"drop it ({MIGRATION_GUIDE}).",
+            DeprecationWarning,
+            stacklevel=stacklevel,
+        )
+        return
+    msg = (
+        f"{where}.storage_strategy={strategy!r} was removed in 3.0.0: the unified saga log "
+        "records every event, and the ADR-033 view reads it. Drop the setting "
+        f"({MIGRATION_GUIDE})."
+    )
+    raise ValueError(msg)
 
 
 def normalize_layout(layout: Any) -> Any:
@@ -189,24 +224,11 @@ class SagaEventRecorder:
         _count(EVENT_STORE_SNAPSHOTS, saga_name=self.saga_name, outcome="saved")
 
 
-_stores_by_url: dict[str, SagaEventStore] = {}
-
-
-def _as_store(value: SagaEventStore | str) -> SagaEventStore:
-    if isinstance(value, str):
-        from sagaz.core.storage.event_store._factory import create_event_store
-
-        if value not in _stores_by_url:
-            _stores_by_url[value] = create_event_store(value)
-        return _stores_by_url[value]
-    return value
-
-
 def recording_required(store: SagaEventStore, config: object) -> bool:
     """Whether a run must stop when ``store`` cannot record one of its events (#688).
 
     Required on an authoritative store (the unified saga log), unless ``config``
-    sets ``tolerate_persistence_errors``; never on an optional ADR-033 event store.
+    sets ``tolerate_persistence_errors``; never on a store that is not (a test double).
     """
     if getattr(store, "authoritative", False) is not True:
         return False
@@ -218,8 +240,9 @@ def event_sourcing_settings(saga: object) -> tuple[SagaEventStore, int] | None:
 
     Read from the saga class's ``Meta``, falling back to the saga's ``SagaConfig``: the
     unified saga log given by ``saga_log`` (a store or a URL), as ``participant``; without
-    one, the config's own in-memory log. A classic ``storage_layout`` and
-    ``storage_strategy="event_sourced"`` are refused with what to do instead (3.0).
+    one, the config's own in-memory log. A classic ``storage_layout`` and the removed
+    ``storage_strategy`` and ``event_store`` settings are refused with what to do
+    instead (3.0).
     """
     meta = getattr(type(saga), "Meta", None)
     config = getattr(saga, "_config", None)
@@ -231,13 +254,9 @@ def event_sourcing_settings(saga: object) -> tuple[SagaEventStore, int] | None:
     threshold = setting("snapshot_threshold", DEFAULT_SNAPSHOT_THRESHOLD)
     layout = setting("storage_layout", UNIFIED)
     check_layout("storage_layout", layout if isinstance(layout, str) else UNIFIED)
-    if setting("storage_strategy", SNAPSHOT) == EVENT_SOURCED:
-        msg = (
-            "storage_strategy='event_sourced' was removed in 3.0.0: the unified saga log "
-            "records every event, and the ADR-033 view reads it. Drop the setting "
-            f"({MIGRATION_GUIDE})."
-        )
-        raise ValueError(msg)
+    check_removed_settings(
+        "Meta", getattr(meta, "storage_strategy", None), getattr(meta, "event_store", None)
+    )
     from sagaz.core.config import SagaConfig
     from sagaz.core.outbox.publication import Publication
     from sagaz.core.storage.saga_log import SagaLogStore

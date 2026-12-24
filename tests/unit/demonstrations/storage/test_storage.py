@@ -6,7 +6,8 @@ import time
 
 import pytest
 
-from sagaz.core.storage.event_store import InMemoryEventStore
+from sagaz.core.storage.saga_log import InMemorySagaLogStore
+from sagaz.core.storage.saga_log.event_store import SagaLogEventStore
 from sagaz.demonstrations.storage.event_sourcing import main as demo
 
 
@@ -40,7 +41,9 @@ class TestEventSourcingDemo:
         ]
 
     async def test_verify_flags_an_empty_store(self):
-        problems = await demo.verify(demo.Demo(store=InMemoryEventStore()))  # nothing ran
+        problems = await demo.verify(
+            demo.Demo(store=SagaLogEventStore(InMemorySagaLogStore()))
+        )  # nothing ran
         assert "order-1001: no snapshot was taken" in problems
         assert "order-1001: expected completed" in problems
 
