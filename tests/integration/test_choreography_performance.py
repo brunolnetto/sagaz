@@ -29,6 +29,7 @@ from sagaz.choreography import (
     EventBus,
     on_event,
 )
+from tests.unit._blueprint import ending
 
 pytestmark = pytest.mark.performance
 
@@ -435,7 +436,7 @@ async def test_tracker_events_per_second(partitions: int) -> None:
     bus = EventBus()
     ends = _Ends()
     trackers = PartitionedTrackers(
-        bus, partitions, completion_events={DONE_EVENT}, listeners=[ends]
+        bus, partitions, choreography=ending({DONE_EVENT}), listeners=[ends]
     )
     observed = 0
     for tracker in trackers.trackers:
@@ -477,7 +478,7 @@ async def test_tracker_memory_per_10k_transactions() -> None:
     from sagaz.choreography import ChoreographyTracker
 
     count = 10_000
-    tracker = ChoreographyTracker(EventBus(), completion_events={DONE_EVENT})
+    tracker = ChoreographyTracker(EventBus(), choreography=ending({DONE_EVENT}))
     chains = _transactions(count, steps=2)
     gc.collect()
     tracemalloc.start()
@@ -522,7 +523,7 @@ async def test_tracker_rows_read_per_event(partitions: int) -> None:
 
     log.events = counted  # type: ignore[method-assign]
     trackers = PartitionedTrackers(
-        EventBus(), partitions, completion_events={DONE_EVENT}, saga_log=log
+        EventBus(), partitions, choreography=ending({DONE_EVENT}), saga_log=log
     )
     length, chains = 601, 3
     observed = 0

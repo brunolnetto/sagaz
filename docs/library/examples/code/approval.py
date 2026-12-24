@@ -26,12 +26,30 @@ from sagaz.choreography import (
     compensate,
     on_event,
 )
+from sagaz.choreography.protocol import Choreography, Role
 from sagaz.choreography.state.sqlite import SQLiteParticipantState
 from sagaz.core.storage import create_storage_manager
 
 logging.disable(logging.ERROR)  # the engine logs each failure; this example prints its own
 
-COMPLETION = {"order.shipped"}
+# The protocol: the answers are the approval service's own initiative, not a handler's.
+APPROVAL = Choreography(
+    "approval",
+    roles={
+        "orders": Role(
+            emits={"order.submitted"},
+            handles={"order.submitted": {"approval.requested"}, "order.refused": set()},
+            compensates={"order.submitted"},
+        ),
+        "approvals": Role(
+            emits={"order.approved", "order.refused"},
+            handles={"approval.requested": set()},
+            compensates={"approval.requested"},
+        ),
+        "shipping": Role(handles={"order.approved": {"order.shipped"}}),
+    },
+    completion_events={"order.shipped"},
+)
 ALLOWED = {"ana", "bob", "bank"}
 
 
@@ -130,13 +148,13 @@ async def service(folder: Path):
     bus = EventBus()
     state = SQLiteParticipantState(str(folder / "participants.db"))
     engine = ChoreographyEngine(
-        bus, completion_events=COMPLETION, state=state, deadline_poll_interval=0.05
+        bus, choreography=APPROVAL, state=state, deadline_poll_interval=0.05
     )
     orders, approvals = Orders(), Approvals(folder / "approvals.db", bus)
     for participant in (orders, approvals, Shipping()):
         engine.register(participant)
     async with create_storage_manager(f"sqlite://{folder / 'tracker.db'}") as storage:
-        tracker = ChoreographyTracker(bus, storage.saga, completion_events=COMPLETION)
+        tracker = ChoreographyTracker(bus, storage.saga, choreography=APPROVAL)
         await engine.start()
         await tracker.start()
         yield orders, approvals, tracker

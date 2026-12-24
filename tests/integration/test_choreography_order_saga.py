@@ -17,6 +17,7 @@ from uuid import uuid4
 import pytest
 
 from sagaz.choreography import ChoreographyEngine, ChoreographyTracker, Event
+from tests.unit._blueprint import ending
 from tests.unit.test_choreography_compensation import Inventory, Orders, Payments, Shipping
 
 pytestmark = [pytest.mark.integration, pytest.mark.asyncio]
@@ -65,11 +66,11 @@ class Deployment:
         self.payments, self.shipping = Payments(), Shipping()
         self.engines = []
         for participant in (self.orders, self.inventory, self.payments, self.shipping):
-            engine = ChoreographyEngine(make_bus(participant.name), completion_events=COMPLETION)
+            engine = ChoreographyEngine(make_bus(participant.name))
             engine.register(participant)
             self.engines.append(engine)
         self.tracker_bus = make_bus("tracker")
-        self.tracker = ChoreographyTracker(self.tracker_bus, completion_events=COMPLETION)
+        self.tracker = ChoreographyTracker(self.tracker_bus, choreography=ending(COMPLETION))
 
     async def __aenter__(self) -> Deployment:
         for engine in self.engines:

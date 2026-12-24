@@ -92,9 +92,6 @@ class ChoreographyTracker:
         The bus to observe (subscribes to ``"*"`` on :meth:`start`).
     storage:
         Optional saga storage; without it the status is kept in memory.
-    completion_events:
-        Event types that complete a transaction successfully. Deprecated (#758, until
-        3.0, with a ``DeprecationWarning``): pass *choreography* instead.
     stall_after:
         Report an executing transaction as ``"stalled"`` when its last event is
         older than this (a ``timedelta`` or seconds). The tracker only reports
@@ -122,8 +119,8 @@ class ChoreographyTracker:
         never leaves memory without a store. See ``_retention`` (#739) for late events.
     choreography:
         The ``Choreography`` the transactions follow (#758): its completion events are the
-        tracker's, as they are its participants' engines'. A different
-        ``completion_events=`` is refused.
+        tracker's, as they are its participants' engines'. Without one, no event
+        completes a transaction (``completion_events=`` went in 3.0).
     registry / instance:
         A ``ManifestRegistry`` (#753): with *choreography*, the tracker publishes the
         edges it saw (``participant: handled -> emitted``, :attr:`edges`) every
@@ -134,7 +131,6 @@ class ChoreographyTracker:
         self,
         bus: AbstractEventBus,
         storage: SagaStorage | None = None,
-        completion_events: tuple[str, ...] | frozenset[str] = (),
         stall_after: timedelta | float | None = None,
         saga_log: SagaLogStore | None = None,
         listeners: Iterable[SagaListener] = (),
@@ -150,9 +146,7 @@ class ChoreographyTracker:
         instance: str | None = None,
     ) -> None:
         #: The blueprint whose completion events it uses (#758), or ``None``.
-        self.choreography, self._completion_events = _roles.completion_events(
-            choreography, completion_events, "ChoreographyTracker"
-        )
+        self.choreography, self._completion_events = _roles.completion_events(choreography)
         self._stall_after = _as_timedelta(stall_after)
         self._bus = bus
         self._listeners = Listeners(listeners, listener_timeout)  # checks it (#731)

@@ -10,7 +10,7 @@ What exists today is the **declaration**: the types, their checks, their seriali
 and their identity; the [check of its graph](#checking-the-graph) ([#756]); its
 [enforcement](#enforcing-the-roles) by an engine built with `choreography=` ([#757]); and
 its [versioning](#versioning): the classes of change between two releases, the release
-diff, the stamp on events and the deprecation of `completion_events=` ([#758]).
+diff, the stamp on events, and the removal of `completion_events=` ([#758]).
 
 ## Protocol and local policy
 
@@ -288,9 +288,8 @@ still claims the correlation id alone. Without a blueprint nothing changes. The 
 lists every participant that began the transaction in `ctx["initiators"]`, and
 `on_saga_start` is called once.
 
-`completion_events=` defaults to the blueprint's; giving a different set is refused
-(which events end a transaction is protocol). Giving it at all is
-[deprecated](#completion_events-is-deprecated).
+The completion events are the blueprint's (which events end a transaction is protocol;
+[`completion_events=` is gone](#completion_events-is-gone)).
 
 ### When it emits
 
@@ -346,7 +345,7 @@ The [table above](#protocol-and-local-policy) decides what is enforced:
 | Layer | Set by | Enforced |
 |---|---|---|
 | Protocol: event types, who handles, emits, compensates and pivots | The blueprint | At `register()` and on every emission, with `choreography=` |
-| Protocol: completion events | The blueprint | The engine's and the tracker's; a different `completion_events=` is refused |
+| Protocol: completion events | The blueprint | The engine's and the tracker's |
 | Local policy: retries, timeouts | The engine (`default_max_retries`, `default_timeout`), or a hand-written handler | Never; a script cannot set them |
 | Local policy: state, listeners | The engine (`state=`, `saga_log=`, `listeners=`) | Never |
 
@@ -485,7 +484,7 @@ A major change runs the new choreography **in parallel, under a new name** (for 
 completion events and deadlines. The two names are never compared, by `release_diff()` or by the stamp check,
 so the new one starts at its own version.
 
-### `completion_events=` is deprecated
+### `completion_events=` is gone
 
 Which events end a transaction is protocol, so it is read from the blueprint:
 
@@ -494,10 +493,10 @@ engine = ChoreographyEngine(bus, choreography=checkout)
 tracker = ChoreographyTracker(bus, choreography=checkout)
 ```
 
-`completion_events=` on `ChoreographyEngine` and `ChoreographyTracker` still works, with a
-`DeprecationWarning`, until 3.0. With `choreography=` as well, a different set is refused
-(`SagaDefinitionError`). `tracker.choreography` is the tracker's blueprint, as
-`engine.choreography` is the engine's.
+`completion_events=` on `ChoreographyEngine` and `ChoreographyTracker`, deprecated since
+2.7.0, is gone in 3.0: without a blueprint, no event completes a transaction.
+`tracker.choreography` is the tracker's blueprint, as `engine.choreography` is the
+engine's.
 
 ## Identity and serialization
 
@@ -554,8 +553,8 @@ raises it, and an older sagaz then refuses the data rather than misreading it.
 | [#629] join | Joins and convergent entry points are declared in the blueprint; `Role.emits` already marks entry points |
 | [#672] signed events | The stamp is in `Event.to_dict()`, so the canonical bytes of [#724] can include it; `canonical_bytes()` follows the same canonical encoding; `Role.formerly` gives the key registry its aliases; `Role.emitted` says which business event types a source may publish |
 
-An engine without `choreography=` is configured as before; `completion_events=` still
-works there, [deprecated](#completion_events-is-deprecated) until 3.0.
+An engine without `choreography=` checks nothing, and no event completes its
+transactions ([`completion_events=` is gone](#completion_events-is-gone)).
 
 [#562]: https://github.com/brunolnetto/sagaz/issues/562
 [#626]: https://github.com/brunolnetto/sagaz/issues/626

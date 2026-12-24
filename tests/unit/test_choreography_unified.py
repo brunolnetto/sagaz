@@ -21,6 +21,7 @@ from sagaz.choreography.state.unified import UnifiedParticipantState
 from sagaz.cli.app import cli
 from sagaz.core.storage.saga_log import InMemorySagaLogStore, LogWrite
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
+from tests.unit._blueprint import ending
 from tests.unit.test_choreography_compensation import Inventory, Orders, Payments, Shipping
 
 COMPLETION = {"order.shipped"}
@@ -41,10 +42,8 @@ class Service:
 
     def __init__(self, log, *participants, bus=None) -> None:
         self.bus = bus or EventBus()
-        self.engine = ChoreographyEngine(
-            self.bus, completion_events=COMPLETION, saga_log=log, relay_interval=3600
-        )
-        self.tracker = ChoreographyTracker(self.bus, completion_events=COMPLETION, saga_log=log)
+        self.engine = ChoreographyEngine(self.bus, saga_log=log, relay_interval=3600)
+        self.tracker = ChoreographyTracker(self.bus, choreography=ending(COMPLETION), saga_log=log)
         self.participants = participants
         for participant in participants:
             self.engine.register(participant)
@@ -127,7 +126,7 @@ class TestFlows:
 
     async def test_the_tracker_agrees_with_the_bus_tracker(self, log):
         service, orders, _ = shop(log)
-        legacy = ChoreographyTracker(service.bus, completion_events=COMPLETION)
+        legacy = ChoreographyTracker(service.bus, choreography=ending(COMPLETION))
         await legacy.start()
         async with service:
             ids = []

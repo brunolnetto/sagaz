@@ -41,6 +41,7 @@ from sagaz.choreography.state.sqlite import SQLiteParticipantState
 from sagaz.core.exceptions import SagaDefinitionError
 from sagaz.core.storage.saga_log import InMemorySagaLogStore
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
+from tests.unit._blueprint import blueprint
 from tests.unit.test_choreography_compensation import Inventory, Orders
 
 SHIPPED = "order.shipped"
@@ -113,14 +114,18 @@ class Shop:
     ) -> None:
         self.clock = clock
         self.bus = EventBus()
-        self.engine = ChoreographyEngine(
-            self.bus, completion_events={SHIPPED}, state=state, **options
-        )
-        self.tracker = ChoreographyTracker(self.bus, completion_events={SHIPPED})
         self.orders = owner or Owner()
         self.inventory = Inventory()
         # The others first: they receive the completion before the owner judges it.
-        for participant in (self.inventory, Shipping(), self.orders):
+        participants = (self.inventory, Shipping(), self.orders)
+        protocol = blueprint(
+            participants,
+            SHIPPED,
+            entries={self.orders.name: {"order.created"}, "shipping": {SHIPPED, "payment.charged"}},
+        )
+        self.engine = ChoreographyEngine(self.bus, choreography=protocol, state=state, **options)
+        self.tracker = ChoreographyTracker(self.bus, choreography=protocol)
+        for participant in participants:
             self.engine.register(participant)
         self.first: Event | None = None
 
@@ -393,10 +398,9 @@ class TestDurable:
             else SQLiteSagaLogStore(str(tmp_path / "log.db"))
         )
         bus = EventBus()
-        engine = ChoreographyEngine(
-            bus, completion_events={SHIPPED}, saga_log=log, relay_interval=3600
-        )
         orders = Owner()
+        protocol = blueprint([orders], SHIPPED, entries={"orders": {"order.created", SHIPPED}})
+        engine = ChoreographyEngine(bus, choreography=protocol, saga_log=log, relay_interval=3600)
         engine.register(orders)
         await engine.start()
         try:

@@ -21,6 +21,7 @@ from sagaz.choreography.state import InMemoryParticipantState
 from sagaz.choreography.state.sqlite import SQLiteParticipantState
 from sagaz.choreography.tracker import STALLED, TransactionStatus, stalled_view
 from sagaz.core.tenant import tenant_scope
+from tests.unit._blueprint import ending
 from tests.unit.test_choreography_compensation import Inventory, Orders, Stack
 
 LATER = timedelta(seconds=31)
@@ -35,10 +36,8 @@ class Stuck:
 
     def __init__(self, state=None, **engine_options) -> None:
         self.bus = EventBus()
-        self.engine = ChoreographyEngine(
-            self.bus, completion_events={"order.shipped"}, state=state, **engine_options
-        )
-        self.tracker = ChoreographyTracker(self.bus, completion_events={"order.shipped"})
+        self.engine = ChoreographyEngine(self.bus, state=state, **engine_options)
+        self.tracker = ChoreographyTracker(self.bus, choreography=ending({"order.shipped"}))
         self.orders, self.inventory = Orders(name="orders"), Inventory()
         for participant in (self.orders, self.inventory):
             self.engine.register(participant)

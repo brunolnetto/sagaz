@@ -34,6 +34,7 @@ from sagaz.core.storage.saga_log import (
     OutboxMessage,
 )
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
+from tests.unit._blueprint import ending
 from tests.unit.test_choreography_lifecycle_transitions import (
     Recorder,
     captured,
@@ -305,7 +306,9 @@ class TestTheStatus:
     async def test_it_waits_for_a_person_in_a_saga_storage(self):
         storage = InMemorySagaStorage()
         run = Run(stopping())
-        run.tracker = ChoreographyTracker(run.bus, completion_events=COMPLETIONS, storage=storage)
+        run.tracker = ChoreographyTracker(
+            run.bus, choreography=ending(COMPLETIONS), storage=storage
+        )
         assert await run.go() == "forward_recovery"
         record = await storage.load_saga_state("t-1")
         assert record is not None

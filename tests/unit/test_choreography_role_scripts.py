@@ -32,6 +32,7 @@ from sagaz.choreography import (
     handles,
 )
 from sagaz.choreography.state.sqlite import SQLiteParticipantState
+from tests.unit._blueprint import ending
 
 COMPLETED = "order.shipped"
 
@@ -159,7 +160,7 @@ class Run:
             retry_backoff_base=0,
         )
         self.tracker = ChoreographyTracker(
-            self.bus, completion_events=checkout.completion_events, stall_after=timedelta(0)
+            self.bus, choreography=ending(checkout.completion_events), stall_after=timedelta(0)
         )
         self.orders = ChoreographedSaga(name="orders")
         for participant in [self.orders, *services(shop)]:

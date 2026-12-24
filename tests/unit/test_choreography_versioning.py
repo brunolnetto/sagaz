@@ -34,6 +34,7 @@ from sagaz.choreography import (
 )
 from sagaz.choreography.protocol import CHANGE_KINDS
 from sagaz.core.exceptions import SagaDefinitionError
+from tests.unit._blueprint import ending
 
 ROLES = {
     "orders": Role(emits={"order.created"}, handles={"payment.done": {"order.completed"}}),
@@ -587,49 +588,21 @@ class TestMixedVersions:
 # ----------------------------------------------------------------------
 
 
-class TestCompletionEventsDeprecated:
-    @pytest.mark.parametrize("owner", [ChoreographyEngine, ChoreographyTracker])
-    def test_giving_them_warns(self, owner):
-        with pytest.warns(DeprecationWarning, match=rf"{owner.__name__}\(completion_events=") as w:
-            owner(EventBus(), completion_events=["order.completed"])
-        assert w[0].filename == __file__  # it points at the caller
+class TestCompletionEventsComeFromTheBlueprint:
+    """``completion_events=`` went in 3.0 (#758): the blueprint declares them."""
 
     @pytest.mark.parametrize("owner", [ChoreographyEngine, ChoreographyTracker])
-    def test_the_blueprint_alone_does_not(self, owner):
-        with warnings.catch_warnings():
-            warnings.simplefilter("error")
-            built = owner(EventBus(), choreography=checkout)
-            owner(EventBus())
+    def test_the_old_setting_is_refused(self, owner):
+        with pytest.raises(TypeError, match="completion_events"):
+            owner(EventBus(), completion_events=["order.completed"])
+
+    @pytest.mark.parametrize("owner", [ChoreographyEngine, ChoreographyTracker])
+    def test_the_blueprint_gives_them(self, owner):
+        built = owner(EventBus(), choreography=checkout)
         assert built.choreography is checkout
         assert built._completion_events == checkout.completion_events
-
-    def test_the_tracker_refuses_other_completion_events(self):
-        with (
-            pytest.warns(DeprecationWarning, match="deprecated"),
-            pytest.raises(SagaDefinitionError, match="differ from those of choreography"),
-        ):
-            ChoreographyTracker(EventBus(), choreography=checkout, completion_events=["x"])
+        assert owner(EventBus())._completion_events == frozenset()  # without one: none
 
     def test_the_tracker_checks_its_blueprint(self):
         with pytest.raises(SagaDefinitionError, match="choreography"):
             ChoreographyTracker(EventBus(), choreography="checkout")  # type: ignore[arg-type]
-
-    @pytest.mark.filterwarnings("ignore::DeprecationWarning")
-    async def test_both_ways_end_a_transaction_alike(self):
-        """Compatibility: the deprecated settings still work as before, until 3.0."""
-        ended = []
-        for settings in ({"choreography": checkout}, {"completion_events": ["order.completed"]}):
-            bus = EventBus()
-            tracker = ChoreographyTracker(bus, **settings)
-            await tracker.start()
-            e = ChoreographyEngine(bus, default_max_retries=0, **settings)
-            for participant in participants().values():
-                e.register(participant)
-            await e.start()
-            orders = next(s for s in e.registered_sagas if s.name == "orders")
-            begun = await orders.begin("order.created")
-            status = await tracker.status(begun.saga_id or "")
-            assert status is not None
-            ended.append(status.status)
-            await e.stop()
-        assert ended == ["completed", "completed"]

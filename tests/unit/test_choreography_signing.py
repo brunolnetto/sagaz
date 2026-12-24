@@ -227,11 +227,8 @@ def shop(verify: str, scope: str = "control"):
     stock = ChoreographyEngine(
         bus,
         signing=Signing([INVENTORY], trust, verify, scope),
-        completion_events={"order.completed"},
     )
-    shop_engine = ChoreographyEngine(
-        bus, signing=Signing([ORDERS], trust, verify, scope), completion_events={"order.completed"}
-    )
+    shop_engine = ChoreographyEngine(bus, signing=Signing([ORDERS], trust, verify, scope))
     inventory, orders = Inventory(), Orders()
     stock.register(inventory)
     shop_engine.register(orders)
@@ -260,9 +257,7 @@ class TestEngines:
         """Inventory alone, holding a reservation for o-1 that nothing completes."""
         bus = EventBus()
         trust = KeyRing([INVENTORY.public, ORDERS.public])
-        engine = ChoreographyEngine(
-            bus, signing=Signing([INVENTORY], trust, verify), completion_events={"order.completed"}
-        )
+        engine = ChoreographyEngine(bus, signing=Signing([INVENTORY], trust, verify))
         inventory = Inventory()
         engine.register(inventory)
         await engine.start()
@@ -317,11 +312,8 @@ class TestEngines:
         stock = ChoreographyEngine(
             bus,
             signing=Signing([INVENTORY], trust, "enforce"),
-            completion_events={"order.completed"},
         )
-        shop_engine = ChoreographyEngine(
-            bus, signing=Signing([ORDERS], trust, "enforce"), completion_events={"order.completed"}
-        )
+        shop_engine = ChoreographyEngine(bus, signing=Signing([ORDERS], trust, "enforce"))
         inventory, orders = Inventory(), Broken()
         stock.register(inventory)
         shop_engine.register(orders)
@@ -374,7 +366,6 @@ class TestEngines:
             bus,
             saga_log=InMemorySagaLogStore(),
             signing=Signing([ORDERS], verify="enforce", scope="all"),
-            completion_events={"order.completed"},
         )
         orders = Orders()
         engine.register(orders)

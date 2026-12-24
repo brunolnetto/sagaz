@@ -29,6 +29,7 @@ from sagaz.core.storage.saga_log import InMemorySagaLogStore, LogWrite
 from sagaz.core.storage.saga_log._model import Coordination, Transaction
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
 from sagaz.core.tenant import tenant_scope
+from tests.unit._blueprint import ending
 
 T0 = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
 DONE = frozenset({"order.done"})
@@ -240,7 +241,7 @@ class TestLogFold:
         with tenant_scope("default"):
             for number in range(scenarios(log)):
                 cid = f"t-{number}-{uuid4().hex[:6]}"
-                tracker = ChoreographyTracker(EventBus(), completion_events=DONE, saga_log=log)
+                tracker = ChoreographyTracker(EventBus(), choreography=ending(DONE), saga_log=log)
                 events = scenario(rng, cid)
                 written: list[Event] = []
                 for index, batch in enumerate(batches(rng, arrival(rng, events))):
@@ -266,7 +267,7 @@ class TestLogFold:
             for i, p in enumerate(["svc-a", "svc-b"])
         ]
         pivot = make(PIVOTED, f"{cid}-pv", b.event_id, "svc-b", 1, cid, participant="svc-b")
-        tracker = ChoreographyTracker(EventBus(), completion_events=DONE, saga_log=log)
+        tracker = ChoreographyTracker(EventBus(), choreography=ending(DONE), saga_log=log)
         seen = []
         with tenant_scope("default"):
             for index, event in enumerate([a, b, order, *reports, pivot]):
@@ -294,7 +295,7 @@ class TestLogFold:
         for i in range(1, n):
             chain.append(make(f"step.{i}", f"{cid}-e{i}", chain[-1].event_id, "svc-b", i, cid))
         chain.append(make("order.done", f"{cid}-done", chain[-1].event_id, "svc-c", n, cid))
-        tracker = ChoreographyTracker(EventBus(), completion_events=DONE, saga_log=log)
+        tracker = ChoreographyTracker(EventBus(), choreography=ending(DONE), saga_log=log)
         with tenant_scope("default"):
             for index, event in enumerate(chain):
                 await write(log, cid, [event], first=index == 0)
@@ -312,14 +313,14 @@ class TestLogFold:
         rng = random.Random(7381)
         cid = f"t-{uuid4().hex[:8]}"
         events = scenario(rng, cid, size=12)
-        one = ChoreographyTracker(EventBus(), completion_events=DONE, saga_log=log)
-        two = ChoreographyTracker(EventBus(), completion_events=DONE, saga_log=log)
+        one = ChoreographyTracker(EventBus(), choreography=ending(DONE), saga_log=log)
+        two = ChoreographyTracker(EventBus(), choreography=ending(DONE), saga_log=log)
         with tenant_scope("default"):
             for index, event in enumerate(arrival(rng, events)):
                 await write(log, cid, [event], first=index == 0)
                 await (one if index % 2 else two).observe(event)
                 if index == len(events) // 2:
-                    one = ChoreographyTracker(EventBus(), completion_events=DONE, saga_log=log)
+                    one = ChoreographyTracker(EventBus(), choreography=ending(DONE), saga_log=log)
             for tracker in (one, two):  # each sees the other's lifecycle entries, skipped
                 await tracker.observe(events[0])  # a redelivery
             full, _ = await full_folds(log, cid, monkeypatch)
@@ -386,7 +387,7 @@ class TestStoredFold:
             cid = f"t-{number}-{uuid4().hex[:6]}"
             events = scenario(rng, cid)
             delivered = with_redeliveries(rng, arrival(rng, events))
-            tracker = ChoreographyTracker(EventBus(), storage=storage, completion_events=DONE)
+            tracker = ChoreographyTracker(EventBus(), storage=storage, choreography=ending(DONE))
             reference = TransactionStatus(cid)
             with monkeypatch.context() as patched:
                 patched.setattr("sagaz.choreography._fold.append", old_append)
@@ -413,8 +414,8 @@ class TestStoredFold:
             await save(saga_id, saga_name, status, steps, context, *args, **kwargs)
 
         storage.save_saga_state = counted
-        tracker = ChoreographyTracker(EventBus(), storage=storage, completion_events=DONE)
-        memory = ChoreographyTracker(EventBus(), completion_events=DONE)  # keeps every event
+        tracker = ChoreographyTracker(EventBus(), storage=storage, choreography=ending(DONE))
+        memory = ChoreographyTracker(EventBus(), choreography=ending(DONE))  # keeps every event
         for event in delivered:
             await tracker.observe(event)
             await memory.observe(event)
@@ -462,7 +463,7 @@ class TestStoredFold:
         assert status is not None
         assert (status.status, status.event_count) == ("rolled_back", 3)
         assert [e["event_id"] for e in status.events] == ["a", "x", "y"]
-        tracker = ChoreographyTracker(EventBus(), storage=storage, completion_events=DONE)
+        tracker = ChoreographyTracker(EventBus(), storage=storage, choreography=ending(DONE))
         late = make("audit.noted", "z", "y", "svc-a", 5, cid)
         await tracker.observe(late)
         status = await load_status(storage, cid)
@@ -475,10 +476,12 @@ class TestStoredFold:
         cid = f"t-{uuid4().hex[:8]}"
         events = scenario(rng, cid, size=8)
         delivered = arrival(rng, events)
-        memory = ChoreographyTracker(EventBus(), completion_events=DONE)
+        memory = ChoreographyTracker(EventBus(), choreography=ending(DONE))
         for index, event in enumerate(delivered):  # a new tracker every other event
             if index % 2 == 0:
-                tracker = ChoreographyTracker(EventBus(), storage=storage, completion_events=DONE)
+                tracker = ChoreographyTracker(
+                    EventBus(), storage=storage, choreography=ending(DONE)
+                )
             await tracker.observe(event)
             await memory.observe(event)
         assert await load_status(storage, cid) == await memory.status(cid)
@@ -492,7 +495,7 @@ async def test_listeners_get_a_copy_of_the_status():
         async def on_saga_start(self, saga_name, saga_id, ctx):
             seen.append(ctx)
 
-    tracker = ChoreographyTracker(EventBus(), completion_events=DONE, listeners=[Listener()])
+    tracker = ChoreographyTracker(EventBus(), choreography=ending(DONE), listeners=[Listener()])
     a = make("order.placed", "a", None, "svc-a", 0, "t-1")
     change = tracker_module._change(True, None, TransactionStatus("t-1"))
     assert change is not None

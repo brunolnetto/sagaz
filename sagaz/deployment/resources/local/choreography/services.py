@@ -48,6 +48,7 @@ from sagaz.choreography import (
 from sagaz.choreography.buses.factory import create_event_bus
 from sagaz.choreography.buses.redis_streams import RedisStreamsBusConfig, RedisStreamsEventBus
 from sagaz.choreography.events import AbstractEventBus
+from sagaz.choreography.protocol import Choreography, Role
 from sagaz.core.storage.interfaces import SagaStorage
 
 logger = logging.getLogger("choreography")
@@ -72,7 +73,18 @@ PAYLOADS: dict[str, str | dict[str, object]] = {
 }
 STREAM = os.getenv("STREAM", "sagaz.orders")
 #: The event that completes a transaction.
-COMPLETION = frozenset({"payment.charged"})
+#: The protocol every service plays its part of; the initiator (sagaz demo) is "orders".
+CHECKOUT = Choreography(
+    "checkout",
+    roles={
+        "orders": Role(emits={"order.created"}),
+        "inventory": Role(
+            handles={"order.created": {"stock.reserved"}}, compensates={"order.created"}
+        ),
+        "payments": Role(handles={"stock.reserved": {"payment.charged"}}),
+    },
+    completion_events={"payment.charged"},
+)
 #: Payments declines larger amounts.
 LIMIT = 100
 #: Written once the service listens; the compose healthcheck waits for it.
@@ -148,15 +160,15 @@ async def serve(role: str) -> None:
             from sagaz.core.storage.saga_log import create_saga_log_store
 
             log = create_saga_log_store(SAGA_LOG_URL)
-            tracker = ChoreographyTracker(events, saga_log=log, completion_events=COMPLETION)
+            tracker = ChoreographyTracker(events, saga_log=log, choreography=CHECKOUT)
         else:
             storage = tracker_storage()
-            tracker = ChoreographyTracker(events, storage=storage, completion_events=COMPLETION)
+            tracker = ChoreographyTracker(events, storage=storage, choreography=CHECKOUT)
         await tracker.start()
     else:
         participant = {"inventory": Inventory, "payments": Payments}[role](name=role)
         engine = ChoreographyEngine(
-            events, completion_events=COMPLETION, state=STATE_URL, saga_log=SAGA_LOG_URL
+            events, choreography=CHECKOUT, state=STATE_URL, saga_log=SAGA_LOG_URL
         )
         engine.register(participant)
         await engine.start()

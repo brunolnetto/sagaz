@@ -27,6 +27,7 @@ from sagaz.choreography.state.memory import InMemoryParticipantState
 from sagaz.choreography.tracker import ChoreographyTracker
 from sagaz.core.exceptions import SagaDefinitionError
 from sagaz.core.tenant import InvalidTenantIdError
+from tests.unit._blueprint import ending
 
 
 async def handler(event, me):
@@ -195,8 +196,6 @@ async def test_begin_and_emit_refuse_an_empty_event_type():
 @pytest.mark.parametrize(
     ("options", "message"),
     [
-        ({"completion_events": "order.completed"}, r"write \['order.completed'\]"),
-        ({"completion_events": [""]}, "each of completion_events must be a non-empty string"),
         ({"deadline_poll_interval": 0}, "deadline_poll_interval must be a number > 0, not 0"),
         ({"deadline_poll_interval": -1}, "deadline_poll_interval must be a number > 0"),
         ({"deadline_lease": -1}, "deadline_lease must be a number > 0, not -1"),
@@ -221,7 +220,6 @@ def test_the_engine_refuses_invalid_options(options, message):
 def test_the_engine_accepts_valid_options_and_boundaries():
     engine = ChoreographyEngine(
         EventBus(),
-        completion_events=["order.completed", "order.cancelled"],
         deadline_poll_interval=0.01,
         deadline_lease=1,
         relay_interval=0.05,
@@ -231,9 +229,9 @@ def test_the_engine_accepts_valid_options_and_boundaries():
         retry_backoff_base=0,
         listener_timeout=None,
     )
-    assert engine._completion_events == {"order.completed", "order.cancelled"}
-    ChoreographyEngine(EventBus(), completion_events=frozenset({"done"}), delivery_lease=30)
-    ChoreographyEngine(EventBus(), completion_events=())
+    assert engine._completion_events == frozenset()  # they come from a choreography
+    ChoreographyEngine(EventBus(), delivery_lease=30)
+    ChoreographyEngine(EventBus())
 
 
 @pytest.mark.parametrize(
@@ -257,7 +255,6 @@ def test_retry_defaults_refuse_invalid_values(field, value, message):
 @pytest.mark.parametrize(
     ("options", "message"),
     [
-        ({"completion_events": "order.completed"}, r"write \['order.completed'\]"),
         ({"listener_timeout": -1}, "listener_timeout must be a number > 0, not -1"),
         ({"stall_after": -10}, "stall_after must be a number >= 0, not -10"),
         ({"stall_after": timedelta(seconds=-1)}, "stall_after must be a number >= 0"),
@@ -271,7 +268,7 @@ def test_the_tracker_refuses_invalid_options(options, message):
 
 def test_the_tracker_accepts_valid_options_and_boundaries():
     # stall_after=0 reports anything still executing as stalled, as `--stall-after 0` does.
-    ChoreographyTracker(EventBus(), completion_events=("done",), stall_after=0)
+    ChoreographyTracker(EventBus(), choreography=ending(("done",)), stall_after=0)
     ChoreographyTracker(EventBus(), stall_after=timedelta(minutes=5), listener_timeout=None)
 
 

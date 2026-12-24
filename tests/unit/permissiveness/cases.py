@@ -37,6 +37,7 @@ from sagaz.core.storage.saga_log import create_saga_log_store
 from sagaz.core.strategies.fail_fast_grace import FailFastWithGraceStrategy
 from sagaz.core.tenant import TenantContext, TenantQuotas
 from sagaz.testing import ChaosMonkey
+from tests.unit._blueprint import ending
 
 #: what -> the callable that tries it. Keys are the ids used in known_accepted.json.
 CASES: dict[str, Callable[[], Any]] = {}
@@ -107,16 +108,6 @@ def _():
         async def charge(self, ctx): ...
 
     S()
-
-
-@case('ChoreographyEngine(completion_events="order.completed")')
-def _():
-    ChoreographyEngine(EventBus(), completion_events="order.completed")
-
-
-@case('ChoreographyTracker(completion_events="order.completed")')
-def _():
-    ChoreographyTracker(EventBus(), completion_events="order.completed")
 
 
 @case('participant.on("x", handler, emits="stock.reserved")')

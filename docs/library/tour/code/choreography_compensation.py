@@ -12,8 +12,21 @@ from sagaz.choreography import (
     compensate,
     on_event,
 )
+from sagaz.choreography.protocol import Choreography, Role
 
 logging.disable(logging.ERROR)  # the engine logs the failure; the example prints its own
+
+CHECKOUT = Choreography(
+    "checkout",
+    roles={
+        "orders": Role(emits={"order.created"}),
+        "inventory": Role(
+            handles={"order.created": {"stock.reserved"}}, compensates={"order.created"}
+        ),
+        "payments": Role(handles={"stock.reserved": {"order.paid"}}),
+    },
+    completion_events={"order.paid"},
+)
 
 
 class Inventory(ChoreographedSaga):
@@ -38,8 +51,8 @@ class Payments(ChoreographedSaga):
 
 async def main():
     bus = EventBus()
-    engine = ChoreographyEngine(bus, completion_events={"order.paid"})
-    tracker = ChoreographyTracker(bus, completion_events={"order.paid"})  # sees every event
+    engine = ChoreographyEngine(bus, choreography=CHECKOUT)
+    tracker = ChoreographyTracker(bus, choreography=CHECKOUT)  # sees every event
     orders = ChoreographedSaga(name="orders")
     for participant in (orders, Inventory(name="inventory"), Payments(name="payments")):
         engine.register(participant)

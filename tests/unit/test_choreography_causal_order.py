@@ -22,6 +22,7 @@ from sagaz.core.storage import InMemorySagaStorage
 from sagaz.core.storage.saga_log import InMemorySagaLogStore, LogWrite
 from sagaz.core.storage.saga_log._model import Coordination, Transaction
 from sagaz.core.tenant import tenant_scope
+from tests.unit._blueprint import ending
 
 T0 = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
 DONE = frozenset({"c.done"})
@@ -223,7 +224,7 @@ class TestStoredStatuses:
 async def test_the_tracker_orders_causally_whatever_the_arrival(backend):
     for number, arrival in enumerate(itertools.permutations(COMPENSATION)):
         storage = InMemorySagaStorage() if backend == "storage" else None
-        tracker = ChoreographyTracker(EventBus(), storage=storage, completion_events=DONE)
+        tracker = ChoreographyTracker(EventBus(), storage=storage, choreography=ending(DONE))
         for one in arrival:
             await tracker.observe(one)
         status = await tracker.status("t-1")
@@ -236,7 +237,7 @@ async def test_the_tracker_orders_causally_whatever_the_arrival(backend):
 
 async def test_the_log_tracker_stamps_the_causal_end_on_the_row():
     log = InMemorySagaLogStore()
-    tracker = ChoreographyTracker(EventBus(), completion_events=DONE, saga_log=log)
+    tracker = ChoreographyTracker(EventBus(), choreography=ending(DONE), saga_log=log)
     a, b, c = CHAIN
     row = Transaction("t-1", "a.started", Coordination.CHOREOGRAPHED, initiator="svc-a")
     row.started_at = T0
@@ -264,7 +265,7 @@ def test_the_cli_lists_events_in_causal_order_and_marks_the_early_ones(tmp_path)
 
     async def record() -> None:
         async with SQLiteSagaStorage(str(path)) as storage:
-            tracker = ChoreographyTracker(EventBus(), storage=storage, completion_events=DONE)
+            tracker = ChoreographyTracker(EventBus(), storage=storage, choreography=ending(DONE))
             for one in (CHAIN[2], CHAIN[0]):  # c arrives first, b never does
                 await tracker.observe(one)
 

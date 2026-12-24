@@ -236,10 +236,10 @@ async def test_a_deadline_policy_override_survives_a_restart(database_url, state
 async def test_stop_closes_a_state_built_from_a_url(database_url, state):
     """#767: the engine closes the pool of the state it built; a caller's state stays open."""
     from sagaz.choreography import ChoreographyEngine, EventBus
-    from tests.unit.test_choreography_engine_close import run_to_completed
+    from tests.unit.test_choreography_engine_close import SHOP, run_to_completed
 
     bus = EventBus()
-    engine = ChoreographyEngine(bus, state=database_url, completion_events=["order.shipped"])
+    engine = ChoreographyEngine(bus, choreography=SHOP, state=database_url)
     await run_to_completed(engine, bus)
     built = engine._state
     assert isinstance(built, PostgreSQLParticipantState)
@@ -251,7 +251,7 @@ async def test_stop_closes_a_state_built_from_a_url(database_url, state):
     assert pool._closed
 
     other_bus = EventBus()
-    owned = ChoreographyEngine(other_bus, state=state, completion_events=["order.shipped"])
+    owned = ChoreographyEngine(other_bus, choreography=SHOP, state=state)
     await run_to_completed(owned, other_bus)
     await owned.stop()
     assert state._pool is not None

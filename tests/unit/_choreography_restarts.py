@@ -20,6 +20,7 @@ from sagaz import RecoveryAction
 from sagaz.choreography import ChoreographyTracker, Event
 from sagaz.choreography.events import PIVOTED, RECOVERY_REFUSED, RESUME, RESUMED
 from sagaz.core.storage import create_storage_manager
+from tests.unit._blueprint import ending
 from tests.unit.test_choreography_recovery_handlers import COMPLETIONS, Shop
 from tests.unit.test_choreography_resume_resolve import Desk
 from tests.unit.test_choreography_stop_notice import stopping
@@ -59,7 +60,7 @@ class Database:
         else:
             async with create_storage_manager(url=self.tracker_url) as manager:
                 desk.tracker = ChoreographyTracker(
-                    desk.bus, storage=manager.saga, completion_events=COMPLETIONS
+                    desk.bus, storage=manager.saga, choreography=ending(COMPLETIONS)
                 )
                 async with desk:
                     yield desk

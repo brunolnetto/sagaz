@@ -22,6 +22,7 @@ from sagaz.core.storage.saga_log import Coordination, LogWrite, Transaction
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
 from sagaz.core.tenant import tenant_scope
 from sagaz.core.types import SagaStatus
+from tests.unit._blueprint import ending
 from tests.unit.test_choreography_pivot import COMPLETIONS, Run, Shop
 from tests.unit.test_choreography_recovery_handlers import Run as StoppingRun
 from tests.unit.test_choreography_recovery_handlers import Shop as StoppingShop
@@ -30,7 +31,9 @@ from tests.unit.test_choreography_recovery_handlers import Shop as StoppingShop
 async def _in_storage(path: str) -> None:
     async with SQLiteSagaStorage(path) as storage:
         run = Run(Shop(fails="ship"))
-        run.tracker = ChoreographyTracker(run.bus, completion_events=COMPLETIONS, storage=storage)
+        run.tracker = ChoreographyTracker(
+            run.bus, choreography=ending(COMPLETIONS), storage=storage
+        )
         assert await run.go() == "partially_committed"
         other = TransactionStatus(
             "t-acme",
@@ -74,7 +77,9 @@ def _stopping_shop() -> StoppingShop:
 async def _stopped_in_storage(path: str) -> None:
     async with SQLiteSagaStorage(path) as storage:
         run = StoppingRun(_stopping_shop())
-        run.tracker = ChoreographyTracker(run.bus, completion_events=COMPLETIONS, storage=storage)
+        run.tracker = ChoreographyTracker(
+            run.bus, choreography=ending(COMPLETIONS), storage=storage
+        )
         assert await run.go() == "forward_recovery"
 
 

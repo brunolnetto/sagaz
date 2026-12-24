@@ -22,6 +22,7 @@ from sagaz.core.storage.saga_log import (
 from sagaz.core.storage.saga_log.migrate import read_old_tables, unify
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
 from sagaz.core.tenant import system_scope, tenant_scope
+from tests.unit._blueprint import ending
 from tests.unit.core.test_event_sourcing import make_saga
 from tests.unit.test_choreography_compensation import Inventory, Orders, Payments, Shipping
 
@@ -45,8 +46,8 @@ async def fill_old_layout(storage, events, state) -> None:
         await failing.run({"order_id": "o-2"}, saga_id="orch-bad", tenant="acme")
 
     bus = EventBus()
-    engine = ChoreographyEngine(bus, completion_events={"order.shipped"}, state=state)
-    tracker = ChoreographyTracker(bus, storage, completion_events={"order.shipped"})
+    engine = ChoreographyEngine(bus, state=state)
+    tracker = ChoreographyTracker(bus, storage, choreography=ending({"order.shipped"}))
     orders = Orders(name="orders")
     for participant in (orders, Inventory(), Payments(), Shipping()):
         engine.register(participant)
@@ -62,8 +63,8 @@ async def fill_old_layout(storage, events, state) -> None:
     # Left pending with a deadline: nobody handles inventory.reserved here,
     # so Inventory's reservation stays recorded for compensation.
     bus = EventBus()
-    engine = ChoreographyEngine(bus, completion_events={"order.shipped"}, state=state)
-    tracker = ChoreographyTracker(bus, storage, completion_events={"order.shipped"})
+    engine = ChoreographyEngine(bus, state=state)
+    tracker = ChoreographyTracker(bus, storage, choreography=ending({"order.shipped"}))
     orders = Orders(name="orders")
     for participant in (orders, Inventory()):
         engine.register(participant)
