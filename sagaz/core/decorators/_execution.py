@@ -50,7 +50,6 @@ from sagaz.core.listeners._notify import DEFAULT_LISTENER_TIMEOUT, Listeners, no
 from sagaz.core.listeners._queue import config_queue
 from sagaz.core.logger import get_logger
 from sagaz.core.tenant import capped_retries, capped_timeout
-from sagaz.core.types import SagaStatus
 
 if TYPE_CHECKING:
     from sagaz.core.decorators import Saga, SagaStepDefinition
@@ -161,7 +160,6 @@ class ExecutionEngine(
             await self._notify_listeners(
                 "on_saga_complete", name, self.saga._saga_id, self.saga._context
             )
-            await self._persist(SagaStatus.COMPLETED)
             return public_context(self.saga._context)
         finally:
             await uninterrupted_give_back(lease)
@@ -188,7 +186,6 @@ class ExecutionEngine(
         await self._notify_listeners(
             "on_saga_failed", name, self.saga._saga_id, self.saga._context, failure
         )
-        await self._persist_outcome(self._failure_status(), e)
         return failure
 
     def _initialize_run(self, initial_context: dict[str, Any], saga_id: str | None) -> None:
@@ -236,10 +233,8 @@ class ExecutionEngine(
             [s for s in lv if s.step_id not in passed] for lv in self.saga.get_execution_order()
         ]
         levels = [level for level in order if level]
-        for index, level in enumerate(levels):
+        for level in levels:
             await self._execute_level(level)
-            if index < len(levels) - 1 and self._chart is None:  # the last: saved COMPLETED
-                await self._persist(SagaStatus.EXECUTING, "progress")
 
     def _get_saga_name(self) -> str:
         """Get the saga name from class attribute or class name."""

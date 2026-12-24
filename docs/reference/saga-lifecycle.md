@@ -533,52 +533,15 @@ it, as before.
 Two people may resume or resolve the same stopped saga at once. Exactly one succeeds;
 the other gets an error, and nothing of theirs is recorded or run.
 
-- **The unified log** enforces it. The adapter accepts `SagaResumed` and `SagaResolved`
-  only for a transaction in `forward_recovery`, and its status change is version-checked
-  in the same atomic `LogWrite` as the event. The loser either reads the status after the
-  winner's write, and gets `NotAwaitingRecoveryError`, or read it before and loses the
-  version check, with `ConcurrencyError` (its parent). Either way, the loser wrote nothing.
-- **The classic saga storage** has no compare-and-set on a status. #717 claims the
-  decision there with an atomic insert, as the #569 step keys do (`create_saga_state` of a
-  reserved record), keyed by the saga id and the stop it answers, so the next stop of the
-  same saga can be resumed again. The stop is the `stop_id` the engine writes in
-  `metadata.forward_recovery` when the run stops (a record without one has one claim,
-  for its stopped step). After the insert the record is read again: a claim taken on a
-  stale read (the stop was already decided, or the saga stopped again) is given back and
-  refused. A claim whose request then recorded nothing (a refused `skip`, a store that
-  failed) is given back too, so a corrected request can win it. A won claim stays, as a
-  record named `__sagaz_recovery_claims__`, which listings and maintenance leave out.
-- **A claim has a lease** (#915): it holds for `SagaConfig.recovery_claim_lease` seconds
-  after it was taken (60 by default; `SAGAZ_RECOVERY_CLAIM_LEASE` or
-  `execution.recovery_claim_lease` in `sagaz.yaml`), and the expiry is stored in the
-  claim. The lease only has to cover the time from the claim to the recorded decision
-  (`SagaResumed` and the record back to `executing`, or the record moved to the
-  resolution), not the steps a resume then runs. While it holds, a second request is
-  refused with the holder and the expiry, as in `another operator (alice, resume
-  decision) holds the claim on this stop until 2026-12-14T10:01:00+00:00`; the CLI prints
-  that message. A claim written before leases holds for the requester's lease after its
-  `claimed_at`.
-- **A claim whose holder died is taken over.** A process that dies after winning the
-  claim and before recording leaves the saga in `forward_recovery`, on the same stop.
-  Once the lease expired, the next request takes the claim over. The claims of a stop are
-  numbered: a request tries generation 0, and one it finds expired makes it try the next,
-  so a takeover of generation *n* is the atomic insert of generation *n + 1* and exactly
-  one of two concurrent takeovers wins it, with no compare-and-delete. A stop that was
-  decided is never taken over: the request reads that the saga no longer waits on it and
-  is refused, as above. While the stop is open no claim is deleted (one given back is
-  marked released), so the numbering has no gap a request could win again; once the
-  decision is recorded, its winner deletes the older generations.
-- **Fencing.** Right before recording, the holder checks that its lease still holds and
-  that no newer generation exists; otherwise it records nothing and is refused. The
-  window that remains: a holder that passes this check and then stalls past the rest of
-  its lease before its write lands, while another request takes over and records too.
-  Keep the lease well above the time from claim to decision, including a store's slowest
-  write, and the operators' clocks within a small fraction of it: a clock ahead by more
-  than the lease sees a live claim as expired.
-- **An ADR-033 event store** is a history, not the authority: it records what the claim
-  decided, after it.
-- The claim comes first; nothing runs before it is won. A decision is not queued or
-  merged with the other: the loser reads the new status and decides again.
+The saga log enforces it. The adapter accepts `SagaResumed` and `SagaResolved` only for a
+transaction in `forward_recovery`, and its status change is version-checked in the same
+atomic `LogWrite` as the event. The loser either reads the status after the winner's
+write, and gets `NotAwaitingRecoveryError`, or read it before and loses the version
+check, with `ConcurrencyError` (its parent). Either way, the loser wrote nothing. In 2.x
+the classic saga storage had no compare-and-set, so a claim record with a lease
+(`recovery_claim_lease`, #915) stood in for it; 3.0 removed both with that storage.
+A decision is not queued or merged with the other: the loser reads the new status and
+decides again.
 
 ### Idempotency
 
@@ -632,7 +595,7 @@ tracker's record: the classic tracker record has no version.
 | #717 | The public `Saga.resume_forward(saga_id, *, skip=, context=, resumed_by=, note=, tenant=)` and `Saga.pending_steps(saga_id, *, tenant=)`, wrapping the engine's; the claim on the classic storage, keyed by the `stop_id` the engine now writes at a stop; `NotAwaitingRecoveryError` for a saga that is not stopped ([The operator API](#the-operator-api)) |
 | #717, #835 | Resolving: `Saga.resolve(saga_id, *, resolution, resolved_by, note=, replayed_as=, tenant=)`, recording `SagaResolved` and moving the saga on both layouts; the CLI `sagaz saga pending`, `resume` and `resolve`, next to #674's `sagaz saga list` |
 | #718 | `Saga.continue_resumed(saga_id, *, tenant=)`, the public pickup of a resumed run after a restart; tests that kill real processes at each point of a resume, on both layouts, on SQLite and PostgreSQL (`tests/unit/core/test_forward_resume_processes.py`) |
-| #915 | The claim's lease (`SagaConfig.recovery_claim_lease`), its takeover by numbered generations, and the fencing before the decision is recorded ([One operator wins](#one-operator-wins)) |
+| #915 | The claim's lease on the classic storage, its takeover and fencing (removed in 3.0 with that storage: [One operator wins](#one-operator-wins)) |
 
 ### Upgrading to the resume events
 

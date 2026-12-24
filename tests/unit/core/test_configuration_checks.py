@@ -48,7 +48,6 @@ class TestSagaConfig:
             ({"default_max_retries": True}, ValueError, "default_max_retries must be an integer"),
             ({"failure_grace_period": -1}, ValueError, "failure_grace_period must be a number"),
             ({"listener_timeout": 0}, ValueError, "listener_timeout must be a number > 0"),
-            ({"recovery_claim_lease": 0}, ValueError, "recovery_claim_lease must be a number"),
         ],
     )
     def test_an_invalid_setting_is_refused(self, settings, error, message):

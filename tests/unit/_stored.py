@@ -19,3 +19,37 @@ async def stored(log: Any, saga_id: str) -> dict[str, Any] | None:
         "steps": step_records(await log.activities(saga_id)),
         "context": transaction.context,
     }
+
+
+async def seed(
+    log: Any,
+    saga_id: str,
+    status: str,
+    steps: dict[str, str],
+    *,
+    flow: str = "order",
+    errors: dict[str, str] | None = None,
+) -> None:
+    """Writes run *saga_id* in *status* to *log*, its steps in the *steps* states."""
+    from datetime import UTC, datetime, timedelta
+
+    from sagaz.core.storage.saga_log import Activity, Coordination, LogWrite, Transaction
+
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    run = Transaction(
+        saga_id, flow, Coordination.ORCHESTRATED, status=status, initiator="orchestrator"
+    )
+    activities = [
+        Activity(
+            saga_id,
+            name,
+            "orchestrator",
+            name,
+            state,
+            error=(errors or {}).get(name),
+            started_at=start + timedelta(seconds=i),
+            ended_at=None if state == "executing" else start + timedelta(seconds=i, milliseconds=1),
+        )
+        for i, (name, state) in enumerate(steps.items())
+    ]
+    await log.write(LogWrite(transaction=run, activities=activities))

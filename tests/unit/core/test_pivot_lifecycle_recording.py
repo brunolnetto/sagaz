@@ -13,9 +13,9 @@ from sagaz import RecoveryAction, Saga, SagaFailedError, SagaStatus, action, com
 from sagaz import forward_recovery as recovery
 from sagaz.core.config import SagaConfig
 from sagaz.core.execution.step_statechart import step_state_value
-from sagaz.core.storage.backends.memory.saga import InMemorySagaStorage
 from sagaz.core.storage.saga_log import InMemorySagaLogStore
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
+from tests.unit._stored import seed
 
 
 @pytest.fixture(params=["memory", "sqlite"])
@@ -173,28 +173,11 @@ class TestStoppedForRecovery:
 
 class TestResumedCompensation:
     async def test_a_resumed_compensation_after_a_pivot_is_partially_committed(self, log):
-        storage = InMemorySagaStorage()
-        names = ("reserve", "charge", "pack", "ship")
-        states = {"reserve": "tainted", "charge": "completed", "pack": "completed"}
-        states["ship"] = "failed"
-        configuration = [
-            "active",
-            "lifecycle",
-            "compensating",
-            "steps",
-            *(step_state_value(n) for n in names),
-            *(step_state_value(n, s) for n, s in states.items()),
-        ]
-        steps = [
-            {"name": "reserve", "status": "completed", "executed_at": "2026-01-01T00:00:01"},
-            {"name": "charge", "status": "completed", "executed_at": "2026-01-01T00:00:02"},
-            {"name": "pack", "status": "completed", "executed_at": "2026-01-01T00:00:03"},
-            {"name": "ship", "status": "failed", "error": "no truck"},
-        ]
-        await storage.save_saga_state(
-            "o-5", "order", SagaStatus.COMPENSATING, steps, {}, configuration=configuration
+        steps = {"reserve": "completed", "charge": "completed", "pack": "completed"}
+        await seed(
+            log, "o-5", "compensating", {**steps, "ship": "failed"}, errors={"ship": "no truck"}
         )
-        config = SagaConfig(storage=storage, use_step_statechart=True, metrics=False, logging=False)
+        config = SagaConfig(use_step_statechart=True, metrics=False, logging=False)
         saga = order(log, config=config)
         assert await saga.resume_compensation("o-5") == SagaStatus.PARTIALLY_COMMITTED
         transaction, types, last = await recorded(log, "o-5")

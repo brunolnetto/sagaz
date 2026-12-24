@@ -16,9 +16,9 @@ from sagaz.core.execution.step_statechart import (
     step_state_value,
     step_states,
 )
-from sagaz.core.storage.backends.memory.saga import InMemorySagaStorage
 from sagaz.core.storage.saga_log import TRANSACTION_MARKER, InMemorySagaLogStore
 from sagaz.core.types import SagaStatus
+from tests.unit._stored import seed
 
 NAMES = ("reserve", "charge", "ship")
 
@@ -239,23 +239,11 @@ class TestResume:
         assert transaction.context["order"] == 7
 
     async def test_resuming_an_executing_run_with_a_pivot(self):
-        storage = InMemorySagaStorage()
-        names = ("reserve", "charge", "notify", "ship")
-        states = {"reserve": "tainted", "charge": "completed", "notify": "completed"}
-        states["ship"] = "executing"
-        configuration = [
-            "active",
-            "lifecycle",
-            "executing",
-            "steps",
-            *(step_state_value(n) for n in names),
-            *(step_state_value(n, s) for n, s in states.items()),
-        ]
-        await storage.save_saga_state(
-            "o-5", "order", SagaStatus.EXECUTING, [], {}, configuration=configuration
-        )
+        log = InMemorySagaLogStore()
+        steps = {"reserve": "completed", "charge": "completed", "notify": "completed"}
+        await seed(log, "o-5", "executing", {**steps, "ship": "executing"})
         calls = []
-        saga = order_saga(calls, {}, pivot=True)(config=config(storage=storage))
+        saga = order_saga(calls, {}, pivot=True)(config=config(log))
         # reserve is tainted and charge is the pivot: they stay done (#570).
         assert await saga.resume_compensation("o-5") == SagaStatus.PARTIALLY_COMMITTED
         assert calls == ["undo:notify"]  # reserve tainted, charge the pivot, ship in doubt
@@ -271,22 +259,10 @@ class TestResume:
         assert calls == ["undo:reserve"]
 
     async def test_pending_compensations_leave_out_tainted_pivot_and_in_doubt_steps(self):
-        storage = InMemorySagaStorage()
-        names = ("reserve", "charge", "notify", "ship")
-        states = {"reserve": "tainted", "charge": "completed", "notify": "completed"}
-        states["ship"] = "executing"
-        configuration = [
-            "active",
-            "lifecycle",
-            "executing",
-            "steps",
-            *(step_state_value(n) for n in names),
-            *(step_state_value(n, s) for n, s in states.items()),
-        ]
-        await storage.save_saga_state(
-            "o-5", "order", SagaStatus.EXECUTING, [], {}, configuration=configuration
-        )
-        saga = order_saga([], {}, pivot=True)(config=config(storage=storage))
+        log = InMemorySagaLogStore()
+        steps = {"reserve": "completed", "charge": "completed", "notify": "completed"}
+        await seed(log, "o-5", "executing", {**steps, "ship": "executing"})
+        saga = order_saga([], {}, pivot=True)(config=config(log))
         assert await saga.pending_compensations("o-5") == ["notify"]
         assert saga.in_doubt_steps() == ["ship"]
 

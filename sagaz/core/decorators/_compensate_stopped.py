@@ -53,7 +53,6 @@ class _EngineCompensateStoppedMixin:
             self, run: _stored.StoredRun, context: dict[str, Any], saga_id: str
         ) -> None: ...
         async def _record_decision(self, event: SagaEvent) -> None: ...
-        async def _persist(self, status: SagaStatus, phase: str | None = None) -> None: ...
         async def _drive(
             self, name: str, body: Callable[[], Awaitable[None]]
         ) -> dict[str, Any]: ...
@@ -64,14 +63,12 @@ class _EngineCompensateStoppedMixin:
         *,
         ordered_by: str,
         note: str = "",
-        fence: Callable[[], Awaitable[None]] | None = None,
     ) -> SagaStatus:
         """Compensate *saga_id*, stopped in ``forward_recovery`` before any pivot.
 
         Raises ``NotAwaitingRecoveryError`` unless it is stopped, and ``ValueError`` when
         a pivot completed (it can only be resumed or resolved then), before anything is
-        recorded. *fence* may refuse too (the classic storage's claim). Returns the final
-        status, ``ROLLED_BACK`` or ``FAILED``.
+        recorded. Returns the final status, ``ROLLED_BACK`` or ``FAILED``.
         """
         run = await self._load_stored(saga_id)
         if run.status != SagaStatus.FORWARD_RECOVERY.value:
@@ -85,8 +82,6 @@ class _EngineCompensateStoppedMixin:
             raise ValueError(msg)
         await self._restore(run, run.context, saga_id)
         name = self._get_saga_name()
-        if fence is not None:
-            await fence()
         error = CompensationOrderedError(f"compensation ordered by {ordered_by}")
         await self._record_decision(
             CompensationStarted(
@@ -99,7 +94,6 @@ class _EngineCompensateStoppedMixin:
             )
         )
         self._failed_step, self._compensation_ordered = run.failed_step or None, True
-        await self._persist(SagaStatus.COMPENSATING, "compensate")  # out of forward_recovery
 
         async def ordered() -> None:
             raise error
@@ -125,8 +119,7 @@ class _DecoratorCompensateStoppedMixin:
         *,
         ordered_by: str,
         note: str = "",
-        fence: Callable[[], Awaitable[None]] | None = None,
     ) -> SagaStatus:
         return await self._resume_engine().compensate_stopped(
-            saga_id, ordered_by=ordered_by, note=note, fence=fence
+            saga_id, ordered_by=ordered_by, note=note
         )
