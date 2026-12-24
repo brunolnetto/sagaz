@@ -17,9 +17,11 @@ from sagaz.core.storage.saga_log import (
     InMemorySagaLogStore,
     SnapshotKind,
 )
-from sagaz.core.storage.saga_log.migrate import read_old_tables, unify
+from sagaz.core.storage.saga_log._old_tables import ListedOldTables
+from sagaz.core.storage.saga_log.migrate import check, read_old_tables, unify
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
 from sagaz.core.tenant import system_scope, tenant_scope
+from sagaz.core.types import SagaStatus
 from tests.old_layout.event_store_sqlite import SQLiteEventStore
 from tests.old_layout.participant_state_sqlite import SQLiteParticipantState
 from tests.old_layout.tracker_records import save_statuses
@@ -133,6 +135,9 @@ def test_unify_copies_every_old_table_once(old_db):
     markers = [a for a in activities["c-bad"] if a.name == "__transaction__"]
     assert {(m.participant, m.status) for m in markers} >= {("inventory", "compensated")}
     assert any(a.status == "completed" and a.triggered_by for a in activities["c-late"])
+    # The action keeps its event, which a 3.0 participant compensates from (#701).
+    (reserved,) = [a for a in activities["c-late"] if a.participant == "inventory"]
+    assert reserved.result["data"]["order_id"] == "c-late"
     # A finished choreographed transaction gets the tracker's status event (ADR-013).
     last = events["c-bad"][-1]
     assert (last.event_type, last.kind, last.source) == (
@@ -155,7 +160,7 @@ def test_unify_copies_every_old_table_once(old_db):
 def test_deliveries_and_deadlines_move_over(old_db):
     migrate(old_db)
 
-    async def check():
+    async def claims():
         async with SQLiteSagaLogStore(old_db) as log:
             assert not await log.claim_delivery("inventory", await _some_event(old_db))
             from datetime import UTC, datetime, timedelta
@@ -166,7 +171,7 @@ def test_deliveries_and_deadlines_move_over(old_db):
                 )
             assert [d.transaction_id for d in due] == ["c-late"]
 
-    asyncio.run(check())
+    asyncio.run(claims())
 
 
 async def _some_event(path: str) -> str:
@@ -222,3 +227,18 @@ async def test_consumer_inbox_rows_keep_their_tenant():
     with tenant_scope("default"):
         assert not await log.claim_delivery("billing", "e-2")
         assert await log.claim_delivery("billing", "e-1")  # acme's, not default's
+
+
+async def test_sagaz_own_records_stay_in_the_saga_storage():
+    """Versions, tenants, idempotency keys, manifests and webhook statuses are not sagas:
+    3.0 keeps reading them from the saga storage, so ``unify`` neither copies nor checks
+    them (#701)."""
+    storage, log = InMemorySagaStorage(), InMemorySagaLogStore()
+    for name in ("__sagaz_tenants__", "__sagaz_versions__", "__sagaz_choreography__:orders"):
+        await storage.save_saga_state(f"{name}:1", name, SagaStatus.COMPLETED, [], {})
+    await storage.save_saga_state("o-1", "order", SagaStatus.COMPLETED, [], {})
+    report = await unify(storage, log, {})
+    assert report.counts == {"orchestrated transactions": 1}
+    with system_scope():
+        assert [t.transaction_id for t in await log.list_transactions()] == ["o-1"]
+        assert await check(storage, log, ListedOldTables({})) == {}

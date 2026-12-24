@@ -3,7 +3,8 @@
 ``unify(saga_storage, log, old_tables)`` reads, from the database the old layout is in:
 
 - sagas and their steps (any saga storage, through ``export_all()``), including
-  the ``ChoreographyTracker``'s records;
+  the 2.x ``ChoreographyTracker``'s records, but not sagaz's own records (``__sagaz_``
+  names), which stay in the saga storage;
 - the ADR-033 event store (``saga_events``, ``saga_event_snapshots``);
 - choreography participant state (``choreography_*``), the outbox consumers'
   ``consumer_inbox`` and the replay snapshots (``saga_snapshots``);
@@ -12,7 +13,9 @@ and writes them into the unified tables of the same database or another. The old
 are read a batch at a time (:func:`open_old_tables`) and left untouched. Running it again
 changes nothing: transactions are inserted once, activities and snapshots are upserted,
 deliveries are claimed once, and a transaction's log is only filled while empty; so a
-run that stopped part way is finished by running it again. :func:`check` then confirms
+run that stopped part way is finished by running it again. That holds while only ``unify``
+writes the log: once 3.0 processes have written to it, a rerun puts the old values of
+activities and deadlines back (restore the backup instead). :func:`check` then confirms
 the log holds everything. Copied events keep ``occurred_at``; their ``recorded_at`` (#747)
 is the copy's time.
 """
@@ -26,6 +29,7 @@ from typing import Any
 
 from sagaz.core._choreography_status import RECORD_NAME
 from sagaz.core.events import SagaEvent
+from sagaz.core.storage._reserved import is_reserved_saga_name
 from sagaz.core.storage.saga_log import _migrate_rows as rows
 from sagaz.core.storage.saga_log._base import SagaLogStore
 from sagaz.core.storage.saga_log._migrate_check import check
@@ -96,13 +100,11 @@ class Unifier:
             await self.log.write(batch)
 
     async def sagas(self, records: AsyncIterator[dict[str, Any]]) -> None:
-        from sagaz.versioning.registry import VERSION_RECORD_SAGA_NAME
-
         async for record in records:
             name = record.get("saga_name")
             tenant = record.get("tenant_id") or "default"
-            if name == VERSION_RECORD_SAGA_NAME:
-                continue
+            if is_reserved_saga_name(name):
+                continue  # sagaz's own records (versions, tenants, keys...) stay where they are
             if name == RECORD_NAME:
                 await self._write(tenant, rows.choreographed(record), "choreographed transactions")
             else:
