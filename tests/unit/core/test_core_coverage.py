@@ -109,8 +109,10 @@ class TestEncryptContextEdgeCases:
         manager = ComplianceManager(ComplianceConfig(enable_encryption=True, encryption_key=key))
 
         # Mix of encrypted and plain fields
-        with pytest.warns(DeprecationWarning, match="XOR"):
-            legacy = manager._simple_encrypt("tok_secret")
+        raw = "old-xor-key"  # how a release before 2.7.0 obfuscated a value
+        legacy = bytes(b ^ raw.encode()[i % len(raw)] for i, b in enumerate(b"tok_secret")).hex()
+        manager = ComplianceManager(ComplianceConfig(enable_encryption=True, encryption_key=key))
+        manager.config.encryption_key = raw  # the key it used: XOR values read with it
         context = {
             "user_id": "123",  # non-sensitive, not encrypted
             "payment_token": {"_encrypted": True, "_value": legacy},

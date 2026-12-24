@@ -39,9 +39,6 @@ UNREAD = {
     "SagaConfig.saga_log": "read by name: setting('saga_log') in storage/event_store/recorder.py",
     "SagaConfig.event_store": "read by name: setting('event_store') in event_store/recorder.py",
     "SagaConfig.participant": "read by name: setting('participant') in event_store/recorder.py",
-    "ComplianceConfig.retention_days": "deprecated and ignored until its removal in 3.0 (#964)",
-    "ReplayConfig.compression": "deprecated and ignored until its removal in 3.0 (#955)",
-    "OutboxConfig.archive_after_days": "deprecated and ignored until its removal in 3.0 (#962)",
     # ConnectionConfig configures the abstract ConnectionManager, an extension point:
     # the subclass that opens the connection or pool reads these; sagaz ships none.
     "ConnectionConfig.min_size": "read by a pooled ConnectionManager subclass (#962)",

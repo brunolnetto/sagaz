@@ -4,7 +4,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-import sagaz.core._checks as _checks
 from sagaz.core.compliance._access import AccessLevel, check_access, delete_user_data
 from sagaz.core.compliance._audit import anonymize_context, create_audit_log
 from sagaz.core.compliance._encryption import (
@@ -12,15 +11,10 @@ from sagaz.core.compliance._encryption import (
     decrypt_context,
     encrypt_context,
     is_sensitive,
-    simple_decrypt,
-    simple_encrypt,
 )
 
 if TYPE_CHECKING:
     from sagaz.core.storage.interfaces.snapshot import SnapshotStorage
-
-
-_RETENTION_DAYS = 2555  # the default of the deprecated ComplianceConfig.retention_days
 
 
 @dataclass
@@ -35,9 +29,6 @@ class ComplianceConfig:
 
     # GDPR
     enable_gdpr: bool = False
-    #: Deprecated (#964) and ignored, removed in 3.0: nothing deletes data after it.
-    #: Snapshots expire by ``ReplayConfig.retention_days``.
-    retention_days: int = _RETENTION_DAYS
 
     # Access control
     enable_access_control: bool = False
@@ -49,17 +40,6 @@ class ComplianceConfig:
 
     def __post_init__(self) -> None:
         """Refuse an invalid setting, naming the field (#730)."""
-        _checks.number("ComplianceConfig.retention_days", self.retention_days, integer=True)
-        if self.retention_days != _RETENTION_DAYS:
-            import warnings
-
-            warnings.warn(
-                "ComplianceConfig.retention_days is deprecated, ignored, and will be removed in "
-                "3.0: nothing deletes data after it. Snapshots expire by "
-                "ReplayConfig.retention_days",
-                DeprecationWarning,
-                stacklevel=3,
-            )
         if self.enable_encryption:
             if not self.encryption_key:
                 msg = "ComplianceConfig.encryption_key is required when enable_encryption is True"
@@ -140,16 +120,7 @@ class ComplianceManager:
         """Anonymize sensitive data in context (for GDPR/privacy)."""
         return anonymize_context(context)
 
-    # Backward compatibility: expose private methods as is_sensitive, simple_encrypt, simple_decrypt
-    # (the last two are XOR obfuscation, deprecated: see sagaz.core.compliance._encryption)
+    # Backward compatibility: expose is_sensitive as a method
     def _is_sensitive(self, key: str) -> bool:
         """Backward compatible: determine if a context key contains sensitive data"""
         return is_sensitive(key)
-
-    def _simple_encrypt(self, text: str) -> str:
-        """Backward compatible: simple encryption"""
-        return simple_encrypt(text, self.config.encryption_key)
-
-    def _simple_decrypt(self, encrypted_hex: str) -> str:
-        """Backward compatible: simple decryption"""
-        return simple_decrypt(encrypted_hex, self.config.encryption_key)

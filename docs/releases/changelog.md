@@ -46,6 +46,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`SagaQueries.FLOW_SUMMARY`, `CHOREOGRAPHY_SUMMARY`, Flink SQL `flow-summary`, the
   Iceberg flow summary). It repeated `rolled_back`. Records stored with the pre-2.6.0
   `compensated` transaction status still read as `rolled_back` (#695).
+- **Breaking (3.0):** settings that 2.x deprecated and ignored: `ReplayConfig.compression`
+  (#955), `OutboxConfig.archive_after_days` and `OUTBOX_ARCHIVE_DAYS` (#962), and
+  `ComplianceConfig.retention_days` (#964). Passing one is a `TypeError`.
+- **Breaking (3.0):** the outbox worker no longer reads `POSTGRES_URL`,
+  `SAGAZ_LOG_LEVEL`, `SAGAZ_LOG_JSON`, `SAGAZ_METRICS_PORT`, `BATCH_SIZE`,
+  `POLL_INTERVAL` or `MAX_RETRIES`. Use `DATABASE_URL`, `LOG_LEVEL`, `LOG_FORMAT=json`,
+  `METRICS_PORT` and the `OUTBOX_*` names (#954, #962).
+- **Breaking (3.0):** a passphrase as `ComplianceConfig.encryption_key` is refused. To
+  read values 2.x encrypted with one, add `passphrase_key(<passphrase>)` after your own
+  key entry. `simple_encrypt` and `simple_decrypt`, the XOR obfuscation, are gone; values
+  they wrote before 2.7.0 still decrypt, with a warning (#947).
+- **Breaking (3.0):** `OUTBOX_EVENTS_BY_STATE` and `OUTBOX_REPLAY_LOOP_DETECTED` of
+  `sagaz.core.outbox.worker`, always `None` since #943.
+- **Breaking (3.0):** the `sagaz.storage.migration`, `sagaz.storage.transfer` and
+  `sagaz.storage.transfer.service` import paths. Import from
+  `sagaz.core.storage.migration` and `sagaz.core.storage.transfer` (#775).
 - Unused internal code: the path of `_StepExecutor` that ran a step without a saga (its
   only caller always passes one), and `_transaction_hooks.announce`.
 
