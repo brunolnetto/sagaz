@@ -12,7 +12,6 @@ from sagaz.core.tenant import (
     TenantContext,
     TenantRegistry,
     resolve_tenant,
-    tenant_argument,
     tenant_execution,
 )
 from sagaz.core.types import SagaStatus
@@ -41,7 +40,6 @@ class SagaOrchestrator:
         *,
         tenant: TenantContext | str | None = None,
         tenant_registry: TenantRegistry | None = None,
-        tenant_id: TenantContext | str | None = None,
     ) -> None:
         """Create an empty orchestrator.
 
@@ -52,7 +50,6 @@ class SagaOrchestrator:
                 a tenant id: storage is scoped to it and its quotas apply. A tenant
                 id is resolved through ``tenant_registry`` when one is given.
             tenant_registry: Registry used to resolve tenant ids.
-            tenant_id: Deprecated name of ``tenant`` (until 3.0).
         """
         self.sagas: dict[str, Saga | DeclarativeSaga] = {}
         # sagaz.Saga keeps no status of its own: what each of its runs came to.
@@ -60,8 +57,7 @@ class SagaOrchestrator:
         self._lock = asyncio.Lock()
         self.logger = logger or logging.getLogger(__name__)
         self.verbose = verbose
-        given = tenant_argument("SagaOrchestrator", tenant, tenant_id=tenant_id)
-        self.tenant = resolve_tenant(given, tenant_registry) if given is not None else None
+        self.tenant = resolve_tenant(tenant, tenant_registry) if tenant is not None else None
 
     async def execute_saga(self, saga: Saga) -> SagaResult:
         """Execute a saga and track it"""

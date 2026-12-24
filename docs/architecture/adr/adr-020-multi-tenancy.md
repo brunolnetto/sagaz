@@ -81,7 +81,7 @@ result = await saga.run(
         "order_id": "12345",
         "amount": 99.99
     },
-    tenant_context=TenantContext(
+    tenant=TenantContext(
         tenant_id="merchant-acme-corp",
         tenant_name="ACME Corp",
         tier="premium",
@@ -390,7 +390,7 @@ saga_duration_seconds = Histogram(
 saga = OrderSaga()
 await saga.run(
     context={"order_id": "A-12345", "amount": 99.99},
-    tenant_context=TenantContext(
+    tenant=TenantContext(
         tenant_id="merchant-acme",
         tier="premium",
         region="us-east-1"
@@ -400,7 +400,7 @@ await saga.run(
 # Merchant B's order (completely isolated)
 await saga.run(
     context={"order_id": "B-67890", "amount": 49.99},
-    tenant_context=TenantContext(
+    tenant=TenantContext(
         tenant_id="merchant-widgets-inc",
         tier="free",
         region="eu-west-1"
@@ -428,7 +428,7 @@ await patient_saga.run(
         "ssn": "123-45-6789",  # Will be encrypted
         "hospital_id": "hospital-a"
     },
-    tenant_context=TenantContext(
+    tenant=TenantContext(
         tenant_id="hospital-a",
         encryption_key_id="kms://hospital-a-key",
         region="us-east-1",
@@ -443,7 +443,7 @@ await patient_saga.run(
         "ssn": "987-65-4321",
         "hospital_id": "hospital-b"
     },
-    tenant_context=TenantContext(
+    tenant=TenantContext(
         tenant_id="hospital-b",
         encryption_key_id="kms://hospital-b-key",  # Different key!
         region="us-west-2",
@@ -480,7 +480,7 @@ quotas_premium = TenantQuotas(
 
 # Exceeded quota
 try:
-    await saga.run(context, tenant_context=free_tenant)
+    await saga.run(context, tenant=free_tenant)
 except QuotaExceeded as e:
     print(f"Quota exceeded: {e.quota_name}")
     # Return 429 Too Many Requests to tenant
@@ -511,7 +511,7 @@ storage = TenantAwareStorage(
 )
 
 # Saga automatically uses EU database
-await saga.run(context, tenant_context=eu_tenant)
+await saga.run(context, tenant=eu_tenant)
 # Data written to: eu-west-1.rds.amazonaws.com
 ```
 
@@ -526,7 +526,7 @@ Phase 1 of #54. User guide: [Multi-tenancy](../../library/orchestration/multi-te
 - The current tenant is a `contextvars.ContextVar` (`sagaz.core.tenant`), so no
   storage or saga signature changed. `tenant_scope(id)` sets it; code that never sets
   one runs as the implicit **`default`** tenant.
-- `Saga.run(ctx, tenant_context=...)` and `SagaOrchestrator(tenant_id=...)` run a saga
+- `Saga.run(ctx, tenant=...)` and `SagaOrchestrator(tenant=...)` run a saga
   in its tenant's scope, set `ctx["tenant_id"]`, and reject an initial context naming a
   different tenant. A tenant id is resolved through `SagaConfig.tenant_registry`
   when one is configured.

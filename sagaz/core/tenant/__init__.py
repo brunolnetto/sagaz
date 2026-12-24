@@ -1,7 +1,7 @@
 """Multi-tenant isolation (ADR-020).
 
 Run code as a tenant with :func:`tenant_scope` (or ``Saga.run(...,
-tenant_context=...)``); storage backends scope every read and write to
+tenant=...)``); storage backends scope every read and write to
 :func:`current_tenant_id`. Code that sets no tenant runs as
 :data:`DEFAULT_TENANT`, and :func:`system_scope` spans every tenant for
 infrastructure such as the outbox worker.
@@ -27,7 +27,6 @@ from sagaz.core.tenant._errors import (
 from sagaz.core.tenant._execution import (
     ensure_tenant_context_matches,
     resolve_tenant,
-    tenant_argument,
     tenant_execution,
 )
 from sagaz.core.tenant._quotas import QuotaEnforcer, capped_retries, capped_timeout, quota_enforcer

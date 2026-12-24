@@ -55,7 +55,6 @@ STATUS_COLUMNS = [
     "transactions",
     "completed",
     "rolled_back",
-    "compensated",
     "partially_committed",
     "forward_recovery",
     "failed",
@@ -132,11 +131,10 @@ class TestEmbedded:
         assert list(rows[0]) == ["coordination", "flow", *STATUS_COLUMNS]
         flows = _by_flow(rows)
         orchestrated = flows[("orchestrated", "order")]
-        assert {k: orchestrated[k] for k in STATUS_COLUMNS[:8]} == {
+        assert {k: orchestrated[k] for k in STATUS_COLUMNS[:7]} == {
             "transactions": 5,
             "completed": 1,
             "rolled_back": 1,
-            "compensated": 1,
             "partially_committed": 1,
             "forward_recovery": 1,
             "failed": 1,
@@ -145,11 +143,10 @@ class TestEmbedded:
         # 3 of the 4 that ended did not complete; forward_recovery is in neither part.
         assert orchestrated["compensation_rate_pct"] == pytest.approx(75.0)
         choreographed = flows[("choreographed", "order.created")]
-        assert {k: choreographed[k] for k in STATUS_COLUMNS[:8]} == {
+        assert {k: choreographed[k] for k in STATUS_COLUMNS[:7]} == {
             "transactions": 3,
             "completed": 1,
             "rolled_back": 1,
-            "compensated": 1,
             "partially_committed": 1,
             "forward_recovery": 0,  # no forward recovery in a choreography (#665)
             "failed": 0,

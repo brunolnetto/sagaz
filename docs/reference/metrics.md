@@ -8,7 +8,7 @@ dashboard reads.
   [Observability](../operations/observability.md).
 - The alerts built on them, with their thresholds and runbooks:
   [Alerting](../operations/alerting.md).
-- The names before 2.6.0, still emitted while `SAGAZ_METRICS_OLD_NAMES` is on:
+- The names before 2.6.0, emitted alongside until 3.0 and removed there (#690):
   [Metric renames in 2.6](../releases/metrics-renames-2.6.md).
 
 All metrics require `prometheus-client` to be installed (`pip install prometheus-client`).

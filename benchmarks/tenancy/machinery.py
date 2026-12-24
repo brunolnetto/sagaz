@@ -1,6 +1,6 @@
 """Direct timing of the per-saga work multi-tenancy adds in the client.
 
-``Saga.run(..., tenant_context=...)`` does, on top of an untenanted run:
+``Saga.run(..., tenant=...)`` does, on top of an untenanted run:
 resolve the tenant (registry lookup or pass-through), check the initial
 context, admit the saga against the tenant's quotas, enter the tenant scope
 and copy the context with ``tenant_id``. Timing exactly that, in a tight loop,

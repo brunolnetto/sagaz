@@ -65,7 +65,7 @@ class SagaConfig:
     tracing: bool | SagaListener = False
     logging: bool | SagaListener = True
 
-    # Multi-tenancy (ADR-020): resolves tenant ids given to Saga.run(tenant_context=...)
+    # Multi-tenancy (ADR-020): resolves tenant ids given to Saga.run(tenant=...)
     tenant_registry: Any | None = None  # TenantRegistry, avoiding circular import
 
     # Event sourcing (ADR-033): defaults for sagas whose Meta does not set them.

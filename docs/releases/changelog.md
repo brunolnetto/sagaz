@@ -20,6 +20,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **Breaking (3.0):** `tenant_context=` on `Saga.run()`, `tenant_id=` on
+  `SagaOrchestrator()` and on `ChoreographedSaga.begin()`, and `tenant_argument`. Use
+  `tenant=` (#694).
+- **Breaking (3.0):** the CLI spellings `--saga-log` (now `--saga-log-url`) and
+  `--store-url` (now `--event-store-url`), and `RenamedOption` (#691).
+- **Breaking (3.0):** the metric names from before 2.6.0 (`outbox_*`,
+  `consumer_inbox_*`, `saga_*`), the `SAGAZ_METRICS_OLD_NAMES` setting, and the
+  `compensated` status of `sagaz_flow_transactions`. Use the `sagaz_*` names and
+  `rolled_back` (#690).
+- **Breaking (3.0):** the `compensated` column of the flow summaries
+  (`SagaQueries.FLOW_SUMMARY`, `CHOREOGRAPHY_SUMMARY`, Flink SQL `flow-summary`, the
+  Iceberg flow summary). It repeated `rolled_back`. Records stored with the pre-2.6.0
+  `compensated` transaction status still read as `rolled_back` (#695).
 - Unused internal code: the path of `_StepExecutor` that ran a step without a saga (its
   only caller always passes one), and `_transaction_hooks.announce`.
 

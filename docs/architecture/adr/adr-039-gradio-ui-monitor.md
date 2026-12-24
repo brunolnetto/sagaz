@@ -37,7 +37,7 @@ infrastructure beyond the store.
 
 ### Entry points
 
-- **CLI:** `sagaz monitor --ui gradio --saga-log URL`, or `--storage-url URL` for a
+- **CLI:** `sagaz monitor --ui gradio --saga-log-url URL`, or `--storage-url URL` for a
   classic-layout saga storage.
 - **Python:** `sagaz.visualization.gradio.launch(saga_log=..., storage=...)`, and
   `build_app(...)` for embedding.

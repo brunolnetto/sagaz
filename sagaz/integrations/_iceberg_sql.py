@@ -73,7 +73,6 @@ SELECT coordination, flow,
        COUNT(*) AS transactions,
        COUNT(*) FILTER (WHERE status = 'completed') AS completed,
        COUNT(*) FILTER (WHERE status = 'rolled_back') AS rolled_back,
-       COUNT(*) FILTER (WHERE status = 'rolled_back') AS compensated,  -- old name, until 3.0
        COUNT(*) FILTER (WHERE status = 'partially_committed') AS partially_committed,
        COUNT(*) FILTER (WHERE status = 'forward_recovery') AS forward_recovery,
        COUNT(*) FILTER (WHERE status = 'failed') AS failed,

@@ -879,7 +879,6 @@ equal the embedded one on the same log.
 | `transactions` | every transaction |
 | `completed` | `completed` |
 | `rolled_back` | `rolled_back` only: clean rollbacks |
-| `compensated` | the old name of `rolled_back`, unchanged until 3.0 |
 | `partially_committed` | `partially_committed` (**new**) |
 | `forward_recovery` | `forward_recovery` (**new**; always 0 for a choreography until #665) |
 | `failed` | `failed` |
