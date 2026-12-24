@@ -39,7 +39,6 @@ Usage:
 
 See Also:
     - ADR-023: Pivot/Irreversible Steps documentation
-    - SagaResult.pivot_reached for checking if pivot was crossed
 """
 
 from collections.abc import Awaitable, Callable

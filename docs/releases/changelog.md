@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **Breaking (3.0):** `SagaResult`, from `sagaz` and `sagaz.core.types`: it was what the
+  classic engine's `execute()` returned. `Saga.run()` returns the final context and
+  raises `SagaFailedError`, whose `status` says how the saga ended. The public-name audit,
+  and the policy for later renames, are in `project/planning/public-names-3.0.md` (#692).
 - **Breaking (3.0):** `completion_events=` on `ChoreographyEngine`, `ChoreographyTracker`
   and `PartitionedTrackers`, deprecated in 2.7.0. Declare the completion events in a
   `Choreography` and pass `choreography=`. Without one, no event completes a transaction

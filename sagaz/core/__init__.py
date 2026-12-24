@@ -68,7 +68,7 @@ from sagaz.core.replay import (
 from sagaz.core.replay.saga_replay import SagaReplay
 from sagaz.core.replay.time_travel import HistoricalState, SagaTimeTravel
 from sagaz.core.retry import PermanentError, RetryPolicy
-from sagaz.core.types import ParallelFailureStrategy, SagaResult, SagaStatus, SagaStepStatus
+from sagaz.core.types import ParallelFailureStrategy, SagaStatus, SagaStepStatus
 
 __all__ = [
     "ComplianceConfig",
@@ -104,7 +104,6 @@ __all__ = [
     "SagaExecutionError",
     "SagaListener",
     "SagaReplay",
-    "SagaResult",
     "SagaSnapshot",
     "SagaStatus",
     "SagaStepDefinition",

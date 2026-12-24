@@ -15,7 +15,7 @@ sagaz/
 │   ├── context/         # SagaContext
 │   ├── config/          # SagaConfig, configure()
 │   ├── env/             # .env and environment variables
-│   ├── types/           # SagaStatus, SagaStepStatus, SagaResult, ...
+│   ├── types/           # SagaStatus, SagaStepStatus, ParallelFailureStrategy
 │   ├── exceptions/      # the exception hierarchy
 │   ├── strategies/      # failure strategies of parallel steps
 │   ├── storage/         # saga storage, StorageManager, event store, saga log, transfer
@@ -101,7 +101,7 @@ The statuses and their transitions are in the
 | `sagaz.core.context` | `SagaContext`, the data shared by the steps; large values can be offloaded to external storage and streamed |
 | `sagaz.core.config` | `SagaConfig` and `configure()`: the storage, broker, saga log, outbox, publication and observability settings used by default |
 | `sagaz.core.env` | Loading `.env` files and substituting variables in configuration ([ADR-042](adr/adr-042-environment-variable-management.md)) |
-| `sagaz.core.types` | `SagaStatus`, `SagaStepStatus`, `ParallelFailureStrategy`, `SagaResult` |
+| `sagaz.core.types` | `SagaStatus`, `SagaStepStatus`, `ParallelFailureStrategy` |
 | `sagaz.core.exceptions` | `SagaFailedError`, `SagaAlreadyExistsError`, `SagaPersistenceError` and the rest |
 | `sagaz.core.listeners` | `SagaListener` and the logging, metrics, tracing and outbox listeners ([ADR-036](adr/adr-036-lifecycle-hooks-observers.md)). Listeners of both coordination styles are called through one helper that logs and skips a listener that raises or is too slow |
 | `sagaz.core.hooks` | Per-step hooks, such as publishing to the outbox when a step succeeds |
