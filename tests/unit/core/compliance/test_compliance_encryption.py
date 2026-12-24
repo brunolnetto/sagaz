@@ -15,8 +15,7 @@ from sagaz.core.compliance import (
     ComplianceManager,
     decrypt_context,
     encrypt_context,
-    simple_decrypt,
-    simple_encrypt,
+    passphrase_key,
 )
 from sagaz.core.compliance._encryption import compliance_keys
 from sagaz.core.exceptions import MissingDependencyError
@@ -85,25 +84,39 @@ def test_an_unsupported_envelope_is_refused():
         decrypt_context({"token": {"_encrypted": True, "_value": {"v": 9}}}, spec)
 
 
-def test_a_passphrase_is_deprecated_but_still_encrypts():
+def test_a_passphrase_is_refused_since_3_0():
     passphrase = f"passphrase-{os.urandom(4).hex()}"  # not cached by another test
-    with pytest.warns(DeprecationWarning, match="passphrase"):
-        mgr = manager(passphrase)
-    encrypted = mgr.encrypt_context({"ssn": "123-45-6789"})
-    assert encrypted["ssn"]["_value"]["alg"] == "A256GCM"
-    assert mgr.decrypt_context(encrypted) == {"ssn": "123-45-6789"}
+    with pytest.raises(ValueError, match="passphrase is refused since 3.0"):
+        manager(passphrase)
 
 
-def test_the_xor_helpers_are_deprecated_and_old_values_still_read():
-    spec, _ = key_spec("k1")
-    with pytest.warns(DeprecationWarning, match="not encryption"):
-        legacy = simple_encrypt("tok", "old-xor-key")
-    with pytest.warns(DeprecationWarning, match="not encryption"):
-        assert simple_decrypt(legacy, "old-xor-key") == "tok"
-    with pytest.warns(DeprecationWarning, match="XOR"):
-        decrypted = decrypt_context(
-            {"token": {"_encrypted": True, "_value": legacy}}, "old-xor-key"
-        )
+def test_values_a_passphrase_encrypted_in_2x_decrypt_with_its_key_entry():
+    import hashlib
+
+    from sagaz.core import _aead
+    from sagaz.core.compliance._encryption import _aad
+
+    passphrase = "old-passphrase"
+    derived = hashlib.scrypt(  # how 2.x derived the key from a passphrase
+        passphrase.encode(), salt=b"sagaz-compliance-key-v1", n=2**14, r=8, p=1, dklen=32
+    )
+    stored = {
+        "ssn": {
+            "_encrypted": True,
+            "_value": _aead.seal(derived, "passphrase", b'"123-45-6789"', _aad("ssn")),
+        }
+    }
+    new, _ = key_spec("k1")
+    keys = f"{new},{passphrase_key(passphrase)}"
+    assert decrypt_context(stored, keys) == {"ssn": "123-45-6789"}
+    assert encrypt_context({"ssn": "x"}, keys)["ssn"]["_value"]["key"] == "k1"
+
+
+def test_values_xor_obfuscated_before_2_7_still_read():
+    raw = "old-xor-key"
+    legacy = bytes(b ^ raw.encode()[i % len(raw)] for i, b in enumerate(b"tok")).hex()
+    with pytest.warns(DeprecationWarning, match="XOR-obfuscated"):
+        decrypted = decrypt_context({"token": {"_encrypted": True, "_value": legacy}}, raw)
     assert decrypted == {"token": "tok"}
 
 

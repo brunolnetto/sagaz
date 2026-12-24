@@ -91,7 +91,6 @@ class TestReplayConfig:
             ({"snapshot_strategy": "before_each_setp"}, "snapshot_strategy must be one of"),
             ({"retention_days": -30}, "retention_days must be an integer > 0"),
             ({"retention_days": 0}, "retention_days must be an integer > 0"),
-            ({"compression": "lz4"}, "compression must be one of"),
             ({"max_snapshots_per_saga": 0}, "max_snapshots_per_saga must be an integer > 0"),
         ],
     )
@@ -103,16 +102,10 @@ class TestReplayConfig:
         ReplayConfig(retention_days=1, max_snapshots_per_saga=1)
         ReplayConfig(max_snapshots_per_saga=None)
 
-    @pytest.mark.parametrize("compression", ["zstd", "gzip"])
-    def test_compression_is_deprecated_because_nothing_reads_it(self, compression):
+    def test_compression_is_refused_since_3_0(self):
         """The snapshot storage compresses, from its own arguments (#955)."""
-        with pytest.warns(DeprecationWarning, match="enable_compression"):
-            config = ReplayConfig(compression=compression)
-        assert config.compression == compression
-
-    def test_no_compression_does_not_warn(self, recwarn):
-        ReplayConfig(compression=None)
-        assert not [w for w in recwarn if issubclass(w.category, DeprecationWarning)]
+        with pytest.raises(TypeError, match="compression"):
+            ReplayConfig(compression="zstd")
 
 
 class TestOutboxConfig:
@@ -125,7 +118,6 @@ class TestOutboxConfig:
             ("claim_timeout_seconds", -1),
             ("max_retries", -1),
             ("optimistic_timeout_ms", 0),
-            ("archive_after_days", -1),
             ("cdc_sweep_interval_seconds", 0),
             ("cdc_sweep_min_age_seconds", -1),
             ("metrics_poll_interval_seconds", 0),
@@ -147,15 +139,10 @@ class TestOutboxConfig:
         )
         assert config.max_retries == 0
 
-    def test_archive_after_days_is_deprecated_because_nothing_reads_it(self):
+    def test_archive_after_days_is_refused_since_3_0(self):
         """Archiving is a storage call with its own cutoff (#962)."""
-        with pytest.warns(DeprecationWarning, match="archive_sent_events"):
-            config = OutboxConfig(archive_after_days=30)
-        assert config.archive_after_days == 30
-
-    def test_no_archive_after_days_does_not_warn(self, recwarn):
-        assert OutboxConfig().archive_after_days is None
-        assert not [w for w in recwarn if issubclass(w.category, DeprecationWarning)]
+        with pytest.raises(TypeError, match="archive_after_days"):
+            OutboxConfig(archive_after_days=30)
 
 
 class TestBrokerConfigs:
@@ -213,7 +200,6 @@ class TestOtherConfigurations:
             (lambda: TransferConfig(max_retries=-1), "TransferConfig.max_retries must be"),
             (lambda: TransferConfig(retry_delay_seconds=-1), "retry_delay_seconds must be"),
             (lambda: TransferConfig(on_error="ignore"), "TransferConfig.on_error must be"),
-            (lambda: ComplianceConfig(retention_days=0), "retention_days must be an integer"),
             (lambda: ChaosMonkey(failure_rate=5), "failure_rate must be a number from 0 to 1"),
             (lambda: ChaosMonkey(timeout_probability=-1), "timeout_probability must be"),
             (lambda: ChaosMonkey(latency_range=(500, 100)), "max_ms must be a number >= 500"),
