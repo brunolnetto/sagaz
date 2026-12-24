@@ -96,12 +96,10 @@ async def _stores(args: argparse.Namespace, stack: AsyncExitStack) -> Layout:
         def log() -> Any:
             return SQLiteSagaLogStore(args.url + ".log")
 
-    # On the unified layout, the idempotency keys still live in a saga storage (#569).
-    classic = args.layout == "classic" or args.keyed
-    saga_storage = await stack.enter_async_context(storage()) if classic else None
-    saga_log = log() if args.layout == "unified" else None
-    if saga_log is not None:
-        stack.push_async_callback(saga_log.close)
+    # The run is in the saga log; the idempotency keys live in a saga storage (#569).
+    saga_storage = await stack.enter_async_context(storage()) if args.keyed else None
+    saga_log = log()
+    stack.push_async_callback(saga_log.close)
     return Layout(args.layout, storage=saga_storage, log=saga_log)
 
 
@@ -136,7 +134,7 @@ async def main(argv: list[str]) -> dict[str, Any]:
     parser.add_argument("command", choices=["stop", "resume", "continue", "status"])
     parser.add_argument("saga_id")
     parser.add_argument("order")
-    parser.add_argument("--layout", choices=["classic", "unified"], required=True)
+    parser.add_argument("--layout", choices=["unified"], required=True)
     parser.add_argument("--url", required=True, help="a SQLite path prefix or PostgreSQL URL")
     parser.add_argument("--journal", required=True)
     parser.add_argument("--keyed", action="store_true")

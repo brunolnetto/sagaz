@@ -323,33 +323,6 @@ class TestOldData:
             (row,) = rows
             assert (row["rolled_back"], row["partially_committed"]) == (1, 0)
 
-    async def test_the_classic_storage_had_the_statuses_all_along(self):
-        class Order(Saga):
-            saga_name = "classic"
-
-            @action("charge", pivot=True)
-            async def charge(self, ctx):
-                return {}
-
-            @action("ship", depends_on=["charge"])
-            async def ship(self, ctx):
-                msg = "no truck"
-                raise RuntimeError(msg)
-
-            @compensate("ship")
-            async def unship(self, ctx):
-                pass
-
-        storage = InMemorySagaStorage()
-        config = SagaConfig(storage=storage, metrics=False, logging=False, default_max_retries=0)
-        with pytest.raises(SagaFailedError):
-            await Order(config=config).run({})
-        with SagaAnalyticsPipeline(storage) as pipeline:
-            await pipeline.run()
-            (row,) = pipeline.query(SagaQueries.FLOW_SUMMARY)
-        assert (row["partially_committed"], row["compensation_rate_pct"]) == (1, 100.0)
-        assert row["p50_duration_ms"] is not None
-
     def test_a_lifecycle_table_created_before_722_gets_the_column(self, tmp_path):
         path = str(tmp_path / "old.duckdb")
         conn = duckdb.connect(path)

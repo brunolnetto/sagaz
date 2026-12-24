@@ -1,4 +1,4 @@
-"""A step is stored as ``executing`` before its action runs, under the step chart (#967).
+"""A step is stored as ``executing`` in the saga log before its action runs (#967).
 
 What a crash leaves is read from another instance while a real run waits inside a step:
 the stored state is all a process that restarts would have.
@@ -15,8 +15,8 @@ import pytest
 
 from sagaz import Saga, SagaConfig, action, compensate
 from sagaz.core.exceptions import SagaFailedError, SagaPersistenceError
-from sagaz.core.storage.backends.sqlite import SQLiteSagaStorage
-from sagaz.core.storage.memory import InMemorySagaStorage
+from sagaz.core.storage.saga_log import InMemorySagaLogStore
+from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
 
 
 class Order(Saga):
@@ -60,24 +60,23 @@ class Order(Saga):
 
 
 @pytest.fixture(params=["memory", "sqlite"])
-async def storage(request, tmp_path) -> AsyncIterator[Any]:
+async def log(request, tmp_path) -> AsyncIterator[Any]:
     if request.param == "memory":
-        yield InMemorySagaStorage()
+        yield InMemorySagaLogStore()
         return
-    async with SQLiteSagaStorage(str(tmp_path / "sagas.db")) as made:
+    async with SQLiteSagaLogStore(str(tmp_path / "log.db")) as made:
         yield made
 
 
-async def inside_charge(saga: Order, storage: Any) -> asyncio.Task[dict[str, Any]]:
+async def inside_charge(saga: Order, log: Any) -> asyncio.Task[dict[str, Any]]:
     """Start a run and return once it waits in ``charge``, with ``ship`` stored completed."""
     run = asyncio.create_task(saga.run({}, saga_id="o-1"))
     async with asyncio.timeout(5):
         await saga.inside.wait()
-        # ship, the parallel step, completes meanwhile: wait for its save, not a fixed
+        # ship, the parallel step, completes meanwhile: wait for its write, not a fixed
         # time, which a slow CI runner outlasted (it then showed ship in doubt too).
-        while {"name": "ship", "status": "completed"} not in [
-            {"name": step["name"], "status": step["status"]}
-            for step in (await storage.load_saga_state("o-1") or {}).get("steps", [])
+        while ("ship", "completed") not in [
+            (a.name, a.status) for a in await log.activities("o-1")
         ]:
             await asyncio.sleep(0.005)
     return run
@@ -89,10 +88,10 @@ async def end(saga: Order, run: asyncio.Task[Any]) -> None:
 
 
 class TestWhatACrashLeaves:
-    async def test_the_running_step_is_in_doubt(self, storage):
-        config = SagaConfig(storage=storage, use_step_statechart=True)
+    async def test_the_running_step_is_in_doubt(self, log):
+        config = SagaConfig(saga_log=log, use_step_statechart=True)
         saga = Order(config=config)
-        run = await inside_charge(saga, storage)
+        run = await inside_charge(saga, log)
         other = Order(config=config)
         assert await other.pending_compensations("o-1") == ["ship", "reserve"]
         assert other.get_step_states() == {
@@ -103,10 +102,10 @@ class TestWhatACrashLeaves:
         assert other.in_doubt_steps() == ["charge"]
         await end(saga, run)
 
-    async def test_a_resumed_compensation_leaves_it_alone(self, storage, caplog):
-        config = SagaConfig(storage=storage, use_step_statechart=True)
+    async def test_a_resumed_compensation_leaves_it_alone(self, log, caplog):
+        config = SagaConfig(saga_log=log, use_step_statechart=True)
         saga = Order(config=config)
-        run = await inside_charge(saga, storage)
+        run = await inside_charge(saga, log)
         other = Order(config=config)
         with caplog.at_level(logging.WARNING):
             assert (await other.resume_compensation("o-1")).value == "rolled_back"
@@ -115,29 +114,27 @@ class TestWhatACrashLeaves:
         run.cancel()
         await asyncio.gather(run, return_exceptions=True)
 
-    async def test_the_stored_state_moves_on_when_it_completes(self, storage):
-        config = SagaConfig(storage=storage, use_step_statechart=True)
+    async def test_the_stored_state_moves_on_when_it_completes(self, log):
+        config = SagaConfig(saga_log=log, use_step_statechart=True)
         saga = Order(config=config)
-        await end(saga, await inside_charge(saga, storage))
-        assert (await storage.load_saga_state("o-1"))["status"] == "completed"
+        await end(saga, await inside_charge(saga, log))
+        assert (await log.get_transaction("o-1")).status == "completed"
+        assert {a.name: a.status for a in await log.activities("o-1")}["charge"] == "completed"
 
 
-class _Failing(InMemorySagaStorage):
-    """Saves the start, and fails every later save."""
+class _Failing(InMemorySagaLogStore):
+    """Creates the run, and fails every activity written without an event."""
 
-    def __init__(self) -> None:
-        super().__init__()
-        self.saves = 0
-
-    async def save_saga_state(self, *args: Any, **kwargs: Any) -> None:
-        self.saves += 1
-        msg = "disk full"
-        raise OSError(msg)
+    async def write(self, batch: Any) -> Any:
+        if batch.activities and not batch.events:
+            msg = "disk full"
+            raise OSError(msg)
+        return await super().write(batch)
 
 
 class TestWhenTheSaveFails:
     async def test_the_action_does_not_run(self):
-        saga = Order(config=SagaConfig(storage=_Failing(), use_step_statechart=True))
+        saga = Order(config=SagaConfig(saga_log=_Failing(), use_step_statechart=True))
         with pytest.raises(SagaFailedError) as raised:
             await saga.run({}, saga_id="o-1")
         assert isinstance(raised.value.__cause__, SagaPersistenceError)
@@ -145,9 +142,8 @@ class TestWhenTheSaveFails:
         assert saga.charged == 0
 
     async def test_tolerated_it_runs(self):
-        storage = _Failing()
         config = SagaConfig(
-            storage=storage, use_step_statechart=True, tolerate_persistence_errors=True
+            saga_log=_Failing(), use_step_statechart=True, tolerate_persistence_errors=True
         )
         saga = Order(config=config)
         saga.go.set()
@@ -155,29 +151,21 @@ class TestWhenTheSaveFails:
         assert saga.charged == 1
 
 
-class _Counting(InMemorySagaStorage):
+class _Counting(InMemorySagaLogStore):
     def __init__(self) -> None:
         super().__init__()
-        self.saved: list[str] = []
+        self.started: list[str] = []
 
-    async def save_saga_state(self, *args: Any, **kwargs: Any) -> None:
-        self.saved.append(str(args[2].value))
-        await super().save_saga_state(*args, **kwargs)
+    async def write(self, batch: Any) -> Any:
+        if batch.activities and not batch.events:
+            self.started += [a.name for a in batch.activities if a.status == "executing"]
+        return await super().write(batch)
 
 
-@pytest.mark.parametrize(
-    ("chart", "saved"),
-    [
-        # each step's start and end, and the outcome
-        (True, ["executing"] * 6 + ["completed"]),
-        # the first level, and the outcome
-        (False, ["executing", "completed"]),
-    ],
-)
-async def test_what_is_saved(chart, saved):
-    """Three steps in two levels (the start, an insert, is not a save)."""
-    storage = _Counting()
-    saga = Order(config=SagaConfig(storage=storage, use_step_statechart=chart))
+@pytest.mark.parametrize(("chart", "started"), [(True, ["reserve", "charge", "ship"]), (False, [])])
+async def test_a_start_is_written_only_under_the_step_chart(chart, started):
+    log = _Counting()
+    saga = Order(config=SagaConfig(saga_log=log, use_step_statechart=chart))
     saga.go.set()
     await saga.run({}, saga_id="o-1")
-    assert storage.saved == saved
+    assert sorted(log.started) == sorted(started)

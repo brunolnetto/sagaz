@@ -23,7 +23,6 @@ from sagaz.core.execution.step_statechart import (
     build_step_statechart,
     configuration_values,
     lifecycle_state,
-    step_state_value,
     step_states,
     validate_configuration,
 )
@@ -199,16 +198,30 @@ class _EngineStepChartMixin:
         if self._chart is None:
             return
         try:
-            await self._persist(SagaStatus.EXECUTING, f"start of step {step_id}")
+            await self._record_step_start(step_id)
         except BaseException as error:
             self._ledger.finished(step_id, error)
             await self._chart_step(step_id, "fail")
             raise
 
     async def _chart_saved(self, step_id: str) -> None:
-        """The step completed: stored, so its parallel steps' crash still undoes it (#967)."""
-        if self._chart is not None:
-            await self._persist(SagaStatus.EXECUTING, f"end of step {step_id}")
+        """The step completed: ``StepExecuted`` stored it in the log already (#967)."""
+
+    async def _record_step_start(self, step_id: str) -> None:
+        """Store the step as ``executing`` in the saga log, before its action runs."""
+        recorder = getattr(self, "_recorder", None)
+        started = getattr(getattr(recorder, "store", None), "step_started", None)
+        if started is None:
+            return
+        try:
+            await started(self.saga._saga_id, step_id)
+        except Exception as error:
+            if getattr(self.saga._config, "tolerate_persistence_errors", False) is True:
+                logger.warning(f"Could not record the start of step {step_id}: {error}")
+                return
+            raise SagaPersistenceError(
+                self.saga._saga_id, f"start of step {step_id}", error
+            ) from error
 
     async def _chart_taint(self, step_ids: set[str]) -> None:
         states = self._chart_step_states()
@@ -338,38 +351,10 @@ class _EngineStepChartMixin:
         return dict(state)
 
     async def _stored_chart(self, saga_id: str) -> dict[str, Any] | None:
-        """The run's state and chart: from the unified log when the saga records there."""
-        from sagaz.core.decorators._stored_run import load_resumable_log
-        from sagaz.core.storage.event_store.recorder import event_sourcing_settings
-        from sagaz.core.storage.saga_log.event_store import SagaLogEventStore
+        """The run's state and chart: from the saga log when the saga records there."""
+        from sagaz.core.decorators._resumable import stored_chart
 
-        settings = event_sourcing_settings(self.saga)
-        store = settings[0] if settings else None
-        storage = self.saga._config.storage if self.saga._config else None
-        if isinstance(store, SagaLogEventStore):
-            names = [s.step_id for s in self.saga._steps]
-            found_in_log = await load_resumable_log(store.log, saga_id, names)
-            if found_in_log is not None or storage is None:
-                return None if found_in_log is None else self._with_taint(found_in_log)
-        if storage is None:
-            msg = "resume_compensation needs SagaConfig.storage or storage_layout='unified'"
-            raise ValueError(msg)
-        found = await storage.load_saga_state(saga_id)
-        return None if found is None else dict(found)
-
-    def _with_taint(self, state: dict[str, Any]) -> dict[str, Any]:
-        """*state* with the ancestors of each completed pivot ``tainted``, as a run marks them."""
-        propagator = self.saga._get_taint_propagator()
-        configuration = list(state["configuration"])
-        tainted: set[str] = set()
-        for step in self.saga._steps:
-            if step.pivot and step_state_value(step.step_id, "completed") in configuration:
-                tainted |= set(propagator.propagate_taint(step.step_id))
-        for name in tainted:
-            done = step_state_value(name, "completed")
-            if done in configuration:
-                configuration[configuration.index(done)] = step_state_value(name, "tainted")
-        return {**state, "configuration": configuration}
+        return await stored_chart(self.saga, saga_id)
 
     async def _restore_chart(self, configuration: list[str]) -> None:
         """Bind the stored configuration (no callback runs) and the pivot bookkeeping."""

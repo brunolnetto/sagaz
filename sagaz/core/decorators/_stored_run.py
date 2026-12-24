@@ -274,7 +274,9 @@ async def load_resumable_log(
     if transaction is None:
         return None
     if transaction.status not in ("executing", "compensating"):
-        msg = f"nothing to resume: saga {saga_id} is {transaction.status}"
+        ended = transaction.status in ("completed", "rolled_back", "failed", "partially_committed")
+        why = f"already ended ({transaction.status})" if ended else f"is {transaction.status}"
+        msg = f"nothing to resume: saga {saga_id} {why}"
         raise ValueError(msg)
     events = _this_run(_lifecycle(await log.events(saga_id)))
     steps = {a.name: a for a in _steps(await log.activities(saga_id))}
@@ -283,3 +285,8 @@ async def load_resumable_log(
         "steps": [_record_of(a) for a in steps.values()],
         "configuration": _chart(transaction.status, steps, step_names),
     }
+
+
+def step_records(activities: list[Activity]) -> list[dict[str, Any]]:
+    """The step records of a run's *activities*, as a classic record lists them."""
+    return [_record_of(a) for a in _steps(activities)]

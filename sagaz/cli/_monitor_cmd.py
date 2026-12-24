@@ -209,6 +209,7 @@ def monitor_cmd(
         port=port,
         event_token=token,
         analytics_storage_url=storage_url,
+        analytics_saga_log_url=saga_log,
         read_auth=read_auth,
         allow_unauthenticated_reads=insecure_no_read_auth,
     )

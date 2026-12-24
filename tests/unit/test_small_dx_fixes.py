@@ -91,27 +91,24 @@ def test_two_prometheus_metrics_in_their_own_registries():
 
 def test_saga_show(tmp_path):
     from sagaz.cli.app import cli
-    from sagaz.core.storage import create_storage_manager
+    from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
 
-    url = f"sqlite:///{tmp_path / 'sagas.db'}"
+    path = tmp_path / "log.db"
+    url = f"sqlite://{path}"
 
     async def record():
-        manager = create_storage_manager(url)
-        await manager.initialize()
-        try:
-            await Order(config=config(storage=manager.saga)).run({"k": 1}, saga_id="o-1")
-        finally:
-            await manager.close()
+        async with SQLiteSagaLogStore(str(path)) as log:
+            await Order(config=config(saga_log=log)).run({"k": 1}, saga_id="o-1")
 
     asyncio.run(record())
     runner = CliRunner()
-    shown = runner.invoke(cli, ["saga", "show", "o-1", "--storage-url", url])
+    shown = runner.invoke(cli, ["saga", "show", "o-1", "--saga-log-url", url])
     assert shown.exit_code == 0, shown.output
     assert "completed" in shown.output
     assert "reserve" in shown.output
-    as_json = runner.invoke(cli, ["saga", "show", "o-1", "--storage-url", url, "--json"])
+    as_json = runner.invoke(cli, ["saga", "show", "o-1", "--saga-log-url", url, "--json"])
     assert '"saga_id": "o-1"' in as_json.output
-    missing = runner.invoke(cli, ["saga", "show", "nope", "--storage-url", url])
+    missing = runner.invoke(cli, ["saga", "show", "nope", "--saga-log-url", url])
     assert missing.exit_code == 1
     assert "no saga 'nope'" in missing.output
 

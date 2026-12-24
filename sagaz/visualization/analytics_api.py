@@ -9,7 +9,7 @@ install hint, and without a configured storage they answer 503.
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from typing import Any
 
 from fastapi import FastAPI, HTTPException
@@ -30,27 +30,42 @@ ANALYTICS_REPORTS: dict[str, str] = {
 }
 
 NOT_CONFIGURED = (
-    "Analytics storage is not configured. Start the monitor with "
-    "--storage-url (or set SAGAZ_STORAGE_URL) pointing at the saga database."
+    "Analytics is not configured. Start the monitor with --saga-log-url (or set "
+    "SAGAZ_SAGA_LOG_URL) pointing at the saga log."
 )
 NOT_INSTALLED = "Analytics requires the optional extra: pip install 'sagaz[analytics]'"
 
 
 @asynccontextmanager
-async def analytics_storage_lifespan(app: FastAPI, url: str | None) -> AsyncIterator[None]:
-    """Open a StorageManager for ``url`` for the app's lifetime (no-op without a URL)."""
-    if url is None:
-        yield
-        return
-    from sagaz.core.storage import create_storage_manager
+async def analytics_storage_lifespan(
+    app: FastAPI, url: str | None, log_url: str | None = None
+) -> AsyncIterator[None]:
+    """Open what *url* (a saga storage) and *log_url* (the saga log) name, for the app's life.
 
-    manager = create_storage_manager(url)
-    await manager.initialize()
-    app.state.analytics_storage = manager
-    try:
+    Reports read the saga log, where sagas are recorded since 3.0; the storage keeps
+    what else sagaz stores, such as choreography manifests.
+    """
+    async with AsyncExitStack() as stack:
+        if url is not None:
+            from sagaz.core.storage import create_storage_manager
+
+            manager = create_storage_manager(url)
+            await manager.initialize()
+            stack.push_async_callback(manager.close)
+            app.state.analytics_storage = manager
+        if log_url is not None:
+            from sagaz.core.storage.saga_log import create_saga_log_store
+
+            app.state.analytics_log = await stack.enter_async_context(
+                create_saga_log_store(log_url)
+            )
         yield
-    finally:
-        await manager.close()
+
+
+def report_source(app: FastAPI) -> object | None:
+    """What reports are built from: the saga log, else a saga storage (2.x records)."""
+    source: object | None = getattr(app.state, "analytics_log", None)
+    return source if source is not None else app.state.analytics_storage
 
 
 async def build_report(storage: object, report: str) -> dict[str, Any]:
@@ -77,7 +92,7 @@ def register_analytics_routes(app: FastAPI) -> None:
     async def analytics_index() -> dict[str, Any]:
         return {
             "reports": sorted(ANALYTICS_REPORTS),
-            "configured": app.state.analytics_storage is not None,
+            "configured": report_source(app) is not None,
         }
 
     @app.get("/api/v1/analytics/{report}")
@@ -87,6 +102,7 @@ def register_analytics_routes(app: FastAPI) -> None:
                 status_code=404,
                 detail=f"Unknown report {report!r}; available: {sorted(ANALYTICS_REPORTS)}",
             )
-        if app.state.analytics_storage is None:
+        source = report_source(app)
+        if source is None:
             raise HTTPException(status_code=503, detail=NOT_CONFIGURED)
-        return await build_report(app.state.analytics_storage, report)
+        return await build_report(source, report)

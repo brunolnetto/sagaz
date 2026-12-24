@@ -63,22 +63,6 @@ async def test_the_count_reads_the_waiting_saga_index(storage, isolated_postgres
     assert "idx_sagas_waiting" in " ".join(row[0] for row in plan)
 
 
-async def test_saga_list(storage, app_role_url):
-    await record(storage=storage)
-    rows = await listed("saga", app_role_url, "--status", "partially_committed")
-    assert sorted(row["saga_id"] for row in rows) == ["p-1", "p-2"]
-    assert {(row["failed_step"], row["tenant_id"]) for row in rows} == {("ship", "default")}
-    (stopped,) = await listed(
-        "saga", app_role_url, "--status", "forward_recovery", "--tenant", "acme"
-    )
-    assert (stopped["saga_id"], stopped["tenant_id"]) == ("f-acme", "acme")
-    everyone = await listed("saga", app_role_url, "--status", "forward_recovery", "--all-tenants")
-    assert sorted(row["saga_id"] for row in everyone) == ["f-1", "f-acme"]
-    page = await listed("saga", app_role_url, "--status", "partially_committed", "--offset", "1")
-    assert len(page) == 1
-    assert await listed("saga", app_role_url, "--status", "compensating") == []
-
-
 async def test_choreography_list(storage, app_role_url):
     from sagaz.choreography import TransactionStatus
 
@@ -99,7 +83,6 @@ async def test_choreography_list(storage, app_role_url):
         "choreography", app_role_url, "--status", "partially_committed", "--all-tenants"
     )
     assert sorted(row["correlation_id"] for row in rows) == ["t-1", "t-2"]
-    assert await listed("saga", app_role_url, "--status", "partially_committed") == []
 
 
 async def test_saga_list_on_the_unified_log(app_role_url):

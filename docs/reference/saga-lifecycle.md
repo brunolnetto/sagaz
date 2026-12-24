@@ -974,10 +974,7 @@ equal the embedded one on the same log.
 The listings of #674 (shipped) read, per saga: id, name, tenant, `failed_step` and when
 it stopped.
 
-- **Orchestrated**, `sagaz saga list --status <status>`: with `--storage-url`, the
-  classic `list_sagas(status=)`, leaving out the tracker's `choreography` records and
-  sagaz's reserved ones, with the `failed_step` from the saga's record (its first step
-  that failed) and `updated_at` as when it stopped; with `--saga-log-url`, the
+- **Orchestrated**, `sagaz saga list --status <status> --saga-log-url ...`: the
   orchestrated `saga_transaction` rows with that status, `updated_at` as when it stopped
   and the `failed_step` from the last `SagaPartiallyCommitted` /
   `SagaStoppedForRecovery`. A saga on the unified layout is on the log, and in the saga

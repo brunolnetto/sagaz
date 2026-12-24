@@ -217,6 +217,7 @@ nav:
   - Releases:
     - Changelog: releases/changelog.md
     - Roadmap: releases/roadmap.md
+    - Migrating to 3.0: releases/migrating-to-3.0.md
     - Migrating from the classic Saga: releases/migrating-from-the-classic-saga.md
     - Metric renames in 2.6: releases/metrics-renames-2.6.md
 

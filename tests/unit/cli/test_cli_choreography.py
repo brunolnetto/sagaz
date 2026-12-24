@@ -100,13 +100,3 @@ def test_stall_after(tmp_path):
     assert "idle (tenant default): executing" in _status("idle", "--storage-url", url).output
     result = _status("idle", "--storage-url", url, "--stall-after", "0")
     assert "idle (tenant default): stalled" in result.output
-
-
-def test_saga_show_reads_a_tracker_record(storage_url):
-    """`sagaz saga show` reads the tracker's record from the saga storage (feature matrix)."""
-    shown = CliRunner().invoke(
-        cli, ["saga", "show", "bad", "--tenant", "acme", "--storage-url", storage_url, "--json"]
-    )
-    assert shown.exit_code == 0, shown.output
-    assert '"saga_id": "bad"' in shown.output
-    assert "rolled_back" in shown.output

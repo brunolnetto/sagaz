@@ -21,8 +21,7 @@ The services each one needs, and the templates that run them, are in
 
 | Coordination | Engine | Layout | State and history stores | Transport |
 |---|---|---|---|---|
-| Orchestrated | `sagaz.Saga` | classic (default) | saga storage: memory, SQLite, PostgreSQL, Redis. Optional ADR-033 event store: memory, SQLite, PostgreSQL | outbox brokers, through `OutboxSagaListener` |
-| Orchestrated | `sagaz.Saga` | unified (`storage_layout="unified"`) | saga log: memory, SQLite, PostgreSQL, Redis | outbox brokers: the events a `Publication` selects, queued in the log write ([#687]); `OutboxSagaListener` is not atomic |
+| Orchestrated | `sagaz.Saga` | unified (the only layout since 3.0) | saga log: memory, SQLite, PostgreSQL, Redis | outbox brokers: the events a `Publication` selects, queued in the log write ([#687]); `OutboxSagaListener` is not atomic |
 | Choreographed | `ChoreographyEngine` | classic | participant state: memory, SQLite, PostgreSQL. Tracker records: any saga storage, or in process | choreography buses: in-memory `EventBus`, Redis Streams, Kafka, RabbitMQ |
 | Choreographed | `ChoreographyEngine(saga_log=...)` | unified | saga log: memory, SQLite, PostgreSQL, Redis | the log's outbox, relayed to a choreography bus |
 
@@ -46,7 +45,6 @@ else is derived from it, or is an optional history that may lag behind.
 
 | Configuration | Authoritative | Derived (projections and histories) |
 |---|---|---|
-| Orchestrated, classic | the saga storage record: the saga and its steps, saved at the start, after each dependency level and at the outcome ✅ `tests/unit/core/test_saga_durability.py::TestProgressAndFailures::test_progress_is_saved_after_each_level` | the ADR-033 event store (best effort: a failed append does not fail the saga ✅ `tests/unit/core/test_unified_log_required_writes.py::TestDeclarativeEventSourced::test_a_failing_event_store_does_not_fail_the_saga`), the in-memory step chart, replay snapshots, dashboards |
 | Orchestrated, unified | the saga log: `saga_transaction`, `saga_activity` and `saga_log_event`, written together ✅ `tests/unit/core/test_unified_log_required_writes.py::TestDeclarativeUnified::test_a_failed_step_record_stops_and_compensates` | the event-sourcing view and its snapshots, the Fluss and Iceberg export, dashboards |
 | Choreographed, classic | each participant's state store, for the actions it completed ✅ `tests/unit/test_choreography_state.py::TestAcrossProcesses::test_a_restarted_participant_compensates_earlier_actions` | the tracker's record, built from the events it observes; there is no global authority |
 | Choreographed, unified | the saga log, for every participant ✅ `tests/unit/test_choreography_unified.py::TestAtomicity::test_a_failed_write_records_neither_state_nor_event` | the tracker, which derives a transaction's status from its log entries (incrementally, the same status as a full fold, #738 ✅ `tests/unit/test_choreography_incremental_fold.py::TestLogFold::test_the_incremental_fold_equals_the_full_fold`), and the export |
@@ -81,7 +79,6 @@ their transitions; this is what holds for each.
 
 | Configuration | State with its history | State with the outbox event |
 |---|---|---|
-| Orchestrated, classic | ❌ the event store is written separately, best effort | ❌ `OutboxSagaListener` inserts after the saga callback, through its own storage |
 | Orchestrated, unified | ✅ one database transaction per transition; a failed write commits nothing and stops the saga `tests/unit/core/test_unified_log_required_writes.py::TestDeclarativeUnified::test_a_failed_step_record_stops_and_compensates` | ✅ the events a `Publication` selects are queued in the same transaction `tests/integration/test_orchestration_outbox_postgresql.py::TestAtomicity::test_a_failed_write_commits_neither_the_transition_nor_its_message` |
 | Choreographed, classic | — the participant state is the history | ❌ state and publication are separate: a crash between them loses one |
 | Choreographed, unified | ✅ the activity and the event in one transaction `tests/unit/test_choreography_unified.py::TestAtomicity::test_a_failed_write_records_neither_state_nor_event` | ✅ the same transaction queues the event in the log's outbox `tests/unit/test_choreography_unified.py::TestAtomicity::test_a_failed_write_records_neither_state_nor_event` |
@@ -222,9 +219,7 @@ or weakens it in a documented way:
 | Setting or integration | Effect |
 |---|---|
 | `tolerate_persistence_errors=True` | weakens: a failed log write is logged and counted, and the saga goes on `tests/unit/core/test_unified_log_required_writes.py::TestDeclarativeUnified::test_tolerate_persistence_errors_keeps_going` |
-| ADR-033 event store (`storage_strategy="event_sourced"`) | weaker by design: an optional history, best effort |
 | `OutboxSagaListener` | weaker: not atomic with the saga's state; it is not a durability boundary |
-| A `Publication` in the classic layout | refused: only the unified log's write can queue the message with the transition `tests/unit/core/test_orchestration_publication.py::TestConfiguration::test_the_classic_layout_refuses_a_publication` |
 | `tolerate_persistence_errors=True` with a `Publication` | weakens: a transition the log could not record loses its message too, because both were in the failed write |
 | A Redis saga log | keeps the log's atomicity; durability is the server's AOF setting `tests/integration/test_saga_log_redis.py::test_one_of_two_racing_status_changes_wins` |
 | A caller's connection on the SQLite outbox | refused |

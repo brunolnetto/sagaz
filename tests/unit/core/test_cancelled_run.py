@@ -10,7 +10,7 @@ import pytest
 from sagaz import Saga, SagaConfig, action, compensate
 from sagaz.core._cancellation import uninterrupted
 from sagaz.core.exceptions import SagaCancelledError, SagaFailedError
-from sagaz.core.storage.memory import InMemorySagaStorage
+from sagaz.core.storage.saga_log import InMemorySagaLogStore
 
 
 class Order(Saga):
@@ -104,13 +104,13 @@ class Heard:
         self.failed.append(error)
 
 
-def configured(**options: Any) -> tuple[SagaConfig, InMemorySagaStorage]:
-    storage = InMemorySagaStorage()
-    return SagaConfig(storage=storage, **options), storage
+def configured(**options: Any) -> tuple[SagaConfig, InMemorySagaLogStore]:
+    log = InMemorySagaLogStore()
+    return SagaConfig(saga_log=log, **options), log
 
 
-async def stored(storage: InMemorySagaStorage) -> str:
-    return (await storage.load_saga_state("o-1"))["status"]
+async def stored(log: InMemorySagaLogStore) -> str:
+    return (await log.get_transaction("o-1")).status
 
 
 async def cancelled(run: asyncio.Task[Any]) -> None:
@@ -236,4 +236,4 @@ async def test_an_interruption_in_a_compensation_is_not_a_compensated_step():
     with pytest.raises(Interruption):
         await saga.run({}, saga_id="o-1")
     assert saga.undone == []  # reserve, after pay, was not reached
-    assert await stored(storage) == "executing"
+    assert await stored(storage) == "compensating"  # started, never ended: resumable

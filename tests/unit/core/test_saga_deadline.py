@@ -13,6 +13,8 @@ from sagaz.core.config import SagaConfig
 from sagaz.core.decorators._deadline import deadline_seconds
 from sagaz.core.exceptions import SagaDefinitionError
 from sagaz.core.storage.backends.memory.saga import InMemorySagaStorage
+from sagaz.core.storage.saga_log import InMemorySagaLogStore
+from tests.unit._stored import stored
 
 
 def config(**more) -> SagaConfig:
@@ -149,10 +151,10 @@ class TestExpiry:
         assert sorted(log) == ["a cancelled", "b cancelled"]
 
     async def test_the_outcome_is_stored(self):
-        storage = InMemorySagaStorage()
+        storage = InMemorySagaLogStore()
         with pytest.raises(SagaFailedError):
-            await order([])(config=config(storage=storage)).run({}, saga_id="o-1", deadline=0.05)
-        assert str((await storage.load_saga_state("o-1"))["status"]).endswith("rolled_back")
+            await order([])(config=config(saga_log=storage)).run({}, saga_id="o-1", deadline=0.05)
+        assert str((await stored(storage, "o-1"))["status"]).endswith("rolled_back")
 
 
 class TestWhereItIsSet:

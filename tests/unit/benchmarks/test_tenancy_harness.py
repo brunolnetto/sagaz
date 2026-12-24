@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+from types import SimpleNamespace
 
 import pytest
 
@@ -17,6 +18,7 @@ from benchmarks.tenancy.machinery import MachineryCost, measure_machinery
 from benchmarks.tenancy.stats import RunResult
 from benchmarks.tenancy.workload import BASELINE, MULTI, MULTI_REGISTRY, Mode, Plan
 from sagaz.core.storage.memory import InMemorySagaStorage
+from sagaz.core.storage.saga_log import TRANSACTION_MARKER, InMemorySagaLogStore
 from sagaz.core.tenant import TenantContext, tenant_scope
 
 
@@ -161,23 +163,19 @@ class TestTenantArgs:
 
 @pytest.mark.parametrize("mode", [BASELINE, MULTI, MULTI_REGISTRY])
 async def test_run_once_stores_every_saga_in_its_tenant(mode):
-    storage = InMemorySagaStorage()
+    log = InMemorySagaLogStore()
     plan = Plan(tenants=3, sagas_per_tenant=2, sagas_per_worker=2)
-    run = await workload.run_once(storage, plan, mode, 0, "t")
+    run = await workload.run_once(InMemorySagaStorage(), plan, mode, 0, "t", log)
     assert run.sagas == plan.total_sagas == 12
     assert run.throughput > 0
     assert 0 < run.p50_ms <= run.p95_ms <= run.p99_ms
     tenant = "tenant-2" if mode.tenancy else "default"
     with tenant_scope(tenant):
-        state = await storage.load_saga_state("t-2-1-1")
-    assert state["status"] == "completed"
-    assert sorted(step["name"] for step in state["steps"]) == [
-        "charge",
-        "notify",
-        "reserve",
-        "ship",
-    ]
-    assert state["context"]["notified"] is True
+        transaction = await log.get_transaction("t-2-1-1")
+        steps = {a.name for a in await log.activities("t-2-1-1") if a.name != TRANSACTION_MARKER}
+    assert transaction.status == "completed"
+    assert sorted(steps) == ["charge", "notify", "reserve", "ship"]
+    assert transaction.context["notified"] is True
 
 
 async def test_run_once_with_step_sleep():
@@ -192,15 +190,17 @@ async def test_run_once_fails_when_a_saga_fails(monkeypatch):
         await workload.run_once(InMemorySagaStorage(), Plan(2, 1), MULTI, 0, "f")
 
 
-class _UnwritableStorage(InMemorySagaStorage):
-    async def save_saga_state(self, *args, **kwargs):
+class _UnwritableLog(InMemorySagaLogStore):
+    async def write(self, batch):
         msg = "read-only"
         raise RuntimeError(msg)
 
 
 async def test_run_once_fails_when_state_is_not_persisted():
-    with pytest.raises(workload.RunFailedError, match="persistence failures"):
-        await workload.run_once(_UnwritableStorage(), Plan(1, 1), BASELINE, 0, "p")
+    with pytest.raises(workload.RunFailedError, match="1 failed workers"):
+        await workload.run_once(
+            InMemorySagaStorage(), Plan(1, 1), BASELINE, 0, "p", _UnwritableLog()
+        )
 
 
 def test_persistence_watch_ignores_other_warnings():
@@ -213,15 +213,15 @@ def test_persistence_watch_ignores_other_warnings():
 class TestVerifyPersisted:
     async def test_missing_saga(self):
         with pytest.raises(workload.RunFailedError, match="not stored"):
-            await workload.verify_persisted(InMemorySagaStorage(), [(None, "nope")])
+            await workload.verify_persisted(InMemorySagaLogStore(), [(None, "nope")])
 
     async def test_tenant_saga_visible_to_default_tenant(self):
-        class LeakyStorage(InMemorySagaStorage):
-            async def load_saga_state(self, saga_id):
-                return {"status": "completed"}
+        class LeakyLog(InMemorySagaLogStore):
+            async def get_transaction(self, saga_id):
+                return SimpleNamespace(status="completed")
 
         with pytest.raises(workload.RunFailedError, match="visible to the default"):
-            await workload.verify_persisted(LeakyStorage(), [("acme", "x")])
+            await workload.verify_persisted(LeakyLog(), [("acme", "x")])
 
     def test_tenant_id_of_each_argument_kind(self):
         assert workload._tenant_id(None) is None

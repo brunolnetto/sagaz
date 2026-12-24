@@ -239,20 +239,6 @@ class TestConfiguration:
         with pytest.raises(TypeError, match="SagaConfig.publish must be a Publication"):
             quiet(publish={"SagaCompleted": "x"})
 
-    async def test_the_classic_layout_refuses_a_publication(self):
-        class Classic(Saga):
-            saga_name = "classic"
-
-            class Meta:
-                publish = Publication({"SagaCompleted": "x"})
-
-            @action("a")
-            async def a(self, ctx):
-                return {}
-
-        with pytest.raises(ValueError, match="publish needs storage_layout='unified'"):
-            await Classic(config=quiet()).run({})
-
     async def test_sagaconfig_publication_is_the_default_for_unified_sagas(self):
         log = InMemorySagaLogStore()
 

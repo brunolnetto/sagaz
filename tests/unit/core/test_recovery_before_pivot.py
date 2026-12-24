@@ -62,19 +62,9 @@ class Layout:
         return list(await self.log.events(saga_id))
 
 
-@pytest.fixture(
-    params=["classic-memory", "classic-sqlite", "unified-memory", "unified-sqlite", "unified-redis"]
-)
+@pytest.fixture(params=["unified-memory", "unified-sqlite", "unified-redis"])
 async def layout(request, tmp_path):
     kind, backend = request.param.split("-")
-    if kind == "classic":
-        if backend == "memory":
-            yield Layout(storage=InMemorySagaStorage())
-            return
-        storage = SQLiteSagaStorage(str(tmp_path / "sagas.db"))
-        yield Layout(storage=storage)
-        await storage.close()
-        return
     if backend == "memory":
         yield Layout(log=InMemorySagaLogStore())
         return
@@ -161,28 +151,21 @@ class TestStopping:
                 "SagaStoppedForRecovery",
                 True,
             )
-        else:
-            record = await layout.storage.load_saga_state("o-1")
-            assert record["metadata"]["forward_recovery"]["reversible"] is True
 
     async def test_a_stop_after_a_pivot_is_not_reversible(self, layout):
         await stop(World(), layout, pivot_first=True)
         if layout.log is not None:
             assert (await layout.events())[-1].payload["reversible"] is False
-        else:
-            record = await layout.storage.load_saga_state("o-1")
-            assert record["metadata"]["forward_recovery"]["reversible"] is False
 
     @pytest.mark.parametrize("answer", [RecoveryAction.SKIP, RecoveryAction.COMPENSATE_PIVOT])
     async def test_skip_and_compensate_pivot_are_no_answer_before_a_pivot(self, answer):
-        world, layout = World(answer=answer), Layout(storage=InMemorySagaStorage())
+        world, layout = World(answer=answer), Layout(log=InMemorySagaLogStore())
         assert (await stop(world, layout)).status == STOPPED
         assert world.calls == ["reserve", "validate"]  # stopped: nothing skipped or undone
-        record = await layout.storage.load_saga_state("o-1")
-        assert record["metadata"]["forward_recovery"]["reversible"] is True
+        assert (await layout.events())[-1].payload["reversible"] is True
 
     async def test_a_retry_answer_reruns_the_step(self):
-        world, layout = World(answer=RecoveryAction.RETRY), Layout(storage=InMemorySagaStorage())
+        world, layout = World(answer=RecoveryAction.RETRY), Layout(log=InMemorySagaLogStore())
         await stop(world, layout)
         assert world.calls == ["reserve", "validate", "validate", "validate", "validate"]
 
@@ -276,28 +259,6 @@ class TestWaitLimit:
         with pytest.raises(SagaDefinitionError, match="max_wait"):
             forward_recovery("x", before_pivot=True, max_wait=-1)(handler)
 
-    async def _stopped_since(self, layout: Layout, world: World, seconds: float) -> None:
-        await stop(world, layout, max_wait=60)
-        record = await layout.storage.load_saga_state("o-1")
-        record["updated_at"] = (datetime.now(UTC) - timedelta(seconds=seconds)).isoformat()
-        layout.storage._sagas["o-1"].update(updated_at=record["updated_at"])
-
-    async def test_a_worker_compensates_a_saga_past_its_wait(self):
-        world, layout = World(), Layout(storage=InMemorySagaStorage())
-        saga = order(world, layout, max_wait=60)
-        await self._stopped_since(layout, world, 30)
-        worker = RecoveryWorker([type(saga)], config=saga._config)
-        assert await worker.run_once() == []  # still within its wait
-        layout.storage._sagas["o-1"]["updated_at"] = (
-            datetime.now(UTC) - timedelta(seconds=90)
-        ).isoformat()
-        (done,) = await worker.run_once()
-        assert (done.saga_id, done.outcome) == ("o-1", COMPENSATED)
-        assert "max_wait" in done.detail
-        assert world.calls[-1] == "undo reserve"
-        assert await layout.status() == "rolled_back"
-        assert await worker.run_once() == []
-
     async def test_a_worker_compensates_a_unified_saga_past_its_wait(self):
         """The stop and the time it was stored are read from the log (3.0)."""
         world, layout = World(), Layout(log=InMemorySagaLogStore())
@@ -305,9 +266,7 @@ class TestWaitLimit:
         await stop(world, layout, max_wait=60)
         worker = RecoveryWorker([type(saga)], config=saga._config)
         assert await worker.run_once() == []  # still within its wait
-        ((key, stored),) = layout.log._transactions.items()
-        past = datetime.now(UTC) - timedelta(seconds=90)
-        layout.log._transactions[key] = replace(stored, updated_at=past)
+        backdate(layout, datetime.now(UTC) - timedelta(seconds=90))
         (done,) = await worker.run_once()
         assert (done.saga_id, done.outcome) == ("o-1", COMPENSATED)
         assert world.calls[-1] == "undo reserve"
@@ -317,14 +276,13 @@ class TestWaitLimit:
         world, layout = World(), Layout(log=InMemorySagaLogStore())
         saga = order(world, layout)
         await stop(world, layout)
-        ((key, stored),) = layout.log._transactions.items()
-        layout.log._transactions[key] = replace(stored, updated_at=datetime(2000, 1, 1, tzinfo=UTC))
+        backdate(layout, datetime(2000, 1, 1, tzinfo=UTC))
         assert await RecoveryWorker([type(saga)], config=saga._config).run_once() == []
 
     async def test_without_a_limit_or_after_a_pivot_it_waits(self):
-        world, layout = World(), Layout(storage=InMemorySagaStorage())
+        world, layout = World(), Layout(log=InMemorySagaLogStore())
         await stop(world, layout, pivot_first=True)
-        layout.storage._sagas["o-1"]["updated_at"] = "2000-01-01T00:00:00+00:00"
+        backdate(layout, datetime(2000, 1, 1, tzinfo=UTC))
         saga = order(world, layout, pivot_first=True)
         assert await RecoveryWorker([type(saga)], config=saga._config).run_once() == []
 
@@ -338,23 +296,23 @@ class TestCli:
         monkeypatch.setitem(_CLI, "world", world)
 
         async def run() -> None:
-            layout = Layout(storage=SQLiteSagaStorage(path))
+            layout = Layout(log=SQLiteSagaLogStore(path))
             try:
                 await stop(world, layout)
             finally:
-                await layout.storage.close()
+                await layout.log.close()
 
         asyncio.run(run())
         world.calls.clear()
         return path
 
     def test_show_says_it_can_be_compensated(self, stopped):
-        result = CliRunner().invoke(cli, ["saga", "show", "o-1", "--storage-url", _url(stopped)])
+        result = CliRunner().invoke(cli, ["saga", "show", "o-1", "--saga-log-url", _url(stopped)])
         assert result.exit_code == 0, result.output
         assert "validate: resume, resolve or compensate it" in result.output
 
     def test_list_marks_it_undoable(self, stopped):
-        args = ["saga", "list", "--status", "forward_recovery", "--storage-url", _url(stopped)]
+        args = ["saga", "list", "--status", "forward_recovery", "--saga-log-url", _url(stopped)]
         result = CliRunner().invoke(cli, args)
         assert result.exit_code == 0, result.output
         assert "UNDOABLE" in result.output
@@ -375,12 +333,19 @@ _CLI: dict[str, Any] = {}
 
 
 def _url(path: str) -> str:
-    return f"sqlite:///{path}"
+    return f"sqlite://{path}"
+
+
+def backdate(layout: Layout, when: datetime, saga_id: str = "o-1") -> None:
+    """Make the in-memory log say *saga_id* was last stored at *when*."""
+    for key, stored in layout.log._transactions.items():
+        if stored.transaction_id == saga_id:
+            layout.log._transactions[key] = replace(stored, updated_at=when)
 
 
 def cli_saga() -> Saga:
     """The order saga over the stopped saga's SQLite store, for ``--saga``."""
-    return order(_CLI["world"], Layout(storage=SQLiteSagaStorage(_CLI["path"])))
+    return order(_CLI["world"], Layout(log=SQLiteSagaLogStore(_CLI["path"])))
 
 
 class TestWaitLimitEdges:
@@ -390,9 +355,9 @@ class TestWaitLimitEdges:
         assert await RecoveryWorker([], config=config).run_once() == []
 
     async def test_a_saga_of_a_class_it_does_not_run_is_left(self):
-        world, layout = World(), Layout(storage=InMemorySagaStorage())
+        world, layout = World(), Layout(log=InMemorySagaLogStore())
         await stop(world, layout, max_wait=60)
-        layout.storage._sagas["o-1"]["updated_at"] = "2000-01-01T00:00:00+00:00"
+        backdate(layout, datetime(2000, 1, 1, tzinfo=UTC))
         saga = order(world, layout, max_wait=60)
         assert await RecoveryWorker([], config=saga._config).run_once() == []
         assert await layout.status() == "forward_recovery"
@@ -400,9 +365,9 @@ class TestWaitLimitEdges:
     async def test_a_saga_decided_meanwhile_is_left(self, monkeypatch):
         from sagaz.core.storage.saga_log import NotAwaitingRecoveryError
 
-        world, layout = World(), Layout(storage=InMemorySagaStorage())
+        world, layout = World(), Layout(log=InMemorySagaLogStore())
         await stop(world, layout, max_wait=60)
-        layout.storage._sagas["o-1"]["updated_at"] = "2000-01-01T00:00:00"  # naive: UTC
+        backdate(layout, datetime(2000, 1, 1, tzinfo=UTC))
         saga = order(world, layout, max_wait=60)
 
         async def decided(self, *args, **kwargs):

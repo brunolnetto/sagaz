@@ -47,13 +47,14 @@ async def store(request, tmp_path):
         yield sqlite_store
 
 
-def make_saga(store, *, threshold=50, fail_charge=False, fail_release=False, slow=False):
+def make_saga(log, *, threshold=50, fail_charge=False, fail_release=False, slow=False):
+    """An order saga recorded on the saga log *log*."""
+
     class OrderSaga(Saga):
         saga_name = "order"
 
         class Meta:
-            storage_strategy = "event_sourced"
-            event_store = store
+            saga_log = log
             snapshot_threshold = threshold
 
         @action("reserve")
@@ -166,200 +167,26 @@ class TestStores:
             create_event_store("mongodb://x")
 
 
-class TestEventSourcedSaga:
-    async def test_completed_run(self, store):
-        await make_saga(store).run({"order_id": "o-1"}, saga_id="s-1")
-        events = await store.load_stream("s-1")
-        assert types(events) == ["SagaStarted", "StepExecuted", "StepExecuted", "SagaCompleted"]
-        assert {e.saga_name for e in events} == {"order"}
-        assert events[0].initial_context == {"order_id": "o-1", "saga_id": "s-1"}
-        state = await load_projection(store, "s-1")
-        assert state.status == "completed"
-        assert state.context["charged"] == 40
-        assert {name: s.status for name, s in state.steps.items()} == {
-            "reserve": "completed",
-            "charge": "completed",
-        }
+class TestRemovedInThree:
+    """``storage_strategy="event_sourced"`` was removed in 3.0.0: the log records events."""
 
-    async def test_rolled_back_run(self, store):
-        with pytest.raises(SagaFailedError, match="declined"):
-            await make_saga(store, fail_charge=True).run({"order_id": "o-2"}, saga_id="s-2")
-        events = await store.load_stream("s-2")
-        assert types(events) == [
-            "SagaStarted",
-            "StepExecuted",
-            "StepFailed",
-            "CompensationStarted",
-            "StepCompensated",
-            "SagaRolledBack",
-        ]
-        state = await load_projection(store, "s-2")
-        assert (state.status, state.failed_step) == ("rolled_back", "charge")
-        assert state.error == "ValueError: card declined"
-        assert state.steps["reserve"].status == "compensated"
+    def test_the_config_refuses_it(self):
+        with pytest.raises(ValueError, match="removed in 3.0.0"):
+            SagaConfig(storage_strategy="event_sourced", event_store="memory://")
 
-    async def test_a_failed_compensation_fails_the_saga(self, store):
-        saga = make_saga(store, fail_charge=True, fail_release=True)
-        with pytest.raises(SagaFailedError):
-            await saga.run({"order_id": "o-3"}, saga_id="s-3")
-        events = await store.load_stream("s-3")
-        assert types(events)[-2:] == ["StepCompensationFailed", "SagaFailed"]
-        state = await load_projection(store, "s-3")
-        assert state.status == "failed"
-        assert state.steps["reserve"].status == "compensation_failed"
-        assert state.error == "ValueError: card declined"
+    def test_a_saga_meta_refuses_it(self):
+        class Sourced(Saga):
+            class Meta:
+                storage_strategy = "event_sourced"
 
-    async def test_timeouts_are_recorded(self, store):
-        with pytest.raises(SagaFailedError):
-            await make_saga(store, slow=True).run({"order_id": "o-4"}, saga_id="s-4")
-        failed = [e for e in await store.load_stream("s-4") if e.event_type == "StepFailed"]
-        assert failed[0].error_message == "timed out after 0.05s"
+        with pytest.raises(ValueError, match="removed in 3.0.0"):
+            event_sourcing_settings(Sourced(name="s", config=SagaConfig()))
 
-    async def test_a_rerun_continues_the_stream(self, store):
-        saga = make_saga(store)
-        await saga.run({"order_id": "o-5"}, saga_id="s-5")
-        await saga.run({"order_id": "o-5"}, saga_id="s-5", allow_rerun=True)
-        events = await store.load_stream("s-5")
-        assert [e.sequence for e in events] == list(range(1, 9))
-        state = await load_projection(store, "s-5")
-        assert (state.runs, state.status, state.event_count) == (2, "completed", 8)
-
-    async def test_snapshots_every_threshold_events(self, store):
-        await make_saga(store, threshold=3).run({"order_id": "o"}, saga_id="s-6")
-        snapshot = await store.load_latest_snapshot("s-6")
-        assert snapshot.sequence == 3
-        assert snapshot.state["steps"]["charge"]["status"] == "completed"
-        state = await load_projection(store, "s-6")
-        assert (state.status, state.last_sequence, state.event_count) == ("completed", 4, 4)
-
-    async def test_runs_in_the_tenant_scope(self, store):
-        await make_saga(store).run({"order_id": "o"}, saga_id="s-7", tenant="acme")
-        assert await store.load_stream("s-7") == []
-        with tenant_scope("acme"):
-            events = await store.load_stream("s-7")
-        assert {e.tenant_id for e in events} == {"acme"}
-
-    async def test_snapshot_strategy_records_nothing(self, store):
-        saga = make_saga(store)
-        type(saga).Meta.storage_strategy = "snapshot"
-        await saga.run({"order_id": "o"}, saga_id="s-8")
-        assert await store.load_stream("s-8") == []
-
-    async def test_metrics(self, store):
-        labels = {"saga_name": "order", "event_type": "SagaCompleted", "outcome": "appended"}
-        before = _sample("sagaz_event_store_events_total", **labels)
-        await make_saga(store).run({"order_id": "o"}, saga_id="s-9")
-        assert _sample("sagaz_event_store_events_total", **labels) == before + 1
-
-
-class BrokenStore(InMemoryEventStore):
-    def __init__(self, fail_append=False, fail_snapshot=False, fail_load=False):
-        super().__init__()
-        self.fail_append, self.fail_snapshot, self.fail_load = fail_append, fail_snapshot, fail_load
-
-    async def append(self, event):
-        if self.fail_append:
-            msg = "disk full"
-            raise OSError(msg)
-        return await super().append(event)
-
-    async def save_snapshot(self, snapshot):
-        if self.fail_snapshot:
-            msg = "disk full"
-            raise OSError(msg)
-        await super().save_snapshot(snapshot)
-
-    async def load_latest_snapshot(self, saga_id):
-        if self.fail_load:
-            msg = "unreachable"
-            raise OSError(msg)
-        return await super().load_latest_snapshot(saga_id)
-
-
-class TestRecorder:
-    async def test_append_failures_do_not_fail_the_saga(self):
-        store = BrokenStore(fail_append=True)
-        labels = {"saga_name": "order", "event_type": "SagaStarted", "outcome": "error"}
-        before = _sample("sagaz_event_store_events_total", **labels)
-        result = await make_saga(store).run({"order_id": "o"}, saga_id="r-1")
-        assert result["charged"] == 40
-        assert _sample("sagaz_event_store_events_total", **labels) == before + 1
-
-    async def test_snapshot_failures_are_counted(self):
-        store = BrokenStore(fail_snapshot=True)
-        labels = {"saga_name": "order", "outcome": "error"}
-        before = _sample("sagaz_event_store_snapshots_total", **labels)
-        await make_saga(store, threshold=1).run({"order_id": "o"}, saga_id="r-2")
-        assert _sample("sagaz_event_store_snapshots_total", **labels) == before + 4
-        assert len(await store.load_stream("r-2")) == 4
-
-    async def test_an_unreadable_stream_still_records(self):
-        store = BrokenStore(fail_load=True)
-        await make_saga(store).run({"order_id": "o"}, saga_id="r-3")
-        assert len(await store.load_stream("r-3")) == 4
-
-    async def test_events_from_another_writer_are_folded_in(self):
-        store = InMemoryEventStore()
-        recorder = SagaEventRecorder(store, "r-4", "order", snapshot_threshold=2)
-        await recorder.open()
-        await recorder.record(SagaStarted("ignored"))
-        await store.append(StepExecuted("r-4", step_name="elsewhere"))  # another process
-        await recorder.record(SagaCompleted("ignored"))
-        assert recorder.projection.last_sequence == 3
-        assert "elsewhere" in recorder.projection.steps
-        assert (await store.load_latest_snapshot("r-4")).sequence == 3  # crossed 2
-
-    def test_threshold_must_be_positive(self):
-        with pytest.raises(ValueError, match="at least 1"):
-            SagaEventRecorder(InMemoryEventStore(), "s", "n", snapshot_threshold=0)
-
-
-class TestSettings:
-    def test_meta_then_config(self, monkeypatch):
-        store = InMemoryEventStore()
-
-        class Plain(Saga):
-            pass
-
-        plain = Plain(name="plain", config=SagaConfig(metrics=False, logging=False))
-        assert event_sourcing_settings(plain) is None
-
-        config = SagaConfig(
-            storage_strategy="event_sourced",
-            event_store=store,
-            snapshot_threshold=7,
-            metrics=False,
-            logging=False,
-        )
-        assert event_sourcing_settings(Saga(name="imperative", config=config)) == (store, 7)
-
-    def test_urls_share_one_store(self, monkeypatch):
-        monkeypatch.setattr(recorder_module, "_stores_by_url", {})
-        config = SagaConfig(
-            storage_strategy="event_sourced", event_store="memory://", metrics=False, logging=False
-        )
-        first, _ = event_sourcing_settings(Saga(name="a", config=config))
-        second, _ = event_sourcing_settings(Saga(name="b", config=config))
-        assert first is second
-
-    def test_invalid_settings(self):
-        with pytest.raises(ValueError, match="storage_strategy must be"):
-            event_sourcing_settings(Saga(name="x", config=SagaConfig(storage_strategy="nope")))
-        with pytest.raises(ValueError, match="needs an event store"):
-            event_sourcing_settings(
-                Saga(name="x", config=SagaConfig(storage_strategy="event_sourced"))
-            )
-
-    def test_config_copies_keep_the_settings(self):
-        config = SagaConfig(
-            storage_strategy="event_sourced", event_store="memory://", snapshot_threshold=9
-        )
-        for copy in (config.with_storage(None), config.with_broker(None)):
-            assert (copy.storage_strategy, copy.event_store, copy.snapshot_threshold) == (
-                "event_sourced",
-                "memory://",
-                9,
-            )
+    def test_every_saga_records_on_the_saga_log(self):
+        config = SagaConfig(metrics=False, logging=False)
+        store, threshold = event_sourcing_settings(Saga(name="plain", config=config))
+        assert store.log is config.default_saga_log
+        assert threshold == 50
 
 
 class TestProjection:

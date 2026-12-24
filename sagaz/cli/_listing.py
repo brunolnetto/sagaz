@@ -5,12 +5,12 @@ A saga that fails after a pivot ends ``partially_committed`` or stops in
 readers list them, or the sagas of any other status, with the fields an operator needs:
 the saga's id, name and tenant, the step (or participant) that failed and when it stopped.
 
-Two sources each:
+The sources:
 
-- **Orchestrated sagas**: the saga storage (``SagaStorage.list_sagas(status=)``, then the
-  record of each saga listed for its failed step), or the unified saga log (the
-  ``saga_transaction`` rows of that status, ``updated_at`` as when it stopped, the failed
-  step from the last ``SagaPartiallyCommitted`` / ``SagaStoppedForRecovery``).
+- **Orchestrated sagas**: the saga log (the ``saga_transaction`` rows of that status,
+  ``updated_at`` as when it stopped, the failed step from the last
+  ``SagaPartiallyCommitted`` / ``SagaStoppedForRecovery``). Since 3.0 the log is their
+  only record.
 - **Choreographed transactions**: the records a ``ChoreographyTracker`` keeps in a saga
   storage (saga name ``choreography``), or the unified saga log's choreographed rows;
   the failed participant is the tracker's ``failure``, or the one that stopped.
@@ -33,7 +33,6 @@ import click
 from sagaz.choreography._stops_fold import error as stop_error
 from sagaz.choreography._stops_fold import open_stops
 from sagaz.choreography.tracker import RECORD_NAME, TransactionStatus, status_from_log
-from sagaz.core.storage._reserved import is_reserved_saga_name
 from sagaz.core.storage._tenancy import TENANT_FIELD
 from sagaz.core.tenant import DEFAULT_TENANT, system_scope, tenant_scope
 from sagaz.core.types import SagaStatus
@@ -131,49 +130,9 @@ def _error(payload: dict[str, Any]) -> str | None:
 # -- orchestrated sagas -------------------------------------------------------------------
 
 
-def _is_user_saga(row: Row) -> bool:
-    """Not a tracker's transaction record, nor one of sagaz's own records."""
-    name = row.get("saga_name")
-    return name != RECORD_NAME and not is_reserved_saga_name(name)
-
-
-def _failed_step(steps: list[dict[str, Any]]) -> dict[str, Any]:
-    """The step whose failure stopped the saga: the first one that failed."""
-    failed = [step for step in steps if step.get("status") == "failed"]
-    failed.sort(key=lambda step: str(step.get("executed_at") or step.get("started_at") or ""))
-    return failed[0] if failed else {}
-
-
-async def _saga_row(storage: SagaStorage, summary: Row) -> Row:
-    tenant = _row_tenant(summary)
-    with tenant_scope(tenant):
-        record = await storage.load_saga_state(summary["saga_id"]) or summary
-    step = _failed_step(record.get("steps") or [])
-    return {
-        "saga_id": summary["saga_id"],
-        "saga_name": summary.get("saga_name"),
-        "tenant_id": tenant,
-        "status": summary.get("status"),
-        "failed_step": step.get("name"),
-        "error": step.get("error"),
-        "undoable": _undoable((record.get("metadata") or {}).get("forward_recovery")),
-        "stopped_at": _iso(summary.get("updated_at")),
-    }
-
-
 def _undoable(stop: object) -> str | None:
     """``yes`` for a stop before any pivot: the saga can still be compensated (#974)."""
     return "yes" if isinstance(stop, dict) and stop.get("reversible") is True else None
-
-
-async def list_sagas(storage: SagaStorage, status: str, limit: int, offset: int) -> list[Row]:
-    """Orchestrated sagas of *status* in a saga storage, in the current scope."""
-
-    async def fetch(count: int, position: int) -> list[Row]:
-        return await storage.list_sagas(status=SagaStatus(status), limit=count, offset=position)
-
-    page = await scan(fetch, _is_user_saga, limit, offset)
-    return [await _saga_row(storage, summary) for summary in page]
 
 
 async def _log_saga_row(log: SagaLogStore, transaction: Transaction) -> Row:

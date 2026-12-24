@@ -1,11 +1,15 @@
 """Per-tenant encryption of saga data at rest (ADR-020, phase 2).
 
-Wrap any saga storage to encrypt each tenant's saga context and step results
-with that tenant's own AES-256-GCM key::
+Wrap the saga log to encrypt each tenant's saga context, step results, event
+payloads and snapshots with that tenant's own AES-256-GCM key (since 3.0 the log is
+the only record of a saga's state)::
 
-    from sagaz.core.tenant.encryption import EncryptedSagaStorage, EnvKeyProvider
+    from sagaz.core.tenant.encryption import EncryptedSagaLogStore, EnvKeyProvider
 
-    storage = EncryptedSagaStorage(PostgreSQLSagaStorage(url), EnvKeyProvider())
+    log = EncryptedSagaLogStore(PostgreSQLSagaLogStore(url), EnvKeyProvider())
+    configure(SagaConfig(saga_log=log))
+
+``EncryptedSagaStorage`` does the same for what a saga storage still keeps.
 
 Keys come from a :class:`KeyProvider`: environment variables
 (:class:`EnvKeyProvider`), AWS KMS (:class:`AwsKmsKeyProvider`) or Vault Transit
@@ -27,6 +31,7 @@ from sagaz.core.tenant.encryption._keys import (
     KeyProvider,
 )
 from sagaz.core.tenant.encryption._kms import AwsKmsKeyProvider
+from sagaz.core.tenant.encryption._saga_log import EncryptedSagaLogStore
 from sagaz.core.tenant.encryption._storage import EncryptedSagaStorage
 from sagaz.core.tenant.encryption._vault import VaultTransitKeyProvider
 
@@ -35,6 +40,7 @@ __all__ = [
     "AwsKmsKeyProvider",
     "CachingKeyProvider",
     "DataKey",
+    "EncryptedSagaLogStore",
     "EncryptedSagaStorage",
     "EnvKeyProvider",
     "KeyProvider",

@@ -16,8 +16,8 @@ from sagaz.choreography import Event  # noqa: E402
 from sagaz.core.storage.backends.memory.saga import InMemorySagaStorage  # noqa: E402
 from sagaz.core.storage.backends.sqlite.saga import SQLiteSagaStorage  # noqa: E402
 from sagaz.core.tenant import system_scope  # noqa: E402
+from sagaz.core.types import SagaStatus  # noqa: E402
 from sagaz.visualization.server import create_app  # noqa: E402
-from tests.unit.analytics.test_storage_pipeline import CheckoutSaga  # noqa: E402
 from tests.unit.test_choreography_compensation import Inventory, Stack  # noqa: E402
 
 
@@ -66,7 +66,8 @@ def by(rows, key):
 
 class TestPipeline:
     async def test_choreography_never_pollutes_orchestration_reports(self, storage):
-        await CheckoutSaga(config=_config(storage)).run({})
+        steps = [{"name": "pay", "status": "completed"}]  # an orchestrated run as 2.x stored it
+        await storage.save_saga_state("c-1", "checkout", SagaStatus.COMPLETED, steps, {})
         sagas, _ = await bronze_records_from_storage(storage)
         assert {s["saga_name"] for s in sagas} == {"checkout"}
         pipeline, stats = await analytics(storage)
@@ -131,12 +132,6 @@ class TestPipeline:
                 await pipeline.run()
             (count,) = pipeline.query("SELECT COUNT(*) AS n FROM fact_choreography_transaction")
         assert count["n"] == 7
-
-
-def _config(storage):
-    from sagaz.core.config import SagaConfig
-
-    return SagaConfig(storage=storage, metrics=False, logging=False)
 
 
 class TestRows:

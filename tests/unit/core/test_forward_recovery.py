@@ -18,6 +18,8 @@ from sagaz import (
 )
 from sagaz.core.config import SagaConfig
 from sagaz.core.storage.backends.memory.saga import InMemorySagaStorage
+from sagaz.core.storage.saga_log import InMemorySagaLogStore
+from tests.unit._stored import stored
 
 
 def config(**more) -> SagaConfig:
@@ -129,12 +131,12 @@ class TestWithoutAHandler:
             async def on_saga_failed(self, saga_name, saga_id, ctx, error):
                 seen.append(error.status.value)
 
-        storage = InMemorySagaStorage()
-        saga = order([])(config=config(storage=storage))
+        storage = InMemorySagaLogStore()
+        saga = order([])(config=config(saga_log=storage))
         saga.add_listener(Listener())
         await failed(saga, saga_id="o-1")
         assert seen == ["partially_committed"]
-        assert str((await storage.load_saga_state("o-1"))["status"]).endswith("partially_committed")
+        assert str((await stored(storage, "o-1"))["status"]).endswith("partially_committed")
 
 
 class TestRetry:
@@ -202,13 +204,13 @@ class TestSkip:
 class TestStoppingForward:
     async def test_manual_intervention_compensates_nothing(self):
         log: list[str] = []
-        storage = InMemorySagaStorage()
-        saga = order(log, [RecoveryAction.MANUAL_INTERVENTION])(config=config(storage=storage))
+        storage = InMemorySagaLogStore()
+        saga = order(log, [RecoveryAction.MANUAL_INTERVENTION])(config=config(saga_log=storage))
         failure = await failed(saga, saga_id="o-1")
         assert failure.status == SagaStatus.FORWARD_RECOVERY
         assert failure.failed_step == "ship"
         assert not [entry for entry in log if entry.startswith("undo")]
-        assert str((await storage.load_saga_state("o-1"))["status"]).endswith("forward_recovery")
+        assert str((await stored(storage, "o-1"))["status"]).endswith("forward_recovery")
 
     async def test_a_handler_that_raises_stops_the_saga_the_same_way(self):
         log: list[str] = []

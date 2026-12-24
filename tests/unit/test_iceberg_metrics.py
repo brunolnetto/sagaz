@@ -55,7 +55,7 @@ async def exported(log) -> list[dict]:
 async def log():
     store = InMemorySagaLogStore()
     await fill(store)
-    await fill(store)  # choreographed transactions get new ids each time
+    await fill(store, again=True)  # choreographed transactions get new ids each time
     yield store
     await store.close()
 

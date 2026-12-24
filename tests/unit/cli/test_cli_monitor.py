@@ -46,6 +46,7 @@ def test_monitor_defaults_to_web_dashboard(monkeypatch):
         port=7070,
         event_token=token,
         analytics_storage_url=None,
+        analytics_saga_log_url=None,
         read_auth=None,
         allow_unauthenticated_reads=False,
     )
@@ -83,6 +84,7 @@ def test_monitor_uses_existing_token_and_custom_port(monkeypatch):
         port=8123,
         event_token="existing-worker-token",
         analytics_storage_url=None,
+        analytics_saga_log_url=None,
         read_auth=None,
         allow_unauthenticated_reads=True,
     )

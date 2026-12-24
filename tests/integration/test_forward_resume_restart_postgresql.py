@@ -54,7 +54,7 @@ def database_url(postgres_container):
     admin(f"DROP DATABASE {name} WITH (FORCE)")
 
 
-@pytest.fixture(params=["classic", "unified"])
+@pytest.fixture(params=["unified"])
 def stores(request, database_url, tmp_path) -> Callable[..., Saga]:
     def saga(*, keyed: bool = False) -> Saga:
         journal = tmp_path / f"{uuid4().hex}.journal"

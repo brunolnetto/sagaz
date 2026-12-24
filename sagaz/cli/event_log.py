@@ -1,4 +1,4 @@
-"""``sagaz event-log``: a saga's event stream as a timeline (ADR-033, #57)."""
+"""``sagaz event-log``: a saga's events in the saga log, as a timeline (ADR-041, #57)."""
 
 from __future__ import annotations
 
@@ -18,23 +18,18 @@ if TYPE_CHECKING:
     from sagaz.projections import SagaSummaryProjection
 
 
-def _store(url: str, layout: str) -> SagaEventStore:
-    if layout == "unified":  # ADR-041: the event store is a view on the saga log
-        from sagaz.core.storage.saga_log import create_saga_log_store
-        from sagaz.core.storage.saga_log.event_store import SagaLogEventStore
+def _store(url: str) -> SagaEventStore:
+    """The event store view on the saga log at *url* (ADR-041)."""
+    from sagaz.core.storage.saga_log import create_saga_log_store
+    from sagaz.core.storage.saga_log.event_store import SagaLogEventStore
 
-        return SagaLogEventStore(create_saga_log_store(url))
-    from sagaz.core.storage.event_store import create_event_store
-
-    return create_event_store(url)
+    return SagaLogEventStore(create_saga_log_store(url))
 
 
-async def _load(
-    url: str, saga_id: str, tenant: str, layout: str = "classic"
-) -> tuple[list[SagaEvent], Any]:
+async def _load(url: str, saga_id: str, tenant: str) -> tuple[list[SagaEvent], Any]:
     from sagaz.projections import load_projection
 
-    async with _store(url, layout) as store:
+    async with _store(url) as store:
         with tenant_scope(tenant):
             return await store.load_stream(saga_id), await load_projection(store, saga_id)
 
@@ -116,31 +111,22 @@ def _header(saga_id: str, state: SagaSummaryProjection) -> str:
 @click.command("event-log")
 @click.argument("saga_id")
 @click.option(
-    "--event-store-url",
-    "store_url",
-    envvar="SAGAZ_EVENT_STORE_URL",
+    "--saga-log-url",
+    "log_url",
+    envvar="SAGAZ_SAGA_LOG_URL",
     required=True,
     metavar="URL",
-    help="Event store: postgresql://..., sqlite://<path> (env: SAGAZ_EVENT_STORE_URL).",
+    help="Saga log: postgresql://..., sqlite://<path>, redis://... (env: SAGAZ_SAGA_LOG_URL).",
 )
 @click.option("--tenant", default=DEFAULT_TENANT, show_default=True, help="Tenant of the saga.")
 @click.option("--json", "as_json", is_flag=True, help="Print the events and state as JSON.")
-@click.option(
-    "--layout",
-    type=click.Choice(["classic", "unified", "legacy"]),
-    default="classic",
-    show_default=True,
-    help="Read the ADR-033 event store (classic; 'legacy' is its former name) or the "
-    "unified saga log (ADR-041).",
-)
-def event_log_cmd(saga_id: str, store_url: str, tenant: str, as_json: bool, layout: str) -> None:
+def event_log_cmd(saga_id: str, log_url: str, tenant: str, as_json: bool) -> None:
     """Show every recorded event of the saga or choreographed transaction SAGA_ID."""
-    if layout == "unified":
-        choreographed = asyncio.run(_load_choreographed(store_url, saga_id, tenant))
-        if choreographed is not None:
-            _show_choreographed(*choreographed, as_json)
-            return
-    events, state = asyncio.run(_load(store_url, saga_id, tenant, layout))
+    choreographed = asyncio.run(_load_choreographed(log_url, saga_id, tenant))
+    if choreographed is not None:
+        _show_choreographed(*choreographed, as_json)
+        return
+    events, state = asyncio.run(_load(log_url, saga_id, tenant))
     if not events:
         msg = f"No events for saga '{saga_id}' (tenant '{tenant}')"
         raise click.ClickException(msg)

@@ -1,0 +1,59 @@
+# Migrating to 3.0
+
+sagaz 3.0.0 records every saga in the **unified saga log**
+([ADR-041](../architecture/adr/adr-041-unified-saga-log.md)). The classic layout, which
+kept a saga's state in a saga storage and its history in an optional event store, is
+gone. This page lists what to change and how to move existing data over. The
+decisions behind it are in the
+[cutover plan](https://github.com/brunolnetto/sagaz/blob/develop/project/planning/unified-layout-cutover.md).
+
+## What changes in your code
+
+| 2.x | 3.0 |
+|---|---|
+| `SagaConfig(storage_layout="classic")` or `"legacy"`, or `Meta.storage_layout` | Remove it. Unified is the only layout: these values raise a `ValueError` that names this page. |
+| `SagaConfig(storage_layout="unified", saga_log=...)` | `SagaConfig(saga_log=...)`. `storage_layout="unified"` is still accepted. |
+| No `saga_log` | Sagas record on an in-memory log that belongs to the config and is lost on exit. In production, set `saga_log` to a store or a URL: `postgresql://`, `sqlite://<path>` or `redis://`. |
+| `storage_strategy="event_sourced"`, `event_store=` | Remove them. The log records every event, and the ADR-033 view (projections, snapshots, `sagaz event-log`) reads the log. |
+| `EncryptedSagaStorage` around the saga storage | Wrap the log as well: `EncryptedSagaLogStore(log, provider)` encrypts each tenant's context, step results, event payloads and snapshots. |
+| `SagaConfig.storage` | Still used for everything that is not a saga's state: run leases (`RecoveryWorker`), trigger slots, step idempotency keys, tenants, webhook status, manifests and versions. It no longer receives saga state, so a classic record does not move as the saga runs. |
+| A saga id already used | Still raises `SagaAlreadyExistsError`, which is now checked in the log. `allow_rerun=True` runs the id again. |
+
+## What changes on the command line
+
+| 2.x | 3.0 |
+|---|---|
+| `sagaz saga show ID --storage-url URL` | `sagaz saga show ID --saga-log-url URL` (or `SAGAZ_SAGA_LOG_URL`) |
+| `sagaz saga list --storage-url URL` | `sagaz saga list --saga-log-url URL` |
+| `sagaz saga resolve ID --storage-url URL` | `sagaz saga resolve ID --saga-log-url URL`, or `--saga module:attr` |
+| `sagaz event-log ID --event-store-url URL [--layout unified]` | `sagaz event-log ID --saga-log-url URL` |
+| `sagaz monitor --storage-url URL` (web reports) | `sagaz monitor --saga-log-url URL`. The reports read the log; `--storage-url` still opens what the storage keeps, such as choreography manifests. |
+
+## Moving existing data: a maintenance window
+
+`sagaz migrate unify` copies the classic tables into the log: sagas and their steps, the
+tracker's choreography records, the ADR-033 event store, participant state, consumer
+inboxes and replay snapshots. It does not change the old tables, and running it again
+adds nothing.
+
+1. **Stop or drain the writers.** Start no new sagas, and let the running ones finish
+   or stop them. `unify` copies what the tables hold when it runs: a saga still being
+   written by a 2.x process is not followed afterwards.
+2. **Back up the database.**
+3. **Copy:** `sagaz migrate unify --source <storage URL> [--target <saga log URL>]`.
+   Without `--target`, the log goes into the same database. It reads a batch at a time
+   (`--batch-size`), reports progress on stderr, and then checks that everything is in
+   the log (`--no-verify` skips the check). If the check fails, run it again: the copy
+   finishes where it stopped.
+4. **Upgrade every process to 3.0.0**, set `saga_log` to the log, and start them.
+5. **Keep the old tables** until you no longer need them. sagaz never drops them. Once
+   the check has passed and the backup is kept, drop them yourself, for example on
+   PostgreSQL: `DROP TABLE sagas, saga_steps, saga_events, saga_event_snapshots,
+   consumer_inbox, choreography_actions, choreography_transactions,
+   choreography_deliveries, choreography_deadlines;`.
+
+Redis users can run the same command: `--source redis://...` copies the classic Redis
+records into a Redis saga log, on the same server unless `--target` names another.
+
+Do not run 2.x and 3.0 processes against the same data at the same time: a 2.x process
+writes saga state where 3.0 does not read it.

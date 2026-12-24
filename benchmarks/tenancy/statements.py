@@ -50,6 +50,7 @@ async def statements_per_saga(
     prepare: Callable[[Mode], Awaitable[None]],
     modes: Sequence[Mode],
     sagas: int = 20,
+    log: Any = None,
 ) -> dict[str, float]:
     """Statements per saga in each mode, from ``sagas`` sagas run one at a time."""
     plan = Plan(tenants=sagas, sagas_per_tenant=1)
@@ -58,7 +59,12 @@ async def statements_per_saga(
         await prepare(mode)
         tenants, registry = tenant_args(plan, mode)
         config = SagaConfig(
-            storage=storage, metrics=False, logging=False, tracing=False, tenant_registry=registry
+            storage=storage,
+            saga_log=log,
+            metrics=False,
+            logging=False,
+            tracing=False,
+            tenant_registry=registry,
         )
         with count_statements() as counts:
             for i, tenant in enumerate(tenants):

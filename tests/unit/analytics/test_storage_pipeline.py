@@ -1,4 +1,4 @@
-"""SagaAnalyticsPipeline(storage).run(): real sagas → storage → Gold layer."""
+"""SagaAnalyticsPipeline(storage).run(): records of a saga storage → Gold layer."""
 
 from __future__ import annotations
 
@@ -20,32 +20,42 @@ from sagaz.core.storage.backends.memory.saga import InMemorySagaStorage  # noqa:
 from sagaz.core.storage.backends.sqlite.saga import SQLiteSagaStorage  # noqa: E402
 from sagaz.core.types import SagaStatus  # noqa: E402
 
+T0 = datetime(2026, 1, 1, tzinfo=UTC)
 
-class CheckoutSaga(Saga):
-    saga_name = "checkout"
 
-    @action("reserve")
-    async def reserve(self, ctx):
-        return {"reserved": True}
+def _record_step(name: str, status: str, at: int, **extra: object) -> dict[str, object]:
+    started = T0 + timedelta(seconds=at)
+    return {"name": name, "status": status, "started_at": started,
+            "executed_at": started + timedelta(milliseconds=5),
+            "duration_ms": 5.0, "retry_count": 0, **extra}  # fmt: skip
 
-    @compensate("reserve")
-    async def release(self, ctx):
-        return None
 
-    @action("charge", depends_on=["reserve"])
-    async def charge(self, ctx):
-        if ctx.get("declined"):
-            msg = "card declined"
-            raise RuntimeError(msg)
-        return {"charged": True}
+async def _checkout(storage, saga_id: str, order: int, *, declined: bool = False) -> None:
+    """A checkout run as sagaz 2.x stored it in a saga storage (3.0 records on the log)."""
+    if declined:
+        steps = [
+            _record_step(
+                "reserve",
+                "compensated",
+                order,
+                compensated_at=T0 + timedelta(seconds=order + 1),
+            ),  # fmt: skip
+            _record_step("charge", "failed", order, error="card declined"),
+        ]
+        status = SagaStatus.ROLLED_BACK
+    else:
+        steps = [
+            _record_step("reserve", "completed", order),
+            _record_step("charge", "completed", order),
+        ]
+        status = SagaStatus.COMPLETED
+    await storage.save_saga_state(saga_id, "checkout", status, steps, {"order": order})
 
 
 async def _run_checkouts(storage) -> None:
-    config = SagaConfig(storage=storage)
-    await CheckoutSaga(config=config).run({"order": 1})
-    await CheckoutSaga(config=config).run({"order": 2})
-    with pytest.raises(SagaFailedError):
-        await CheckoutSaga(config=config).run({"order": 3, "declined": True})
+    await _checkout(storage, "c-1", 1)
+    await _checkout(storage, "c-2", 2)
+    await _checkout(storage, "c-3", 3, declined=True)
 
 
 @pytest.fixture(params=["memory", "sqlite"])
@@ -81,7 +91,7 @@ class TestRunFromStorage:
         await _run_checkouts(storage)
         with SagaAnalyticsPipeline(storage) as pipeline:
             await pipeline.run()
-            await CheckoutSaga(config=SagaConfig(storage=storage)).run({"order": 4})
+            await _checkout(storage, "c-4", 4)
             stats = await pipeline.run()
             total = pipeline.query("SELECT COUNT(*) AS n FROM fact_execution")[0]["n"]
 

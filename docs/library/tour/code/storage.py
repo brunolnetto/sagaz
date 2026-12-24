@@ -1,14 +1,14 @@
-"""With a storage, a saga's state survives the process."""
+"""With a saga log, a saga's state survives the process."""
 
 import asyncio
 import tempfile
 from pathlib import Path
 
 from sagaz import Saga, SagaConfig, SagaFailedError, action, compensate
-from sagaz.core.storage.backends.sqlite.saga import SQLiteSagaStorage
+from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
 
 
-def order_saga(storage):
+def order_saga(log):
     class OrderSaga(Saga):
         saga_name = "order"
 
@@ -24,23 +24,23 @@ def order_saga(storage):
             if ctx["amount"] > 100:
                 raise ValueError("card declined")
 
-    return OrderSaga(config=SagaConfig(storage=storage, metrics=False, logging=False))
+    return OrderSaga(config=SagaConfig(saga_log=log, metrics=False, logging=False))
 
 
 async def main():
     with tempfile.TemporaryDirectory() as folder:
-        storage = SQLiteSagaStorage(str(Path(folder) / "sagas.db"))
-        await order_saga(storage).run({"amount": 40}, saga_id="order-1")
-        try:
-            await order_saga(storage).run({"amount": 500}, saga_id="order-2")
-        except SagaFailedError:
-            pass
+        async with SQLiteSagaLogStore(str(Path(folder) / "sagas.db")) as log:
+            await order_saga(log).run({"amount": 40}, saga_id="order-1")
+            try:
+                await order_saga(log).run({"amount": 500}, saga_id="order-2")
+            except SagaFailedError:
+                pass
 
-        for saga_id in ("order-1", "order-2"):
-            state = await storage.load_saga_state(saga_id)
-            steps = {step["name"]: step["status"] for step in state["steps"]}
-            print(saga_id, state["status"], steps)
-        await storage.close()
+            for saga_id in ("order-1", "order-2"):
+                run = await log.get_transaction(saga_id)
+                steps = {a.name: a.status for a in await log.activities(saga_id)}
+                steps.pop("__transaction__", None)  # the run's own marker
+                print(saga_id, run.status, dict(sorted(steps.items())))
 
 
 asyncio.run(main())

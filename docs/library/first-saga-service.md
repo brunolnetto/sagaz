@@ -217,16 +217,17 @@ fail on purpose, so they don't wait for retries.
 ## 6. Look a run up
 
 ```python
-state = await config.storage.load_saga_state("order-42")
-state["status"]                          # "completed", "rolled_back", "failed", ...
-[(s["name"], s["status"], s["error"]) for s in state["steps"]]
+log = config.saga_log                    # the saga log the service records on
+run = await log.get_transaction("order-42")
+run.status                               # "completed", "rolled_back", "failed", ...
+[(a.name, a.status, a.error) for a in await log.activities("order-42")]
 ```
 
 From the shell:
 
 ```bash
-sagaz saga show order-42 --storage-url postgresql://app@db/orders
-sagaz saga list --status partially_committed --storage-url postgresql://app@db/orders
+sagaz saga show order-42 --saga-log-url postgresql://app@db/orders
+sagaz saga list --status partially_committed --saga-log-url postgresql://app@db/orders
 ```
 
 `sagaz saga list --status <status>` lists the runs in a status, with the step that failed

@@ -14,6 +14,7 @@ from sagaz import Saga, action  # noqa: E402
 from sagaz.core.config import SagaConfig  # noqa: E402
 from sagaz.core.storage.backends.memory.saga import InMemorySagaStorage  # noqa: E402
 from sagaz.core.storage.backends.sqlite.saga import SQLiteSagaStorage  # noqa: E402
+from sagaz.core.storage.saga_log import InMemorySagaLogStore  # noqa: E402
 from sagaz.core.tenant import (  # noqa: E402
     TenantContext,
     TenantDecryptionError,
@@ -24,6 +25,7 @@ from sagaz.core.tenant import (  # noqa: E402
 )
 from sagaz.core.tenant.encryption import (  # noqa: E402
     ENVELOPE_FIELD,
+    EncryptedSagaLogStore,  # noqa: E402
     EncryptedSagaStorage,
     EnvKeyProvider,
     is_encrypted,
@@ -266,16 +268,44 @@ class PatientSaga(Saga):
         return {"mrn": f"MRN-{ctx['ssn'][-4:]}"}
 
 
-async def test_declarative_saga_run_as_tenant_is_stored_encrypted(inner):
-    storage = EncryptedSagaStorage(inner, EnvKeyProvider(KEYS))
-    saga = PatientSaga(config=SagaConfig(storage=storage, metrics=False, logging=False))
+async def test_a_saga_run_as_tenant_is_logged_encrypted():
+    """Since 3.0 the saga log holds the run: it is what EncryptedSagaLogStore encrypts."""
+    inner = InMemorySagaLogStore()
+    log = EncryptedSagaLogStore(inner, EnvKeyProvider(KEYS))
+    saga = PatientSaga(config=SagaConfig(saga_log=log, metrics=False, logging=False))
 
     await saga.run({"ssn": SECRET}, saga_id="p-1", tenant="acme")
 
-    raw = await _raw(inner, "acme", "p-1")
-    assert raw["status"] == "completed"
-    assert SECRET not in json.dumps(raw, default=str)
     with tenant_scope("acme"):
-        loaded = await storage.load_saga_state("p-1")
-    assert loaded["context"]["ssn"] == SECRET
-    assert loaded["context"]["tenant_id"] == "acme"
+        raw = (await inner.get_transaction("p-1"), await inner.activities("p-1"))
+        raw_events = await inner.events("p-1")
+        transaction = await log.get_transaction("p-1")
+        events = await log.events("p-1")
+    assert raw[0].status == "completed"
+    assert SECRET not in json.dumps([raw[0].context, [a.result for a in raw[1]]], default=str)
+    assert SECRET not in json.dumps([e.payload for e in raw_events], default=str)
+    assert transaction.context["ssn"] == SECRET
+    assert events[0].payload["initial_context"]["ssn"] == SECRET
+    with system_scope():
+        exported = await log.read_committed()
+    assert SECRET not in json.dumps([e.event.payload for e in exported.events], default=str)
+
+
+async def test_another_tenants_key_cannot_read_the_log():
+    inner = InMemorySagaLogStore()
+    log = EncryptedSagaLogStore(inner, EnvKeyProvider(KEYS))
+    saga = PatientSaga(config=SagaConfig(saga_log=log, metrics=False, logging=False))
+    await saga.run({"ssn": SECRET}, saga_id="p-2", tenant="acme")
+    with tenant_scope("acme"):
+        stolen = await inner.get_transaction("p-2")
+    with pytest.raises(TenantDecryptionError):
+        await log._open("globex", "p-2", "context", stolen.context)
+
+
+async def test_a_record_written_before_encryption_reads_as_it_is():
+    inner = InMemorySagaLogStore()
+    plain = PatientSaga(config=SagaConfig(saga_log=inner, metrics=False, logging=False))
+    await plain.run({"ssn": SECRET}, saga_id="p-3")
+    log = EncryptedSagaLogStore(inner, EnvKeyProvider(KEYS))
+    assert (await log.get_transaction("p-3")).context["ssn"] == SECRET
+    assert log.keeps_stops() is inner.keeps_stops()
