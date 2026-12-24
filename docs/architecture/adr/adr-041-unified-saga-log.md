@@ -137,8 +137,9 @@ the trade-off ADR-029 already documents.
 
 PostgreSQL is the reference, with RLS and advisory locks. SQLite implements the same
 model for development and tests, with no RLS. The in-memory backend implements it for
-unit tests. Redis does not implement the log: Redis users keep the current snapshot
-storage.
+unit tests. In 2.x Redis does not implement the log, and Redis users keep the classic
+saga storage. 3.0.0 adds a Redis log with the same contract (decided on 2026-12-23, #697),
+so phase 5 leaves no backend on the classic layout.
 
 ## Migration
 
@@ -153,7 +154,8 @@ Additive first, removal later:
 | 5 | v3.0.0 | `unified` becomes the default; the old tables and the tracker's JSON records are removed |
 
 Until phase 5, the old layout keeps working unchanged, and `sagaz migrate` converts a
-database in place. What phase 5 touches, per backend, and the open decisions for it are
+database in place. What phase 5 touches, per backend, and the decisions taken for it on
+2026-12-23 (every saga store unified, Redis included; the classic layout rejected) are
 in [the phase 5 cutover inventory](https://github.com/brunolnetto/sagaz/blob/develop/project/planning/unified-layout-cutover.md)
 (#697).
 
