@@ -25,8 +25,8 @@ T0 = datetime(2026, 1, 1, tzinfo=UTC)
 
 def _record_step(name: str, status: str, at: int, **extra: object) -> dict[str, object]:
     started = T0 + timedelta(seconds=at)
-    return {"name": name, "status": status, "started_at": started.isoformat(),
-            "executed_at": (started + timedelta(milliseconds=5)).isoformat(),
+    return {"name": name, "status": status, "started_at": started,
+            "executed_at": started + timedelta(milliseconds=5),
             "duration_ms": 5.0, "retry_count": 0, **extra}  # fmt: skip
 
 
@@ -38,7 +38,7 @@ async def _checkout(storage, saga_id: str, order: int, *, declined: bool = False
                 "reserve",
                 "compensated",
                 order,
-                compensated_at=(T0 + timedelta(seconds=order + 1)).isoformat(),
+                compensated_at=T0 + timedelta(seconds=order + 1),
             ),  # fmt: skip
             _record_step("charge", "failed", order, error="card declined"),
         ]
