@@ -152,7 +152,7 @@ flowchart TD
 sequenceDiagram
     participant Broker as Message Broker
     participant Consumer as Consumer Service
-    participant Inbox as consumer_inbox
+    participant Inbox as saga_delivery
     participant Logic as Business Logic
 
     Broker->>Consumer: deliver(event_id: ABC)

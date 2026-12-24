@@ -215,6 +215,5 @@ class TestMigration:
         assert {p["tablename"] for p in policies} == {
             "saga_outbox",
             "saga_outbox_archive",
-            "consumer_inbox",
         }
         assert forced is True

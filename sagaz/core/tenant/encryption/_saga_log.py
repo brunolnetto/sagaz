@@ -208,6 +208,12 @@ class EncryptedSagaLogStore(SagaLogStore):
     async def finish_delivery(self, participant: str, event_id: str) -> None:
         await self.inner.finish_delivery(participant, event_id)
 
+    async def release_delivery(self, participant: str, event_id: str) -> None:
+        await self.inner.release_delivery(participant, event_id)
+
+    async def delete_deliveries(self, participant: str, before: datetime) -> int:
+        return await self.inner.delete_deliveries(participant, before)
+
     async def claim_due_deadlines(
         self, owners: Collection[str], now: datetime, lease: timedelta, limit: int = 100
     ) -> list[Deadline]:

@@ -24,6 +24,8 @@ decisions behind it are in the
 | `ChoreographyEngine(state="sqlite://...")` or `"postgresql://..."`, `SQLiteParticipantState`, `PostgreSQLParticipantState` | `ChoreographyEngine(saga_log="sqlite://...")` (or `postgresql://`, `redis://`). Events go out through the log's outbox: the engine's relay publishes them every `relay_interval` seconds, or call `await engine.relay.relay()`. `sagaz migrate unify` copies the `choreography_*` tables. |
 | `UnifiedParticipantState` (`sagaz.choreography.state.unified`) | `SagaLogParticipantState` (`sagaz.choreography.state.saga_log`, or `sagaz.choreography.state`). |
 | `ParticipantState.prune()` on a SQL state | The saga log keeps deliveries and finished transactions; there is no retention for them yet. |
+| `ConsumerInbox(outbox_storage, "name")` | `ConsumerInbox(saga_log, "name")`: it deduplicates in the log's `saga_delivery`. An outbox storage raises a `TypeError`. `process_in_transaction` needs `PostgreSQLSagaLogStore`, and the handler's tables in its database; `process_idempotent` works on every log and takes `lease=` (default 5 minutes). `sagaz migrate unify` copies the `consumer_inbox` rows. |
+| `PostgreSQLOutboxStorage.check_and_insert_inbox`, `update_inbox_duration`, `cleanup_inbox`, `inbox_transaction` | Removed. Use `ConsumerInbox`; for retention, `ConsumerInbox.cleanup_old_entries(days)` or `SagaLogStore.delete_deliveries(consumer_name, before)`. `consumer_inbox.processing_duration_ms` has no successor: read `sagaz_inbox_processing_duration_seconds`. |
 | A saga id already used | Still raises `SagaAlreadyExistsError`, which is now checked in the log. `allow_rerun=True` runs the id again. |
 
 ## What changes on the command line

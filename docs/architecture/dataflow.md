@@ -246,19 +246,20 @@ graph TB
 
 ## Consumer Inbox (Idempotency)
 
-Prevents duplicate event processing on the consumer side. With `process_in_transaction`,
+Prevents duplicate event processing on the consumer side, on the saga log's
+`saga_delivery` (3.0). With `process_in_transaction`,
 the claim and the handler's database writes commit together. Ack the message to the
 broker only after the method returned, that is after the commit.
 
 ```mermaid
 sequenceDiagram
     participant C as Consumer Service
-    participant I as Inbox Table
+    participant I as saga_delivery
     participant B as Business Logic
 
     C->>I: receive event
     C->>I: BEGIN TX
-    C->>I: INSERT inbox ... ON CONFLICT DO NOTHING
+    C->>I: INSERT delivery ... ON CONFLICT
     I->>C: inserted (new event)
     C->>B: process event (same connection)
     C->>I: COMMIT TX
@@ -266,7 +267,7 @@ sequenceDiagram
 
     Note over C,I: Same event received again
     C->>I: BEGIN TX
-    C->>I: INSERT inbox ... ON CONFLICT DO NOTHING
+    C->>I: INSERT delivery ... ON CONFLICT
     I->>C: no row inserted (duplicate)
     Note over C: SKIP processing, ack
 ```

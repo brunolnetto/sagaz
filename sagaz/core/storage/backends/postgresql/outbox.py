@@ -26,7 +26,6 @@ from sagaz.core.outbox.types import OutboxEvent, OutboxStatus
 from sagaz.core.storage._outbox_tenancy import resolve_event_tenant
 from sagaz.core.storage._pool_metrics import track_pool, untrack_pool
 from sagaz.core.storage.backends.postgresql._outbox_dlq import PostgreSQLOutboxDeadLetterMixin
-from sagaz.core.storage.backends.postgresql._outbox_inbox import PostgreSQLOutboxInboxMixin
 from sagaz.core.storage.backends.postgresql._outbox_maintenance import (
     PostgreSQLOutboxMaintenanceMixin,
 )
@@ -60,7 +59,6 @@ except ImportError:
 
 
 class PostgreSQLOutboxStorage(
-    PostgreSQLOutboxInboxMixin,
     PostgreSQLOutboxStatusQueryMixin,
     PostgreSQLOutboxMaintenanceMixin,
     PostgreSQLOutboxDeadLetterMixin,

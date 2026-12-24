@@ -33,6 +33,15 @@ _FINISH = (
     " consumed_at = excluded.consumed_at, claimed_until = NULL"
 )
 
+_RELEASE = (
+    "DELETE FROM saga_delivery WHERE tenant_id = ? AND participant = ?"
+    " AND event_id = ? AND claimed_until IS NOT NULL"
+)
+_DELETE_OLD = (
+    "DELETE FROM saga_delivery WHERE tenant_id = ? AND participant = ?"
+    " AND consumed_at < ? AND claimed_until IS NULL"
+)
+
 
 def _at(moment: datetime) -> str:
     # A fixed width, so reservation times compare as text.
@@ -69,3 +78,16 @@ class SQLiteDeliveryMixin:
                 _FINISH, (write_tenant(), participant, event_id, _at(datetime.now(UTC)))
             )
             await conn.commit()
+
+    async def release_delivery(self, participant: str, event_id: str) -> None:
+        conn = await self._connection()
+        async with self._lock:
+            await conn.execute(_RELEASE, (write_tenant(), participant, event_id))
+            await conn.commit()
+
+    async def delete_deliveries(self, participant: str, before: datetime) -> int:
+        conn = await self._connection()
+        async with self._lock:
+            cursor = await conn.execute(_DELETE_OLD, (write_tenant(), participant, _at(before)))
+            await conn.commit()
+        return int(cursor.rowcount)

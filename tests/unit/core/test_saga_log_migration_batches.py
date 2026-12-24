@@ -221,3 +221,35 @@ async def test_postgresql_streams_each_table_through_a_cursor():
     finally:
         await conn.execute(f"DROP SCHEMA {schema} CASCADE")
         await conn.close()
+
+
+@pytest.mark.skipif(not PG_URL, reason="no PostgreSQL")
+@pytest.mark.parametrize("tenancy", [True, False])
+async def test_postgresql_consumer_inbox_rows_become_deliveries(tenancy):
+    """2.x inbox rows, written with plain SQL, are claimed in ``saga_delivery`` (#700)."""
+    import asyncpg
+
+    from sagaz.core.tenant import tenant_scope
+    from tests.old_layout import consumer_inbox
+
+    schema = f"old_{uuid4().hex[:8]}"
+    first, second = str(uuid4()), str(uuid4())
+    conn = await asyncpg.connect(PG_URL)
+    try:
+        await conn.execute(f"CREATE SCHEMA {schema}")
+        await consumer_inbox.create(conn, schema, tenancy=tenancy)
+        await consumer_inbox.insert(conn, schema, "billing", first)
+        await consumer_inbox.insert(conn, schema, "billing", second, "acme" if tenancy else None)
+        url = f"{PG_URL}{'&' if '?' in PG_URL else '?'}search_path={schema}"
+        log = InMemorySagaLogStore()
+        async with SQLiteSagaStorage(":memory:") as storage:
+            report = await unify(storage, log, PostgreSQLOldTables(url))
+        assert report.counts["deliveries"] == 2
+        assert not await log.claim_delivery("billing", first)
+        with tenant_scope("acme" if tenancy else "default"):
+            assert not await log.claim_delivery("billing", second)
+        if tenancy:  # the acme row is not the default tenant's
+            assert await log.claim_delivery("billing", second)
+    finally:
+        await conn.execute(f"DROP SCHEMA {schema} CASCADE")
+        await conn.close()
