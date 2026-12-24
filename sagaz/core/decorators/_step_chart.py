@@ -23,6 +23,7 @@ from sagaz.core.execution.step_statechart import (
     build_step_statechart,
     configuration_values,
     lifecycle_state,
+    step_state_value,
     step_states,
     validate_configuration,
 )
@@ -324,11 +325,7 @@ class _EngineStepChartMixin:
         if not self.saga.use_step_statechart:
             msg = "resume_compensation needs use_step_statechart=True"
             raise ValueError(msg)
-        storage = self.saga._config.storage if self.saga._config else None
-        if storage is None:
-            msg = "resume_compensation needs SagaConfig.storage"
-            raise ValueError(msg)
-        state = await storage.load_saga_state(saga_id)
+        state = await self._stored_chart(saga_id)
         if state is None:
             msg = f"no stored state for saga {saga_id}"
             raise ValueError(msg)
@@ -339,6 +336,40 @@ class _EngineStepChartMixin:
             msg = f"nothing to resume: saga {saga_id} already ended ({lifecycle})"
             raise ValueError(msg)
         return dict(state)
+
+    async def _stored_chart(self, saga_id: str) -> dict[str, Any] | None:
+        """The run's state and chart: from the unified log when the saga records there."""
+        from sagaz.core.decorators._stored_run import load_resumable_log
+        from sagaz.core.storage.event_store.recorder import event_sourcing_settings
+        from sagaz.core.storage.saga_log.event_store import SagaLogEventStore
+
+        settings = event_sourcing_settings(self.saga)
+        store = settings[0] if settings else None
+        storage = self.saga._config.storage if self.saga._config else None
+        if isinstance(store, SagaLogEventStore):
+            names = [s.step_id for s in self.saga._steps]
+            found_in_log = await load_resumable_log(store.log, saga_id, names)
+            if found_in_log is not None or storage is None:
+                return None if found_in_log is None else self._with_taint(found_in_log)
+        if storage is None:
+            msg = "resume_compensation needs SagaConfig.storage or storage_layout='unified'"
+            raise ValueError(msg)
+        found = await storage.load_saga_state(saga_id)
+        return None if found is None else dict(found)
+
+    def _with_taint(self, state: dict[str, Any]) -> dict[str, Any]:
+        """*state* with the ancestors of each completed pivot ``tainted``, as a run marks them."""
+        propagator = self.saga._get_taint_propagator()
+        configuration = list(state["configuration"])
+        tainted: set[str] = set()
+        for step in self.saga._steps:
+            if step.pivot and step_state_value(step.step_id, "completed") in configuration:
+                tainted |= set(propagator.propagate_taint(step.step_id))
+        for name in tainted:
+            done = step_state_value(name, "completed")
+            if done in configuration:
+                configuration[configuration.index(done)] = step_state_value(name, "tainted")
+        return {**state, "configuration": configuration}
 
     async def _restore_chart(self, configuration: list[str]) -> None:
         """Bind the stored configuration (no callback runs) and the pivot bookkeeping."""

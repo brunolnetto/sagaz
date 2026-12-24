@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sagas stopped past `max_wait` from the stop the log recorded. Before, it read only
   `SagaConfig.storage`, which the unified layout does not write saga state to. Run
   leases stay in `SagaConfig.storage`.
+- **`resume_compensation()` on the unified layout** rebuilds the step chart from the
+  saga log: the transaction's status, each step's activity, the run's context with its
+  step results, and the ancestors of a completed pivot marked tainted. It no longer
+  needs the run in `SagaConfig.storage`; a run the log does not hold is still read from
+  there.
 - **Redis saga log** (3.0 cutover, decision of 2026-12-23): `RedisSagaLogStore`, and
   `create_saga_log_store("redis://...")` (or `rediss://`), keep the unified saga log on
   Redis with the contract of the PostgreSQL and SQLite stores: the shared contract tests
