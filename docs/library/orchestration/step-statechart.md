@@ -104,6 +104,10 @@ worker = RecoveryWorker([OrderSaga, RefundSaga], config=config, interval=30)
 await worker.run()          # or: done = await worker.run_once()
 ```
 
+- **Where it looks:** a saga class on the unified layout (`storage_layout="unified"`) is
+  listed from its saga log; any other from `SagaConfig.storage`. The leases below live
+  in `SagaConfig.storage` in both layouts, so give the worker one with leases (SQLite,
+  PostgreSQL or Redis) when the sagas run in more than one process.
 - **Who runs a saga:** each run holds a lease in the saga storage, renewed every third
   of `SagaConfig.run_lease` (60 s by default). The worker only takes a saga that is
   executing or compensating and whose lease has expired, so a slow saga that is still

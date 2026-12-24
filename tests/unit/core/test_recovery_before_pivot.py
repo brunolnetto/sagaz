@@ -7,7 +7,7 @@ saga instance, as a new process would, on the classic storage and the unified sa
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -297,6 +297,29 @@ class TestWaitLimit:
         assert world.calls[-1] == "undo reserve"
         assert await layout.status() == "rolled_back"
         assert await worker.run_once() == []
+
+    async def test_a_worker_compensates_a_unified_saga_past_its_wait(self):
+        """The stop and the time it was stored are read from the log (3.0)."""
+        world, layout = World(), Layout(log=InMemorySagaLogStore())
+        saga = order(world, layout, max_wait=60)
+        await stop(world, layout, max_wait=60)
+        worker = RecoveryWorker([type(saga)], config=saga._config)
+        assert await worker.run_once() == []  # still within its wait
+        ((key, stored),) = layout.log._transactions.items()
+        past = datetime.now(UTC) - timedelta(seconds=90)
+        layout.log._transactions[key] = replace(stored, updated_at=past)
+        (done,) = await worker.run_once()
+        assert (done.saga_id, done.outcome) == ("o-1", COMPENSATED)
+        assert world.calls[-1] == "undo reserve"
+        assert await layout.status() == "rolled_back"
+
+    async def test_a_unified_saga_without_a_limit_waits(self):
+        world, layout = World(), Layout(log=InMemorySagaLogStore())
+        saga = order(world, layout)
+        await stop(world, layout)
+        ((key, stored),) = layout.log._transactions.items()
+        layout.log._transactions[key] = replace(stored, updated_at=datetime(2000, 1, 1, tzinfo=UTC))
+        assert await RecoveryWorker([type(saga)], config=saga._config).run_once() == []
 
     async def test_without_a_limit_or_after_a_pivot_it_waits(self):
         world, layout = World(), Layout(storage=InMemorySagaStorage())

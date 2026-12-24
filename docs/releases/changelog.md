@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Recovery worker on the unified layout:** `RecoveryWorker` lists and checks the runs
+  of a saga class that records on the unified saga log in that log, and compensates its
+  sagas stopped past `max_wait` from the stop the log recorded. Before, it read only
+  `SagaConfig.storage`, which the unified layout does not write saga state to. Run
+  leases stay in `SagaConfig.storage`.
 - **Redis saga log** (3.0 cutover, decision of 2026-12-23): `RedisSagaLogStore`, and
   `create_saga_log_store("redis://...")` (or `rediss://`), keep the unified saga log on
   Redis with the contract of the PostgreSQL and SQLite stores: the shared contract tests
