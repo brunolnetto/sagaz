@@ -48,15 +48,12 @@ class Order(Saga):
         raise ValueError(msg)
 
 
-def config(storage, saga_log: str | None = None) -> SagaConfig:
-    """Classic, or unified on *saga_log* (the storage then keeps only the run leases)."""
-    if saga_log is None:
-        return SagaConfig(storage=storage, use_step_statechart=True, run_lease=LEASE)
+def config(storage, saga_log=None) -> SagaConfig:
+    """The run on *saga_log*; *storage* keeps the run leases."""
     return SagaConfig(
         storage=storage,
         use_step_statechart=True,
         run_lease=LEASE,
-        storage_layout="unified",
         saga_log=saga_log,
     )
 

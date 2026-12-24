@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from sagaz.core.decorators import Saga
     from sagaz.core.decorators._step_ledger import StepLedger
     from sagaz.core.storage.interfaces import SagaStorage
+    from sagaz.core.storage.saga_log.event_store import SagaLogEventStore
 
 logger = get_logger("sagaz.core.decorators")
 
@@ -96,27 +97,49 @@ class _DurabilityMixin:
         raise SagaPersistenceError(self.saga._saga_id, phase, error) from error
 
     async def _persist_new(self) -> None:
-        """Create the saga in storage; refuse a ``saga_id`` that already exists."""
-        storage = self._storage()
-        if not storage:
+        """Take the run's ``saga_id`` in the saga log; refuse one already taken (#535).
+
+        One atomic write claims the run's start marker, so of two concurrent runs with
+        one id only one starts. ``SagaStarted`` then records the transaction. A rerun
+        (``allow_rerun``) of an existing id goes on: ``SagaStarted`` starts it again.
+        """
+        from sagaz.core.storage.saga_log import (
+            TRANSACTION_MARKER,
+            Activity,
+            ConcurrencyError,
+            LogWrite,
+        )
+
+        store = self._log_store()
+        if store is None:
             return
-        args, extra = self._state(SagaStatus.EXECUTING)
-        create = getattr(storage, "create_saga_state", None)
+        log, saga_id = store.log, self.saga._saga_id
+        existing = await log.get_transaction(saga_id)
+        if existing is not None and not self.allow_rerun:
+            raise SagaAlreadyExistsError(saga_id, existing.status)
+        if self.allow_rerun:
+            return
+        marker = Activity(saga_id, f"{store.participant}:{TRANSACTION_MARKER}",
+                          store.participant, TRANSACTION_MARKER, status="started")  # fmt: skip
         try:
-            if create is None:  # a duck-typed storage without the 2.4 method
-                await storage.save_saga_state(*args, **extra)
-                return
-            created = await create(*args, **extra)
+            await log.write(LogWrite(claims=[marker]))
+        except ConcurrencyError:  # another run of this id started first
+            found = await log.get_transaction(saga_id)
+            raise SagaAlreadyExistsError(saga_id, found.status if found else None) from None
         except Exception as e:
             self._storage_failed("start", e)
-            return
-        if created is False and self.allow_rerun:
-            await self._persist(SagaStatus.EXECUTING, "start")  # an explicit rerun
-            return
-        if created is False:
-            existing = await storage.load_saga_state(self.saga._saga_id)
-            status = existing.get("status") if isinstance(existing, dict) else None
-            raise SagaAlreadyExistsError(self.saga._saga_id, status)
+
+    def _log_store(self) -> SagaLogEventStore | None:
+        from sagaz.core.storage.event_store.recorder import event_sourcing_settings
+        from sagaz.core.storage.saga_log.event_store import SagaLogEventStore
+
+        settings = event_sourcing_settings(self.saga)
+        store = settings[0] if settings else None
+        return store if isinstance(store, SagaLogEventStore) else None
+
+        settings = event_sourcing_settings(self.saga)
+        store = settings[0] if settings else None
+        return store.log if isinstance(store, SagaLogEventStore) else None
 
     async def _persist(self, status: SagaStatus, phase: str | None = None) -> None:
         """Save the saga state (and the chart configuration, under the step chart).
@@ -125,7 +148,7 @@ class _DurabilityMixin:
         a parallel level save concurrently, and an earlier state must not be written
         over a later one.
         """
-        storage = self._storage()
+        storage = None  # the saga log is the run's only record (3.0, Decision 6)
         if not storage:
             return
         async with self._saving():

@@ -10,17 +10,19 @@ it in [Streaming and historical analytics](../../operations/analytics.md#exporti
 
 ## Recording orchestrated sagas
 
-Opt in per saga, or for every saga through `SagaConfig`:
+Every saga records on the saga log, the only layout since 3.0.0
+([Migrating to 3.0](../../releases/migrating-to-3.0.md)). Name the log per saga, or for
+every saga through `SagaConfig`; without one, a config records on an in-memory log of
+its own, lost on exit:
 
 ```python
 class OrderSaga(Saga):
     class Meta:
-        storage_layout = "unified"          # default: "classic" ("legacy" also accepted)
         saga_log = "postgresql://..."       # sqlite://, redis://, memory:// or a SagaLogStore
         participant = "orders-service"      # who runs the steps (default: "orchestrator")
         snapshot_threshold = 50
 
-configure(SagaConfig(storage_layout="unified", saga_log="postgresql://..."))  # all sagas
+configure(SagaConfig(saga_log="postgresql://..."))  # all sagas
 ```
 
 Each lifecycle transition is **one** atomic write: the event (`SagaStarted`,
@@ -43,9 +45,9 @@ one `MULTI` over keys that share one hash tag (`{sagaz:log}`, set with `prefix=`
 works on a cluster too; run the server with AOF, because a write is as durable as its
 persistence settings make it.
 
-The unified layout includes event sourcing: there is no separate event store. The
-ADR-033 view reads the log, so projections, snapshots and `sagaz event-log --layout
-unified` work as before.
+The log includes event sourcing: there is no separate event store. The ADR-033 view
+reads the log, so projections, snapshots and `sagaz event-log --saga-log-url ...` work
+as before.
 
 A transition the log cannot record stops the run (#688); what happens for each write is
 in [When a write fails](../../reference/saga-log.md#when-a-write-fails).
@@ -65,7 +67,6 @@ from sagaz.core.outbox import Publication
 
 class OrderSaga(Saga):
     class Meta:
-        storage_layout = "unified"
         saga_log = "postgresql://..."
         publish = Publication(
             {

@@ -8,6 +8,7 @@ parent, and a child run again with the same id read back or continued.
 from __future__ import annotations
 
 import asyncio
+from copy import deepcopy
 from typing import Any
 
 import pytest
@@ -175,13 +176,21 @@ class TestScenarios:
 
     async def test_the_child_runs_under_a_stable_id_with_the_context_the_method_built(self):
         log: list[str] = []
-        storage = InMemorySagaStorage()
+        storage = InMemorySagaLogStore()
         child = payment(log)
-        parent = order(log, lambda: child(config=SagaConfig(storage=storage)))
+        parent = order(log, lambda: child(config=SagaConfig(saga_log=storage)))
         await parent.run({}, saga_id="o-1")
-        stored = await storage.load_saga_state(child_id("o-1", "pay"))
-        assert stored["context"]["amount"] == 10
-        assert stored["status"] == "completed"
+        stored = await storage.get_transaction(child_id("o-1", "pay"))
+        assert stored.context["amount"] == 10
+        assert stored.status == "completed"
+
+
+def frozen(log: InMemorySagaLogStore) -> InMemorySagaLogStore:
+    """What another process finds of *log* when its process dies now: a copy."""
+    copy = InMemorySagaLogStore()
+    for name in ("_transactions", "_activities", "_events", "_event_ids", "_log"):
+        setattr(copy, name, deepcopy(getattr(log, name)))
+    return copy
 
 
 class TestDefinition:
@@ -235,14 +244,9 @@ class TestDefinition:
 
 
 class TestCompensateCompleted:
-    @pytest.mark.parametrize("layout", ["classic", "unified"])
-    async def test_it_undoes_what_follows_the_pivot_and_keeps_the_rest(self, layout):
+    async def test_it_undoes_what_follows_the_pivot_and_keeps_the_rest(self):
         log: list[str] = []
-        config = (
-            SagaConfig(storage=InMemorySagaStorage())
-            if layout == "classic"
-            else SagaConfig(storage_layout="unified", saga_log=InMemorySagaLogStore())
-        )
+        config = SagaConfig(saga_log=InMemorySagaLogStore())
         child = payment(log)
         await child(config=config).run({"amount": 1}, saga_id="p-1")
         assert (
@@ -260,7 +264,7 @@ class TestCompensateCompleted:
             ) -> None:
                 heard.append(str(error.__cause__ or error))
 
-        config = SagaConfig(storage=InMemorySagaStorage())
+        config = SagaConfig(saga_log=InMemorySagaLogStore())
         child = payment(log, pivot=False)
         await child(config=config).run({}, saga_id="p-2")
         later = child(config=config)
@@ -274,7 +278,7 @@ class TestCompensateCompleted:
 
     async def test_only_a_completed_saga_and_a_failed_compensation_says_so(self):
         log: list[str] = []
-        config = SagaConfig(storage=InMemorySagaStorage())
+        config = SagaConfig(saga_log=InMemorySagaLogStore())
         child = payment(log, pivot=False, broken_undo=True)
         await child(config=config).run({}, saga_id="p-3")
         assert await child(config=config).compensate_completed("p-3") == SagaStatus.FAILED
@@ -285,10 +289,10 @@ class TestCompensateCompleted:
 class TestIdentity:
     async def test_a_node_run_again_reads_its_stored_outcome(self):
         log: list[str] = []
-        storage = InMemorySagaStorage()
+        storage = InMemorySagaLogStore()
         child = payment(log, fail="receipt")
-        first = await run_node(child(config=SagaConfig(storage=storage)), {}, "n-1")
-        again = await run_node(child(config=SagaConfig(storage=storage)), {}, "n-1")
+        first = await run_node(child(config=SagaConfig(saga_log=storage)), {}, "n-1")
+        again = await run_node(child(config=SagaConfig(saga_log=storage)), {}, "n-1")
         assert (first.status, first.pivot_reached, first.resumed) == (
             SagaStatus.PARTIALLY_COMMITTED,
             True,
@@ -304,22 +308,18 @@ class TestIdentity:
     async def test_a_run_a_process_left_executing_continues(self):
         log: list[str] = []
         gate = asyncio.Event()
-        storage = InMemorySagaStorage()
+        storage = InMemorySagaLogStore()
         child = payment(log, gate=gate)
         running = asyncio.create_task(
-            run_node(child(config=SagaConfig(storage=storage)), {}, "n-2")
+            run_node(child(config=SagaConfig(saga_log=storage)), {}, "n-2")
         )
         while "capture" not in log:
             await asyncio.sleep(0.01)
         # The process "dies": its storage is what another process finds.
-        crashed = InMemorySagaStorage()
-        state = await storage.load_saga_state("n-2")
-        assert state["status"] == "executing"
-        await crashed.save_saga_state(
-            "n-2", state["saga_name"], SagaStatus.EXECUTING, state["steps"], state["context"]
-        )
+        crashed = frozen(storage)
+        assert (await crashed.get_transaction("n-2")).status == "executing"
         gate.set()
-        resumed = await run_node(payment(log)(config=SagaConfig(storage=crashed)), {}, "n-2")
+        resumed = await run_node(payment(log)(config=SagaConfig(saga_log=crashed)), {}, "n-2")
         assert (resumed.status, resumed.resumed) == (SagaStatus.COMPLETED, True)
         assert log.count("authorize") == 1
         assert log.count("capture") == 1
@@ -328,17 +328,17 @@ class TestIdentity:
     async def test_a_run_still_alive_elsewhere_is_not_doubled(self):
         log: list[str] = []
         gate = asyncio.Event()
-        storage = InMemorySagaStorage()
+        storage, leases = InMemorySagaLogStore(), InMemorySagaStorage()
         child = payment(log, gate=gate)
         running = asyncio.create_task(
-            run_node(child(config=SagaConfig(storage=storage)), {}, "n-3")
+            run_node(child(config=SagaConfig(saga_log=storage, storage=leases)), {}, "n-3")
         )
         while "capture" not in log:
             await asyncio.sleep(0.01)
         from sagaz.core.exceptions import SagaAlreadyExistsError
 
-        with pytest.raises(SagaAlreadyExistsError):
-            await run_node(child(config=SagaConfig(storage=storage)), {}, "n-3")
+        with pytest.raises(SagaAlreadyExistsError):  # its run lease is held
+            await run_node(child(config=SagaConfig(saga_log=storage, storage=leases)), {}, "n-3")
         gate.set()
         assert (await running).completed
 
@@ -348,11 +348,11 @@ class TestIdentity:
         assert "ended rolled_back" in str(NodeFailedError("pay", outcome))
 
 
-def stored_order(log: list[str], storage: InMemorySagaStorage, **child: Any) -> Saga:
-    """``order`` with the parent and its node both on *storage*."""
+def stored_order(log: list[str], storage: InMemorySagaLogStore, **child: Any) -> Saga:
+    """``order`` with the parent and its node both on the saga log *storage*."""
 
     def node() -> Saga:
-        return payment(log, **child)(config=SagaConfig(storage=storage))
+        return payment(log, **child)(config=SagaConfig(saga_log=storage))
 
     class Order(Saga):
         saga_name = "order"
@@ -365,7 +365,7 @@ def stored_order(log: list[str], storage: InMemorySagaStorage, **child: Any) -> 
         async def pay(self, ctx: dict[str, Any]) -> dict[str, Any]:
             return {"amount": 10}
 
-    return Order(config=SagaConfig(storage=storage))
+    return Order(config=SagaConfig(saga_log=storage))
 
 
 class TestNodeFailures:
@@ -379,7 +379,7 @@ class TestNodeFailures:
 
     async def test_a_parent_compensated_in_another_process_reads_its_node_back(self):
         log: list[str] = []
-        storage = InMemorySagaStorage()
+        storage = InMemorySagaLogStore()
         await stored_order(log, storage, pivot=False).run({}, saga_id="o-1")
 
         later = stored_order(log, storage, pivot=False)  # a new process: no outcome in memory
@@ -389,20 +389,16 @@ class TestNodeFailures:
     async def test_a_node_continued_after_a_crash_can_fail_too(self):
         log: list[str] = []
         gate = asyncio.Event()
-        storage = InMemorySagaStorage()
+        storage = InMemorySagaLogStore()
         running = asyncio.create_task(
-            run_node(payment(log, gate=gate)(config=SagaConfig(storage=storage)), {}, "n-4")
+            run_node(payment(log, gate=gate)(config=SagaConfig(saga_log=storage)), {}, "n-4")
         )
         while "capture" not in log:
             await asyncio.sleep(0.01)
-        crashed = InMemorySagaStorage()
-        state = await storage.load_saga_state("n-4")
-        await crashed.save_saga_state(
-            "n-4", state["saga_name"], SagaStatus.EXECUTING, state["steps"], state["context"]
-        )
+        crashed = frozen(storage)
         gate.set()
         resumed = await run_node(
-            payment(log, fail="receipt")(config=SagaConfig(storage=crashed)), {}, "n-4"
+            payment(log, fail="receipt")(config=SagaConfig(saga_log=crashed)), {}, "n-4"
         )
         assert (resumed.status, resumed.resumed) == (SagaStatus.PARTIALLY_COMMITTED, True)
         await running
@@ -415,8 +411,8 @@ class TestNodeFailures:
             await stored_outcome(payment([])(), "n-5")
 
     async def test_only_an_executing_run_is_continued(self):
-        storage = InMemorySagaStorage()
-        child = payment([])(config=SagaConfig(storage=storage))
+        storage = InMemorySagaLogStore()
+        child = payment([])(config=SagaConfig(saga_log=storage))
         await child.run({}, saga_id="n-6")
 
         with pytest.raises(ValueError, match="not executing"):

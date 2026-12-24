@@ -38,7 +38,8 @@ class TestSagaConfig:
             ({"storage": object()}, TypeError, "storage must be a SagaStorage"),
             ({"tenant_registry": {}}, TypeError, "tenant_registry must be a TenantRegistry"),
             ({"replay_config": {"enable_snapshots": True}}, TypeError, "must be a ReplayConfig"),
-            ({"storage_layout": "unifed"}, ValueError, "storage_layout must be one of"),
+            ({"storage_layout": "unifed"}, ValueError, "storage_layout must be 'unified'"),
+            ({"storage_layout": "classic"}, ValueError, "removed in 3.0.0"),
             ({"storage_strategy": "event-sourced"}, ValueError, "storage_strategy must be one"),
             ({"snapshot_threshold": 0}, ValueError, "snapshot_threshold must be an integer > 0"),
             ({"default_timeout": 0}, ValueError, "default_timeout must be a number > 0"),
@@ -62,11 +63,11 @@ class TestSagaConfig:
             failure_grace_period=0,
             listener_timeout=None,
             failure_strategy="wait_all",
-            storage_layout="legacy",
+            storage_layout="unified",
             snapshot_threshold=1,
         )
-        assert config.storage_layout == "classic"
-        assert quiet(default_timeout=0.5, storage_strategy="event_sourced").default_timeout == 0.5
+        assert config.storage_layout == "unified"
+        assert quiet(default_timeout=0.5).default_timeout == 0.5
 
     def test_snapshots_need_a_snapshot_storage(self):
         with pytest.raises(ValueError, match="enables snapshots, but snapshot_storage is None"):

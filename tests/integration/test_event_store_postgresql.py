@@ -50,15 +50,21 @@ async def store(database_url):
         yield event_store
 
 
-def chain_saga(steps: int, store, threshold: int, storage=None) -> Saga:
+@pytest.fixture
+async def view(database_url):
+    """The event store view on a PostgreSQL saga log: where sagas record since 3.0."""
+    from sagaz.core.storage.saga_log.event_store import SagaLogEventStore
+    from sagaz.core.storage.saga_log.postgresql import PostgreSQLSagaLogStore
+
+    log = PostgreSQLSagaLogStore(database_url)
+    yield SagaLogEventStore(log)
+    await log.close()
+
+
+def chain_saga(steps: int, view, threshold: int) -> Saga:
     """An imperative saga of ``steps`` chained steps, each adding one context key."""
     config = SagaConfig(
-        storage=storage,
-        storage_strategy="event_sourced",
-        event_store=store,
-        snapshot_threshold=threshold,
-        metrics=False,
-        logging=False,
+        saga_log=view.log, snapshot_threshold=threshold, metrics=False, logging=False
     )
     saga = Saga(name="chain", config=config)
     for i in range(steps):
@@ -70,25 +76,23 @@ def chain_saga(steps: int, store, threshold: int, storage=None) -> Saga:
     return saga
 
 
-async def test_100_events_project_to_the_stored_state(store, database_url):
-    from sagaz.core.storage.backends.postgresql.saga import PostgreSQLSagaStorage
-
-    async with PostgreSQLSagaStorage(database_url) as storage:
-        saga_id = f"hundred-{uuid4().hex[:6]}"
-        await chain_saga(98, store, threshold=50, storage=storage).run({}, saga_id=saga_id)
-        events = await store.load_stream(saga_id)
-        stored_state = await storage.load_saga_state(saga_id)
+async def test_100_events_project_to_the_stored_state(view):
+    saga_id = f"hundred-{uuid4().hex[:6]}"
+    await chain_saga(98, view, threshold=50).run({}, saga_id=saga_id)
+    events = await view.load_stream(saga_id)
+    stored = await view.log.get_transaction(saga_id)
 
     assert [e.sequence for e in events] == list(range(1, 101))
-    state = await load_projection(store, saga_id)
+    state = await load_projection(view, saga_id)
     assert state == build_projection(saga_id, events)
-    assert state.status == stored_state["status"] == "completed"
-    assert all(stored_state["context"][key] == value for key, value in state.context.items())
+    assert state.status == stored.status == "completed"
+    assert all(stored.context[key] == value for key, value in state.context.items())
     assert len(state.steps) == 98
-    assert (await store.load_latest_snapshot(saga_id)).sequence == 100
+    assert (await view.load_latest_snapshot(saga_id)).sequence == 100
 
 
-async def test_load_uses_the_snapshot_and_the_tail(store, monkeypatch):
+async def test_load_uses_the_snapshot_and_the_tail(view, monkeypatch):
+    store = view
     saga_id = f"tail-{uuid4().hex[:6]}"
     await chain_saga(11, store, threshold=10).run({}, saga_id=saga_id)  # 13 events
 
@@ -148,17 +152,17 @@ async def test_row_level_security_isolates_tenants(store, database_url):
 
 
 @pytest.mark.parametrize("stops", [False, True])
-async def test_pivot_outcomes_project_through_snapshots(store, stops):
+async def test_pivot_outcomes_project_through_snapshots(view, stops):
     """#721: the two pivot outcomes survive a PostgreSQL snapshot and its tail."""
     from sagaz import RecoveryAction
     from tests.unit.core.test_pivot_lifecycle_projection import fail, order
 
     saga_id = f"pivot-{uuid4().hex[:6]}"
     answers = [RecoveryAction.MANUAL_INTERVENTION] if stops else None
-    await fail(order(store, answers, threshold=2), saga_id=saga_id)
-    assert await store.load_latest_snapshot(saga_id) is not None
-    loaded = await load_projection(store, saga_id)
-    assert loaded == build_projection(saga_id, await store.load_stream(saga_id))
+    await fail(order(view, answers, threshold=2), saga_id=saga_id)
+    assert await view.load_latest_snapshot(saga_id) is not None
+    loaded = await load_projection(view, saga_id)
+    assert loaded == build_projection(saga_id, await view.load_stream(saga_id))
     assert loaded.pivot_steps == ["charge"]
     if stops:
         assert (loaded.status, loaded.ended, loaded.finished_at) == (

@@ -187,13 +187,3 @@ class TestDeclarativeUnified:
         await saga.run({}, saga_id="s-1")
         assert ran == ["reserve", "charge", "ship"]
         assert (await log.get_transaction("s-1")).status == "completed"
-
-
-class TestDeclarativeEventSourced:
-    """ADR-033 event sourcing stays best effort (unchanged by #688)."""
-
-    async def test_a_failing_event_store_does_not_fail_the_saga(self):
-        saga, ran = order_saga(storage_strategy="event_sourced", event_store=FailingEventStore())
-        result = await saga.run({}, saga_id="s-1")
-        assert ran == ["reserve", "charge", "ship"]
-        assert result["charge"] == "ch-1"

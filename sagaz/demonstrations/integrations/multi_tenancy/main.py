@@ -4,7 +4,7 @@ Multi-tenancy — two tenants share one sagaz deployment, isolated end to end
 
 Two tenants run the same order saga concurrently, with the same saga id:
 
-  1. Setup   → a TenantRegistry with plans and quotas, one shared storage that
+  1. Setup   → a TenantRegistry with plans and quotas, one shared saga log that
                encrypts each tenant's data with its own key
   2. Execute → acme's order completes, globex's payment is declined and the saga
                compensates; a third globex saga is refused by its concurrency quota
@@ -12,7 +12,7 @@ Two tenants run the same order saga concurrently, with the same saga id:
                neither, stored data is ciphertext, and per-tenant counts come from
                one system-scope pass (what metrics and dashboards would read)
 
-Everything runs in-process (in-memory storage, keys from a dict standing in for
+Everything runs in-process (an in-memory saga log, keys from a dict standing in for
 the environment); no external services are required.
 
 Usage:
@@ -33,7 +33,7 @@ from typing import TYPE_CHECKING, Any
 from sagaz import Saga, action, compensate
 from sagaz.core.config import SagaConfig
 from sagaz.core.exceptions import SagaFailedError
-from sagaz.core.storage.backends.memory.saga import InMemorySagaStorage
+from sagaz.core.storage.saga_log import InMemorySagaLogStore
 from sagaz.core.tenant import (
     QuotaExceededError,
     TenantContext,
@@ -45,10 +45,10 @@ from sagaz.core.tenant import (
 )
 
 if TYPE_CHECKING:
-    from sagaz.core.storage.interfaces import SagaStorage
+    from sagaz.core.storage.saga_log import SagaLogStore, Transaction
 
 try:  # encryption needs the optional ``cryptography`` package (sagaz[encryption])
-    from sagaz.core.tenant.encryption import EncryptedSagaStorage, EnvKeyProvider, is_encrypted
+    from sagaz.core.tenant.encryption import EncryptedSagaLogStore, EnvKeyProvider, is_encrypted
 
     ENCRYPTION = True
 except ImportError:  # pragma: no cover - only when cryptography is not installed
@@ -85,15 +85,15 @@ class Deployment:
     """One sagaz deployment serving several tenants."""
 
     registry: TenantRegistry
-    plain: InMemorySagaStorage  # what the database holds
-    storage: Any  # what the application uses (encrypting when available)
+    plain: InMemorySagaLogStore  # what the database holds
+    log: Any  # what the application uses (encrypting when available)
     encrypted: bool = True
     outcomes: dict[str, str] = field(default_factory=dict)
     refused: list[str] = field(default_factory=list)
 
     def config(self) -> SagaConfig:
         return SagaConfig(
-            storage=self.storage,
+            saga_log=self.log,
             tenant_registry=self.registry,
             metrics=False,
             logging=False,
@@ -110,15 +110,14 @@ def setup(encryption: bool | None = None) -> Deployment:
     registry.register(
         TenantContext("globex", plan="standard", quotas=TenantQuotas(max_concurrent_sagas=2))
     )
-    plain = InMemorySagaStorage()
+    plain = InMemorySagaLogStore()
     if not (ENCRYPTION if encryption is None else encryption):
         return Deployment(registry, plain, plain, encrypted=False)
     if not ENCRYPTION:
         msg = "encryption needs the cryptography package: pip install 'sagaz[encryption]'"
         raise ImportError(msg)
     keys = {"SAGAZ_TENANT_KEY_ACME": _key(), "SAGAZ_TENANT_KEY_GLOBEX": _key()}
-    backend: Any = plain  # the in-memory backend predates the SagaStorage interface it satisfies
-    return Deployment(registry, plain, EncryptedSagaStorage(backend, EnvKeyProvider(keys)))
+    return Deployment(registry, plain, EncryptedSagaLogStore(plain, EnvKeyProvider(keys)))
 
 
 async def _order(deployment: Deployment, tenant: str, saga_id: str, **ctx: Any) -> None:
@@ -141,31 +140,31 @@ async def execute(deployment: Deployment) -> None:
     await asyncio.gather(*(_order(deployment, "globex", f"bulk-{i}", hold=0.02) for i in range(3)))
 
 
-async def _visible(storage: SagaStorage, tenant: str | None) -> Any:
+async def _visible(log: SagaLogStore, tenant: str | None) -> Transaction | None:
     if tenant is None:
-        return await storage.load_saga_state(ORDER_ID)
+        return await log.get_transaction(ORDER_ID)
     with tenant_scope(tenant):
-        return await storage.load_saga_state(ORDER_ID)
+        return await log.get_transaction(ORDER_ID)
 
 
-async def per_tenant_counts(storage: SagaStorage) -> dict[str, Counter[str]]:
+async def per_tenant_counts(log: SagaLogStore) -> dict[str, Counter[str]]:
     """Sagas per tenant and status, from one system-scope listing."""
     counts: dict[str, Counter[str]] = {}
     with system_scope():
-        for summary in await storage.list_sagas(limit=1000):
-            counts.setdefault(summary["tenant_id"], Counter())[summary["status"]] += 1
+        for transaction in await log.list_transactions(limit=1000):
+            counts.setdefault(transaction.tenant_id, Counter())[transaction.status] += 1
     return counts
 
 
-async def _visibility_problems(storage: SagaStorage) -> list[str]:
+async def _visibility_problems(log: SagaLogStore) -> list[str]:
     problems: list[str] = []
-    acme = await _visible(storage, "acme")
-    globex = await _visible(storage, "globex")
-    if not acme or acme["status"] != "completed" or acme["context"]["tenant_id"] != "acme":
+    acme = await _visible(log, "acme")
+    globex = await _visible(log, "globex")
+    if not acme or acme.status != "completed" or acme.context.get("tenant_id") != "acme":
         problems.append("acme does not see its own completed order")
-    if not globex or globex["status"] != "rolled_back":
+    if not globex or globex.status != "rolled_back":
         problems.append("globex does not see its own rolled-back order")
-    if await _visible(storage, None) is not None:
+    if await _visible(log, None) is not None:
         problems.append("the default tenant can see a tenant's order")
     return problems
 
@@ -174,7 +173,7 @@ async def _encryption_problems(deployment: Deployment) -> list[str]:
     if not deployment.encrypted:
         return []
     raw = await _visible(deployment.plain, "acme")
-    if raw is None or not is_encrypted(raw["context"]) or CARD in json.dumps(raw, default=str):
+    if raw is None or not is_encrypted(raw.context) or CARD in json.dumps(raw.context):
         return ["acme's order is stored in plaintext"]
     return []
 
@@ -193,7 +192,7 @@ async def _quota_and_count_problems(deployment: Deployment) -> list[str]:
 async def verify(deployment: Deployment) -> list[str]:
     """Return the violated isolation guarantees (empty when all hold)."""
     return [
-        *await _visibility_problems(deployment.storage),
+        *await _visibility_problems(deployment.log),
         *await _encryption_problems(deployment),
         *await _quota_and_count_problems(deployment),
     ]

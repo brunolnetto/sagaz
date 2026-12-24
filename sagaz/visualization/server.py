@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import importlib
 import importlib.resources
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse, Response
@@ -25,6 +25,9 @@ from sagaz.visualization.analytics_api import (
 from sagaz.visualization.assets import MERMAID, AssetCache, AssetUnavailableError
 from sagaz.visualization.auth import ReadAuth, ReadAuthMiddleware, register_auth_routes
 from sagaz.visualization.runs import RunStore
+
+if TYPE_CHECKING:
+    from sagaz.core.storage.saga_log import SagaLogStore
 
 __all__ = [
     "EventHub",
@@ -83,6 +86,8 @@ def create_app(
     asset_cache: AssetCache | None = None,
     analytics_storage: Any | None = None,
     analytics_storage_url: str | None = None,
+    analytics_saga_log: SagaLogStore | None = None,
+    analytics_saga_log_url: str | None = None,
     read_auth: ReadAuth | str | None = None,
 ) -> FastAPI:
     """Create the visualization API.
@@ -99,11 +104,14 @@ def create_app(
     app = FastAPI(
         title="Sagaz Visualization",
         version="1.0.0",
-        lifespan=lambda app: analytics_storage_lifespan(app, analytics_storage_url),
+        lifespan=lambda app: analytics_storage_lifespan(
+            app, analytics_storage_url, analytics_saga_log_url
+        ),
     )
     # Saga storage the /api/v1/analytics/* reports are built from (read-only):
     # an object passed in directly, or one opened from a URL at startup.
     app.state.analytics_storage = analytics_storage
+    app.state.analytics_log = analytics_saga_log  # what the reports read (3.0)
     app.state.event_hub = EventHub(
         queue_size=event_queue_size,
         max_subscribers=max_sse_subscribers,
@@ -198,6 +206,7 @@ def run_server(
     *,
     event_token: str | None = None,
     analytics_storage_url: str | None = None,
+    analytics_saga_log_url: str | None = None,
     read_auth: ReadAuth | str | None = None,
     allow_unauthenticated_reads: bool = False,
 ) -> None:
@@ -228,6 +237,7 @@ def run_server(
             registered_sagas,
             event_token=event_token,
             analytics_storage_url=analytics_storage_url,
+            analytics_saga_log_url=analytics_saga_log_url,
             read_auth=read_auth,
         )
 

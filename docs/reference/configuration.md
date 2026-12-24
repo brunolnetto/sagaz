@@ -31,14 +31,12 @@ execution defaults. How to set it up: [the configuration guide](../library/confi
 | `listener_queue_size` | `int` | `1000` | Calls pending before a step waits for room (`"queued"`) |
 | `listener_drain_timeout` | `float \| None` | `10.0` | Seconds `drain_listeners(config, stop=True)` waits for the queue |
 | `recovery_claim_lease` | `float` | `60.0` | Seconds a claim on a resume or resolve decision holds on the classic storage before another request may take it over: see [One operator wins](saga-lifecycle.md#one-operator-wins) |
-| `tolerate_persistence_errors` | `bool` | `False` | `False`: a failure to save the saga state, or to record a transition on the unified saga log, raises `SagaPersistenceError` (the saga stops and compensates what ran). `True`: log it and go on |
+| `tolerate_persistence_errors` | `bool` | `False` | `False`: a failure to record a transition on the saga log raises `SagaPersistenceError` (the saga stops and compensates what ran). `True`: log it and go on |
 | `storage_manager` | `StorageManager` | `None` | Alternative to `storage` + `outbox_storage`: both are taken from the manager |
 | `tenant_registry` | `TenantRegistry` | `None` | Resolves the tenant ids given to `Saga.run(tenant_context=...)`: see [multi-tenancy](../library/orchestration/multi-tenancy.md) |
-| `storage_strategy` | `str` | `"snapshot"` | `"snapshot"` or `"event_sourced"` (records every state change in `event_store`), for sagas whose `Meta` does not set it: see [event sourcing](../library/state/event-sourcing.md) |
-| `event_store` | `SagaEventStore \| str` | `None` | The event store of `"event_sourced"` sagas, or its URL |
-| `snapshot_threshold` | `int` | `50` | Default `snapshot_threshold` of event-sourced sagas |
-| `storage_layout` | `str` | `"classic"` | `"classic"` (a table per concern; `"legacy"` is accepted) or `"unified"` (every saga on `saga_log`): see [unified saga log](../library/state/unified-saga-log.md) |
-| `saga_log` | `SagaLogStore \| str` | `None` | The unified saga log, or its URL |
+| `snapshot_threshold` | `int` | `50` | Events between the projection snapshots taken on the saga log |
+| `storage_layout` | `str` | `"unified"` | The only layout since 3.0.0; `"classic"` and `"legacy"` are refused: see [Migrating to 3.0](../releases/migrating-to-3.0.md) |
+| `saga_log` | `SagaLogStore \| str` | `None` | The saga log every saga records on, or its URL (`postgresql://`, `sqlite://<path>`, `redis://`). `None`: an in-memory log of this config (`default_saga_log`), lost on exit |
 | `participant` | `str` | `None` | The service name recorded on the unified saga log |
 | `publish` | `Publication` | `None` | Events queued with the log write |
 | `regions` | `MultiRegionCoordinator` | `None` | Runs steps declared with `region=` on that region's workers: see [multi-region](../library/orchestration/multi-region.md) |
@@ -329,7 +327,7 @@ config = RabbitMQBrokerConfig(
 
 ```python
 SagaConfig(storage_layout="unifed")
-# ValueError: SagaConfig.storage_layout must be one of ['classic', 'unified'], not 'unifed'
+# ValueError: SagaConfig.storage_layout must be 'unified', got 'unifed'
 OutboxConfig(batch_size=0)
 # ValueError: OutboxConfig.batch_size must be an integer > 0, not 0
 ```
@@ -341,7 +339,7 @@ OutboxConfig(batch_size=0)
 | `SagaConfig.default_max_retries` | an integer >= 0 |
 | `SagaConfig.failure_grace_period` | a number >= 0 |
 | `SagaConfig.retry_max_delay`, `compensation_backoff_base`, `compensation_max_delay` | a number >= 0, or `None` |
-| `SagaConfig.storage_layout` / `storage_strategy` | `classic`, `unified` / `snapshot`, `event_sourced` |
+| `SagaConfig.storage_layout` / `storage_strategy` | `unified` / `snapshot` (the 2.x values name [Migrating to 3.0](../releases/migrating-to-3.0.md)) |
 | `SagaConfig.replay_config` | a `ReplayConfig`; enabling snapshots needs `snapshot_storage` |
 | `OutboxConfig.batch_size`, `poll_interval_seconds`, `claim_timeout_seconds` | > 0 |
 | `OutboxConfig.max_retries`, `cdc_sweep_min_age_seconds` | >= 0 |

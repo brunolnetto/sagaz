@@ -71,9 +71,7 @@ are compensated.
 `SagaConfig(tolerate_persistence_errors=True)` (or `Saga(tolerate_persistence_errors=True)`
 for the imperative engine) restores the earlier behavior: a failed write is logged and
 counted (`sagaz_event_store_events_total{outcome="error"}`) and the saga goes on, so the
-log may miss transitions of a saga that completed. An ADR-033 event store
-(`storage_strategy="event_sourced"`) is an optional history and keeps that behavior
-always.
+log may miss transitions of a saga that completed.
 
 ## Delivery and ordering
 

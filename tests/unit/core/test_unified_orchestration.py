@@ -13,6 +13,7 @@ from sagaz.core.config import SagaConfig
 from sagaz.core.events import SagaStarted, StepExecuted
 from sagaz.core.exceptions import SagaFailedError
 from sagaz.core.storage.event_store.recorder import event_sourcing_settings
+from sagaz.core.storage.saga_log import TRANSACTION_MARKER as MARKER
 from sagaz.core.storage.saga_log import InMemorySagaLogStore, LogWrite
 from sagaz.core.storage.saga_log.event_store import SagaLogEventStore
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
@@ -64,7 +65,7 @@ def order_saga(log, *, fail_charge=False, fail_release=False, slow=False):
 
 async def state(log, tid):
     transaction = await log.get_transaction(tid)
-    activities = {a.activity_id: a for a in await log.activities(tid)}
+    activities = {a.activity_id: a for a in await log.activities(tid) if a.name != MARKER}
     events = await log.events(tid)
     return transaction, activities, events
 
@@ -215,11 +216,14 @@ class TestSettings:
         store, threshold = event_sourcing_settings(Saga(name="x", config=unified))
         assert isinstance(store, SagaLogEventStore)
         assert (store.log, store.participant, threshold) == (log, "svc", 50)
-        with pytest.raises(ValueError, match="needs a saga log"):
-            event_sourcing_settings(Saga(name="x", config=SagaConfig(storage_layout="unified")))
-        with pytest.raises(ValueError, match="storage_layout must be"):
-            event_sourcing_settings(Saga(name="x", config=SagaConfig(storage_layout="v2")))
-        assert event_sourcing_settings(Saga(name="x", config=SagaConfig())) is None
+        default = SagaConfig(storage_layout="unified")  # no saga_log: its in-memory log
+        store, _ = event_sourcing_settings(Saga(name="x", config=default))
+        assert store.log is default.default_saga_log
+        for removed in ("classic", "legacy"):
+            with pytest.raises(ValueError, match="removed in 3.0.0.*sagaz migrate unify"):
+                SagaConfig(storage_layout=removed)
+        with pytest.raises(ValueError, match="must be 'unified'"):
+            SagaConfig(storage_layout="v2")
 
     def test_urls_share_one_log(self, monkeypatch):
         from sagaz.core.storage.event_store import recorder
@@ -240,9 +244,7 @@ def test_event_log_reads_the_unified_layout(tmp_path):
                 await order_saga(log, fail_charge=True).run({"order_id": "o"}, saga_id="bad")
 
     asyncio.run(record())
-    result = CliRunner().invoke(
-        cli, ["event-log", "bad", "--event-store-url", f"sqlite://{path}", "--layout", "unified"]
-    )
+    result = CliRunner().invoke(cli, ["event-log", "bad", "--saga-log-url", f"sqlite://{path}"])
     assert result.exit_code == 0, result.output
     assert result.output.splitlines()[0] == "Saga bad (order, tenant default): rolled_back"
     assert "CompensationStarted" in result.output

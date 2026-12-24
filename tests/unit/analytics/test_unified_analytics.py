@@ -24,14 +24,15 @@ from tests.unit.core.test_unified_orchestration import order_saga  # noqa: E402
 from tests.unit.test_choreography_unified import shop  # noqa: E402
 
 
-async def fill(log) -> None:
-    """Orchestrated and choreographed transactions, all on one saga log."""
-    await order_saga(log).run({"order_id": "o-1"}, saga_id="orch-ok")
+async def fill(log, *, again: bool = False) -> None:
+    """Orchestrated and choreographed transactions, all on one saga log (*again*: rerun)."""
+    await order_saga(log).run({"order_id": "o-1"}, saga_id="orch-ok", allow_rerun=again)
     with pytest.raises(SagaFailedError):
-        await order_saga(log, fail_charge=True).run({"order_id": "o-2"}, saga_id="orch-bad")
+        failing = order_saga(log, fail_charge=True)
+        await failing.run({"order_id": "o-2"}, saga_id="orch-bad", allow_rerun=again)
     with pytest.raises(SagaFailedError):
         failing = order_saga(log, fail_charge=True, fail_release=True)
-        await failing.run({"order_id": "o-3"}, saga_id="orch-stuck")
+        await failing.run({"order_id": "o-3"}, saga_id="orch-stuck", allow_rerun=again)
     service, orders, _ = shop(log)
     async with service:
         for amount in (40, 40, 500):

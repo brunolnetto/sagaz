@@ -67,8 +67,9 @@ same values, the rest is copied, and the check confirms the result.
   events as of the copy: running `unify` again copies new sagas, but does not update
   one it already copied (the transaction is inserted once, and its log is only filled
   while empty).
-- Switch the processes to `storage_layout="unified"` once the check passes. The old
-  tables can be kept, read-only, until you no longer need them.
+- Upgrade the processes to 3.0.0, with `saga_log` set to the log, once the check
+  passes ([Migrating to 3.0](../releases/migrating-to-3.0.md)). The old tables can be
+  kept, read-only, until you no longer need them.
 
 Orchestrated steps migrated from the old layout are attributed to the participant
 `orchestrator`, because the old tables do not record which service ran them.

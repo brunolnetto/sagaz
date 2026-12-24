@@ -9,13 +9,14 @@ import pytest
 from sagaz import Saga, SagaAlreadyExistsError, SagaFailedError, action, compensate
 from sagaz.core.config import SagaConfig
 from sagaz.core.execution.orchestrator import SagaOrchestrator
-from sagaz.core.storage.backends.memory.saga import InMemorySagaStorage
+from sagaz.core.storage.saga_log import InMemorySagaLogStore
 from sagaz.core.tenant import TenantContext, TenantQuotas, current_tenant_id
 from sagaz.core.types import SagaStatus
 
 
-def config(storage=None) -> SagaConfig:
-    return SagaConfig(metrics=False, logging=False, storage=storage, default_max_retries=0)
+def config(log=None) -> SagaConfig:
+    """*log*: the saga log runs are recorded on, shared by the sagas of one test (3.0)."""
+    return SagaConfig(metrics=False, logging=False, saga_log=log, default_max_retries=0)
 
 
 class Order(Saga):
@@ -77,7 +78,7 @@ class TestRun:
         assert (await orchestrator.get_saga_status("s-1"))["status"] == "failed"
 
     async def test_a_run_refused_before_any_step_is_tracked_as_failed(self):
-        storage = InMemorySagaStorage()
+        storage = InMemorySagaLogStore()
         orchestrator = SagaOrchestrator()
         await orchestrator.run(Order(config=config(storage)), {}, saga_id="s-1")
         with pytest.raises(SagaAlreadyExistsError):

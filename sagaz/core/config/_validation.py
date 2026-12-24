@@ -84,12 +84,23 @@ def _check_components(config: Settings) -> None:
 
 
 def _check_storage_choices(config: Settings) -> None:
-    from sagaz.core.storage.event_store.recorder import CLASSIC, EVENT_SOURCED, SNAPSHOT, UNIFIED
+    from sagaz.core.storage.event_store.recorder import (
+        EVENT_SOURCED,
+        MIGRATION_GUIDE,
+        SNAPSHOT,
+        check_layout,
+    )
 
     _checks.one_of(
         "SagaConfig.storage_strategy", config.storage_strategy, (SNAPSHOT, EVENT_SOURCED)
     )
-    _checks.one_of("SagaConfig.storage_layout", config.storage_layout, (CLASSIC, UNIFIED))
+    if config.storage_strategy == EVENT_SOURCED:
+        msg = (
+            "SagaConfig.storage_strategy='event_sourced' was removed in 3.0.0: the unified "
+            f"saga log records every event ({MIGRATION_GUIDE})."
+        )
+        raise ValueError(msg)
+    check_layout("SagaConfig.storage_layout", config.storage_layout)
     _checks.number("SagaConfig.snapshot_threshold", config.snapshot_threshold, integer=True)
     from sagaz.core.outbox.publication import Publication
 

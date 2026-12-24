@@ -38,7 +38,7 @@ async def measure(
         raise ValueError(msg)
     if session.counts_statements:
         session.info["statements_per_saga"] = await statements_per_saga(
-            session.storage, session.prepare, modes
+            session.storage, session.prepare, modes, log=session.log
         )
     try:
         for mode in modes:
@@ -67,11 +67,13 @@ async def measure(
     )
 
 
-async def _run(session: BackendSession, plan: Plan, mode: Mode, round_: int, label: str):
+async def _run(
+    session: BackendSession, plan: Plan, mode: Mode, round_: int, label: str
+) -> RunResult:
     await session.prepare(mode)
     gc.collect()
     gc.freeze()
-    return await run_once(session.storage, plan, mode, round_, label)
+    return await run_once(session.storage, plan, mode, round_, label, session.log)
 
 
 async def run_benchmark(

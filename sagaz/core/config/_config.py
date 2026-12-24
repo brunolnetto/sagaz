@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from sagaz.core.storage.interfaces.outbox import OutboxStorage
 
 from sagaz.core.config._broker import BrokerConfigManager, EnvLike
+from sagaz.core.config._default_log import DefaultSagaLogMixin
 from sagaz.core.config._outbox_storage import outbox_listener, outbox_storage_from_file
 from sagaz.core.config._sources import section, settings_from_env, settings_from_file
 from sagaz.core.config._storage import StorageConfigManager
@@ -23,7 +24,7 @@ logger = logging.getLogger("sagaz.core.config")
 
 
 @dataclass
-class SagaConfig:
+class SagaConfig(DefaultSagaLogMixin):
     """
     Unified configuration for the Saga framework.
 
@@ -75,10 +76,9 @@ class SagaConfig:
     event_store: Any | None = None  # SagaEventStore | str, avoiding circular import
     snapshot_threshold: int = 50
 
-    # Unified saga log (ADR-041): "unified" records every saga on saga_log (a
-    # SagaLogStore or a URL), as participant (the service name). "classic" (the
-    # default) keeps a table per concern; its former name "legacy" is accepted (#578).
-    storage_layout: str = "classic"
+    # The saga log (ADR-041) every saga records on, as participant: a SagaLogStore or a
+    # URL; without one, default_saga_log. 3.0.0 refuses "classic" and "legacy" layouts.
+    storage_layout: str = "unified"
     saga_log: Any | None = None  # SagaLogStore | str
     participant: str | None = None
     publish: Any | None = None  # Publication: events queued with the log write (#702)
@@ -134,11 +134,10 @@ class SagaConfig:
     _listeners: list[SagaListener] = field(default_factory=list, repr=False)
     _derived_outbox_storage: Any = field(default=None, repr=False)
     _storage_manager: Any = field(default=None, repr=False)
+    _default_saga_log: Any = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         """Initialize storage and build listeners list."""
-        if self.storage_layout == "legacy":  # the classic layout's former name (#578)
-            self.storage_layout = "classic"
         check(self)  # an invalid setting fails here, naming the field (#730)
         # Validate: cannot mix storage_manager with storage/outbox_storage
         if self.storage_manager is not None:

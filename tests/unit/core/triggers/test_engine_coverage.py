@@ -146,16 +146,21 @@ class TestResolveSagaIdIdempotent:
         # Create a metadata with idempotency_key
         metadata = TriggerMetadata(source="test", config={}, idempotency_key="order_id")
 
-        class FakeSaga:
-            pass
+        from sagaz import Saga, action
+        from sagaz.core.config import get_config
+        from sagaz.core.storage.saga_log import Coordination, LogWrite, Transaction
+
+        class FakeSaga(Saga):
+            @action("step")
+            async def step(self, ctx):
+                return {}
 
         payload = {"order_id": "order-123"}
 
-        # Pre-save a saga state so idempotency check finds it
+        # A run of this id in the saga log, so the idempotency check finds it
         derived_id = engine._derive_saga_id(metadata, payload, FakeSaga)
-        from sagaz.core.types import SagaStatus
-
-        await memory_storage.save_saga_state(derived_id, "FakeSaga", SagaStatus.COMPLETED, [], {})
+        run = Transaction(derived_id, "FakeSaga", Coordination.ORCHESTRATED, initiator="x")
+        await get_config().default_saga_log.write(LogWrite(transaction=run))
 
         saga_id, is_new = await engine._resolve_saga_id(metadata, payload, FakeSaga)
 

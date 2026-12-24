@@ -1,7 +1,7 @@
 """``sagaz saga pending | resume | resolve``: decide on a stopped saga (#717, #835).
 
 Each command is a new process in effect: the saga is rebuilt from ``--saga module:attr``
-(:func:`make_saga` below) over SQLite stores, on the classic layout and the unified one.
+(:func:`make_saga` below) over a SQLite saga log.
 """
 
 from __future__ import annotations
@@ -24,10 +24,7 @@ _WORLD: dict[str, Any] = {}
 
 
 def _layout() -> Layout:
-    kind, path = _WORLD["kind"], _WORLD["path"]
-    if kind == "classic":
-        return Layout(kind, storage=SQLiteSagaStorage(path))
-    return Layout(kind, log=SQLiteSagaLogStore(path))
+    return Layout(_WORLD["kind"], log=SQLiteSagaLogStore(_WORLD["path"]))
 
 
 def make_saga() -> Any:
@@ -40,10 +37,10 @@ async def _status() -> str:
     try:
         return await layout.status()
     finally:
-        await (layout.storage or layout.log).close()
+        await layout.log.close()
 
 
-@pytest.fixture(params=["classic", "unified"])
+@pytest.fixture(params=["unified"])
 def stopped(request, tmp_path) -> str:
     """A saga ``o-1`` stopped in forward_recovery at ``ship``; the kind of its layout."""
     world = World()
@@ -54,7 +51,7 @@ def stopped(request, tmp_path) -> str:
         try:
             await stop(world, layout)
         finally:
-            await (layout.storage or layout.log).close()
+            await layout.log.close()
 
     asyncio.run(run())
     world.calls.clear()
@@ -113,9 +110,7 @@ def test_a_second_decision_is_refused(stopped):
 @pytest.mark.parametrize("how", ["saga", "store"])
 def test_resolve(stopped, how):
     where = ["--saga", SAGA]
-    if how == "store" and stopped == "classic":
-        where = ["--storage-url", f"sqlite:///{_WORLD['path']}"]
-    elif how == "store":
+    if how == "store":
         where = ["--saga-log-url", f"sqlite://{_WORLD['path']}"]
 
     result = invoke(
@@ -131,38 +126,11 @@ def test_resolve(stopped, how):
     assert "not forward_recovery" in again.output
 
 
-def test_a_held_claim_is_reported_with_its_holder_and_expiry(stopped):
-    if stopped != "classic":
-        pytest.skip("the unified log needs no claim")
-    from sagaz.core.decorators._recovery_claim import RecoveryClaim
-
-    async def crashed_holder() -> RecoveryClaim:  # won the claim, died before recording
-        layout = _layout()
-        try:
-            return await RecoveryClaim.acquire(layout.storage, "o-1", decision="resume", by="a")
-        finally:
-            await layout.storage.close()
-
-    claim = asyncio.run(crashed_holder())
-    store = ["--storage-url", f"sqlite:///{_WORLD['path']}"]
-
-    requests = (
-        ["resume", "o-1", "--saga", SAGA],
-        ["resolve", "o-1", "--resolution", "completed", *store],
-    )
-    for args in requests:
-        result = invoke(*args, "--by", "b")
-        assert result.exit_code == 1, result.output
-        assert "another operator (a, resume decision) holds the claim" in result.output
-        assert f"until {claim.expires_at.isoformat()}" in result.output
-    assert asyncio.run(_status()) == "forward_recovery"
-
-
 def test_resolve_needs_a_store():
     result = invoke("resolve", "o-1", "--resolution", "completed", "--by", "ops")
 
     assert result.exit_code == 2
-    assert "--storage-url" in result.output
+    assert "--saga-log-url" in result.output
 
 
 def test_a_bad_context_is_refused():

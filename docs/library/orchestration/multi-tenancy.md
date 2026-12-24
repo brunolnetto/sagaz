@@ -34,14 +34,14 @@ await orchestrator.run(OrderSaga(), {"order_id": "o-1"})   # a sagaz.Saga
 await orchestrator.get_statistics()
 ```
 
-Any other code (for example a request handler querying storage) can open a scope
+Any other code (for example a request handler reading the saga log) can open a scope
 directly:
 
 ```python
 from sagaz.core.tenant import tenant_scope
 
 with tenant_scope("acme"):
-    state = await storage.load_saga_state(saga_id)  # None if it belongs to another tenant
+    run = await log.get_transaction(saga_id)  # None if it belongs to another tenant
 ```
 
 The scope is a `contextvars.ContextVar`, so concurrent asyncio tasks each keep their
@@ -150,25 +150,26 @@ such as DLQ listing and requeue, stay restricted to the current tenant.
 
 ## Encryption at rest
 
-Wrap the saga storage to encrypt each tenant's saga context and step results with that
-tenant's own key (AES-256-GCM). Install the extra with `pip install 'sagaz[encryption]'`
-(and `sagaz[aws]` for KMS).
+Wrap the saga log, where every saga's state is recorded since 3.0, to encrypt each
+tenant's data with that tenant's own key (AES-256-GCM). Install the extra with
+`pip install 'sagaz[encryption]'` (and `sagaz[aws]` for KMS).
 
 ```python
-from sagaz.core.tenant.encryption import EncryptedSagaStorage, EnvKeyProvider
+from sagaz.core.tenant.encryption import EncryptedSagaLogStore, EnvKeyProvider
 
-storage = EncryptedSagaStorage(PostgreSQLSagaStorage(url), EnvKeyProvider())
-configure(SagaConfig(storage=storage, tenant_registry=registry))
+log = EncryptedSagaLogStore(PostgreSQLSagaLogStore(url), EnvKeyProvider())
+configure(SagaConfig(saga_log=log, tenant_registry=registry))
 ```
 
-Everything else stays the same: sagas run as before, and `load_saga_state` returns
-plaintext.
+Everything else stays the same: sagas run as before, and what the log returns is
+plaintext. `EncryptedSagaStorage` does the same for what a saga storage still keeps.
 
-**What is encrypted:** the saga `context` and every step `result`. **Stays in plaintext**,
-because listing, statistics and cleanup need it: saga ids and names, statuses, step
-names, step errors and timestamps, plus sagaz's own `__sagaz_*` records (the tenant
-registry, so `sagaz tenant` works without keys). Outbox payloads are not encrypted,
-since brokers and consumers read them; leave secrets out of event payloads.
+**What is encrypted:** a transaction's `context`, every activity `result` (each step's),
+every event payload and every snapshot. **Stays in plaintext**, because the log's own
+logic, listings and recovery need it: ids, flows, statuses, versions, participants,
+activity names and errors, event types and times, deadlines and deliveries. Exports
+(`read_committed`, so Fluss and Iceberg) carry the ciphertext. Outbox payloads are not
+encrypted, since brokers and consumers read them; leave secrets out of event payloads.
 
 ### Key providers
 
@@ -194,10 +195,9 @@ decrypting.
 (`data_key_ttl`, `max_key_uses`), and unwrapped keys are cached, so the key service is
 called once per data key rather than once per record.
 
-**Existing data.** Records written before encryption was enabled stay readable and are
-encrypted the next time they are saved. `sagaz migrate` copies ciphertext as it is, so
-the target needs the same keys; importing plaintext records through an
-`EncryptedSagaStorage` encrypts them.
+**Existing data.** Records written before encryption was enabled stay readable as they
+are; what is written after it is encrypted. `sagaz migrate` copies ciphertext as it is,
+so the target needs the same keys.
 
 ## Performance
 

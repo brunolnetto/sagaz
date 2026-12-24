@@ -202,12 +202,8 @@ def _context(context_json: str | None) -> dict[str, Any] | None:
 @_NOTE
 @click.option("--replayed-as", metavar="SAGA_ID", help="The replay that did the remaining work.")
 @click.option("--saga", "saga_path", metavar="MODULE:ATTR", help=_SAGA_HELP)
-@click.option("--storage-url", envvar="SAGAZ_STORAGE_URL", metavar="URL", help="Saga storage URL.")
 @click.option(
-    "--saga-log-url",
-    envvar="SAGAZ_SAGA_LOG_URL",
-    metavar="URL",
-    help="The unified saga log, for sagas with storage_layout='unified'.",
+    "--saga-log-url", envvar="SAGAZ_SAGA_LOG_URL", metavar="URL", help="The saga log it runs on."
 )
 @_TENANT
 def resolve_cmd(
@@ -217,7 +213,6 @@ def resolve_cmd(
     note: str,
     replayed_as: str | None,
     saga_path: str | None,
-    storage_url: str | None,
     saga_log_url: str | None,
     tenant: str,
 ) -> None:
@@ -231,36 +226,22 @@ def resolve_cmd(
     if saga_path:
         saga = load_saga(saga_path)
         _decide(lambda: saga.resolve(saga_id, tenant=tenant, **fields), saga)
-    elif saga_log_url or storage_url:
-        _decide(lambda: _resolve_at(saga_id, storage_url, saga_log_url, tenant, fields))
+    elif saga_log_url:
+        _decide(lambda: _resolve_at(saga_id, saga_log_url, tenant, fields))
     else:
-        msg = "Give --saga, --storage-url (saga storage) or --saga-log-url (unified saga log)"
+        msg = "Give --saga or --saga-log-url"
         raise click.UsageError(msg)
     click.echo(f"saga {saga_id} resolved: {resolution}")
 
 
-async def _resolve_at(
-    saga_id: str,
-    storage_url: str | None,
-    saga_log_url: str | None,
-    tenant: str,
-    fields: dict[str, Any],
-) -> None:
+async def _resolve_at(saga_id: str, saga_log_url: str, tenant: str, fields: dict[str, Any]) -> None:
     from sagaz.core.decorators._resolve import resolve_stored
+    from sagaz.core.storage.saga_log import create_saga_log_store
+    from sagaz.core.storage.saga_log.event_store import SagaLogEventStore
 
-    if saga_log_url:
-        from sagaz.core.storage.saga_log import create_saga_log_store
-        from sagaz.core.storage.saga_log.event_store import SagaLogEventStore
-
-        async with create_saga_log_store(saga_log_url) as log:
-            with tenant_scope(tenant):
-                await resolve_stored(saga_id, event_store=SagaLogEventStore(log), **fields)
-        return
-    from sagaz.core.storage import create_storage_manager
-
-    async with create_storage_manager(url=storage_url) as manager:
+    async with create_saga_log_store(saga_log_url) as log:
         with tenant_scope(tenant):
-            await resolve_stored(saga_id, storage=manager.saga, **fields)
+            await resolve_stored(saga_id, event_store=SagaLogEventStore(log), **fields)
 
 
 @click.command(name="compensate")

@@ -42,6 +42,8 @@ class BackendSession:
     supports_ablations: bool = False
     #: Count the statements each saga sends (asyncpg backends only).
     counts_statements: bool = False
+    #: The saga log the runs are recorded on (3.0); ``None``: each config's in-memory log.
+    log: Any = None
 
 
 @dataclass(frozen=True)
@@ -86,8 +88,14 @@ async def _sqlite(options: BackendOptions) -> AsyncIterator[BackendSession]:
 
     with tempfile.TemporaryDirectory(prefix="sagaz-bench-") as directory:
         path = Path(directory) / "bench.db"
-        async with SQLiteSagaStorage(str(path)) as storage:
-            yield BackendSession("sqlite", storage, info={"sqlite": sqlite3.sqlite_version})
+        from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
+
+        async with (
+            SQLiteSagaStorage(str(path)) as storage,
+            SQLiteSagaLogStore(str(path) + ".log") as log,
+        ):
+            info = {"sqlite": sqlite3.sqlite_version}
+            yield BackendSession("sqlite", storage, info=info, log=log)
 
 
 @asynccontextmanager
@@ -102,8 +110,13 @@ async def _redis(options: BackendOptions) -> AsyncIterator[BackendSession]:
     async with RedisSagaStorage(options.redis_url, key_prefix=prefix, default_ttl=3600) as storage:
         client = await storage._get_redis()
         info = await client.info("server")
+        from sagaz.core.storage.saga_log.redis import RedisSagaLogStore
+
+        log = RedisSagaLogStore(options.redis_url, prefix=f"{prefix}log", client=client)
         try:
-            yield BackendSession("redis", storage, info={"redis": info.get("redis_version")})
+            yield BackendSession(
+                "redis", storage, info={"redis": info.get("redis_version")}, log=log
+            )
         finally:
             keys = [key async for key in client.scan_iter(match=f"*{prefix}*", count=1000)]
             for start in range(0, len(keys), 500):
@@ -215,11 +228,21 @@ async def _postgres_session(url: str, options: BackendOptions) -> AsyncIterator[
             "pool_size": pool_size,
             "synchronous_commit": synchronous_commit,
         }
+        from sagaz.core.storage.saga_log.postgresql import PostgreSQLSagaLogStore
+
+        log = PostgreSQLSagaLogStore(url, pool_min_size=1, pool_max_size=pool_size)
         try:
             yield BackendSession(
-                "postgres", storage, prepare, info, supports_ablations=True, counts_statements=True
+                "postgres",
+                storage,
+                prepare,
+                info,
+                supports_ablations=True,
+                counts_statements=True,
+                log=log,
             )
         finally:
+            await log.close()
             _tenancy.apply_scope = original_apply_scope
             await prepare(Mode("restore", tenancy=False))
             await control.close()

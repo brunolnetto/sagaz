@@ -14,11 +14,14 @@ from sagaz.core.exceptions import (
     SagaTimeoutError,
 )
 from sagaz.core.storage.backends.memory.saga import InMemorySagaStorage
+from sagaz.core.storage.saga_log import InMemorySagaLogStore
 from sagaz.core.types import SagaStatus
+from tests.unit._stored import stored
 
 
 def config(storage=None):
-    return SagaConfig(storage=storage, metrics=False, logging=False)
+    """*storage*: the saga log the run is recorded on (3.0)."""
+    return SagaConfig(saga_log=storage, metrics=False, logging=False)
 
 
 def order_saga(*, charge_error=None, release_error=None, slow=False):
@@ -74,13 +77,13 @@ class TestSagaFailedError:
         assert "timed out after 0.05s" in str(cause)
 
     async def test_the_stored_outcome_matches_the_error(self):
-        storage = InMemorySagaStorage()
+        storage = InMemorySagaLogStore()
         with pytest.raises(SagaFailedError) as raised:
             await order_saga(charge_error=ValueError("x"))(config=config(storage)).run(
                 {}, saga_id="o-2"
             )
-        stored = await storage.load_saga_state("o-2")
-        assert stored["status"] == raised.value.status.value
+        record = await stored(storage, "o-2")
+        assert record["status"] == raised.value.status.value
 
 
 class TestDefinitionErrors:
@@ -122,7 +125,7 @@ class TestDefinitionErrors:
 
     async def test_an_unknown_dependency_is_named_and_nothing_runs(self):
         ran: list[str] = []
-        storage = InMemorySagaStorage()
+        storage = InMemorySagaLogStore()
 
         class Bad(Saga):
             @action("a")
@@ -137,7 +140,7 @@ class TestDefinitionErrors:
         ):
             await Bad(config=config(storage)).run({}, saga_id="d")
         assert ran == []
-        assert await storage.load_saga_state("d") is None  # not stored either
+        assert await stored(storage, "d") is None  # not stored either
 
     async def test_a_cycle_shows_its_path(self):
         saga = Saga(name="loop", config=config())

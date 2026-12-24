@@ -13,7 +13,7 @@ REMOVED = [
     (("choreography", "status"), "--saga-log-url", "--saga-log"),
     (("choreography", "list"), "--saga-log-url", "--saga-log"),
     (("monitor",), "--saga-log-url", "--saga-log"),
-    (("event-log",), "--event-store-url", "--store-url"),
+    (("event-log",), "--saga-log-url", "--store-url"),
     (("saga", "list"), "--saga-log-url", "--saga-log"),
 ]
 

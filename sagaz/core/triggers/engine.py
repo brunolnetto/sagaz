@@ -179,7 +179,7 @@ class TriggerEngine:
 
         if saga_id:
             # Check if already exists
-            if await self._check_idempotency(saga_id, saga_class.__name__):
+            if await self._check_idempotency(saga_id, saga_class):
                 logger.info(f"Idempotent skip: Saga {saga_id} already exists.")
                 return (saga_id, False)  # Return ID but mark as existing
         else:
@@ -267,16 +267,13 @@ class TriggerEngine:
             logger.error(f"Error calculating idempotency key: {e}")
             return None
 
-    async def _check_idempotency(self, saga_id: str, saga_name: str) -> bool:
-        """Check if saga with this ID already exists."""
-        if not self.storage:
-            return False
-
+    async def _check_idempotency(self, saga_id: str, saga_class: type[Any]) -> bool:
+        """Whether a run with this id already exists, in the saga log it records on."""
         try:
-            state = await self.storage.load_saga_state(saga_id)
-            return state is not None
+            store = saga_class()._resume_engine()._log_store()
+            return store is not None and await store.log.get_transaction(saga_id) is not None
         except Exception as e:
-            logger.warning(f"Storage error during idempotency check: {e}")
+            logger.warning(f"Saga log error during idempotency check: {e}")
             return False
 
     async def _run_saga(

@@ -177,6 +177,20 @@ class SagaLogEventStore(SagaEventStore):
         """
         self._contexts[saga_id] = dict(context)
 
+    async def step_started(self, saga_id: str, step_name: str, attempt: int = 1) -> None:
+        """Store *step_name* as ``executing`` before its action runs (#967).
+
+        After a crash, a step the log shows executing may have taken effect: it is in
+        doubt, and a resumed compensation leaves it alone unless its compensation covers
+        a start. Its ``StepExecuted`` or ``StepFailed`` replaces the row.
+        """
+        from datetime import UTC, datetime
+
+        started = Activity(saga_id, step_name, self.participant, step_name,
+                           status="executing", attempt=attempt,
+                           started_at=datetime.now(UTC))  # fmt: skip
+        await self.log.write(LogWrite(activities=[started]))
+
     async def append(self, event: SagaEvent) -> SagaEvent:
         batch = LogWrite(events=[_to_log_event(event, self.participant)])
         await self._add_state(batch, event)

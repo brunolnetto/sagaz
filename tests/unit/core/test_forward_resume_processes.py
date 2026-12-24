@@ -78,7 +78,7 @@ def outcome(process: subprocess.Popen[str]) -> dict[str, Any]:
     return dict(json.loads(out.strip().splitlines()[-1]))
 
 
-@pytest.fixture(params=["classic", "unified"])
+@pytest.fixture(params=["unified"])
 def stores(request, tmp_path) -> Callable[..., Saga]:
     """A factory of sagas on the layout's SQLite files."""
 

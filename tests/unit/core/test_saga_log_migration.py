@@ -23,7 +23,7 @@ from sagaz.core.storage.saga_log.migrate import read_old_tables, unify
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
 from sagaz.core.tenant import system_scope, tenant_scope
 from tests.unit._blueprint import ending
-from tests.unit.core.test_event_sourcing import make_saga
+from tests.unit.core._old_layout import old_run
 from tests.unit.test_choreography_compensation import Inventory, Orders, Payments, Shipping
 
 
@@ -36,14 +36,8 @@ async def build_old_layout(path: str) -> None:
 async def fill_old_layout(storage, events, state) -> None:
     """Fill the old tables with real sagaz code: orchestrated sagas (one event-sourced),
     choreographed transactions with a tracker and durable participant state."""
-    config = SagaConfig(storage=storage, metrics=False, logging=False)
-    saga = make_saga(events, threshold=3)
-    saga._config = config
-    await saga.run({"order_id": "o-1"}, saga_id="orch-ok")
-    failing = make_saga(events, fail_charge=True)
-    failing._config = config
-    with pytest.raises(SagaFailedError):
-        await failing.run({"order_id": "o-2"}, saga_id="orch-bad", tenant="acme")
+    await old_run(storage, events, "orch-ok", {"order_id": "o-1"})
+    await old_run(storage, events, "orch-bad", {"order_id": "o-2"}, failed=True, tenant="acme")
 
     bus = EventBus()
     engine = ChoreographyEngine(bus, state=state)

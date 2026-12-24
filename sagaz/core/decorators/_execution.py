@@ -113,11 +113,11 @@ class ExecutionEngine(
         name = self._get_saga_name()
         self._check_regions()
         self._register_compensations()
+        # Refuses a saga_id that already exists, before anything is recorded (#535).
+        await self._persist_new()
         await self._chart_open()  # the phase 3 step chart, when the saga uses one
         await self._open_recorder(name)
         await self._record(SagaStarted, initial_context=json_safe(self.saga._context))
-        # Refuses a saga_id that already exists, before any step runs (#535).
-        await self._persist_new()
         return await self._drive(name, self._start_and_execute)
 
     async def _start_and_execute(self) -> None:

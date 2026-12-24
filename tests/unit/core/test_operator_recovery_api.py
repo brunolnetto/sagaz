@@ -44,7 +44,7 @@ from tests.unit.core.test_forward_resume_engine import (  # noqa: F401 - the fix
 
 
 def classic() -> Layout:
-    return Layout("classic-memory", storage=InMemorySagaStorage())
+    return Layout("unified-memory", log=InMemorySagaLogStore())
 
 
 class TestResumeForward:
@@ -138,25 +138,6 @@ class TestPendingSteps:
 
 
 class TestOneOperatorWins:
-    async def test_two_resumes_on_the_classic_storage(self, layout):
-        if layout.unified:
-            pytest.skip("the unified log's guard: test_forward_resume_engine.py")
-        world = World()
-        await stop(world, layout)
-        world.ship_fails = 0
-        world.calls.clear()
-
-        outcomes = await asyncio.gather(
-            order(world, layout).resume_forward("o-1", resumed_by="a"),
-            order(world, layout).resume_forward("o-1", resumed_by="b"),
-            return_exceptions=True,
-        )
-
-        errors = [o for o in outcomes if isinstance(o, BaseException)]
-        assert len(errors) == 1
-        assert isinstance(errors[0], NotAwaitingRecoveryError)
-        assert world.calls == ["ship", "notify"]  # the steps ran once
-
     async def test_a_resume_and_a_resolution_at_once(self, layout):
         world = World()
         await stop(world, layout)
@@ -183,25 +164,6 @@ class TestOneOperatorWins:
         await order(world, layout).resume_forward("o-1", resumed_by="b")
 
         assert await layout.status() == "completed"
-
-    async def test_a_claim_on_a_stale_read_is_given_back(self):
-        layout = classic()
-        await stop(World(), layout)
-        storage = layout.storage
-        state = await storage.load_saga_state("o-1")
-        claim = await RecoveryClaim.acquire(storage, "o-1", decision="resume", by="a")
-        assert claim.stop == stop_of(state) != ""
-
-        with pytest.raises(NotAwaitingRecoveryError, match="another operator"):
-            await RecoveryClaim.acquire(storage, "o-1", decision="resolve", by="b")
-        record = await storage.load_saga_state(claim_id("o-1", claim.stop))
-        assert record["saga_name"] == CLAIM_RECORD_NAME
-        assert record["context"]["by"] == "a"
-
-        await claim.finish()  # the stop is still open: nothing was decided
-        released = await storage.load_saga_state(claim.record_id)
-        assert released["context"]["released_at"]  # kept, so the generations stay contiguous
-        await order(World(), layout).resolve("o-1", resolution="completed", resolved_by="c")
 
     async def test_a_record_without_a_stop_id_has_one_claim(self):
         state = {
@@ -477,32 +439,6 @@ class TestResolve:
             await order(World(), classic()).resolve(
                 "o-1", resolution="completed", resolved_by="a", replayed_as=7
             )
-
-    async def test_records_in_an_adr_033_event_store_after_the_classic_record(self):
-        layout = classic()
-        events = InMemoryEventStore()
-        world = World()
-        await stop(world, layout, storage_strategy="event_sourced", event_store=events)
-
-        await order(world, layout, storage_strategy="event_sourced", event_store=events).resolve(
-            "o-1", resolution="completed", resolved_by="ops"
-        )
-
-        projection = await load_projection(events, "o-1")
-        assert projection.status == "completed"
-        assert await layout.status() == "completed"
-
-    async def test_a_classic_record_beside_the_unified_log_follows_it(self):
-        log, storage = InMemorySagaLogStore(), InMemorySagaStorage()
-        layout = Layout("unified-memory", storage=storage, log=log)
-        world = World()
-        await stop(world, layout)
-        assert (await storage.load_saga_state("o-1"))["status"] == STOPPED.value
-
-        await order(world, layout).resolve("o-1", resolution="completed", resolved_by="ops")
-
-        assert (await log.get_transaction("o-1")).status == "completed"
-        assert str((await storage.load_saga_state("o-1"))["status"]) == "completed"
 
 
 class TestResolveStored:

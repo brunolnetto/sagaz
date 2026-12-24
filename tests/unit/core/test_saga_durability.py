@@ -14,6 +14,7 @@ from sagaz.core.exceptions import (
     SagaPersistenceError,
 )
 from sagaz.core.storage.backends.memory.saga import InMemorySagaStorage
+from sagaz.core.storage.saga_log import InMemorySagaLogStore
 from sagaz.core.types import SagaStatus
 from tests.unit.core.storage.backends.test_saga_tenancy_redis_unit import FakeRedis, _b
 
@@ -122,25 +123,41 @@ def order_saga(calls: list[str], seen: dict | None = None, fail: str | None = No
     return Order
 
 
-def config(storage, **kwargs):
-    return SagaConfig(storage=storage, metrics=False, logging=False, **kwargs)
+def config(log, **kwargs):
+    """Sagas of one test share *log*: the saga log is where a run's id is taken (3.0)."""
+    return SagaConfig(saga_log=log, metrics=False, logging=False, **kwargs)
+
+
+@pytest.fixture(params=["memory", "sqlite", "redis"])
+async def log(request, tmp_path):
+    from sagaz.core.storage.saga_log import InMemorySagaLogStore
+    from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
+    from tests.unit._redis_log import redis_log
+
+    made = {
+        "memory": InMemorySagaLogStore,
+        "sqlite": lambda: SQLiteSagaLogStore(str(tmp_path / "log.db")),
+        "redis": redis_log,
+    }[request.param]()
+    yield made
+    await made.close()
 
 
 class TestSagaIdRunsOnce:
-    async def test_a_second_run_is_refused_before_any_step(self, storage):
+    async def test_a_second_run_is_refused_before_any_step(self, log):
         calls: list[str] = []
         saga_id = unique("o")
-        await order_saga(calls)(config=config(storage)).run({}, saga_id=saga_id)
+        await order_saga(calls)(config=config(log)).run({}, saga_id=saga_id)
         with pytest.raises(SagaAlreadyExistsError) as raised:
-            await order_saga(calls)(config=config(storage)).run({}, saga_id=saga_id)
+            await order_saga(calls)(config=config(log)).run({}, saga_id=saga_id)
         assert calls == ["reserve", "charge"]  # charged once
         assert (raised.value.saga_id, raised.value.status) == (saga_id, "completed")
 
-    async def test_concurrent_runs_charge_once(self, storage):
+    async def test_concurrent_runs_charge_once(self, log):
         calls: list[str] = []
         saga_id = unique("o")
         results = await asyncio.gather(
-            *(order_saga(calls)(config=config(storage)).run({}, saga_id=saga_id) for _ in range(4)),
+            *(order_saga(calls)(config=config(log)).run({}, saga_id=saga_id) for _ in range(4)),
             return_exceptions=True,
         )
         refused = [r for r in results if isinstance(r, SagaAlreadyExistsError)]
@@ -150,72 +167,17 @@ class TestSagaIdRunsOnce:
 
     async def test_an_explicit_rerun_runs_again(self):
         calls: list[str] = []
-        storage = InMemorySagaStorage()
-        await order_saga(calls)(config=config(storage)).run({}, saga_id="o")
-        await order_saga(calls)(config=config(storage)).run({}, saga_id="o", allow_rerun=True)
+        log = InMemorySagaLogStore()
+        await order_saga(calls)(config=config(log)).run({}, saga_id="o")
+        await order_saga(calls)(config=config(log)).run({}, saga_id="o", allow_rerun=True)
         assert calls.count("charge") == 2
 
     async def test_generated_ids_never_collide(self):
         calls: list[str] = []
-        storage = InMemorySagaStorage()
+        log = InMemorySagaLogStore()
         for _ in range(3):
-            await order_saga(calls)(config=config(storage)).run({})
+            await order_saga(calls)(config=config(log)).run({})
         assert calls.count("charge") == 3
-
-
-class TestProgressAndFailures:
-    async def test_progress_is_saved_after_each_level(self):
-        storage = InMemorySagaStorage()
-        seen: dict = {}
-        await order_saga([], seen)(config=config(storage)).run({}, saga_id="p")
-        during = seen["during_charge"]
-        assert during["status"] == SagaStatus.EXECUTING.value
-        assert [(s["name"], s["status"]) for s in during["steps"]] == [("reserve", "completed")]
-
-    async def test_a_failed_progress_save_stops_and_compensates(self):
-        class FailsOnProgress(InMemorySagaStorage):
-            async def save_saga_state(self, saga_id, name, status, *args, **kwargs):
-                if status == SagaStatus.EXECUTING:
-                    msg = "db down"
-                    raise ConnectionError(msg)
-                await super().save_saga_state(saga_id, name, status, *args, **kwargs)
-
-        calls: list[str] = []
-        storage = FailsOnProgress()
-        with pytest.raises(SagaFailedError) as raised:
-            await order_saga(calls)(config=config(storage)).run({}, saga_id="f")
-        assert isinstance(raised.value.__cause__, SagaPersistenceError)
-        assert raised.value.failed_step is None  # no step failed: the save did
-        assert calls == ["reserve", "release"]  # charge never ran
-        assert (await storage.load_saga_state("f"))["status"] == "rolled_back"
-
-    async def test_a_completed_saga_whose_outcome_cannot_be_saved_is_not_undone(self):
-        class FailsOnCompletion(InMemorySagaStorage):
-            async def save_saga_state(self, saga_id, name, status, *args, **kwargs):
-                if status == SagaStatus.COMPLETED:
-                    msg = "db down"
-                    raise ConnectionError(msg)
-                await super().save_saga_state(saga_id, name, status, *args, **kwargs)
-
-        calls: list[str] = []
-        with pytest.raises(SagaPersistenceError, match="completed"):
-            await order_saga(calls)(config=config(FailsOnCompletion())).run({}, saga_id="d")
-        assert calls == ["reserve", "charge"]  # nothing compensated
-
-    async def test_tolerating_storage_errors_keeps_the_old_behavior(self):
-        class Down(InMemorySagaStorage):
-            async def create_saga_state(self, *args, **kwargs):
-                msg = "db down"
-                raise ConnectionError(msg)
-
-            async def save_saga_state(self, *args, **kwargs):
-                msg = "db down"
-                raise ConnectionError(msg)
-
-        calls: list[str] = []
-        cfg = config(Down(), tolerate_persistence_errors=True)
-        await order_saga(calls)(config=cfg).run({})
-        assert calls == ["reserve", "charge"]
 
 
 class TestOutboxStorageIsInitialized:

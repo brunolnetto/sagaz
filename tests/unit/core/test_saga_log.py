@@ -38,8 +38,20 @@ T0 = datetime(2026, 11, 18, 12, 0, tzinfo=UTC)
 MINUTE = timedelta(seconds=60)
 
 
-@pytest.fixture(params=["memory", "sqlite", "redis"])
+@pytest.fixture(params=["memory", "sqlite", "redis", "encrypted"])
 async def store(request, tmp_path):
+    if request.param == "encrypted":  # the contract holds through the encrypting wrapper
+        pytest.importorskip("cryptography")
+        import base64
+
+        from sagaz.core.tenant.encryption import EncryptedSagaLogStore, EnvKeyProvider
+
+        keys = {
+            f"SAGAZ_TENANT_KEY_{name}": base64.b64encode(name.encode().ljust(32, b"k")).decode()
+            for name in ("DEFAULT", "ACME", "GLOBEX", "T1", "T2")
+        }
+        yield EncryptedSagaLogStore(InMemorySagaLogStore(), EnvKeyProvider(keys))
+        return
     if request.param == "redis":
         import fakeredis
 

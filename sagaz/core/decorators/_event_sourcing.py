@@ -84,8 +84,11 @@ class _EventSourcingMixin:
         if self._recorder is None:
             return
         step = self.saga._step_registry.get(fields.get("step_name", ""))
-        if step is not None and step.region is not None:
-            fields["metadata"] = {"region": step.region}  # where the step ran (ADR-034)
+        if step is not None:
+            metadata: dict[str, Any] = {"attempt": self._ledger.attempt(step.step_id)}
+            if step.region is not None:
+                metadata["region"] = step.region  # where the step ran (ADR-034)
+            fields["metadata"] = metadata
         await self._recorder.record(event_type(self.saga._saga_id, **fields))
 
     async def _record_after_failure(self, event_type: type[SagaEvent], **fields: Any) -> None:

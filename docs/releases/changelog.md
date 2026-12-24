@@ -7,7 +7,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking (3.0): the unified saga log is the only layout** (#699; decisions 2 and 6
+  of the cutover). `storage_layout` defaults to `"unified"`; `"classic"` and `"legacy"`
+  raise a `ValueError` that points at `sagaz migrate unify` and the new
+  [Migrating to 3.0](migrating-to-3.0.md) guide. Without `saga_log`, a config records
+  on an in-memory log of its own (`SagaConfig.default_saga_log`). The saga storage no
+  longer receives saga state: it keeps run leases, trigger slots, step idempotency
+  keys, tenants and the other records it served. A saga id is taken in the log by one
+  atomic claim, so `SagaAlreadyExistsError` still guards a second run, also under
+  concurrency. Under the step chart, a step is recorded `executing` in the log before
+  its action runs (#967), and each step event carries its attempt.
+  `storage_strategy="event_sourced"` and `event_store=` are refused: the log records
+  every event, and the ADR-033 view reads it.
+- **Breaking (3.0): the CLI reads the saga log.** `sagaz saga show`, `sagaz saga list`
+  and `sagaz saga resolve` take `--saga-log-url` (`SAGAZ_SAGA_LOG_URL`) instead of
+  `--storage-url`; `sagaz event-log` takes `--saga-log-url` instead of
+  `--event-store-url` and `--layout`. The web monitor's reports read the log given
+  with `--saga-log-url`.
+- **Triggers** check a trigger's idempotency key against the saga log.
+- The multi-tenancy, event-sourcing and SQLite demonstrations, the storage tour page
+  and the tenancy benchmark record on the saga log.
+- **Coverage** (#1060): CI now reports what the unit and integration tests cover
+  together. A new job, `Coverage (unit + integration)`, combines the data of both and
+  fails below 98%. The coverage configuration now lives only in `pyproject.toml`:
+  `.coveragerc` disagreed with it on what to omit, and CI was reading it.
+  `sagaz/deployment/resources/` is omitted, because that code runs inside the template
+  containers.
+- **Webhooks:** the FastAPI, Flask and Django integrations share one idempotency check
+  (`missing_idempotency_key`) instead of three copies. Their 400 answer is unchanged.
+
 ### Added
+
+- **`EncryptedSagaLogStore`** wraps any saga log and encrypts each tenant's
+  transaction context, step results, event payloads and snapshots with the tenant's
+  key (the `EncryptedSagaStorage` key providers). Exports carry the ciphertext; outbox
+  messages stay plaintext. The log's contract tests run through it.
+- **Migrating to 3.0** (`docs/releases/migrating-to-3.0.md`): the code and CLI changes,
+  and the maintenance window that moves existing data with `sagaz migrate unify`.
 
 - **Recovery worker on the unified layout:** `RecoveryWorker` lists and checks the runs
   of a saga class that records on the unified saga log in that log, and compensates its
@@ -31,17 +69,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   another write can carry its insert. Tests set `SAGAZ_TEST_REDIS_URL` to use a running
   server instead of a container, and the unit tests use `fakeredis` (a new dev
   dependency).
-
-### Changed
-
-- **Coverage** (#1060): CI now reports what the unit and integration tests cover
-  together. A new job, `Coverage (unit + integration)`, combines the data of both and
-  fails below 98%. The coverage configuration now lives only in `pyproject.toml`:
-  `.coveragerc` disagreed with it on what to omit, and CI was reading it.
-  `sagaz/deployment/resources/` is omitted, because that code runs inside the template
-  containers.
-- **Webhooks:** the FastAPI, Flask and Django integrations share one idempotency check
-  (`missing_idempotency_key`) instead of three copies. Their 400 answer is unchanged.
 
 ### Removed
 

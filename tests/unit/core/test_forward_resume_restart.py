@@ -16,7 +16,7 @@ from sagaz.core.decorators._execution import ExecutionEngine
 from sagaz.core.decorators._idempotency import STEP_KEY_RECORD_NAME, StepKeys, record_id
 from sagaz.core.exceptions import StepInDoubtError
 from sagaz.core.storage.backends.memory.saga import InMemorySagaStorage
-from sagaz.core.storage.saga_log import NotAwaitingRecoveryError
+from sagaz.core.storage.saga_log import InMemorySagaLogStore, NotAwaitingRecoveryError
 from sagaz.core.types import SagaStatus
 from tests.unit.core.test_forward_resume_engine import (  # noqa: F401 - the fixture
     STOPPED,
@@ -119,7 +119,7 @@ class TestContinueResumed:
         assert await layout.status() == "completed"
 
     async def test_as_the_tenant_given(self):
-        layout = Layout("classic-memory", storage=InMemorySagaStorage())
+        layout = Layout("unified-memory", log=InMemorySagaLogStore())
         world = World()
         with pytest.raises(SagaFailedError):
             await order(world, layout).run({"order": 7}, saga_id="o-1", tenant="acme")
