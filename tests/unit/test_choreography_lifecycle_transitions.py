@@ -29,7 +29,7 @@ from sagaz.choreography import (
 )
 from sagaz.choreography import _status as choreography_status
 from sagaz.choreography.events import RESOLVED, RESUMED, EventBus
-from sagaz.choreography.state.unified import to_log_event
+from sagaz.choreography.state.saga_log import to_log_event
 from sagaz.core.storage.saga_log import (
     STATUS_CHANGED,
     Coordination,

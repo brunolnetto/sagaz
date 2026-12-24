@@ -35,7 +35,7 @@ def _event_store(url):
 
 
 def _participant_state(url):
-    from sagaz.choreography.state.postgresql import PostgreSQLParticipantState
+    from tests.old_layout.participant_state_postgresql import PostgreSQLParticipantState
 
     return PostgreSQLParticipantState(url)
 

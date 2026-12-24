@@ -6,7 +6,6 @@ import pytest
 
 from sagaz.choreography import ChoreographedSaga, ChoreographyEngine, EventBus
 from sagaz.choreography.state import InMemoryParticipantState
-from sagaz.choreography.state.sqlite import SQLiteParticipantState
 from sagaz.core.exceptions import SagaAlreadyExistsError, SagaDefinitionError
 
 
@@ -15,7 +14,7 @@ def memory_state(bus, tmp_path):
 
 
 def sqlite_state(bus, tmp_path):
-    return ChoreographyEngine(bus, state=SQLiteParticipantState(str(tmp_path / "state.db")))
+    return ChoreographyEngine(bus, saga_log=f"sqlite://{tmp_path / 'log.db'}")
 
 
 def unified_state(bus, tmp_path):

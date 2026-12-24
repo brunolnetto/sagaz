@@ -32,7 +32,7 @@ def recipe() -> ModuleType:
 
 
 async def submit(orders: Any, deadline: float = 3600, **data: Any) -> None:
-    await orders.begin("order.submitted", data, correlation_id="o-1", deadline=deadline)
+    await orders.submit("o-1", data, deadline=deadline)
 
 
 async def ended(recipe: ModuleType, tracker: Any) -> str:
@@ -99,6 +99,7 @@ async def test_a_duplicate_and_a_second_opinion(recipe, tmp_path):
         )
         assert said == ["order.approved by ana"] * 3
         assert await ended(recipe, tracker) == "completed"
+        await orders.relay.relay()  # the tracker reads the log; the bus gets it from the outbox
         assert kinds(approvals.bus).count("order.shipped") == 1
 
 

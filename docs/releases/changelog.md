@@ -72,6 +72,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **Breaking (3.0):** the SQLite and PostgreSQL participant states,
+  `SQLiteParticipantState` and `PostgreSQLParticipantState`, with their `choreography_*`
+  tables (#700). A durable participant keeps its state on the saga log:
+  `ChoreographyEngine(bus, saga_log=...)`. `state="sqlite://..."` and
+  `state="postgresql://..."` raise a `ValueError` that names the migration guide; `state=`
+  still takes `memory://` or a `ParticipantState` object. `UnifiedParticipantState` is now
+  `SagaLogParticipantState`, in `sagaz.choreography.state.saga_log` (also exported from
+  `sagaz.choreography.state`). The choreography templates read `SAGA_LOG_URL`;
+  `STATE_URL` is gone.
+
 - **Breaking (3.0):** the classic orchestration path (#700). `resume_forward`, `resolve`,
   `pending_compensations`, `resume_compensation` and `RecoveryWorker` read the saga log
   only, and the engine writes no classic record or checkpoint. Gone with it: the classic
@@ -126,6 +136,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   only caller always passes one), and `_transaction_hooks.announce`.
 
 ### Fixed
+
+- A `SagaLogParticipantState` given to `ChoreographyEngine(state=...)` published to its
+  log's outbox, which nothing relayed, so its events never reached the bus. The engine
+  now relays it, as with `saga_log=`.
 
 - **CLI:** `sagaz saga pending | resume | resolve | compensate` close the stores of the
   saga they load before the command ends. Before, an SQLite store's thread reported to

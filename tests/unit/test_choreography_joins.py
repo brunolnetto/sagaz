@@ -27,10 +27,10 @@ from sagaz.choreography import (
 )
 from sagaz.choreography._joins import JOIN_INCOMPLETE
 from sagaz.choreography.state import InMemoryParticipantState
-from sagaz.choreography.state.sqlite import SQLiteParticipantState
 from sagaz.core.exceptions import SagaDefinitionError
 from sagaz.core.storage.saga_log import InMemorySagaLogStore
 from tests.unit._blueprint import ending
+from tests.unit._log_state import sqlite_log_state
 
 pytestmark = pytest.mark.filterwarnings("ignore:.*completion_events.*:DeprecationWarning")
 
@@ -134,7 +134,7 @@ class TestOnce:
             assert len(shop.fulfilment.shipped) == 1
 
     async def test_replicas_on_one_state_run_it_once(self, tmp_path):
-        state = SQLiteParticipantState(str(tmp_path / "state.db"))
+        state = sqlite_log_state(str(tmp_path / "state.db"))
         one, two = Shop(state=state), Shop(state=state)
         async with one, two:
             order = Event(ORDER, {"order": "o-1"}, saga_id="o-1", source="web")
@@ -148,11 +148,11 @@ class TestOnce:
 class TestDurable:
     async def test_a_restart_keeps_the_contributions(self, tmp_path):
         path = str(tmp_path / "state.db")
-        state = SQLiteParticipantState(path)
+        state = sqlite_log_state(path)
         async with Shop(state=state) as before:
             await before.send(ORDER)
         await state.close()
-        state = SQLiteParticipantState(path)
+        state = sqlite_log_state(path)
         async with Shop(state=state) as after:
             await after.send(PAYMENT)
             assert len(after.fulfilment.shipped) == 1
@@ -205,13 +205,13 @@ class TestRedelivery:
 
     async def test_a_redelivery_after_a_restart_does_not_rerun_a_fired_join(self, tmp_path):
         path = str(tmp_path / "state.db")
-        state = SQLiteParticipantState(path)
+        state = sqlite_log_state(path)
         async with Shop(state=state) as before:
             await before.send(ORDER)
             payment = await before.send(PAYMENT)
             assert len(before.fulfilment.shipped) == 1
         await state.close()
-        state = SQLiteParticipantState(path)
+        state = sqlite_log_state(path)
         async with Shop(state=state) as after:
             await after.bus.publish(payment)
             await after.send(ORDER)
@@ -336,17 +336,16 @@ def test_a_state_that_reads_no_actions_back_is_refused():
         engine.register(Fulfilment())
 
 
-@pytest.fixture(params=["memory", "sqlite", "log-memory", "log-sqlite", "postgresql"])
+@pytest.fixture(params=["memory", "log-memory", "log-sqlite", "log-postgresql"])
 def where(request, tmp_path) -> dict[str, Any]:
     """Where participants keep their state; the same for every process of a test."""
-    if request.param == "postgresql":
+    if request.param == "log-postgresql":
         url = os.environ.get("SAGAZ_TEST_POSTGRES_URL")
         if not url:
             pytest.skip("SAGAZ_TEST_POSTGRES_URL is not set")
-        return {"state": url}
+        return {"saga_log": url}
     return {
         "memory": lambda: {"state": InMemoryParticipantState()},
-        "sqlite": lambda: {"state": f"sqlite://{tmp_path / 'state.db'}"},
         "log-memory": lambda: {"saga_log": InMemorySagaLogStore()},
         "log-sqlite": lambda: {"saga_log": f"sqlite://{tmp_path / 'log.db'}"},
     }[request.param]()
@@ -365,8 +364,6 @@ async def process(where: dict[str, Any], *events: Event) -> Fulfilment:
         await engine.stop()
         if isinstance(where.get("saga_log"), str):
             await engine._state.log.close()
-        elif isinstance(where.get("state"), str):
-            await engine._state.close()
     return fulfilment
 
 

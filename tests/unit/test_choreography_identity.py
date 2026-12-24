@@ -16,8 +16,8 @@ from sagaz.choreography import (
 )
 from sagaz.choreography._identity import finish
 from sagaz.choreography._pivot import commit, split
-from sagaz.choreography.state.sqlite import SQLiteParticipantState
 from sagaz.core.exceptions import SagaDefinitionError
+from tests.unit._log_state import sqlite_log_state
 
 
 def participant(name: str, *formerly: str, undone: list[str] | None = None) -> ChoreographedSaga:
@@ -30,7 +30,7 @@ def participant(name: str, *formerly: str, undone: list[str] | None = None) -> C
 class TestARenamedParticipant:
     async def test_it_compensates_what_it_did_under_its_old_name(self, tmp_path):
         """A deploy renames ``payments`` to ``billing`` while a transaction is in flight."""
-        state = SQLiteParticipantState(str(tmp_path / "state.db"))
+        state = sqlite_log_state(str(tmp_path / "state.db"))
         undone: list[str] = []
         try:
             before = ChoreographyEngine(EventBus(), state=state)
@@ -51,7 +51,7 @@ class TestARenamedParticipant:
         assert undone == ["new", "old"]  # newest first, across the rename
 
     async def test_without_formerly_the_old_actions_are_forgotten(self, tmp_path):
-        state = SQLiteParticipantState(str(tmp_path / "state.db"))
+        state = sqlite_log_state(str(tmp_path / "state.db"))
         undone: list[str] = []
         try:
             before = ChoreographyEngine(EventBus(), state=state)

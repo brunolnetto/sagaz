@@ -237,7 +237,7 @@ kube-state-metrics, cAdvisor).
   each of its public `async` methods, inherited ones included, so a method added later
   is counted too. `operation` is the method name. `backend` comes from the backend's
   module name (`...backends.postgresql.saga` is `postgresql`); a store that only
-  delegates to another one (`SagaLogEventStore`, `UnifiedParticipantState`,
+  delegates to another one (`SagaLogEventStore`, `SagaLogParticipantState`,
   `EncryptedSagaStorage`) is not wrapped, and the store it delegates to counts the
   failure. A choreography participant's state counts as `store="saga"`: it is the
   choreographed saga's state.

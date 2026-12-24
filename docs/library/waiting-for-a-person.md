@@ -64,9 +64,11 @@ when the compensation arrives, unless its event completed the transaction: a com
 makes the participants forget what they would undo. So stop accepting answers a little
 before the deadline when the step after the answer is the last one.
 
-**Make the wait outlive the process.** Give the engine a durable `state=` and the approval
+**Make the wait outlive the process.** Give the engine a `saga_log=` and the approval
 service a table of its own. With the in-memory state, a restart loses the deadline, and
-nothing ends a transaction whose answer never comes.
+nothing ends a transaction whose answer never comes. On the saga log, what a participant
+publishes goes to the log's outbox first, and the engine's relay puts it on the bus: the
+example's `Orders.submit` relays at once, so an answer can follow it straight away.
 
 ## A webhook
 

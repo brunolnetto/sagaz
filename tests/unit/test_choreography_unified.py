@@ -17,7 +17,7 @@ from sagaz.choreography import (
     EventBus,
 )
 from sagaz.choreography.relay import ChoreographyRelay, EventBusBroker
-from sagaz.choreography.state.unified import UnifiedParticipantState
+from sagaz.choreography.state.saga_log import SagaLogParticipantState
 from sagaz.cli.app import cli
 from sagaz.core.storage.saga_log import InMemorySagaLogStore, LogWrite
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
@@ -244,7 +244,7 @@ class TestPieces:
         async def send(event):
             sent.append(event)
 
-        state = UnifiedParticipantState(InMemorySagaLogStore())
+        state = SagaLogParticipantState(InMemorySagaLogStore())
         await state.publish("orders", Event("ping"), send)
         assert [e.event_type for e in sent] == ["ping"]
 
@@ -276,7 +276,7 @@ class TestPieces:
         bus.subscribe("*", collect)
         relay = ChoreographyRelay(log.outbox_storage(), bus, poll_interval=0.01)
         await relay.start()
-        state = UnifiedParticipantState(log)
+        state = SagaLogParticipantState(log)
         await state.publish("orders", Event("x", saga_id="t"), bus.publish, begin=True)
         for _ in range(100):
             if received:
@@ -287,7 +287,7 @@ class TestPieces:
 
     async def test_engines_accept_a_log_url(self, tmp_path):
         engine = ChoreographyEngine(EventBus(), saga_log=f"sqlite://{tmp_path / 'l.db'}")
-        assert isinstance(engine._state, UnifiedParticipantState)
+        assert isinstance(engine._state, SagaLogParticipantState)
         await engine._state.log.close()
 
 

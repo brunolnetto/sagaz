@@ -8,7 +8,6 @@ import pytest
 from click.testing import CliRunner
 
 from sagaz.choreography import ChoreographyEngine, ChoreographyTracker, EventBus
-from sagaz.choreography.state.sqlite import SQLiteParticipantState
 from sagaz.cli.app import cli
 from sagaz.core.config import SagaConfig
 from sagaz.core.exceptions import SagaFailedError
@@ -22,6 +21,7 @@ from sagaz.core.storage.saga_log import (
 from sagaz.core.storage.saga_log.migrate import read_old_tables, unify
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
 from sagaz.core.tenant import system_scope, tenant_scope
+from tests.old_layout.participant_state_sqlite import SQLiteParticipantState
 from tests.unit._blueprint import ending
 from tests.unit.core._old_layout import old_run
 from tests.unit.test_choreography_compensation import Inventory, Orders, Payments, Shipping

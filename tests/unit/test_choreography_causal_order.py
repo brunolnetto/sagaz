@@ -16,7 +16,7 @@ import pytest
 from sagaz.choreography import EventBus, TransactionStatus
 from sagaz.choreography._causal import CAUSE_PENDING, causal_order, start_event
 from sagaz.choreography.events import COMPENSATE, COMPENSATED, Event
-from sagaz.choreography.state.unified import to_log_event
+from sagaz.choreography.state.saga_log import to_log_event
 from sagaz.choreography.tracker import ChoreographyTracker, load_status
 from sagaz.core.storage import InMemorySagaStorage
 from sagaz.core.storage.saga_log import InMemorySagaLogStore, LogWrite

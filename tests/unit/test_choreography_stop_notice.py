@@ -19,8 +19,7 @@ from sagaz.analytics.sources import read_saga_log
 from sagaz.choreography import COMPENSATE, COMPENSATED, STOPPED, ChoreographedSaga, Event
 from sagaz.choreography.state import InMemoryParticipantState, ParticipantState
 from sagaz.choreography.state._stop import Stop
-from sagaz.choreography.state.sqlite import SQLiteParticipantState
-from sagaz.choreography.state.unified import UnifiedParticipantState
+from sagaz.choreography.state.saga_log import SagaLogParticipantState
 from sagaz.choreography.tracker import ChoreographyTracker
 from sagaz.core.listeners import SagaListener
 from sagaz.core.storage.memory import InMemorySagaStorage
@@ -35,6 +34,7 @@ from sagaz.core.storage.saga_log import (
 )
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
 from tests.unit._blueprint import ending
+from tests.unit._log_state import sqlite_log_state
 from tests.unit._redis_log import redis_log
 from tests.unit.test_choreography_lifecycle_transitions import (
     Recorder,
@@ -55,7 +55,7 @@ async def backend(request, tmp_path):
     if request.param == "memory":
         yield {"state": InMemoryParticipantState()}
     elif request.param == "sqlite":
-        state = SQLiteParticipantState(str(tmp_path / "state.db"))
+        state = sqlite_log_state(str(tmp_path / "state.db"))
         yield {"state": state}
         await state.close()
     elif request.param == "unified":
@@ -191,7 +191,7 @@ class TestOneWrite:
         await made.close()
 
     async def test_concurrent_deliveries_keep_one_stop_and_one_notice(self, log):
-        state = UnifiedParticipantState(log)
+        state = SagaLogParticipantState(log)
         event = Event("payment.captured", {}, saga_id="t-1")
 
         def notice(stop: Stop) -> Event:

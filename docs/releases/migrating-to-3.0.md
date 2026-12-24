@@ -20,6 +20,9 @@ decisions behind it are in the
 | `SagaConfig.recovery_claim_lease`, `SAGAZ_RECOVERY_CLAIM_LEASE` | Remove them. Of two operators the log lets one win by a version check, so no claim record or lease is needed. |
 | `saga.to_mermaid_with_execution(saga_id, storage)` | Pass the saga log: `saga.to_mermaid_with_execution(saga_id, log)`. |
 | `resume_forward`, `resolve`, `resume_compensation`, `RecoveryWorker` on a 2.x record | They read the log only. Move the runs that are still open before upgrading (below). |
+| `ChoreographyEngine(state="sqlite://...")` or `"postgresql://..."`, `SQLiteParticipantState`, `PostgreSQLParticipantState` | `ChoreographyEngine(saga_log="sqlite://...")` (or `postgresql://`, `redis://`). Events go out through the log's outbox: the engine's relay publishes them every `relay_interval` seconds, or call `await engine.relay.relay()`. `sagaz migrate unify` copies the `choreography_*` tables. |
+| `UnifiedParticipantState` (`sagaz.choreography.state.unified`) | `SagaLogParticipantState` (`sagaz.choreography.state.saga_log`, or `sagaz.choreography.state`). |
+| `ParticipantState.prune()` on a SQL state | The saga log keeps deliveries and finished transactions; there is no retention for them yet. |
 | A saga id already used | Still raises `SagaAlreadyExistsError`, which is now checked in the log. `allow_rerun=True` runs the id again. |
 
 ## What changes on the command line

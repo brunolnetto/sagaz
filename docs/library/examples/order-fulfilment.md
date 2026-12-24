@@ -47,9 +47,10 @@ report says `inventory kept ['order.created']`, and the stock of lamps ends at 0
 **Retries differ per handler.** `capture` has `max_retries=0`: a declined card is not
 worth trying again. `ship` gets one retry.
 
-**The state is durable.** `state=SQLiteParticipantState(...)` keeps what each
-participant did, so a restarted service still knows what to undo. Services in
-production share a PostgreSQL state the same way.
+**The state is durable.** `saga_log=SQLiteSagaLogStore(...)` keeps what each
+participant did, so a restarted service still knows what to undo, and writes each event
+with its outbox message: `engine.relay` puts them on the bus. Services in production
+share a PostgreSQL saga log the same way.
 
 **Someone watches the whole.** No participant sees a whole transaction; the
 `ChoreographyTracker` does. It gives each order's status, and its listener counts the

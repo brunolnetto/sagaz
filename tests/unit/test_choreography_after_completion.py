@@ -25,7 +25,7 @@ from sagaz.choreography import (
     on_event,
 )
 from sagaz.choreography.state import InMemoryParticipantState, ParticipantState
-from sagaz.choreography.state.unified import UnifiedParticipantState
+from sagaz.choreography.state.saga_log import SagaLogParticipantState
 from sagaz.core.storage.saga_log import InMemorySagaLogStore
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
 from sagaz.core.tenant import tenant_scope
@@ -82,22 +82,19 @@ async def run(where: dict[str, Any], *events: Event, store: Store | None = None,
     finally:
         await engine.stop()
         if isinstance(where.get("saga_log"), str):
-            assert isinstance(engine._state, UnifiedParticipantState)
+            assert isinstance(engine._state, SagaLogParticipantState)
             await engine._state.log.close()
-        elif isinstance(where.get("state"), str):
-            await engine._state.close()
     return Run(participant, bus)
 
 
-DURABLE = ("sqlite", "log-sqlite")
+DURABLE = ("log-sqlite",)
 
 
-@pytest.fixture(params=["memory", "sqlite", "log-memory", "log-sqlite"])
+@pytest.fixture(params=["memory", "log-memory", "log-sqlite"])
 def where(request, tmp_path) -> dict[str, Any]:
     """Where participants keep their state; the same for every run of a test."""
     return {
         "memory": lambda: {"state": InMemoryParticipantState()},
-        "sqlite": lambda: {"state": f"sqlite://{tmp_path / 'state.db'}"},
         "log-memory": lambda: {"saga_log": InMemorySagaLogStore()},
         "log-sqlite": lambda: {"saga_log": f"sqlite://{tmp_path / 'log.db'}"},
     }[request.param]()
@@ -223,26 +220,6 @@ class TestLimits:
         undone = await run(where, Event(COMPENSATE, saga_id="t-2"), created("t-2"))
         assert undone.store.reserved == []  # compensation tombstones still hold
 
-    async def test_a_store_written_before_816_already_has_its_tombstones(self, tmp_path):
-        """No migration: the end of each transaction was stored since #448."""
-        path = tmp_path / "old.db"
-        with (
-            closing(sqlite3.connect(path)) as conn,
-            conn,
-        ):  # the table as releases since #448 made it
-            conn.execute(
-                "CREATE TABLE choreography_transactions (tenant_id TEXT NOT NULL,"
-                " participant TEXT NOT NULL, correlation_id TEXT NOT NULL,"
-                " state TEXT NOT NULL, ended_at TEXT NOT NULL,"
-                " PRIMARY KEY (tenant_id, participant, correlation_id))"
-            )
-            conn.execute(
-                "INSERT INTO choreography_transactions"
-                " VALUES ('default', 'inventory', 't-1', 'completed', '2026-01-01')"
-            )
-        done = await run({"state": f"sqlite://{path}"}, created("t-1"), created("t-2", "o-2"))
-        assert done.store.reserved == ["o-2"]  # t-1 completed before the upgrade
-
 
 @pytest.fixture(params=["memory", "sqlite", "redis"])
 async def log_state(request, tmp_path):
@@ -253,7 +230,7 @@ async def log_state(request, tmp_path):
         if request.param == "redis"
         else SQLiteSagaLogStore(str(tmp_path / "log.db"))
     )
-    yield UnifiedParticipantState(log)
+    yield SagaLogParticipantState(log)
     await log.close()
 
 

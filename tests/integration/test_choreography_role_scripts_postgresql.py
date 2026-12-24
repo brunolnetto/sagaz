@@ -1,4 +1,4 @@
-"""Role scripts as participants on a PostgreSQL participant state (#757).
+"""Role scripts as participants on a PostgreSQL saga log (#757).
 
 The scenarios of ``tests/unit/test_choreography_role_scripts.py`` (SQLite there), against
 the PostgreSQL container or the server in ``SAGAZ_TEST_POSTGRES_URL``.
@@ -9,14 +9,29 @@ from __future__ import annotations
 import pytest
 
 from sagaz.choreography import COMPENSATE, Event
-from tests.integration.test_choreography_state_postgresql import database_url, state
+from sagaz.choreography.state import SagaLogParticipantState
+from sagaz.core.storage.saga_log.postgresql import PostgreSQLSagaLogStore
+from tests.integration.test_choreography_stops_postgresql import _new_database
 from tests.unit.test_choreography_role_scripts import Inventory, Run, Shop, one_process
 
 pytest.importorskip("asyncpg")
 
 pytestmark = [pytest.mark.integration, pytest.mark.xdist_group(name="postgres")]
 
-__all__ = ["database_url", "state"]  # the fixtures: a database of its own, emptied after each
+
+@pytest.fixture
+def database_url(postgres_container):
+    """A database of its own for each test."""
+    url, drop = _new_database(postgres_container)
+    yield url
+    drop()
+
+
+@pytest.fixture
+async def state(database_url):
+    log = PostgreSQLSagaLogStore(database_url)
+    yield SagaLogParticipantState(log)
+    await log.close()
 
 
 async def test_the_transaction_completes_and_every_action_runs_once(state):

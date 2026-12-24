@@ -27,8 +27,8 @@ from sagaz.choreography import (
     on_event,
 )
 from sagaz.choreography.protocol import Choreography, Role
-from sagaz.choreography.state.sqlite import SQLiteParticipantState
-from sagaz.core.storage import create_storage_manager
+from sagaz.choreography.relay import ChoreographyRelay
+from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
 
 logging.disable(logging.ERROR)  # the engine logs each failure; this example prints its own
 
@@ -58,6 +58,13 @@ class Orders(ChoreographedSaga):
 
     def __init__(self) -> None:
         super().__init__(name="orders")
+        self.relay: ChoreographyRelay | None = None
+
+    async def submit(self, order_id: str, data: dict | None = None, deadline: float = 3600) -> None:
+        """Begin an order. Its events are in the saga log's outbox: the relay publishes them."""
+        await self.begin("order.submitted", data or {}, correlation_id=order_id, deadline=deadline)
+        if self.relay is not None:
+            await self.relay.relay()
 
     @on_event("order.submitted", emits=["approval.requested"])
     async def reserve(self, event: Event) -> None:
@@ -146,21 +153,21 @@ class Approvals(ChoreographedSaga):
 async def service(folder: Path):
     """The services, as one process runs them; everything that must last is in *folder*."""
     bus = EventBus()
-    state = SQLiteParticipantState(str(folder / "participants.db"))
+    log = SQLiteSagaLogStore(str(folder / "saga-log.db"))
     engine = ChoreographyEngine(
-        bus, choreography=APPROVAL, state=state, deadline_poll_interval=0.05
+        bus, choreography=APPROVAL, saga_log=log, deadline_poll_interval=0.05, relay_interval=0.02
     )
     orders, approvals = Orders(), Approvals(folder / "approvals.db", bus)
     for participant in (orders, approvals, Shipping()):
         engine.register(participant)
-    async with create_storage_manager(f"sqlite://{folder / 'tracker.db'}") as storage:
-        tracker = ChoreographyTracker(bus, storage.saga, choreography=APPROVAL)
-        await engine.start()
-        await tracker.start()
-        yield orders, approvals, tracker
-        await tracker.stop()
-        await engine.stop()
-    await state.close()
+    orders.relay = engine.relay
+    tracker = ChoreographyTracker(bus, saga_log=log, choreography=APPROVAL)
+    await engine.start()
+    await tracker.start()
+    yield orders, approvals, tracker
+    await tracker.stop()
+    await engine.stop()
+    await log.close()
     approvals.db.close()
 
 
@@ -177,11 +184,9 @@ async def ended(tracker: ChoreographyTracker, order_id: str) -> str:
 
 async def main(folder: Path) -> None:
     async with service(folder) as (orders, _, tracker):
-        await orders.begin("order.submitted", {}, correlation_id="o-1", deadline=3600)
-        await orders.begin("order.submitted", {}, correlation_id="o-2", deadline=3600)
-        await orders.begin(
-            "order.submitted", {"provider_id": "req_77"}, correlation_id="o-3", deadline=3600
-        )
+        await orders.submit("o-1")
+        await orders.submit("o-2")
+        await orders.submit("o-3", {"provider_id": "req_77"})
         print("o-1 waits:", (await tracker.status("o-1")).status)
     print("the process stops, and starts again")
 
@@ -202,7 +207,7 @@ async def main(folder: Path) -> None:
         print("  ->", await ended(tracker, "o-3"))
 
         print("o-4, no answer before its deadline:")
-        await orders.begin("order.submitted", {}, correlation_id="o-4", deadline=0.2)
+        await orders.submit("o-4", deadline=0.2)
         print("  ->", await ended(tracker, "o-4"))
         print("  ana:", await approvals.answer("o-4", approved=True, by="ana"))
 

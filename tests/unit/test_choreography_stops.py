@@ -18,12 +18,12 @@ from sagaz.choreography._pivot import fragile
 from sagaz.choreography.state import InMemoryParticipantState, ParticipantState
 from sagaz.choreography.state._base import require_recovery
 from sagaz.choreography.state._stop import ANSWER_COMPENSATED, RESOLVE, RESUME, Stop
-from sagaz.choreography.state.sqlite import SQLiteParticipantState
-from sagaz.choreography.state.unified import UnifiedParticipantState
+from sagaz.choreography.state.saga_log import SagaLogParticipantState
 from sagaz.core.exceptions import SagaDefinitionError
 from sagaz.core.storage.saga_log import InMemorySagaLogStore, SagaLogStore
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
 from sagaz.core.tenant import system_scope, tenant_scope
+from tests.unit._log_state import sqlite_log_state
 from tests.unit._redis_log import redis_log
 
 NOW = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
@@ -36,19 +36,19 @@ async def state(request, tmp_path):
         yield InMemoryParticipantState()
         return
     if request.param == "sqlite":
-        sqlite_state = SQLiteParticipantState(str(tmp_path / "state.db"))
+        sqlite_state = sqlite_log_state(str(tmp_path / "state.db"))
         yield sqlite_state
         await sqlite_state.close()
         return
     if request.param == "unified-memory":
-        yield UnifiedParticipantState(InMemorySagaLogStore())
+        yield SagaLogParticipantState(InMemorySagaLogStore())
         return
     if request.param == "unified-redis":
         async with redis_log() as log:
-            yield UnifiedParticipantState(log)
+            yield SagaLogParticipantState(log)
         return
     async with SQLiteSagaLogStore(str(tmp_path / "log.db")) as log:
-        yield UnifiedParticipantState(log)
+        yield SagaLogParticipantState(log)
 
 
 def failed(saga_id: str = "t-1", event_id: str = "e-captured") -> Event:
@@ -302,8 +302,8 @@ class TestCapability:
         class OldLog(InMemorySagaLogStore):
             claim_activity = SagaLogStore.claim_activity  # the default: a store before #665
 
-        assert UnifiedParticipantState(InMemorySagaLogStore()).keeps_stops()
-        old = UnifiedParticipantState(OldLog())
+        assert SagaLogParticipantState(InMemorySagaLogStore()).keeps_stops()
+        old = SagaLogParticipantState(OldLog())
         assert not old.keeps_stops()
         with pytest.raises(SagaDefinitionError):
             require_recovery(old, "shipping")

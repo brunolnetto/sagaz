@@ -84,14 +84,14 @@ def fragile(saga: Participant, durable: bool) -> str | None:
         return (
             f"{saga.name} has a pivot and keeps its state in memory: after a restart, or in "
             "another replica, it does not know what led to the pivot, and a compensation "
-            "undoes it. Give the engine a durable state= or a saga_log="
+            "undoes it. Give the engine a saga_log="
         )
     if saga._recovers:  # #665: a stop waits for a person, maybe longer than the process
         return (
             f"{saga.name} has a forward recovery handler and keeps its state in memory: "
             "its stops, waiting for a person, are lost on a restart and unknown to another "
             "replica, so they can no longer be resumed or resolved. Give the engine a "
-            "durable state= or a saga_log="
+            "saga_log="
         )
     return None
 

@@ -93,15 +93,17 @@ class ChoreographyEngine(EngineRegistration, EngineViews, Operator):
         ``deadline_policy``, then this; default ``None``: processing time.
     state:
         Where registered participants keep their completed actions, tombstones
-        and handled deliveries: a ``ParticipantState`` or a URL
-        (``sqlite://...``, ``postgresql://...``). Default: each participant's
-        own memory, lost on restart. A shared durable state lets replicas of a
-        participant compensate each other's actions (#448). A state given as a
-        URL is created by the engine, and ``stop()`` closes it; one given as an
-        object belongs to the caller, who closes it (#767).
+        and handled deliveries: a ``ParticipantState`` or ``memory://``. A
+        ``SagaLogParticipantState`` publishes through its log's outbox, as with
+        *saga_log*, and the engine relays it.
+        Default: each participant's own memory, lost on restart. For a durable
+        state, shared by the replicas of a participant (#448), pass *saga_log*:
+        3.0 removed the SQLite and PostgreSQL participant states, and their
+        URLs raise ``ValueError``. A state given as an object belongs to the
+        caller, who closes it (#767).
     saga_log:
         A ``SagaLogStore`` or URL (ADR-041): participant state lives on the
-        unified saga log, and every published event is written to the log and
+        saga log, and every published event is written to the log and
         its outbox in one database transaction. ``engine.relay`` then publishes
         the outbox on *bus*, every *relay_interval* seconds while the engine
         runs (or call ``await engine.relay.relay()``). As for *state*, ``stop()``
@@ -248,14 +250,20 @@ class ChoreographyEngine(EngineRegistration, EngineViews, Operator):
             self._owned.add(create_participant_state(state)) if isinstance(state, str) else state
         )
         self.relay: ChoreographyRelay | None = None
+        from sagaz.choreography.state.saga_log import SagaLogParticipantState
+
+        if saga_log is None and isinstance(self._state, SagaLogParticipantState):
+            saga_log = self._state.log  # it publishes to the log's outbox: relay it
         if saga_log is not None:  # ADR-041: state and atomic publishing on the log
             if isinstance(saga_log, str):
                 from sagaz.core.storage.saga_log import create_saga_log_store
 
                 saga_log = self._owned.add(create_saga_log_store(saga_log))
-            from sagaz.choreography.state.unified import UnifiedParticipantState
-
-            self._state = UnifiedParticipantState(saga_log)
+            if (
+                not isinstance(self._state, SagaLogParticipantState)
+                or self._state.log is not saga_log
+            ):
+                self._state = SagaLogParticipantState(saga_log)
             self.relay = ChoreographyRelay(
                 saga_log.outbox_storage(), self._publisher, poll_interval=relay_interval
             )

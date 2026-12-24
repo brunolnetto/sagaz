@@ -27,11 +27,12 @@ from sagaz.choreography import (
     ChoreographyTracker,
     Event,
     EventBus,
+    TransactionStatus,
     compensate,
     on_event,
 )
 from sagaz.choreography.protocol import Choreography, Role
-from sagaz.choreography.state.sqlite import SQLiteParticipantState
+from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
 
 logging.disable(logging.ERROR)  # the engine logs each failure; this example prints its own
 
@@ -120,11 +121,22 @@ ORDERS = [
 ]
 
 
+async def ended(tracker: ChoreographyTracker, order_id: str) -> TransactionStatus:
+    """The order's status once it ended: the relay publishes the events in the background."""
+    while True:
+        status = await tracker.status(order_id)
+        if status is not None and status.status not in ("executing", "compensating"):
+            return status
+        await asyncio.sleep(0.01)
+
+
 async def main() -> None:
     with tempfile.TemporaryDirectory() as folder:
         bus = EventBus()
-        state = SQLiteParticipantState(str(Path(folder) / "participants.db"))
-        engine = ChoreographyEngine(bus, choreography=FULFILMENT, state=state, retry_backoff_base=0)
+        log = SQLiteSagaLogStore(str(Path(folder) / "saga-log.db"))
+        engine = ChoreographyEngine(
+            bus, choreography=FULFILMENT, saga_log=log, retry_backoff_base=0
+        )
         outcomes = Outcomes()
         tracker = ChoreographyTracker(bus, choreography=FULFILMENT, listeners=[outcomes])
         orders = ChoreographedSaga(name="orders")
@@ -137,7 +149,7 @@ async def main() -> None:
         for order_id, order in ORDERS:
             print(f"{order_id}: {order['sku']} for {order['amount']:.2f} to {order['address']}")
             await orders.begin("order.created", order, correlation_id=order_id)
-            status = await tracker.status(order_id)
+            status = await ended(tracker, order_id)
             print(f"  -> {status.status}")
             if status.failure:
                 print(f"  failed at {status.failure['participant']}: {status.failure['reason']}")
@@ -152,7 +164,7 @@ async def main() -> None:
 
         await tracker.stop()
         await engine.stop()
-        await state.close()
+        await log.close()
 
 
 asyncio.run(main())

@@ -1,4 +1,4 @@
-"""The engine closes the state and saga log it built from a URL when it stops (#767)."""
+"""The engine closes the saga log it built from a URL when it stops (#767)."""
 
 from __future__ import annotations
 
@@ -8,9 +8,9 @@ import sys
 import textwrap
 
 from sagaz.choreography import ChoreographyEngine, Event, EventBus
-from sagaz.choreography.state.sqlite import SQLiteParticipantState
 from sagaz.core.storage.saga_log import create_saga_log_store
 from tests.unit._blueprint import blueprint
+from tests.unit._log_state import sqlite_log_state
 from tests.unit.test_choreography_compensation import Inventory
 
 SHIPPED = "order.shipped"
@@ -27,73 +27,18 @@ async def run_to_completed(engine: ChoreographyEngine, bus: EventBus) -> Invento
     return inventory
 
 
-class TestStateURL:
-    async def test_stop_closes_a_state_built_from_a_url(self, tmp_path):
-        bus = EventBus()
-        engine = ChoreographyEngine(bus, choreography=SHOP, state=f"sqlite://{tmp_path / 's.db'}")
-        inventory = await run_to_completed(engine, bus)
-        state = engine._state
-        assert isinstance(state, SQLiteParticipantState)
-        assert await state.ended("inventory", "t-1") == "completed"
-        conn = state._conn
-        assert conn is not None
-        assert conn._running
-        assert inventory.reserved == ["o-1"]
-
-        await engine.stop()
-
-        assert state._conn is None
-        assert not conn._running
-        # aiosqlite's close() queues the stop and returns: the worker thread may still be
-        # finishing, so wait for it (bounded) rather than check it at once (#848).
-        conn._thread.join(timeout=5)
-        assert not conn._thread.is_alive()
-
-    async def test_stop_twice_is_safe(self, tmp_path):
-        bus = EventBus()
-        engine = ChoreographyEngine(bus, choreography=SHOP, state=f"sqlite://{tmp_path / 's.db'}")
-        await run_to_completed(engine, bus)
-        await engine.stop()
-        await engine.stop()
-        assert not engine.is_running
-        assert engine._state._conn is None
-
-    async def test_a_restarted_engine_reopens_its_state(self, tmp_path):
-        bus = EventBus()
-        engine = ChoreographyEngine(bus, choreography=SHOP, state=f"sqlite://{tmp_path / 's.db'}")
-        await run_to_completed(engine, bus)
-        await engine.stop()
-        await engine.start()
-        assert await engine._state.ended("inventory", "t-1") == "completed"
-        await engine.stop()
-        assert engine._state._conn is None
-
-    async def test_a_failing_close_is_logged_and_does_not_raise(self, tmp_path, caplog):
-        engine = ChoreographyEngine(EventBus(), state=f"sqlite://{tmp_path / 's.db'}")
-
-        async def broken() -> None:
-            msg = "disk gone"
-            raise OSError(msg)
-
-        engine._state.close = broken
-        with caplog.at_level(logging.ERROR, logger="sagaz.choreography"):
-            await engine.stop()
-        assert "Could not close" in caplog.text
-
-
 class TestCallerOwned:
     async def test_stop_leaves_a_state_object_open(self, tmp_path):
-        state = SQLiteParticipantState(str(tmp_path / "s.db"))
+        state = sqlite_log_state(str(tmp_path / "log.db"))
         bus = EventBus()
         engine = ChoreographyEngine(bus, choreography=SHOP, state=state)
         await run_to_completed(engine, bus)
-        conn = state._conn
+        await engine.relay.relay()
         await engine.stop()
         await engine.stop()
         try:
-            assert state._conn is conn
-            assert conn is not None
-            assert conn._running
+            assert state.log._conn is not None
+            assert state.log._conn._running
             assert await state.ended("inventory", "t-1") == "completed"
         finally:
             await state.close()
@@ -135,7 +80,7 @@ SCRIPT = textwrap.dedent(
 
     async def main():
         bus = EventBus()
-        engine = ChoreographyEngine(bus, state="sqlite://" + sys.argv[1], choreography=SHOP)
+        engine = ChoreographyEngine(bus, saga_log="sqlite://" + sys.argv[1], choreography=SHOP)
         engine.register(Inventory())
         await engine.start()
         await bus.publish(Event("order.created", {"order_id": "o-1"}, saga_id="t-1"))

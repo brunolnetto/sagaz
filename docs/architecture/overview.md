@@ -142,9 +142,8 @@ configuration needs, and the templates that run them, are in
 
 - Outbox workers are stateless and can be scaled independently; `SKIP LOCKED` keeps them
   from contending for the same rows.
-- Choreography participants scale as replicas when the replicas share a durable state
-  (a PostgreSQL participant state or saga log), so any replica can compensate what
-  another did.
+- Choreography participants scale as replicas when the replicas share a saga log
+  (PostgreSQL or Redis), so any replica can compensate what another did.
 
 ### Observability
 

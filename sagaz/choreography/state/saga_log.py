@@ -1,6 +1,6 @@
-"""Choreography participant state on the unified saga log (ADR-041 phase 3, #466).
+"""Choreography participant state on the saga log (ADR-041 phase 3, #466).
 
-Replaces the ``choreography_*`` tables with the unified ones:
+A participant keeps, in the saga log's tables:
 
 - a completed action is a ``saga_activity`` of the participant (its triggering
   event kept as the activity's ``result``, for compensation);
@@ -23,7 +23,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Collection
 from datetime import datetime, timedelta
 
-import sagaz.choreography.state._unified_stops as _stops
+import sagaz.choreography.state._log_stops as _stops
 from sagaz.choreography.events import Event
 from sagaz.choreography.state._base import Deadline, ParticipantState
 from sagaz.choreography.state._stop import Stop, check_answer
@@ -126,11 +126,15 @@ def _marker(participant: str, transaction_id: str, status: str) -> Activity:
     )
 
 
-class UnifiedParticipantState(ParticipantState):
+class SagaLogParticipantState(ParticipantState):
     """Participant state, and atomic publishing, on a :class:`SagaLogStore`."""
 
     def __init__(self, log: SagaLogStore) -> None:
         self.log = log
+
+    async def close(self) -> None:
+        """Close the saga log: for a state built on a log of its own."""
+        await self.log.close()
 
     async def record_action(self, participant: str, event: Event) -> bool:
         if not event.saga_id:

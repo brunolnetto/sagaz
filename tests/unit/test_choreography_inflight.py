@@ -30,11 +30,11 @@ from sagaz.choreography import (
 from sagaz.choreography._compensation import CHOREOGRAPHY_COMPENSATIONS
 from sagaz.choreography._transaction import TransactionStatus, merged
 from sagaz.choreography.state import InMemoryParticipantState, ParticipantState
-from sagaz.choreography.state.sqlite import SQLiteParticipantState
-from sagaz.choreography.state.unified import UnifiedParticipantState
+from sagaz.choreography.state.saga_log import SagaLogParticipantState
 from sagaz.core.listeners import SagaListener
 from sagaz.core.storage.saga_log import InMemorySagaLogStore
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
+from tests.unit._log_state import sqlite_log_state
 from tests.unit.test_choreography_delivery_lease import _pg_store, pg_database
 
 __all__ = ["pg_database"]  # the PostgreSQL databases of the backends below
@@ -42,10 +42,8 @@ __all__ = ["pg_database"]  # the PostgreSQL databases of the backends below
 PG = [pytest.mark.integration, pytest.mark.xdist_group(name="postgres")]
 BACKENDS = [
     "memory",
-    "sqlite",
     "unified",
     "unified-sqlite",
-    pytest.param("postgresql", marks=PG),
     pytest.param("unified-postgresql", marks=PG),
 ]
 
@@ -130,20 +128,12 @@ async def backend(request, tmp_path):
     kind = request.param
     if kind == "memory":
         yield {}
-    elif kind == "sqlite":
-        state = SQLiteParticipantState(str(tmp_path / "state.db"))
-        yield {"state": state}
-        await state.close()
     elif kind == "unified":
         yield {"saga_log": InMemorySagaLogStore()}
     elif kind == "unified-sqlite":
         log = SQLiteSagaLogStore(str(tmp_path / "log.db"))
         yield {"saga_log": log}
         await log.close()
-    elif kind == "postgresql":
-        store, close = _pg_store(kind, request.getfixturevalue("pg_database")())
-        yield {"state": store}
-        await close()
     else:
         from sagaz.core.storage.saga_log.postgresql import PostgreSQLSagaLogStore
 
@@ -281,16 +271,15 @@ class TestInFlightHandler:
 @pytest.fixture(params=BACKENDS)
 async def state(request, tmp_path):
     kind = request.param
-    if kind in ("postgresql", "unified-postgresql"):
+    if kind == "unified-postgresql":
         store, close = _pg_store(kind, request.getfixturevalue("pg_database")())
         yield store
         await close()
         return
     stores: dict[str, Any] = {
         "memory": InMemoryParticipantState,
-        "sqlite": lambda: SQLiteParticipantState(str(tmp_path / "state.db")),
-        "unified": lambda: UnifiedParticipantState(InMemorySagaLogStore()),
-        "unified-sqlite": lambda: UnifiedParticipantState(
+        "unified": lambda: SagaLogParticipantState(InMemorySagaLogStore()),
+        "unified-sqlite": lambda: SagaLogParticipantState(
             SQLiteSagaLogStore(str(tmp_path / "log.db"))
         ),
     }

@@ -11,8 +11,8 @@ from datetime import UTC, datetime
 
 from sagaz.choreography.events import Event, EventBus
 from sagaz.choreography.relay import ChoreographyRelay
-from sagaz.choreography.state.unified import (
-    UnifiedParticipantState,
+from sagaz.choreography.state.saga_log import (
+    SagaLogParticipantState,
     from_log_event,
     to_log_event,
 )
@@ -71,7 +71,7 @@ class TestUnifiedLog:
 
     async def test_an_event_read_back_from_the_log_carries_it(self):
         log = InMemorySagaLogStore()
-        state = UnifiedParticipantState(log)
+        state = SagaLogParticipantState(log)
         sent: list[Event] = []
 
         async def send(event: Event) -> None:
@@ -95,7 +95,7 @@ class TestUnifiedLog:
             received.append(event)
 
         bus.subscribe("*", collect)
-        state = UnifiedParticipantState(log)
+        state = SagaLogParticipantState(log)
         await state.publish("orders", Event("x", saga_id="t-1"), bus.publish, begin=True)
         relay = ChoreographyRelay(log.outbox_storage(), bus)
         assert await relay.relay() == 1

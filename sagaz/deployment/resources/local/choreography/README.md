@@ -20,8 +20,8 @@ with your own participants.
 [observability template](../observability/README.md).
 
 **The same services on other topologies.** `services.py` reads the topology from the
-environment: `BUS` (`redis`, `kafka` or `rabbitmq`), `STATE_URL` (participant state),
-`SAGA_LOG_URL` (the unified saga log) and `TRACKER_STORAGE_URL`. Two sibling templates
+environment: `BUS` (`redis`, `kafka` or `rabbitmq`),
+`SAGA_LOG_URL` (the saga log: participant state, and the tracker's statuses) and `TRACKER_STORAGE_URL`. Two sibling templates
 use it:
 
 - [`../choreography_kafka/`](../choreography_kafka/README.md): Kafka as the bus, the

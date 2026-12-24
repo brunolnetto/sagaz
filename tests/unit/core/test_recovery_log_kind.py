@@ -11,7 +11,7 @@ import pytest
 
 from sagaz.analytics._choreography import _kind
 from sagaz.choreography.events import Event
-from sagaz.choreography.state.unified import to_log_event
+from sagaz.choreography.state.saga_log import to_log_event
 from sagaz.core.storage.saga_log import (
     PIVOT_NOTICE,
     RECOVERY_EVENTS,

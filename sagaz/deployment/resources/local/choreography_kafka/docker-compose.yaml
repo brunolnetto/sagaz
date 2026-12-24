@@ -27,8 +27,7 @@ x-environment: &environment
   BUS: kafka
   SAGAZ_BUS_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
   SAGAZ_BUS_KAFKA_TOPIC: sagaz.orders
-  STATE_URL: postgresql://postgres:postgres@postgres:5432/sagaz
-  TRACKER_STORAGE_URL: postgresql://postgres:postgres@postgres:5432/sagaz
+  SAGA_LOG_URL: postgresql://postgres:postgres@postgres:5432/sagaz
 
 services:
   # The event bus.

@@ -22,7 +22,7 @@ from sagaz.choreography import tracker as tracker_module
 from sagaz.choreography._causal import CAUSE_PENDING, append, causal_order
 from sagaz.choreography._fold import STORED_EVENTS, LogFolds, fold_log
 from sagaz.choreography.events import COMPENSATE, COMPENSATED, PIVOTED, Event
-from sagaz.choreography.state.unified import to_log_event
+from sagaz.choreography.state.saga_log import to_log_event
 from sagaz.choreography.tracker import ChoreographyTracker, load_status, status_from_log
 from sagaz.core.storage import InMemorySagaStorage
 from sagaz.core.storage.saga_log import InMemorySagaLogStore, LogWrite
