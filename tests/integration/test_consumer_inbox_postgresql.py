@@ -1,20 +1,21 @@
-"""The transactional consumer inbox on PostgreSQL (#686, #707, #708).
+"""The transactional consumer inbox on the PostgreSQL saga log (#686, #707, #708, #700).
 
 Each test uses a business table, ``orders``, written by the handler through the
-inbox's connection, and checks what was committed: the inbox claim and the
-business row commit together or not at all.
+claim's connection, and checks what was committed: the ``saga_delivery`` claim and
+the business row commit together or not at all.
 """
 
 from __future__ import annotations
 
 import asyncio
 import uuid
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
 
 from sagaz.core.outbox.consumer_inbox import ConsumerInbox
-from sagaz.core.storage.backends.postgresql.outbox import PostgreSQLOutboxStorage
+from sagaz.core.storage.saga_log.postgresql import PostgreSQLSagaLogStore
 from sagaz.core.tenant import tenant_scope
 
 pytest.importorskip("asyncpg")
@@ -45,24 +46,26 @@ def database_url(postgres_container):
 
 @pytest.fixture
 async def storage(database_url):
-    store = PostgreSQLOutboxStorage(connection_string=database_url)
-    await store.initialize()
-    async with store._pool.acquire() as conn:
+    store = PostgreSQLSagaLogStore(database_url)
+    pool = await store._get_pool()
+    async with pool.acquire() as conn:
         await conn.execute("CREATE TABLE IF NOT EXISTS orders (id TEXT PRIMARY KEY)")
-        await conn.execute("TRUNCATE orders, consumer_inbox")
+        await conn.execute("TRUNCATE orders, saga_delivery")
     yield store
     await store.close()
 
 
 async def orders(storage) -> list[str]:
-    async with storage._pool.acquire() as conn:
+    async with (await storage._get_pool()).acquire() as conn:
         return [row["id"] for row in await conn.fetch("SELECT id FROM orders ORDER BY id")]
 
 
 async def claims(storage) -> list[tuple[str, str]]:
-    async with storage._pool.acquire() as conn:
-        rows = await conn.fetch("SELECT consumer_name, event_id::text AS e FROM consumer_inbox")
-        return sorted((row["consumer_name"], row["e"]) for row in rows)
+    async with (await storage._get_pool()).acquire() as conn:
+        rows = await conn.fetch(
+            "SELECT participant, event_id FROM saga_delivery WHERE claimed_until IS NULL"
+        )
+        return sorted((row["participant"], row["event_id"]) for row in rows)
 
 
 def deliver(inbox, event_id, handler, **kwargs):
@@ -164,7 +167,7 @@ async def test_each_consumer_and_tenant_processes_the_event(storage):
 async def test_a_caller_transaction_commits_the_claim(storage):
     inbox = ConsumerInbox(storage, "orders-service")
     event_id = str(uuid.uuid4())
-    async with storage._pool.acquire() as conn:
+    async with (await storage._get_pool()).acquire() as conn:
         tx = conn.transaction()
         await tx.start()
         await deliver(inbox, event_id, insert_order, connection=conn)
@@ -193,43 +196,47 @@ async def test_process_idempotent_retries_a_failed_handler(storage):
     assert len(calls) == 2
 
 
-async def test_an_old_inbox_key_is_migrated(database_url):
-    """A database created before #686 keyed the inbox by event id alone."""
-    import asyncpg
+async def test_process_idempotent_skips_a_live_reservation(storage):
+    inbox = ConsumerInbox(storage, "orders-service", lease=timedelta(milliseconds=50))
+    event_id = str(uuid.uuid4())
+    assert await storage.lease_delivery("orders-service", event_id, timedelta(milliseconds=50))
+    args = (event_id, "orders", "OrderCreated", {})
+    assert await inbox.process_idempotent(*args, record_payload) is None
+    await asyncio.sleep(0.1)  # the reservation of a crashed handler expired
+    assert await inbox.process_idempotent(*args, record_payload) == "ok"
+    assert await claims(storage) == [("orders-service", event_id)]
 
-    name = f"sagaz_inbox_old_{uuid4().hex[:8]}"
-    admin = await asyncpg.connect(database_url)
-    try:
-        await admin.execute(f"CREATE DATABASE {name}")
-    finally:
-        await admin.close()
-    url = database_url.rsplit("/", 1)[0] + f"/{name}"
-    old = await asyncpg.connect(url)
-    try:
-        await old.execute(
-            "CREATE TABLE consumer_inbox (event_id UUID PRIMARY KEY, consumer_name VARCHAR(255)"
-            " NOT NULL, source_topic VARCHAR(255) NOT NULL, event_type VARCHAR(255) NOT NULL,"
-            " payload JSONB NOT NULL, consumed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),"
-            " processing_duration_ms INTEGER)"
-        )
-    finally:
-        await old.close()
 
-    store = PostgreSQLOutboxStorage(connection_string=url)
-    try:
-        await store.initialize()
-        async with store._pool.acquire() as conn:
-            key = await conn.fetchval(
-                "SELECT string_agg(a.attname, ',' ORDER BY array_position(c.conkey, a.attnum))"
-                " FROM pg_constraint c JOIN pg_attribute a"
-                " ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)"
-                " WHERE c.conrelid = 'consumer_inbox'::regclass AND c.contype = 'p'"
-            )
-        assert key == "tenant_id,consumer_name,event_id"
-    finally:
-        await store.close()
-        admin = await asyncpg.connect(database_url)
-        try:
-            await admin.execute(f"DROP DATABASE {name} WITH (FORCE)")
-        finally:
-            await admin.close()
+async def record_payload(payload):
+    return "ok"
+
+
+async def test_process_in_transaction_takes_over_an_expired_reservation(storage):
+    inbox = ConsumerInbox(storage, "orders-service")
+    event_id = str(uuid.uuid4())
+    assert await storage.lease_delivery("orders-service", event_id, timedelta(milliseconds=10))
+    await asyncio.sleep(0.05)  # the handler that held it crashed
+    assert await deliver(inbox, event_id, insert_order) == "created"
+    assert await orders(storage) == ["o-1"]
+    assert await claims(storage) == [("orders-service", event_id)]
+
+
+async def test_cleanup_deletes_old_deliveries_of_the_consumer(storage):
+    inbox = ConsumerInbox(storage, "orders-service")
+    await inbox.process_idempotent("evt-1", "orders", "T", {}, record_payload)
+    await ConsumerInbox(storage, "billing-service").process_idempotent(
+        "evt-1", "orders", "T", {}, record_payload
+    )
+    assert await inbox.cleanup_old_entries(older_than_days=1) == 0
+    after = datetime.now(UTC) + timedelta(seconds=1)
+    assert await storage.delete_deliveries("orders-service", after) == 1
+    assert await claims(storage) == [("billing-service", "evt-1")]
+
+
+async def test_release_drops_a_reservation_only(storage):
+    await storage.lease_delivery("orders-service", "evt-1", timedelta(minutes=5))
+    await storage.finish_delivery("orders-service", "evt-2")
+    await storage.release_delivery("orders-service", "evt-1")
+    await storage.release_delivery("orders-service", "evt-2")
+    assert await claims(storage) == [("orders-service", "evt-2")]
+    assert await storage.lease_delivery("orders-service", "evt-1", timedelta(minutes=5))

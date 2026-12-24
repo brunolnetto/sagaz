@@ -18,7 +18,7 @@ It reads, across every tenant:
 - the choreography tracker's records;
 - the event store;
 - choreography participant state, deliveries and deadlines;
-- `consumer_inbox`;
+- `consumer_inbox` (2.x; 3.0 deduplicates consumers in `saga_delivery`);
 - projection and replay snapshots.
 
 It writes them into the unified tables and leaves the old tables untouched. Running it

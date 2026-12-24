@@ -168,6 +168,31 @@ class TestContract:
         assert not await store.claim_delivery("inventory", "e-1")
         assert await store.claim_delivery("payments", "e-1")
 
+    async def test_a_released_reservation_is_claimed_again(self, store):
+        """A consumer whose handler failed releases its reservation (#700)."""
+        assert await store.lease_delivery("inventory", "e-1", MINUTE)
+        await store.release_delivery("inventory", "e-1")
+        assert await store.lease_delivery("inventory", "e-1", MINUTE)
+        await store.finish_delivery("inventory", "e-1")
+        await store.release_delivery("inventory", "e-1")  # a finished delivery stays
+        assert not await store.lease_delivery("inventory", "e-1", MINUTE)
+
+    async def test_old_finished_deliveries_are_deleted_per_participant(self, store):
+        """Retention of a consumer's deliveries (#700): finished ones, in the tenant scope."""
+        await store.finish_delivery("inventory", "e-1")
+        assert await store.claim_delivery("inventory", "e-2")
+        await store.lease_delivery("inventory", "e-3", MINUTE)  # reserved: kept
+        await store.finish_delivery("payments", "e-1")
+        with tenant_scope("acme"):
+            await store.finish_delivery("inventory", "e-1")
+        assert await store.delete_deliveries("inventory", datetime.now(UTC) - MINUTE) == 0
+        assert await store.delete_deliveries("inventory", datetime.now(UTC) + MINUTE) == 2
+        assert await store.claim_delivery("inventory", "e-1")  # deleted: handled again
+        assert not await store.claim_delivery("inventory", "e-3")
+        assert not await store.claim_delivery("payments", "e-1")
+        with tenant_scope("acme"):
+            assert not await store.claim_delivery("inventory", "e-1")
+
     async def test_snapshots(self, store):
         assert await store.latest_snapshot("t-1") is None
         for sequence in (10, 20):

@@ -3,8 +3,8 @@ Tenant isolation for ``PostgreSQLOutboxStorage`` (ADR-020).
 
 Two layers protect each tenant's outbox rows:
 
-* Row-level security: ``saga_outbox``, ``saga_outbox_archive`` and
-  ``consumer_inbox`` get a ``tenant_id`` column and the policy from
+* Row-level security: ``saga_outbox`` and ``saga_outbox_archive`` get a
+  ``tenant_id`` column and the policy from
   :func:`~sagaz.core.storage.backends.postgresql._tenancy.tenant_isolation_sql`,
   and every connection is scoped with ``app.tenant_id``.
 * Explicit filters: outside the system scope, every query also carries
@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from asyncpg import Pool
 
 #: Tables of the outbox schema that hold tenant-owned rows.
-TENANT_TABLES = ("saga_outbox", "saga_outbox_archive", "consumer_inbox")
+TENANT_TABLES = ("saga_outbox", "saga_outbox_archive")
 
 #: Idempotent DDL adding ``tenant_id`` and RLS to every outbox table. Rows that
 #: predate multi-tenancy become the default tenant's.

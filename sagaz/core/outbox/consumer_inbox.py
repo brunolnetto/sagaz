@@ -1,27 +1,28 @@
 """
-Consumer-side deduplication with the inbox pattern (#686).
+Consumer-side deduplication on the saga log's ``saga_delivery`` (#686, #700).
 
 A broker delivers at least once; the inbox records, per ``(tenant, consumer, event
-id)``, the events a consumer has processed, so that a redelivery is skipped. What a
+id)``, the events a consumer has processed, so that a redelivery is skipped. In 3.0
+those records are deliveries of the saga log (``SagaLogStore``), with the consumer's
+name as the participant and no saga transaction (ADR-041, decision 5). What a
 consumer gets depends on where the handler's writes go:
 
-- :meth:`ConsumerInbox.process_in_transaction`: the handler gets the connection of
-  the inbox's transaction. The inbox claim and the handler's database writes commit
-  together, or neither does. A committed event is never processed again, and a
-  failed one leaves no trace and runs again when it is redelivered.
-- :meth:`ConsumerInbox.process_idempotent`: the handler gets the payload only. The
-  claim is held in a transaction while the handler runs and committed after it
-  succeeds: a failed handler is retried on redelivery, and a processed event is
-  skipped. The handler's own writes are not in that transaction, so a crash between
-  them and the commit runs the handler again (at least once): make it idempotent.
+- :meth:`ConsumerInbox.process_in_transaction` (PostgreSQL saga log only): the
+  handler gets a connection whose transaction also holds the claim. The claim and
+  the handler's database writes commit together, or neither does. A committed event
+  is never processed again, and a failed one leaves no trace and runs again when it
+  is redelivered. The handler's tables must be in the saga log's database.
+- :meth:`ConsumerInbox.process_idempotent` (every saga log): the event is reserved
+  for ``lease`` while the handler runs and finished after it succeeds. A handler
+  that raises releases the reservation, so the redelivery is handled; a process
+  that dies leaves it to expire after ``lease``. A delivery that arrives while
+  another copy is reserved is skipped as a duplicate. The handler's own writes are
+  not in a transaction with the claim, so a crash between them and the finish runs
+  the handler again (at least once): make it idempotent.
 
 Acknowledge the message to the broker only after either method returned. Effects
 outside the database (HTTP calls, emails, another broker) cannot join the
 transaction and need their own idempotency or outbox.
-
-A storage without ``inbox_transaction()`` only deduplicates: its claim is
-committed before the handler runs, so an event whose handler failed is skipped when
-it is redelivered. ``process_in_transaction`` refuses such a storage.
 """
 
 from __future__ import annotations
@@ -29,55 +30,33 @@ from __future__ import annotations
 import logging
 from collections.abc import Awaitable, Callable
 from contextlib import AbstractAsyncContextManager
-from datetime import UTC, datetime
-from typing import Any, Protocol, TypeVar, cast
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING, Any, Protocol, TypeVar, cast
 
 from sagaz.core.outbox._metrics import PROMETHEUS_AVAILABLE as PROMETHEUS_AVAILABLE
 from sagaz.core.outbox._metrics import Counter, Histogram
+
+if TYPE_CHECKING:
+    from sagaz.core.storage.saga_log import SagaLogStore
 
 logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
 
+#: How long a delivery stays reserved while its handler runs, by default.
+DEFAULT_LEASE = timedelta(minutes=5)
 
-class InboxStorage(Protocol):
-    """The ``consumer_inbox`` operations of a storage, for deduplication only."""
-
-    async def check_and_insert_inbox(
-        self, event_id: str, consumer_name: str, source_topic: str, event_type: str, payload: dict
-    ) -> bool: ...
-
-    async def update_inbox_duration(self, event_id: str, duration_ms: int) -> None: ...
-
-    async def cleanup_inbox(self, consumer_name: str, older_than_days: int) -> int: ...
+_MIGRATION = "docs/releases/migrating-to-3.0.md"
 
 
-class TransactionalInboxStorage(Protocol):
-    """An inbox storage that can hold a claim in a transaction (``PostgreSQLOutboxStorage``)."""
+class TransactionalDeliveries(Protocol):
+    """A saga log that can claim a delivery in a transaction (``PostgreSQLSagaLogStore``)."""
 
-    def inbox_transaction(self) -> AbstractAsyncContextManager[Any]:
+    def delivery_transaction(self) -> AbstractAsyncContextManager[Any]:
         """A connection in a transaction: committed when the block ends, rolled back if it raises."""
         ...
 
-    async def check_and_insert_inbox(
-        self,
-        event_id: str,
-        consumer_name: str,
-        source_topic: str,
-        event_type: str,
-        payload: dict,
-        connection: object | None = None,
-    ) -> bool: ...
-
-    async def update_inbox_duration(
-        self,
-        event_id: str,
-        duration_ms: int,
-        consumer_name: str | None = None,
-        connection: object | None = None,
-    ) -> None: ...
-
-    async def cleanup_inbox(self, consumer_name: str, older_than_days: int) -> int: ...
+    async def take_delivery(self, connection: object, participant: str, event_id: str) -> bool: ...
 
 
 # Metrics (no-op if prometheus not installed)
@@ -98,17 +77,36 @@ INBOX_PROCESSING_DURATION = Histogram(
 )
 
 
-def _transactional(storage: object) -> bool:
-    """Whether *storage* can hold an inbox claim in a transaction (looked up on its class)."""
-    return callable(getattr(type(storage), "inbox_transaction", None))
+def _transactional(log: object) -> bool:
+    """Whether *log* can claim a delivery in a transaction (looked up on its class)."""
+    return callable(getattr(type(log), "delivery_transaction", None))
+
+
+def _checked(log: object) -> SagaLogStore:
+    """*log*, or a ``TypeError`` for a 2.x outbox storage or anything else."""
+    from sagaz.core.storage.interfaces import OutboxStorage
+    from sagaz.core.storage.saga_log import SagaLogStore
+
+    if isinstance(log, SagaLogStore):
+        return log
+    if isinstance(log, OutboxStorage) or hasattr(log, "check_and_insert_inbox"):
+        msg = (
+            f"ConsumerInbox takes a SagaLogStore since 3.0, not {type(log).__name__}: "
+            "the inbox deduplicates in the saga log's saga_delivery table and the "
+            f"consumer_inbox table is gone. See {_MIGRATION}."
+        )
+    else:
+        msg = f"ConsumerInbox takes a SagaLogStore, not {type(log).__name__}"
+    raise TypeError(msg)
 
 
 class ConsumerInbox:
     """
-    Idempotent message consumer with inbox deduplication.
+    Idempotent message consumer that deduplicates in the saga log.
 
     Usage:
-        inbox = ConsumerInbox(storage, "order-service")
+        log = PostgreSQLSagaLogStore(dsn)
+        inbox = ConsumerInbox(log, "order-service")
 
         async def handle(payload, conn):
             await conn.execute("INSERT INTO orders ...", payload["order_id"])
@@ -124,10 +122,11 @@ class ConsumerInbox:
     """
 
     def __init__(
-        self, storage: InboxStorage | TransactionalInboxStorage, consumer_name: str
+        self, log: SagaLogStore, consumer_name: str, *, lease: timedelta = DEFAULT_LEASE
     ) -> None:
-        self.storage = storage
+        self.log = _checked(log)
         self.consumer_name = consumer_name
+        self.lease = lease
 
     async def process_in_transaction(
         self,
@@ -139,34 +138,54 @@ class ConsumerInbox:
         *,
         connection: object | None = None,
     ) -> T | None:
-        """Process the event with the handler's writes in the inbox's transaction.
+        """Process the event with the handler's writes in the claim's transaction.
 
         The handler is called as ``handler(payload, connection)`` and must write
         through that connection. The claim and those writes commit together.
 
         Args:
-            connection: A connection whose transaction the caller manages (and
-                commits). Without one, the inbox opens a transaction and commits it
-                when the handler returns.
+            connection: A connection to the saga log's database whose transaction
+                the caller manages (and commits). Without one, the inbox opens a
+                transaction on the log's pool and commits it when the handler returns.
+
+        ``source_topic`` is not stored: a delivery is keyed by consumer and event id.
 
         Returns:
             The handler's result, or ``None`` for an event already processed.
 
         Raises:
-            TypeError: the storage cannot process in a transaction.
+            TypeError: the saga log cannot claim a delivery in a transaction.
         """
-        if connection is not None:
-            return await self._process(
-                connection, event_id, source_topic, event_type, payload, handler
-            )
-        if not _transactional(self.storage):
+        if not _transactional(self.log):
             msg = (
-                f"{type(self.storage).__name__} has no inbox_transaction(): it cannot "
-                "process an event in a transaction (use PostgreSQLOutboxStorage)"
+                f"{type(self.log).__name__} cannot claim a delivery in a transaction "
+                "(use PostgreSQLSagaLogStore, or process_idempotent)"
             )
             raise TypeError(msg)
-        async with cast(TransactionalInboxStorage, self.storage).inbox_transaction() as conn:
-            return await self._process(conn, event_id, source_topic, event_type, payload, handler)
+        log = cast(TransactionalDeliveries, self.log)
+        if connection is not None:
+            return await self._in_transaction(
+                log, connection, event_id, event_type, payload, handler
+            )
+        async with log.delivery_transaction() as conn:
+            return await self._in_transaction(log, conn, event_id, event_type, payload, handler)
+
+    async def _in_transaction(
+        self,
+        log: TransactionalDeliveries,
+        conn: object,
+        event_id: str,
+        event_type: str,
+        payload: dict,
+        handler: Callable[[dict, Any], Awaitable[T]],
+    ) -> T | None:
+        start = datetime.now(UTC)
+        if not await log.take_delivery(conn, self.consumer_name, event_id):
+            self._duplicate(event_id, event_type)
+            return None
+        result = await self._run(event_id, handler(payload, conn))
+        self._processed(event_id, event_type, start)
+        return result
 
     async def process_idempotent(
         self,
@@ -179,88 +198,66 @@ class ConsumerInbox:
         connection: object | None = None,
     ) -> T | None:
         """
-        Process the event once its claim is held, and commit the claim after it.
+        Process the event while it is reserved, and finish the delivery after it.
 
-        The handler gets the payload only: its writes are not in the inbox's
-        transaction, so it runs at least once (see the module documentation).
-        Use :meth:`process_in_transaction` to commit them with the claim.
+        The handler gets the payload only: its writes are not in a transaction with
+        the claim, so it runs at least once (see the module documentation). A handler
+        that raises releases the reservation and the exception propagates.
+
+        Args:
+            connection: As in :meth:`process_in_transaction`: the claim is taken in
+                that connection's transaction (PostgreSQL saga log only).
 
         Returns:
             Handler result if processed, None if duplicate
         """
-
-        async def call(data: dict, _conn: object) -> T:
-            return await handler(data)
-
         if connection is not None:
-            return await self._process(
-                connection, event_id, source_topic, event_type, payload, call
-            )
-        if _transactional(self.storage):
-            async with cast(TransactionalInboxStorage, self.storage).inbox_transaction() as conn:
-                return await self._process(conn, event_id, source_topic, event_type, payload, call)
-        # Deduplication only: the claim is committed before the handler runs.
-        return await self._process(None, event_id, source_topic, event_type, payload, call)
 
-    async def _process(
-        self,
-        conn: object | None,
-        event_id: str,
-        source_topic: str,
-        event_type: str,
-        payload: dict,
-        handler: Callable[[dict, Any], Awaitable[T]],
-    ) -> T | None:
-        start_time = datetime.now(UTC)
-        if conn is None:
-            is_duplicate = await self.storage.check_and_insert_inbox(
-                event_id=event_id,
-                consumer_name=self.consumer_name,
-                source_topic=source_topic,
-                event_type=event_type,
-                payload=payload,
+            async def call(data: dict, _conn: object) -> T:
+                return await handler(data)
+
+            return await self.process_in_transaction(
+                event_id, source_topic, event_type, payload, call, connection=connection
             )
-        else:
-            is_duplicate = await cast(
-                TransactionalInboxStorage, self.storage
-            ).check_and_insert_inbox(
-                event_id=event_id,
-                consumer_name=self.consumer_name,
-                source_topic=source_topic,
-                event_type=event_type,
-                payload=payload,
-                connection=conn,
-            )
-        if is_duplicate:
-            INBOX_DUPLICATES.labels(consumer_name=self.consumer_name, event_type=event_type).inc()
-            logger.info(f"Duplicate message: {event_id}, skipping")
+        start = datetime.now(UTC)
+        if not await self.log.lease_delivery(self.consumer_name, event_id, self.lease):
+            self._duplicate(event_id, event_type)
             return None
-
         try:
-            result = await handler(payload, conn)
+            result = await self._run(event_id, handler(payload))
+        except BaseException:
+            await self.log.release_delivery(self.consumer_name, event_id)
+            raise
+        await self.log.finish_delivery(self.consumer_name, event_id)
+        self._processed(event_id, event_type, start)
+        return result
+
+    async def _run(self, event_id: str, call: Awaitable[T]) -> T:
+        try:
+            return await call
         except Exception as exc:
             logger.error(f"Failed to process: {event_id}: {exc}", exc_info=True)
             raise
 
-        duration_ms = int((datetime.now(UTC) - start_time).total_seconds() * 1000)
-        if conn is None:
-            await self.storage.update_inbox_duration(event_id, duration_ms)
-        else:  # in the same transaction, for this consumer's row
-            await cast(TransactionalInboxStorage, self.storage).update_inbox_duration(
-                event_id, duration_ms, consumer_name=self.consumer_name, connection=conn
-            )
+    def _duplicate(self, event_id: str, event_type: str) -> None:
+        INBOX_DUPLICATES.labels(consumer_name=self.consumer_name, event_type=event_type).inc()
+        logger.info(f"Duplicate message: {event_id}, skipping")
+
+    def _processed(self, event_id: str, event_type: str, start: datetime) -> None:
+        seconds = (datetime.now(UTC) - start).total_seconds()
         INBOX_PROCESSED.labels(consumer_name=self.consumer_name, event_type=event_type).inc()
         INBOX_PROCESSING_DURATION.labels(
             consumer_name=self.consumer_name, event_type=event_type
-        ).observe(duration_ms / 1000)
-        logger.info(f"Processed event: {event_id} ({duration_ms}ms)")
-        return result
+        ).observe(seconds)
+        logger.info(f"Processed event: {event_id} ({int(seconds * 1000)}ms)")
 
     async def cleanup_old_entries(self, older_than_days: int = 7) -> int:
-        """Delete old inbox entries."""
-        deleted = await self.storage.cleanup_inbox(
-            consumer_name=self.consumer_name, older_than_days=older_than_days
-        )
+        """Delete this consumer's deliveries finished more than *older_than_days* ago.
 
+        In the current tenant scope only. A redelivery of a deleted event is
+        processed again, so keep entries longer than the broker can redeliver.
+        """
+        before = datetime.now(UTC) - timedelta(days=older_than_days)
+        deleted = await self.log.delete_deliveries(self.consumer_name, before)
         logger.info(f"Cleaned up {deleted} old inbox entries")
         return deleted

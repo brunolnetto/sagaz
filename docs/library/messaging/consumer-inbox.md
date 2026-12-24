@@ -6,20 +6,26 @@ The consumer inbox records, per tenant, consumer and event id, the events a cons
 processed, so that a redelivery from an at-least-once broker is skipped (why a consumer
 needs it is in [Idempotency and at-least-once delivery](../../concepts/idempotency.md)).
 
+Since 3.0 those records are deliveries of the [unified saga log](../../reference/saga-log.md):
+rows of `saga_delivery` (or keys of the Redis log) whose participant is the consumer's
+name. A consumer outside any saga needs no saga transaction for it (#700). The 2.x
+`consumer_inbox` table of `PostgreSQLOutboxStorage` is gone; `sagaz migrate unify` copies
+its rows into `saga_delivery` (see the [migration guide](../../releases/migrating-to-3.0.md)).
+
 What it guarantees depends on where the handler's writes go (#686):
 
-| Method | The handler's database writes | A handler that fails | A redelivery after the commit |
-|---|---|---|---|
-| `process_in_transaction` | In the inbox's transaction: committed with the claim, or not at all | Leaves no claim: the redelivery runs it again | Skipped; its writes exist once |
-| `process_idempotent` | Outside it (the handler gets the payload only) | Leaves no claim: the redelivery runs it again (with `PostgreSQLOutboxStorage`; see below for other storages) | Skipped. A crash between the handler's own commit and the claim's runs it again: at least once |
+| Method | Saga logs | The handler's database writes | A handler that fails | A redelivery after the commit |
+|---|---|---|---|---|
+| `process_in_transaction` | PostgreSQL | In the claim's transaction: committed with it, or not at all | Leaves no claim: the redelivery runs it again | Skipped; its writes exist once |
+| `process_idempotent` | memory, SQLite, PostgreSQL, Redis | Outside it (the handler gets the payload only) | Releases its reservation: the redelivery runs it again. A process that dies leaves the reservation to expire after `lease` | Skipped. A crash between the handler's own commit and the finish runs it again: at least once |
 
 Neither method covers effects outside the database (an HTTP call, an email, a message to
 another broker): see [the limitations](../../concepts/idempotency.md#limitations).
 
 ## How It Works
 
-`process_in_transaction` claims the event and runs the handler in one database
-transaction; ack the message to the broker only after it returns. The steps, and why
+`process_in_transaction` claims the event in `saga_delivery` and runs the handler in one
+database transaction of the saga log's PostgreSQL database; ack the message to the broker only after it returns. The steps, and why
 acking after the commit is what makes the pair safe, are in
 [How Sagaz applies it](../../concepts/idempotency.md#how-sagaz-applies-it).
 
@@ -28,20 +34,26 @@ acking after the commit is what makes the pair safe, are in
 ### Basic Setup
 
 ```python
+from datetime import timedelta
+
 from sagaz.core.outbox import ConsumerInbox
-from sagaz.core.storage.backends.postgresql import PostgreSQLOutboxStorage
+from sagaz.core.storage.saga_log.postgresql import PostgreSQLSagaLogStore
 
-storage = PostgreSQLOutboxStorage("postgresql://localhost/db")
-await storage.initialize()
+log = PostgreSQLSagaLogStore("postgresql://localhost/db")
 
-inbox = ConsumerInbox(storage=storage, consumer_name="order-service")  # one per service
+inbox = ConsumerInbox(log, "order-service")  # one name per service
+# process_idempotent reserves an event for `lease` (default 5 minutes) while it runs:
+inbox = ConsumerInbox(log, "order-service", lease=timedelta(minutes=10))
 ```
+
+`ConsumerInbox` takes a `SagaLogStore`. Passing an outbox storage, as in 2.x, raises a
+`TypeError` that points at the migration guide.
 
 ### Processing Messages
 
 ```python
 async def create_order(payload: dict, conn) -> dict:
-    # Write through `conn`: it is the inbox's transaction.
+    # Write through `conn`: it is the claim's transaction.
     await conn.execute(
         "INSERT INTO orders (id, amount) VALUES ($1, $2)",
         payload["order_id"], payload["amount"],
@@ -64,8 +76,9 @@ async for message in consumer:
     await consumer.commit()  # ack after the database commit, never before
 ```
 
-To commit the claim with work of your own, pass the connection whose transaction you
-manage; the inbox then neither opens nor commits one:
+The handler's tables must be in the saga log's database. To commit the claim with work
+of your own, pass a connection to that database whose transaction you manage; the inbox
+then neither opens nor commits one:
 
 ```python
 async with pool.acquire() as conn, conn.transaction():
@@ -75,38 +88,42 @@ async with pool.acquire() as conn, conn.transaction():
     await conn.execute("UPDATE consumer_offsets SET ...")  # committed with the claim
 ```
 
-`process_idempotent(event_id, topic, type, payload, handler)` keeps the 2.x signature:
-the handler gets the payload only. Its claim is still held in a transaction and
-committed after the handler succeeds, so a failed handler is retried; but the
-handler's own writes are not in that transaction, so it may run more than once. Make
-it idempotent.
+`process_idempotent(event_id, topic, type, payload, handler)` keeps the 2.x signature
+and works on every saga log: the handler gets the payload only. The event is reserved
+for `lease` while the handler runs and finished after it succeeds. A handler that raises
+releases the reservation, so the redelivery is handled at once; a process that dies in
+the handler leaves the reservation to expire, and the redelivery after `lease` is
+handled. Set `lease` longer than the handler can take. A copy of the event that arrives
+while another is reserved is skipped (the reserved copy is acked only if it succeeds).
+The handler's own writes are not in a transaction with the claim, so it may run more
+than once: make it idempotent. With `connection=...` it claims in that connection's
+transaction, as `process_in_transaction` does.
 
-The transactional path needs a storage with `inbox_transaction()`:
-`PostgreSQLOutboxStorage`. `process_in_transaction` refuses another storage with a
-`TypeError`; `process_idempotent` on such a storage only deduplicates, and its claim is
-committed before the handler runs.
+`process_in_transaction` needs a saga log that can hand out a transaction:
+`PostgreSQLSagaLogStore`. Other logs (and the encrypted wrapper) are refused with a
+`TypeError`.
+
+`source_topic` and `event_type` are not stored: a delivery is keyed by tenant, consumer
+and event id. `event_type` labels the metrics.
 
 ## Database Schema
 
-The inbox uses a simple table for deduplication:
+The inbox uses the saga log's delivery table (PostgreSQL shown; SQLite has the same
+columns):
 
 ```sql
-CREATE TABLE consumer_inbox (
-    event_id            UUID NOT NULL,              -- Producer's event id
-    consumer_name       VARCHAR(255) NOT NULL,      -- Service name
-    source_topic        VARCHAR(255) NOT NULL,      -- Message source
-    event_type          VARCHAR(255) NOT NULL,      -- For metrics
-    payload             JSONB NOT NULL,             -- Event data
-    consumed_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    processing_duration_ms INTEGER,                 -- Performance tracking
-    tenant_id           TEXT NOT NULL DEFAULT 'default',
-    PRIMARY KEY (tenant_id, consumer_name, event_id) -- Deduplication key
+CREATE TABLE saga_delivery (
+    tenant_id     TEXT        NOT NULL DEFAULT 'default',
+    participant   TEXT        NOT NULL,  -- the consumer name
+    event_id      TEXT        NOT NULL,  -- the producer's event id
+    consumed_at   TIMESTAMPTZ NOT NULL,
+    claimed_until TIMESTAMPTZ,           -- reserved while handled; NULL: finished
+    PRIMARY KEY (tenant_id, participant, event_id)
 );
-
--- Index for cleanup queries
-CREATE INDEX idx_consumer_inbox_cleanup
-    ON consumer_inbox (consumer_name, consumed_at);
 ```
+
+A consumer name shares this table with the choreography participants: do not give a
+consumer the name of a choreographed saga.
 
 ## Configuration
 
@@ -116,12 +133,12 @@ Each microservice should have a unique consumer name:
 
 ```python
 # ✅ CORRECT - Unique per service
-order_service_inbox = ConsumerInbox(storage, "order-service")
-inventory_service_inbox = ConsumerInbox(storage, "inventory-service")
-notification_service_inbox = ConsumerInbox(storage, "notification-service")
+order_service_inbox = ConsumerInbox(log, "order-service")
+inventory_service_inbox = ConsumerInbox(log, "inventory-service")
+notification_service_inbox = ConsumerInbox(log, "notification-service")
 
 # ❌ WRONG - Same name across services
-inbox = ConsumerInbox(storage, "my-service")  # All services share!
+inbox = ConsumerInbox(log, "my-service")  # All services share!
 ```
 
 ### Event ID Selection
@@ -179,7 +196,8 @@ sum by (consumer_name) (
 
 ### Cleanup Old Entries
 
-The inbox table grows over time. Clean it up periodically:
+Finished deliveries accumulate. Delete a consumer's old ones periodically (in the
+current tenant scope; run it per tenant):
 
 ```python
 # Run as a scheduled job (e.g., daily cron)
@@ -191,29 +209,24 @@ async def cleanup_old_inbox_entries():
 # (sagaz ships no manifest for it)
 ```
 
-Cleanup is safe because:
-- Duplicate deliveries unlikely after 7 days
-- Only removes successfully processed events
-- Can adjust retention based on your needs
+It calls `SagaLogStore.delete_deliveries(consumer_name, before)`, which deletes finished
+deliveries only (not reservations). A redelivery of a deleted event is processed again,
+so keep entries longer than your broker can redeliver. On Redis, only deliveries
+finished by 3.0 or later are found by it.
 
 ### Monitoring Inbox Growth
 
 ```sql
--- Check inbox size
-SELECT consumer_name, COUNT(*) as event_count
-FROM consumer_inbox
-GROUP BY consumer_name
+-- Deliveries per consumer
+SELECT participant, COUNT(*) AS event_count, MIN(consumed_at) AS oldest_entry
+FROM saga_delivery
+GROUP BY participant
 ORDER BY event_count DESC;
-
--- Check oldest entries
-SELECT consumer_name, MIN(consumed_at) as oldest_entry
-FROM consumer_inbox
-GROUP BY consumer_name;
 ```
 
 ## Best Practices
 
-### 1. Write Through the Inbox's Connection
+### 1. Write Through the Claim's Connection
 
 ```python
 # ✅ CORRECT - the handler's writes share the claim's transaction
@@ -223,7 +236,7 @@ async def handler(payload, conn):
 await inbox.process_in_transaction(event_id, topic, type, payload, handler)
 
 # ❌ WRONG - a transaction of your own around process_idempotent does not contain
-# its claim: the inbox uses its own connection
+# its claim: the inbox uses the saga log's own connections
 async with db.transaction():
     await inbox.process_idempotent(event_id, topic, type, payload, handler)
 ```
@@ -266,10 +279,10 @@ If you have multiple consumer instances:
 ```python
 # ✅ CORRECT - Same consumer_name across instances
 # All instances of order-service use "order-service"
-inbox = ConsumerInbox(storage, "order-service")
+inbox = ConsumerInbox(log, "order-service")
 
 # This ensures deduplication works across all instances:
-# - Instance 1 processes event → inserts to inbox
+# - Instance 1 processes event → claims it in saga_delivery
 # - Instance 2 receives duplicate → inbox check prevents reprocessing
 ```
 
@@ -288,7 +301,7 @@ consumer = AIOKafkaConsumer(
     enable_auto_commit=False,  # commit after the inbox's transaction
 )
 
-inbox = ConsumerInbox(storage, "order-service")
+inbox = ConsumerInbox(log, "order-service")
 
 async def consume_messages():
     await consumer.start()
@@ -315,7 +328,7 @@ async def consume_messages():
 from aio_pika import connect_robust
 from sagaz.core.outbox import ConsumerInbox
 
-inbox = ConsumerInbox(storage, "order-service")
+inbox = ConsumerInbox(log, "order-service")
 
 async def on_message(message):
     async with message.process():
@@ -371,7 +384,7 @@ except ValueError:
 try:
     await inbox.process_in_transaction(...)
 except DatabaseError:
-    # Transaction rolled back (including inbox insert)
+    # Transaction rolled back (including the claim)
     # Message not acked → will be redelivered
     # Next delivery will retry from scratch
     pass
@@ -398,13 +411,13 @@ kubectl logs -f deployment/order-service | grep "Duplicate message"
 
 ```sql
 -- Check growth rate
-SELECT 
-    consumer_name,
+SELECT
+    participant,
     COUNT(*) as total_events,
     COUNT(*) FILTER (WHERE consumed_at > NOW() - INTERVAL '1 day') as last_day,
     COUNT(*) FILTER (WHERE consumed_at > NOW() - INTERVAL '1 hour') as last_hour
-FROM consumer_inbox
-GROUP BY consumer_name;
+FROM saga_delivery
+GROUP BY participant;
 ```
 
 ```python
@@ -415,8 +428,8 @@ await inbox.cleanup_old_entries(older_than_days=3)  # Instead of 7
 
 ### Processing Stuck
 
-On PostgreSQL the claim, the handler's writes and `processing_duration_ms` commit in one
-transaction, so an event still being processed has no visible row in `consumer_inbox`. A
+With `process_in_transaction` the claim and the handler's writes commit in one
+transaction, so an event still being processed has no visible row in `saga_delivery`. A
 redelivery of it waits on that row's lock until the first transaction ends. Look for
 long-running transactions instead:
 
@@ -428,22 +441,28 @@ WHERE xact_start < NOW() - INTERVAL '5 minutes'
 ORDER BY xact_start;
 ```
 
+With `process_idempotent`, an event being processed is a row with `claimed_until` in the
+future; one with `claimed_until` in the past belongs to a handler that died and is
+handled on its next redelivery.
+
 ## Performance Considerations
 
 ### Inbox Check Performance
 
-The inbox check is one `INSERT ... ON CONFLICT DO NOTHING` on the primary key
-`(tenant_id, consumer_name, event_id)`: no separate lookup, and a duplicate is detected by
-the key itself.
+The inbox check is one `INSERT ... ON CONFLICT` on the primary key
+`(tenant_id, participant, event_id)`: no separate lookup, and a duplicate is detected by
+the key itself. `process_idempotent` adds a second statement after the handler (the
+finish).
 
 ### Cleanup Performance
 
 ```sql
 -- Cleanup with batching to avoid long locks (PostgreSQL has no DELETE ... LIMIT)
-DELETE FROM consumer_inbox
+DELETE FROM saga_delivery
 WHERE ctid IN (
-    SELECT ctid FROM consumer_inbox
-    WHERE consumer_name = 'order-service'
+    SELECT ctid FROM saga_delivery
+    WHERE tenant_id = 'default' AND participant = 'order-service'
+      AND claimed_until IS NULL
       AND consumed_at < NOW() - INTERVAL '7 days'
     LIMIT 10000  -- Batch delete; repeat until it deletes 0 rows
 );
@@ -454,7 +473,7 @@ WHERE ctid IN (
 ## Summary
 
 **Key Points:**
-- ✅ On `PostgreSQLOutboxStorage`, a failed handler leaves no claim and a processed event is skipped; with `process_in_transaction` the handler's writes commit together with the claim. On a storage without `inbox_transaction()`, the claim commits before the handler runs, so a failed event is skipped on redelivery
+- ✅ Deduplicates in the saga log's `saga_delivery`, on every saga log backend; a failed handler leaves no claim and a processed event is skipped. On PostgreSQL, `process_in_transaction` commits the handler's writes together with the claim
 - ✅ Automatic duplicate detection
 - ✅ Database-backed idempotency
 - ✅ Works across consumer instances

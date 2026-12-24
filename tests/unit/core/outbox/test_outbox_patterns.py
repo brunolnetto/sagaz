@@ -6,6 +6,7 @@ Tests for high-priority features:
 """
 
 import asyncio
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -13,6 +14,7 @@ import pytest
 from sagaz.core.outbox.consumer_inbox import ConsumerInbox
 from sagaz.core.outbox.optimistic_publisher import OptimisticPublisher
 from sagaz.core.outbox.types import OutboxEvent, OutboxStatus
+from sagaz.core.storage.saga_log import InMemorySagaLogStore
 
 
 class TestOptimisticPublisher:
@@ -117,29 +119,20 @@ class TestOptimisticPublisher:
 
 
 class TestConsumerInbox:
-    """Test consumer inbox pattern for exactly-once processing."""
+    """Consumer inbox on the saga log (the full behavior: test_consumer_inbox_transactions)."""
 
     @pytest.fixture
-    def mock_storage(self):
-        """Mock storage with inbox support."""
-        storage = Mock()
-        storage.check_and_insert_inbox = AsyncMock(return_value=False)  # Not duplicate
-        storage.update_inbox_duration = AsyncMock()
-        storage.cleanup_inbox = AsyncMock(return_value=42)
-        return storage
+    def log(self):
+        return InMemorySagaLogStore()
 
     @pytest.fixture
-    def inbox(self, mock_storage):
-        """Create consumer inbox."""
-        return ConsumerInbox(storage=mock_storage, consumer_name="order-service")
+    def inbox(self, log):
+        return ConsumerInbox(log, consumer_name="order-service")
 
-    async def test_process_idempotent_new_event(self, inbox, mock_storage):
-        """Test processing a new (non-duplicate) event."""
-        # Arrange
+    async def test_process_idempotent_new_event(self, inbox, log):
         handler = AsyncMock(return_value={"processed": True})
         payload = {"order_id": "order-123"}
 
-        # Act
         result = await inbox.process_idempotent(
             event_id="event-456",
             source_topic="orders",
@@ -148,19 +141,14 @@ class TestConsumerInbox:
             handler=handler,
         )
 
-        # Assert
         assert result == {"processed": True}
         handler.assert_called_once_with(payload)
-        mock_storage.check_and_insert_inbox.assert_called_once()
-        mock_storage.update_inbox_duration.assert_called_once()
+        assert not await log.claim_delivery("order-service", "event-456")  # finished
 
-    async def test_process_idempotent_duplicate_event(self, inbox, mock_storage):
-        """Test processing a duplicate event (should skip)."""
-        # Arrange
-        mock_storage.check_and_insert_inbox.return_value = True  # Is duplicate
+    async def test_process_idempotent_duplicate_event(self, inbox, log):
+        await log.finish_delivery("order-service", "event-456")
         handler = AsyncMock()
 
-        # Act
         result = await inbox.process_idempotent(
             event_id="event-456",
             source_topic="orders",
@@ -169,17 +157,12 @@ class TestConsumerInbox:
             handler=handler,
         )
 
-        # Assert
         assert result is None  # Duplicate, not processed
         handler.assert_not_called()
-        mock_storage.update_inbox_duration.assert_not_called()
 
-    async def test_process_idempotent_handler_error(self, inbox, mock_storage):
-        """Test handler exception propagates correctly."""
-        # Arrange
+    async def test_process_idempotent_handler_error(self, inbox):
         handler = AsyncMock(side_effect=ValueError("Invalid order"))
 
-        # Act & Assert
         with pytest.raises(ValueError, match="Invalid order"):
             await inbox.process_idempotent(
                 event_id="event-456",
@@ -189,16 +172,15 @@ class TestConsumerInbox:
                 handler=handler,
             )
 
-    async def test_cleanup_old_entries(self, inbox, mock_storage):
-        """Test cleanup of old inbox entries."""
-        # Act
+    async def test_cleanup_old_entries(self, inbox, log):
+        log.delete_deliveries = AsyncMock(return_value=42)
+
         deleted = await inbox.cleanup_old_entries(older_than_days=7)
 
-        # Assert
         assert deleted == 42
-        mock_storage.cleanup_inbox.assert_called_once_with(
-            consumer_name="order-service", older_than_days=7
-        )
+        participant, before = log.delete_deliveries.call_args.args
+        assert participant == "order-service"
+        assert datetime.now(UTC) - before >= timedelta(days=7)
 
 
 class TestIntegrationOptimisticAndInbox:
@@ -212,8 +194,6 @@ class TestIntegrationOptimisticAndInbox:
         # Mock storage
         storage = Mock()
         storage.update_status = AsyncMock()
-        storage.check_and_insert_inbox = AsyncMock(return_value=False)
-        storage.update_inbox_duration = AsyncMock()
 
         # Mock broker
         broker = Mock()
@@ -221,7 +201,7 @@ class TestIntegrationOptimisticAndInbox:
 
         # Create publisher and inbox
         publisher = OptimisticPublisher(storage, broker, enabled=True)
-        inbox = ConsumerInbox(storage, "test-consumer")
+        inbox = ConsumerInbox(InMemorySagaLogStore(), "test-consumer")
 
         # Producer side: optimistic send
         event = OutboxEvent(

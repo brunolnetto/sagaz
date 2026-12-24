@@ -126,6 +126,10 @@ class Keys:
     def delivery(self, tenant: str, participant: str, event_id: str) -> str:
         return f"{self.tag}:dv:{tenant}{SEP}{participant}{SEP}{event_id}"
 
+    def consumed(self, tenant: str, participant: str) -> str:
+        """Sorted set of a participant's finished event ids, scored by when (#700)."""
+        return f"{self.tag}:dvs:{tenant}{SEP}{participant}"
+
     def deadline(self, tenant: str, transaction_id: str, owner: str) -> str:
         return f"{self.tag}:dl:{tenant}{SEP}{transaction_id}{SEP}{owner}"
 

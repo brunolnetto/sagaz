@@ -249,11 +249,13 @@ await publisher.publish_after_commit(event)
 
 ```python
 from sagaz.core.outbox import ConsumerInbox
+from sagaz.core.storage.saga_log.postgresql import PostgreSQLSagaLogStore
 
-inbox = ConsumerInbox(storage, consumer_name="order-service")
+# deduplicates in the saga log's saga_delivery table
+inbox = ConsumerInbox(PostgreSQLSagaLogStore(dsn), consumer_name="order-service")
 
 async def process_order(payload: dict, conn):
-    # Written through the inbox's transaction: committed with the claim, or not at all
+    # Written through the claim's transaction: committed with it, or not at all
     await conn.execute("INSERT INTO orders (id) VALUES ($1)", payload["order_id"])
     return {"order_id": payload["order_id"]}
 

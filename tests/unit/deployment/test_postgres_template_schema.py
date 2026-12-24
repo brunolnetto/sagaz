@@ -2,7 +2,7 @@
 
 The storage backends create their tables with ``CREATE TABLE IF NOT EXISTS``: a table a
 template created first is kept as it is, so a template's own version of ``saga_outbox``
-or ``consumer_inbox`` would make the backends fail on their first insert or claim.
+or ``saga_delivery`` would make the backends fail on their first insert or claim.
 
 The templates' SQL (``.sql`` files, and SQL inlined in shell scripts and manifests) is
 compared with the DDL sagaz runs. ``tests/integration/test_postgres_template_schema.py``
@@ -133,7 +133,8 @@ def conflicts(template_sql: str) -> list[str]:
 def test_the_parser_reads_sagaz_columns():
     tables = sagaz_tables()
     assert {"event_id", "tenant_id", "routing_key", "partition_key"} <= tables["saga_outbox"]
-    assert {"consumed_at", "tenant_id"} <= tables["consumer_inbox"]
+    assert {"consumed_at", "tenant_id", "claimed_until"} <= tables["saga_delivery"]
+    assert "consumer_inbox" not in sagaz_table_names()  # removed in 3.0 (#700)
     assert {"tenant_id", "saga_id", "configuration"} <= tables["sagas"]
     assert {"saga_outbox", "saga_log_event", "saga_delivery"} <= sagaz_table_names()
 

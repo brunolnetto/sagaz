@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 from sagaz.core.storage._tenancy import scoped_tenant, write_tenant
 from sagaz.core.storage.saga_log._base import SagaLogStore
+from sagaz.core.storage.saga_log._memory_delivery import DeliveryKey, MemoryDeliveryMixin
 from sagaz.core.storage.saga_log._model import (
     TRANSACTION_MARKER,
     Activity,
@@ -66,7 +67,7 @@ def _outbox_event(message: OutboxMessage) -> OutboxEvent:
     )
 
 
-class InMemorySagaLogStore(SagaLogStore):
+class InMemorySagaLogStore(MemoryDeliveryMixin, SagaLogStore):
     def __init__(self) -> None:
         self._transactions: dict[Key, Transaction] = {}
         self._activities: dict[Key, dict[str, Activity]] = {}
@@ -76,8 +77,8 @@ class InMemorySagaLogStore(SagaLogStore):
         self._cursors: dict[str, str] = {}
         self._snapshots: dict[tuple[str, str, str], dict[int, Snapshot]] = {}
         self._participants: dict[Key, Participant] = {}
-        self._deliveries: set[tuple[str, str, str]] = set()  # consumed for good
-        self._leases: dict[tuple[str, str, str], datetime] = {}  # reserved until (#561)
+        self._consumed: dict[DeliveryKey, datetime] = {}  # finished for good, and when
+        self._leases: dict[DeliveryKey, datetime] = {}  # reserved until (#561)
         self._deadlines: dict[tuple[str, str, str], Deadline] = {}
         self._lock = asyncio.Lock()
         from sagaz.core.storage.backends.memory.outbox import InMemoryOutboxStorage
@@ -185,26 +186,6 @@ class InMemorySagaLogStore(SagaLogStore):
     async def register_participant(self, participant: Participant) -> None:
         tenant = write_tenant()
         self._participants[(tenant, participant.name)] = replace(participant, tenant_id=tenant)
-
-    async def claim_delivery(self, participant: str, event_id: str) -> bool:
-        key = (write_tenant(), participant, event_id)
-        if key in self._deliveries or key in self._leases:
-            return False
-        self._deliveries.add(key)
-        return True
-
-    async def lease_delivery(self, participant: str, event_id: str, lease: timedelta) -> bool:
-        key = (write_tenant(), participant, event_id)
-        now = datetime.now(UTC)
-        if key in self._deliveries or self._leases.get(key, now) > now:
-            return False
-        self._leases[key] = now + lease
-        return True
-
-    async def finish_delivery(self, participant: str, event_id: str) -> None:
-        key = (write_tenant(), participant, event_id)
-        self._leases.pop(key, None)
-        self._deliveries.add(key)
 
     async def save_snapshot(self, snapshot: Snapshot) -> None:
         tenant = write_tenant()

@@ -109,7 +109,8 @@ The CDC metrics are described in [Change data capture](../library/integrations/c
 | `sagaz_inbox_duplicates_total` | Counter | `consumer_name`, `event_type` | Duplicate events skipped |
 | `sagaz_inbox_processing_duration_seconds` | Histogram | `consumer_name`, `event_type` | Time to process an event |
 
-**Source:** `sagaz/core/outbox/consumer_inbox.py`
+**Source:** `sagaz/core/outbox/consumer_inbox.py`. Since 3.0 the processing time is a
+metric only: the 2.x `consumer_inbox.processing_duration_ms` column is gone with the table.
 
 ## Storage
 
