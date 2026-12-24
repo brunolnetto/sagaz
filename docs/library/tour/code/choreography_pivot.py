@@ -4,8 +4,24 @@ import asyncio
 import logging
 
 from sagaz.choreography import ChoreographedSaga, ChoreographyEngine, ChoreographyTracker, EventBus
+from sagaz.choreography.protocol import Choreography, Role
 
 logging.disable(logging.ERROR)
+
+CHECKOUT = Choreography(
+    "checkout",
+    roles={
+        "orders": Role(emits={"order.created"}),
+        "inventory": Role(
+            handles={"order.created": {"stock.reserved"}}, compensates={"order.created"}
+        ),
+        "payments": Role(
+            handles={"stock.reserved": {"payment.captured"}}, pivots={"stock.reserved"}
+        ),
+        "shipping": Role(handles={"payment.captured": {"order.shipped"}}),
+    },
+    completion_events={"order.shipped"},
+)
 
 
 async def reserve(event, me):
@@ -27,8 +43,8 @@ async def ship(event, me):
 
 async def main():
     bus = EventBus()
-    engine = ChoreographyEngine(bus, completion_events={"order.shipped"}, default_max_retries=0)
-    tracker = ChoreographyTracker(bus, completion_events={"order.shipped"})
+    engine = ChoreographyEngine(bus, choreography=CHECKOUT, default_max_retries=0)
+    tracker = ChoreographyTracker(bus, choreography=CHECKOUT)
     orders = ChoreographedSaga(name="orders")
     participants = [
         orders,

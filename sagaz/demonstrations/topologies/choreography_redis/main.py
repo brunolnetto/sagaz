@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import asyncio
 import os
-import warnings
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
@@ -31,14 +30,31 @@ from sagaz.demonstrations.topologies._template import check, eventually, intro
 if TYPE_CHECKING:
     from sagaz.choreography import ChoreographedSaga, TransactionStatus
     from sagaz.choreography.events import AbstractEventBus
+    from sagaz.choreography.protocol import Choreography
 
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379")
 STREAM = "sagaz.orders"
-COMPLETION = {"payment.charged"}
 ENDED = {"completed", "rolled_back", "failed"}
 
 
 Status = Callable[[str], Awaitable["TransactionStatus | None"]]
+
+
+def checkout() -> Choreography:
+    """The template's protocol (``services.py``); this process plays ``orders``."""
+    from sagaz.choreography.protocol import Choreography, Role
+
+    return Choreography(
+        "checkout",
+        roles={
+            "orders": Role(emits={"order.created"}),
+            "inventory": Role(
+                handles={"order.created": {"stock.reserved"}}, compensates={"order.created"}
+            ),
+            "payments": Role(handles={"stock.reserved": {"payment.charged"}}),
+        },
+        completion_events={"payment.charged"},
+    )
 
 
 async def check_orders(orders: ChoreographedSaga, status: Status) -> None:
@@ -75,9 +91,7 @@ async def initiate(bus: AbstractEventBus, status: Status, **engine: Any) -> None
     """Begin the orders on *bus* as the initiator, and check their outcomes in *status*."""
     from sagaz.choreography import ChoreographedSaga, ChoreographyEngine
 
-    with warnings.catch_warnings():  # the template predates Choreography(completion=)
-        warnings.simplefilter("ignore", DeprecationWarning)
-        coordinator = ChoreographyEngine(bus, completion_events=COMPLETION, **engine)
+    coordinator = ChoreographyEngine(bus, choreography=checkout(), **engine)
     orders = ChoreographedSaga(name="orders")
     coordinator.register(orders)
     await bus.start()

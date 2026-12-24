@@ -92,9 +92,7 @@ class TestEngine:
     @staticmethod
     def engine(dispatch: str, listener: Slow) -> tuple[EventBus, ChoreographyEngine, list[float]]:
         bus = EventBus()
-        engine = ChoreographyEngine(
-            bus, listeners=[listener], listener_dispatch=dispatch, completion_events={"done"}
-        )
+        engine = ChoreographyEngine(bus, listeners=[listener], listener_dispatch=dispatch)
         handled: list[float] = []
 
         async def handle(event: Event, me: ChoreographedSaga) -> None:

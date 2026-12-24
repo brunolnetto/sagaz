@@ -3,6 +3,18 @@
 import asyncio
 
 from sagaz.choreography import ChoreographedSaga, ChoreographyEngine, Event, EventBus, on_event
+from sagaz.choreography.protocol import Choreography, Role
+
+# The protocol, declared once: who handles what, who emits what, and what ends it.
+CHECKOUT = Choreography(
+    "checkout",
+    roles={
+        "orders": Role(emits={"order.created"}, handles={"order.shipped": set()}),
+        "inventory": Role(handles={"order.created": {"stock.reserved"}}),
+        "shipping": Role(handles={"stock.reserved": {"order.shipped"}}),
+    },
+    completion_events={"order.shipped"},
+)
 
 
 class Orders(ChoreographedSaga):
@@ -27,7 +39,7 @@ class Shipping(ChoreographedSaga):
 
 async def main():
     bus = EventBus()  # in process; Kafka, RabbitMQ and Redis buses work the same way
-    engine = ChoreographyEngine(bus, completion_events={"order.shipped"})
+    engine = ChoreographyEngine(bus, choreography=CHECKOUT)
     orders = Orders(name="orders")
     for participant in (orders, Inventory(name="inventory"), Shipping(name="shipping")):
         engine.register(participant)

@@ -24,7 +24,7 @@ from sagaz.core.storage.saga_log import InMemorySagaLogStore
 bus, log = EventBus(), InMemorySagaLogStore()
 
 # In one process: four trackers, each owning a quarter of the transactions.
-trackers = PartitionedTrackers(bus, 4, saga_log=log, completion_events={"order.shipped"})
+trackers = PartitionedTrackers(bus, 4, saga_log=log, choreography=checkout)
 await trackers.start()
 status = await trackers.status("order-42")  # asked of its owner
 await trackers.stop()
@@ -156,7 +156,7 @@ from sagaz.core.listeners import LoggingSagaListener, MetricsSagaListener
 # What each participant on this engine does: its steps and compensations.
 engine = ChoreographyEngine(bus, listeners=[LoggingSagaListener()])
 # How each transaction ends: once per transaction, whatever the participants.
-tracker = ChoreographyTracker(bus, completion_events={"order.completed"},
+tracker = ChoreographyTracker(bus, choreography=checkout,
                               listeners=[MetricsSagaListener()])
 ```
 
@@ -183,7 +183,7 @@ slow work (an HTTP call, a write to another system) to a queue of your own.
 The tracker can take its listeners off the observation path itself (#740):
 
 ```python
-tracker = ChoreographyTracker(bus, completion_events={"order.completed"},
+tracker = ChoreographyTracker(bus, choreography=checkout,
                               listeners=[MetricsSagaListener()],
                               listener_dispatch="queued",    # default "inline"
                               listener_queue_size=1000,      # announcements pending

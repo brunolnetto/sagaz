@@ -95,10 +95,8 @@ Give the engine the log. Participant state then lives on the unified tables, and
 publishing becomes atomic:
 
 ```python
-engine = ChoreographyEngine(bus, completion_events={"order.shipped"},
-                            saga_log="postgresql://...")
-tracker = ChoreographyTracker(bus, completion_events={"order.shipped"},
-                              saga_log="postgresql://...")
+engine = ChoreographyEngine(bus, choreography=checkout, saga_log="postgresql://...")
+tracker = ChoreographyTracker(bus, choreography=checkout, saga_log="postgresql://...")
 ```
 
 - **Atomic record-and-publish.** When a handler `emit()`s, one database transaction

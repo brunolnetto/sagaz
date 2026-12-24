@@ -13,6 +13,7 @@ from sagaz.choreography._listener_dispatch import QUEUED, ListenerDispatch
 from sagaz.choreography.events import COMPENSATE, COMPENSATED
 from sagaz.choreography.tracker import ChoreographyTracker
 from sagaz.core.listeners import SagaListener
+from tests.unit._blueprint import ending
 
 DONE = "order.shipped"
 
@@ -55,7 +56,7 @@ def queued(*listeners: SagaListener, **options: Any) -> ChoreographyTracker:
     options.setdefault("listener_timeout", None)
     return ChoreographyTracker(
         EventBus(),
-        completion_events={DONE},
+        choreography=ending({DONE}),
         listeners=listeners,
         listener_dispatch=QUEUED,
         **options,
@@ -85,7 +86,7 @@ async def test_a_slow_listener_does_not_hold_up_observe():
 
 async def test_the_inline_mode_calls_the_listeners_inside_observe():
     recorder = Recorder()
-    tracker = ChoreographyTracker(EventBus(), completion_events={DONE}, listeners=[recorder])
+    tracker = ChoreographyTracker(EventBus(), choreography=ending({DONE}), listeners=[recorder])
     await tracker.observe(started("t-1"))
     assert recorder.calls == [("start", "t-1")]
     await tracker.observe(shipped("t-1"))
@@ -208,7 +209,7 @@ async def test_the_tracker_runs_on_the_bus_with_queued_listeners():
     recorder = Recorder()
     bus = EventBus()
     tracker = ChoreographyTracker(
-        bus, completion_events={DONE}, listeners=[recorder], listener_dispatch=QUEUED
+        bus, choreography=ending({DONE}), listeners=[recorder], listener_dispatch=QUEUED
     )
     await tracker.start()
     await bus.publish(started("t-1"))

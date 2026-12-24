@@ -30,6 +30,7 @@ from sagaz.choreography.state import InMemoryParticipantState
 from sagaz.choreography.state.sqlite import SQLiteParticipantState
 from sagaz.core.exceptions import SagaDefinitionError
 from sagaz.core.storage.saga_log import InMemorySagaLogStore
+from tests.unit._blueprint import ending
 
 pytestmark = pytest.mark.filterwarnings("ignore:.*completion_events.*:DeprecationWarning")
 
@@ -72,8 +73,8 @@ class Shop:
         self, *, state: Any = None, fulfilment: ChoreographedSaga | None = None, fail: bool = False
     ) -> None:
         self.bus = EventBus()
-        self.engine = ChoreographyEngine(self.bus, state=state, completion_events={"order.shipped"})
-        self.tracker = ChoreographyTracker(self.bus, completion_events={"order.shipped"})
+        self.engine = ChoreographyEngine(self.bus, state=state)
+        self.tracker = ChoreographyTracker(self.bus, choreography=ending({"order.shipped"}))
         self.fulfilment = fulfilment or Fulfilment()
         self.courier = Courier(fail)
         for participant in (self.fulfilment, self.courier):

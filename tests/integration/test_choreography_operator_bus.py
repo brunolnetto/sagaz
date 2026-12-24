@@ -21,6 +21,7 @@ from sagaz import RecoveryAction
 from sagaz.choreography import ChoreographyEngine, ChoreographyTracker, Event, create_event_bus
 from sagaz.choreography.events import STOPPED
 from sagaz.core.storage.saga_log import NotAwaitingRecoveryError
+from tests.unit._blueprint import ending
 from tests.unit.test_choreography_recovery_handlers import COMPLETIONS, Shop
 
 pytestmark = [pytest.mark.integration, pytest.mark.xdist_group(name="containers")]
@@ -106,10 +107,8 @@ class Service:
     def __init__(self, broker: Broker) -> None:
         self.shop = Shop([MANUAL], needs_backup=True)
         self.bus: Any = create_event_bus(broker.backend, broker.config())
-        self.engine = ChoreographyEngine(
-            self.bus, completion_events=COMPLETIONS, default_max_retries=0
-        )
-        self.tracker = ChoreographyTracker(self.bus, completion_events=COMPLETIONS)
+        self.engine = ChoreographyEngine(self.bus, default_max_retries=0)
+        self.tracker = ChoreographyTracker(self.bus, choreography=ending(COMPLETIONS))
         self.stops: list[Event] = []
 
     async def __aenter__(self) -> Service:

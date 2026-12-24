@@ -24,7 +24,7 @@ import os
 
 from sagaz.demonstrations.topologies._template import intro
 from sagaz.demonstrations.topologies.choreography_kafka.main import DATABASE_URL, initiator_bus
-from sagaz.demonstrations.topologies.choreography_redis.main import COMPLETION, initiate
+from sagaz.demonstrations.topologies.choreography_redis.main import checkout, initiate
 
 #: ``rabbitmq`` here; another bus for a template that runs one.
 BUS = os.getenv("BUS", "rabbitmq")
@@ -44,7 +44,7 @@ async def _run() -> None:
     try:
         await initiate(
             initiator_bus(BUS),
-            lambda saga_id: status_from_log(log, saga_id, frozenset(COMPLETION)),
+            lambda saga_id: status_from_log(log, saga_id, checkout().completion_events),
             saga_log=log,
         )
     finally:

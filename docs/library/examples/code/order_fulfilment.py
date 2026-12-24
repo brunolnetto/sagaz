@@ -30,11 +30,25 @@ from sagaz.choreography import (
     compensate,
     on_event,
 )
+from sagaz.choreography.protocol import Choreography, Role
 from sagaz.choreography.state.sqlite import SQLiteParticipantState
 
 logging.disable(logging.ERROR)  # the engine logs each failure; this example prints its own
 
-COMPLETION = {"order.shipped"}
+FULFILMENT = Choreography(
+    "order-fulfilment",
+    roles={
+        "orders": Role(emits={"order.created"}),
+        "inventory": Role(
+            handles={"order.created": {"stock.reserved"}}, compensates={"order.created"}
+        ),
+        "payments": Role(
+            handles={"stock.reserved": {"payment.captured"}}, pivots={"stock.reserved"}
+        ),
+        "shipping": Role(handles={"payment.captured": {"order.shipped"}}),
+    },
+    completion_events={"order.shipped"},
+)
 
 
 class Inventory(ChoreographedSaga):
@@ -110,11 +124,9 @@ async def main() -> None:
     with tempfile.TemporaryDirectory() as folder:
         bus = EventBus()
         state = SQLiteParticipantState(str(Path(folder) / "participants.db"))
-        engine = ChoreographyEngine(
-            bus, completion_events=COMPLETION, state=state, retry_backoff_base=0
-        )
+        engine = ChoreographyEngine(bus, choreography=FULFILMENT, state=state, retry_backoff_base=0)
         outcomes = Outcomes()
-        tracker = ChoreographyTracker(bus, completion_events=COMPLETION, listeners=[outcomes])
+        tracker = ChoreographyTracker(bus, choreography=FULFILMENT, listeners=[outcomes])
         orders = ChoreographedSaga(name="orders")
         inventory, payments = Inventory(), Payments()
         for participant in (orders, inventory, payments, Shipping()):

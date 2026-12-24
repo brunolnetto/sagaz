@@ -26,6 +26,7 @@ from sagaz.choreography import (
 )
 from sagaz.choreography._dispatch import LEASE_MARGIN, RetryDefaults
 from sagaz.core.exceptions import SagaDefinitionError
+from tests.unit._blueprint import ending
 
 
 class DeclinedError(Exception):
@@ -86,10 +87,8 @@ class Stack:
         self, payments: ChoreographedSaga, inventory: Inventory | None = None, **engine: Any
     ) -> None:
         self.bus = EventBus()
-        self.engine = ChoreographyEngine(
-            self.bus, completion_events={"order.shipped"}, retry_backoff_base=0, **engine
-        )
-        self.tracker = ChoreographyTracker(self.bus, completion_events={"order.shipped"})
+        self.engine = ChoreographyEngine(self.bus, retry_backoff_base=0, **engine)
+        self.tracker = ChoreographyTracker(self.bus, choreography=ending({"order.shipped"}))
         self.orders, self.payments = Orders(name="orders"), payments
         self.inventory = inventory or Inventory()
         for participant in (self.orders, self.inventory, self.payments):

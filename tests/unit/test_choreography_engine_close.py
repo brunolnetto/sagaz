@@ -10,9 +10,12 @@ import textwrap
 from sagaz.choreography import ChoreographyEngine, Event, EventBus
 from sagaz.choreography.state.sqlite import SQLiteParticipantState
 from sagaz.core.storage.saga_log import create_saga_log_store
+from tests.unit._blueprint import blueprint
 from tests.unit.test_choreography_compensation import Inventory
 
 SHIPPED = "order.shipped"
+#: Inventory alone; the rest of the shop publishes the completion.
+SHOP = blueprint([Inventory()], SHIPPED)
 
 
 async def run_to_completed(engine: ChoreographyEngine, bus: EventBus) -> Inventory:
@@ -27,9 +30,7 @@ async def run_to_completed(engine: ChoreographyEngine, bus: EventBus) -> Invento
 class TestStateURL:
     async def test_stop_closes_a_state_built_from_a_url(self, tmp_path):
         bus = EventBus()
-        engine = ChoreographyEngine(
-            bus, state=f"sqlite://{tmp_path / 's.db'}", completion_events=[SHIPPED]
-        )
+        engine = ChoreographyEngine(bus, choreography=SHOP, state=f"sqlite://{tmp_path / 's.db'}")
         inventory = await run_to_completed(engine, bus)
         state = engine._state
         assert isinstance(state, SQLiteParticipantState)
@@ -50,9 +51,7 @@ class TestStateURL:
 
     async def test_stop_twice_is_safe(self, tmp_path):
         bus = EventBus()
-        engine = ChoreographyEngine(
-            bus, state=f"sqlite://{tmp_path / 's.db'}", completion_events=[SHIPPED]
-        )
+        engine = ChoreographyEngine(bus, choreography=SHOP, state=f"sqlite://{tmp_path / 's.db'}")
         await run_to_completed(engine, bus)
         await engine.stop()
         await engine.stop()
@@ -61,9 +60,7 @@ class TestStateURL:
 
     async def test_a_restarted_engine_reopens_its_state(self, tmp_path):
         bus = EventBus()
-        engine = ChoreographyEngine(
-            bus, state=f"sqlite://{tmp_path / 's.db'}", completion_events=[SHIPPED]
-        )
+        engine = ChoreographyEngine(bus, choreography=SHOP, state=f"sqlite://{tmp_path / 's.db'}")
         await run_to_completed(engine, bus)
         await engine.stop()
         await engine.start()
@@ -88,7 +85,7 @@ class TestCallerOwned:
     async def test_stop_leaves_a_state_object_open(self, tmp_path):
         state = SQLiteParticipantState(str(tmp_path / "s.db"))
         bus = EventBus()
-        engine = ChoreographyEngine(bus, state=state, completion_events=[SHIPPED])
+        engine = ChoreographyEngine(bus, choreography=SHOP, state=state)
         await run_to_completed(engine, bus)
         conn = state._conn
         await engine.stop()
@@ -104,7 +101,7 @@ class TestCallerOwned:
     async def test_stop_leaves_a_saga_log_object_open(self, tmp_path):
         log = create_saga_log_store(f"sqlite://{tmp_path / 'log.db'}")
         bus = EventBus()
-        engine = ChoreographyEngine(bus, saga_log=log, completion_events=[SHIPPED])
+        engine = ChoreographyEngine(bus, saga_log=log)
         await run_to_completed(engine, bus)
         await engine.stop()
         try:
@@ -117,9 +114,7 @@ class TestCallerOwned:
 class TestSagaLogURL:
     async def test_stop_closes_a_saga_log_built_from_a_url(self, tmp_path):
         bus = EventBus()
-        engine = ChoreographyEngine(
-            bus, saga_log=f"sqlite://{tmp_path / 'log.db'}", completion_events=[SHIPPED]
-        )
+        engine = ChoreographyEngine(bus, saga_log=f"sqlite://{tmp_path / 'log.db'}")
         await run_to_completed(engine, bus)
         log = engine._state.log
         conn = log._conn
@@ -135,13 +130,12 @@ SCRIPT = textwrap.dedent(
     """
     import asyncio, sys
     from sagaz.choreography import ChoreographyEngine, Event, EventBus
+    from tests.unit.test_choreography_engine_close import SHOP
     from tests.unit.test_choreography_compensation import Inventory
 
     async def main():
         bus = EventBus()
-        engine = ChoreographyEngine(
-            bus, state="sqlite://" + sys.argv[1], completion_events=["order.shipped"]
-        )
+        engine = ChoreographyEngine(bus, state="sqlite://" + sys.argv[1], choreography=SHOP)
         engine.register(Inventory())
         await engine.start()
         await bus.publish(Event("order.created", {"order_id": "o-1"}, saga_id="t-1"))

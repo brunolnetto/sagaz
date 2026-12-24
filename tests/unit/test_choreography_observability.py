@@ -11,6 +11,7 @@ from sagaz.choreography import ChoreographedSaga, ChoreographyEngine, Event, Eve
 from sagaz.choreography.events import COMPENSATE
 from sagaz.choreography.tracker import ChoreographyTracker
 from sagaz.core.listeners import LoggingSagaListener, SagaListener
+from tests.unit._blueprint import ending
 
 
 class Recorder(SagaListener):
@@ -106,7 +107,6 @@ COMPLETIONS = ["order.completed"]
 def engine_with(*listeners: SagaListener, saga_log: Any = None) -> ChoreographyEngine:
     return ChoreographyEngine(
         EventBus(),
-        completion_events=COMPLETIONS,
         listeners=listeners,
         retry_backoff_base=0,
         saga_log=saga_log,
@@ -116,7 +116,7 @@ def engine_with(*listeners: SagaListener, saga_log: Any = None) -> ChoreographyE
 
 def tracker_for(engine: ChoreographyEngine, *listeners: SagaListener, saga_log: Any = None):
     return ChoreographyTracker(
-        engine._bus, completion_events=COMPLETIONS, saga_log=saga_log, listeners=listeners
+        engine._bus, choreography=ending(COMPLETIONS), saga_log=saga_log, listeners=listeners
     )
 
 

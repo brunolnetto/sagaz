@@ -37,6 +37,7 @@ from sagaz.choreography.state.sqlite import SQLiteParticipantState
 from sagaz.core.exceptions import SagaDefinitionError
 from sagaz.core.listeners import SagaListener
 from sagaz.core.storage.saga_log import InMemorySagaLogStore
+from tests.unit._blueprint import ending
 
 ALTERNATE = RecoveryAction.RETRY_WITH_ALTERNATE
 COMPLETIONS = ["order.shipped"]
@@ -128,14 +129,15 @@ class Run:
         self.seen: list[Event] = []
         self.engine = ChoreographyEngine(
             self.bus,
-            completion_events=completions,
             retry_backoff_base=0,
             default_max_retries=0,
             relay_interval=3600,
             **engine,
         )
         self.tracker = ChoreographyTracker(
-            self.bus, completion_events=completions, saga_log=engine.get("saga_log")
+            self.bus,
+            choreography=ending(completions) if completions else None,
+            saga_log=engine.get("saga_log"),
         )
         for participant in shop.participants:
             self.engine.register(participant)

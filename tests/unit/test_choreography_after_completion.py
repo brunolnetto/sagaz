@@ -29,6 +29,7 @@ from sagaz.choreography.state.unified import UnifiedParticipantState
 from sagaz.core.storage.saga_log import InMemorySagaLogStore
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
 from sagaz.core.tenant import tenant_scope
+from tests.unit._blueprint import blueprint
 from tests.unit.test_choreography_compensation import Inventory
 from tests.unit.test_choreography_lateness import events_counted
 
@@ -67,10 +68,9 @@ async def run(where: dict[str, Any], *events: Event, store: Store | None = None,
     A state or log given as a URL is opened for this run and closed after it.
     """
     bus = EventBus()
-    engine = ChoreographyEngine(
-        bus, completion_events={SHIPPED}, relay_interval=3600, **where, **options
-    )
     participant = store or Store()
+    protocol = blueprint([participant], SHIPPED)
+    engine = ChoreographyEngine(bus, choreography=protocol, relay_interval=3600, **where, **options)
     engine.register(participant)
     await engine.start()
     try:

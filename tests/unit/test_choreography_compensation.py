@@ -20,6 +20,7 @@ from sagaz.choreography import (
 )
 from sagaz.choreography.state import InMemoryParticipantState
 from sagaz.core.tenant import current_tenant_id, tenant_scope
+from tests.unit._blueprint import blueprint
 
 
 class Orders(ChoreographedSaga):
@@ -34,7 +35,7 @@ class Inventory(ChoreographedSaga):
         self.tenants: list[str] = []
         self.fail_release = fail_release
 
-    @on_event("order.created")
+    @on_event("order.created", emits=["inventory.reserved"])
     async def reserve(self, event: Event) -> None:
         self.tenants.append(current_tenant_id())
         self.reserved.append(event.data["order_id"])
@@ -55,7 +56,7 @@ class Payments(ChoreographedSaga):
         self.charged: list[str] = []
         self.refunded: list[str] = []
 
-    @on_event("inventory.reserved")
+    @on_event("inventory.reserved", emits=["payment.charged"])
     async def charge(self, event: Event) -> None:
         if event.data.get("amount", 0) > self.limit:
             msg = "card declined"
@@ -72,7 +73,7 @@ class Shipping(ChoreographedSaga):
     def __init__(self) -> None:
         super().__init__(name="shipping")
 
-    @on_event("payment.charged")
+    @on_event("payment.charged", emits=["order.shipped"])
     async def ship(self, event: Event) -> None:
         await self.emit("order.shipped", event.data)
 
@@ -80,13 +81,15 @@ class Shipping(ChoreographedSaga):
 class Stack:
     def __init__(self, inventory: Inventory | None = None, storage=None) -> None:
         self.bus = EventBus()
-        self.engine = ChoreographyEngine(self.bus, completion_events={"order.shipped"})
-        self.tracker = ChoreographyTracker(self.bus, storage, completion_events={"order.shipped"})
         self.orders = Orders(name="orders")
         self.inventory = inventory or Inventory()
         self.payments = Payments()
         self.shipping = Shipping()
-        for participant in (self.orders, self.inventory, self.payments, self.shipping):
+        participants = (self.orders, self.inventory, self.payments, self.shipping)
+        protocol = blueprint(participants, "order.shipped", entries={"orders": {"order.created"}})
+        self.engine = ChoreographyEngine(self.bus, choreography=protocol)
+        self.tracker = ChoreographyTracker(self.bus, storage, choreography=protocol)
+        for participant in participants:
             self.engine.register(participant)
 
     async def __aenter__(self) -> Stack:

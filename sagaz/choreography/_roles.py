@@ -22,7 +22,6 @@ only logs a warning, as before.
 from __future__ import annotations
 
 import logging
-import warnings
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from contextvars import ContextVar
 from typing import TYPE_CHECKING, Protocol
@@ -117,34 +116,18 @@ class Participant(Protocol):
 
 
 def completion_events(
-    choreography: Choreography | None, given: Iterable[str], owner: str = "ChoreographyEngine"
+    choreography: Choreography | None,
 ) -> tuple[Choreography | None, frozenset[str]]:
-    """The blueprint of an engine or a tracker (*owner*), checked, and its completion events.
+    """The blueprint of an engine or a tracker, checked, and its completion events.
 
-    With a blueprint, ``completion_events=`` defaults to the blueprint's, and a different
-    set is refused: which events end a transaction is protocol (#626). Giving
-    ``completion_events=`` at all is deprecated (#758): it stays until 3.0, with a
-    ``DeprecationWarning``, in favour of the blueprint's.
+    Which events end a transaction is protocol (#626): they come from the blueprint, and
+    without one no event completes a transaction (``completion_events=`` went in 3.0).
     """
     _checks.instance(
         "choreography", choreography, Choreography, optional=True, error=SagaDefinitionError
     )
-    events = frozenset(_checks.texts("completion_events", given))
-    if events:
-        warnings.warn(
-            f"{owner}(completion_events=...) is deprecated and will be removed in 3.0: "
-            "declare them in a Choreography and pass choreography=",
-            DeprecationWarning,
-            stacklevel=3,
-        )
     if choreography is None:
-        return None, events
-    if events and events != choreography.completion_events:
-        msg = (
-            f"completion_events={sorted(events)} differ from those of choreography "
-            f"{choreography.name!r}: {sorted(choreography.completion_events)}; leave them out"
-        )
-        raise SagaDefinitionError(msg)
+        return None, frozenset()
     return choreography, choreography.completion_events
 
 

@@ -46,17 +46,16 @@ Each service runs an engine on its bus:
 from sagaz.choreography import ChoreographyEngine, create_event_bus
 
 bus = create_event_bus("kafka")            # or "redis" (Redis Streams), "rabbitmq", "memory"
-engine = ChoreographyEngine(bus, completion_events={"order.shipped"})
+engine = ChoreographyEngine(bus, choreography=checkout)
 engine.register(Inventory())
 await bus.start()
 await engine.start()
 ```
 
-`completion_events=` is deprecated (#758): declare the completion events once, in a
-[`Choreography`](../reference/choreography-protocol.md) every service shares, and pass
-`ChoreographyEngine(bus, choreography=checkout)` (and the same to the tracker). The
-setting still works until 3.0, with a `DeprecationWarning`; see
-[Versioning](../reference/choreography-protocol.md#versioning).
+`checkout` is the [`Choreography`](../reference/choreography-protocol.md) every service
+shares: who handles what, who emits what, and the completion events that end a
+transaction. Pass the same one to the tracker. Without one, an engine checks nothing and
+no event completes a transaction: `completion_events=` went in 3.0 (#758).
 
 A transaction starts with `begin()`, which gives it a new correlation id:
 
@@ -227,8 +226,8 @@ completed **in that transaction**, newest first, and reports with
 `choreography.compensated`. The failed action itself is not compensated, because it
 never completed.
 
-An action counts as completed once its handler emits its result, or returns. Use
-`completion_events` so that participants can forget a finished transaction. Each
+An action counts as completed once its handler emits its result, or returns. The
+choreography's completion events let participants forget a finished transaction. Each
 participant also caps what it remembers (`max_tracked_transactions`, 10,000 by
 default).
 
@@ -468,7 +467,7 @@ transaction:
 await orders.begin("order.created", data, deadline=30)   # seconds, or a timedelta
 ```
 
-If no completion event (`completion_events`) arrives in time, that participant's engine
+If none of the choreography's completion events arrives in time, that participant's engine
 publishes `choreography.compensate` with `reason="deadline exceeded"`, and every
 participant undoes its part. A completion or a compensation clears the deadline. Events
 that arrive after the deadline hit the compensation tombstone and are not acted on.
@@ -669,7 +668,7 @@ also do not see each other's actions: the replica that receives
 Give the engine a durable state to remove both limits:
 
 ```python
-engine = ChoreographyEngine(bus, completion_events={"order.shipped"},
+engine = ChoreographyEngine(bus, choreography=checkout,
                             state="postgresql://...")   # or sqlite://<path>, or a ParticipantState
 ```
 
@@ -797,7 +796,7 @@ other processes can read it:
 ```python
 from sagaz.choreography import ChoreographyTracker
 
-tracker = ChoreographyTracker(bus, storage=saga_storage, completion_events={"order.shipped"})
+tracker = ChoreographyTracker(bus, storage=saga_storage, choreography=checkout)
 await tracker.start()
 ```
 
@@ -837,7 +836,7 @@ least recently observed fold also leaves past the bound, whatever its status, si
 log still has it.
 
 ```python
-tracker = ChoreographyTracker(bus, completion_events={"order.shipped"},
+tracker = ChoreographyTracker(bus, choreography=checkout,
                               retention_grace=300,     # seconds, or a timedelta (the default)
                               max_transactions=10_000)  # the default
 ```
@@ -1098,8 +1097,7 @@ value, instead of misbehaving later (#731):
   (`InvalidTenantIdError`, the rule every tenant id follows). `begin()` refuses a
   `deadline` that is not a positive number of seconds or `timedelta`, before it
   claims the correlation id.
-- **Options** raise `ValueError`: a single string as `completion_events` (engine and
-  tracker); a `deadline_poll_interval`, `deadline_lease`, `relay_interval`,
+- **Options** raise `ValueError`: a `deadline_poll_interval`, `deadline_lease`, `relay_interval`,
   `default_timeout`, `delivery_lease` or `listener_timeout` that is not positive; a
   negative `default_max_retries`, `retry_backoff_base`, tracker `stall_after` or
   `listener_drain_timeout` or `retention_grace` (`stall_after=0` reports anything still

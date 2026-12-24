@@ -70,12 +70,12 @@ class ChoreographyEngine(EngineRegistration, EngineViews, Operator):
         plays no role or differs from it, a participant emits only what its role declares,
         and a handler that must emit and does not fails. Its completion events are the
         engine's; every event published is stamped ``"<name>@<version>"`` (#758).
-    completion_events:
-        Event types that end a transaction successfully; participants then forget what
-        they would have compensated, and the deadline is cleared. A participant does not
-        act on a business event of a transaction it saw complete (#816): it is counted with
-        ``outcome="after_completion"``. Deprecated (#758, until 3.0, with a
-        ``DeprecationWarning``): declare them in *choreography*; a different set is refused.
+        The choreography's completion events end a transaction successfully:
+        participants then forget what they would have compensated, and the deadline is
+        cleared. A participant does not act on a business event of a transaction it saw
+        complete (#816): it is counted with ``outcome="after_completion"``. Without a
+        choreography no event completes a transaction (``completion_events=`` went in
+        3.0, #758).
     act_after_completion:
         ``True`` keeps running handlers of business events that arrive after their
         transaction completed, as releases before #816 did (nothing undoes what they do).
@@ -196,7 +196,6 @@ class ChoreographyEngine(EngineRegistration, EngineViews, Operator):
         bus: AbstractEventBus,
         *,
         choreography: Choreography | None = None,
-        completion_events: Iterable[str] = (),
         act_after_completion: bool = False,
         shared_deadlines: bool = True,
         deadline_policy: DeadlinePolicy | None = None,
@@ -231,9 +230,7 @@ class ChoreographyEngine(EngineRegistration, EngineViews, Operator):
         _checks.instance("deadline_policy", deadline_policy, DeadlinePolicy, optional=True)
         self._deadline_policy = deadline_policy
         #: The blueprint its participants are checked against (#757), or ``None``.
-        self.choreography, self._completion_events = _roles.completion_events(
-            choreography, completion_events
-        )
+        self.choreography, self._completion_events = _roles.completion_events(choreography)
         retries = (default_max_retries, default_timeout, retry_backoff_base, delivery_lease)
         defaults = RetryDefaults(*retries, compensation_backoff_base, retry_max_delay)
         self._bus = bus

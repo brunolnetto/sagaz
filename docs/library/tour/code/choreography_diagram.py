@@ -1,12 +1,28 @@
 """A diagram of a choreography, from what its participants declare."""
 
 from sagaz.choreography import ChoreographedSaga, ChoreographyEngine, EventBus
+from sagaz.choreography.protocol import Choreography, Role
+
+CHECKOUT = Choreography(
+    "checkout",
+    roles={
+        "orders": Role(emits={"order.created"}),
+        "inventory": Role(
+            handles={"order.created": {"stock.reserved"}}, compensates={"order.created"}
+        ),
+        "payments": Role(
+            handles={"stock.reserved": {"payment.captured"}}, pivots={"stock.reserved"}
+        ),
+        "shipping": Role(handles={"payment.captured": {"order.shipped"}}),
+    },
+    completion_events={"order.shipped"},
+)
 
 
 async def handler(event, me): ...
 
 
-engine = ChoreographyEngine(EventBus(), completion_events={"order.shipped"})
+engine = ChoreographyEngine(EventBus(), choreography=CHECKOUT)
 for participant in (
     ChoreographedSaga(name="orders"),
     ChoreographedSaga(name="inventory").on(

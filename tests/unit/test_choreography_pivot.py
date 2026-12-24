@@ -22,6 +22,7 @@ from sagaz.choreography._pivot import commit, split
 from sagaz.choreography.state.sqlite import SQLiteParticipantState
 from sagaz.core.listeners import SagaListener
 from sagaz.core.storage.saga_log import InMemorySagaLogStore
+from tests.unit._blueprint import ending
 
 COMPLETIONS = ["order.shipped"]
 
@@ -82,7 +83,6 @@ class Run:
         self.seen: list[Event] = []
         self.engine = ChoreographyEngine(
             self.bus,
-            completion_events=COMPLETIONS,
             retry_backoff_base=0,
             default_max_retries=0,
             state=state,
@@ -90,7 +90,7 @@ class Run:
             relay_interval=3600,
         )
         self.tracker = ChoreographyTracker(
-            self.bus, completion_events=COMPLETIONS, saga_log=saga_log, listeners=listeners
+            self.bus, choreography=ending(COMPLETIONS), saga_log=saga_log, listeners=listeners
         )
         for participant in shop.participants:
             self.engine.register(participant)

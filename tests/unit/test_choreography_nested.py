@@ -26,6 +26,7 @@ from sagaz.core.config import SagaConfig
 from sagaz.core.exceptions import SagaDefinitionError, SagaError
 from sagaz.core.nesting import NodeFailedError
 from sagaz.core.storage.backends.memory.saga import InMemorySagaStorage
+from tests.unit._blueprint import ending
 
 pytestmark = pytest.mark.filterwarnings("ignore:.*completion_events.*:DeprecationWarning")
 
@@ -83,7 +84,7 @@ class Shop:
         self.log: list[str] = []
         self.bus = EventBus()
         self.engine = ChoreographyEngine(self.bus, default_max_retries=0)
-        self.tracker = ChoreographyTracker(self.bus, completion_events={"order.done"})
+        self.tracker = ChoreographyTracker(self.bus, choreography=ending({"order.done"}))
         self.orders = ChoreographedSaga(name="orders")
         log = self.log
 

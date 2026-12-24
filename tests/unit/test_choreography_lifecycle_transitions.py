@@ -39,6 +39,7 @@ from sagaz.core.storage.saga_log import (
     Transaction,
 )
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
+from tests.unit._blueprint import ending
 from tests.unit.core._lifecycle_contract import choreographed, statuses, table
 
 TID = "t-1"
@@ -187,7 +188,7 @@ class Recorder:
     def __init__(self, log: SagaLogStore | None, tid: str = TID) -> None:
         self.log, self.tid = log, tid
         self.tracker = ChoreographyTracker(
-            EventBus(), completion_events=(COMPLETION,), saga_log=log
+            EventBus(), choreography=ending((COMPLETION,)), saga_log=log
         )
         self.n = 0
 

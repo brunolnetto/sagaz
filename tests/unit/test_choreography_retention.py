@@ -32,6 +32,7 @@ from sagaz.core.storage import InMemorySagaStorage
 from sagaz.core.storage.saga_log import InMemorySagaLogStore, LogWrite
 from sagaz.core.storage.saga_log._model import Coordination, Transaction
 from sagaz.core.tenant import tenant_scope
+from tests.unit._blueprint import ending
 
 T0 = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
 DONE = "order.shipped"
@@ -100,7 +101,7 @@ def compensated(cid: str) -> Event:
 
 def tracker(**options: Any) -> ChoreographyTracker:
     options.setdefault("retention_grace", GRACE)
-    return ChoreographyTracker(EventBus(), completion_events={DONE}, **options)
+    return ChoreographyTracker(EventBus(), choreography=ending({DONE}), **options)
 
 
 async def run(t: ChoreographyTracker, cid: str) -> None:

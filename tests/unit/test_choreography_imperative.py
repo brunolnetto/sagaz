@@ -13,6 +13,7 @@ from sagaz.choreography import (
     on_event,
 )
 from sagaz.core.exceptions import SagaDefinitionError
+from tests.unit._blueprint import ending
 
 
 def participants(log: list[str], limit: int = 100) -> list[ChoreographedSaga]:
@@ -45,8 +46,8 @@ def participants(log: list[str], limit: int = 100) -> list[ChoreographedSaga]:
 async def run(amount: int) -> tuple[list[str], str]:
     log: list[str] = []
     bus = EventBus()
-    engine = ChoreographyEngine(bus, completion_events={"order.shipped"})
-    tracker = ChoreographyTracker(bus, completion_events={"order.shipped"})
+    engine = ChoreographyEngine(bus)
+    tracker = ChoreographyTracker(bus, choreography=ending({"order.shipped"}))
     orders, *others = participants(log)
     for participant in (orders, *others):
         engine.register(participant)
