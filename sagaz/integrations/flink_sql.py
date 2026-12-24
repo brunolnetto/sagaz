@@ -109,7 +109,6 @@ counts AS (
            COUNT(*) AS transactions,
            COUNT(*) FILTER (WHERE status = 'completed') AS completed,
            COUNT(*) FILTER (WHERE status = 'rolled_back') AS rolled_back,
-           COUNT(*) FILTER (WHERE status = 'rolled_back') AS compensated,  -- old name, until 3.0
            COUNT(*) FILTER (WHERE status = 'partially_committed') AS partially_committed,
            COUNT(*) FILTER (WHERE status = 'forward_recovery') AS forward_recovery,
            COUNT(*) FILTER (WHERE status = 'failed') AS failed,
@@ -134,7 +133,7 @@ percentiles AS (
            {_percentile(0.95)} AS p95_duration_ms
     FROM ranked GROUP BY coordination, flow
 )
-SELECT c.coordination, c.flow, c.transactions, c.completed, c.rolled_back, c.compensated,
+SELECT c.coordination, c.flow, c.transactions, c.completed, c.rolled_back,
        c.partially_committed, c.forward_recovery, c.failed, c.in_flight,
        c.compensation_rate_pct, p.p50_duration_ms, p.p95_duration_ms
 FROM counts c

@@ -17,7 +17,6 @@ from sagaz.choreography._status import COMPENSATING, ENDED, EXECUTING, FORWARD_R
 from sagaz.choreography._stops_fold import error, open_stops
 from sagaz.choreography.tracker import TransactionStatus, load_status, stalled_view
 from sagaz.cli import _choreography_map_cmd, _choreography_recovery_cmds, _listing
-from sagaz.cli._url_option import RenamedOption
 from sagaz.core.tenant import DEFAULT_TENANT, TenantError, tenant_scope
 
 #: The statuses a tracker stores, for ``list --status``.
@@ -88,9 +87,7 @@ choreography_cli.add_command(_choreography_map_cmd.map_cmd)
 )
 @click.option(
     "--saga-log-url",
-    "--saga-log",
     "saga_log",
-    cls=RenamedOption,
     envvar="SAGAZ_SAGA_LOG_URL",
     metavar="URL",
     help="Read the status from the unified saga log instead (ADR-041).",
@@ -164,9 +161,7 @@ def status_cmd(
 )
 @click.option(
     "--saga-log-url",
-    "--saga-log",
     "saga_log",
-    cls=RenamedOption,
     envvar="SAGAZ_SAGA_LOG_URL",
     metavar="URL",
     help="Read the unified saga log instead (ADR-041).",

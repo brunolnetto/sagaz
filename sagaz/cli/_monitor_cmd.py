@@ -2,8 +2,6 @@
 
 import click
 
-from sagaz.cli._url_option import RenamedOption
-
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
 _WILDCARD_HOSTS = frozenset({"0.0.0.0", "::"})  # nosec B104 - used to detect wildcard binds
 
@@ -70,9 +68,7 @@ def _url_host(host: str) -> str:
 )
 @click.option(
     "--saga-log-url",
-    "--saga-log",
     "saga_log",
-    cls=RenamedOption,
     envvar="SAGAZ_SAGA_LOG_URL",
     default=None,
     metavar="URL",

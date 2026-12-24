@@ -16,7 +16,6 @@ from typing import Any
 import click
 
 from sagaz.cli import _listing, _recovery_cmds
-from sagaz.cli._url_option import RenamedOption
 from sagaz.core.tenant import DEFAULT_TENANT, TenantError, tenant_scope
 from sagaz.core.types import SagaStatus
 
@@ -65,9 +64,7 @@ def show_cmd(saga_id: str, storage_url: str, tenant: str, as_json: bool) -> None
 )
 @click.option(
     "--saga-log-url",
-    "--saga-log",
     "saga_log",
-    cls=RenamedOption,
     envvar="SAGAZ_SAGA_LOG_URL",
     metavar="URL",
     help="Read the unified saga log instead, for sagas with storage_layout='unified' "

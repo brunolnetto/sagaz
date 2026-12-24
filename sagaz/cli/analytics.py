@@ -16,8 +16,6 @@ from typing import TYPE_CHECKING, Any
 
 import click
 
-from sagaz.cli._url_option import RenamedOption
-
 if TYPE_CHECKING:
     from sagaz.core.storage.saga_log import SagaLogStore
 
@@ -93,7 +91,7 @@ async def _export(
 
 
 @analytics_cli.command("export")
-@click.option("--saga-log-url", "--saga-log", "log_url", cls=RenamedOption, envvar="SAGAZ_SAGA_LOG_URL", required=True,
+@click.option("--saga-log-url", "log_url", envvar="SAGAZ_SAGA_LOG_URL", required=True,
               help="Saga log URL (or SAGAZ_SAGA_LOG_URL).")  # fmt: skip
 @click.option("--to", "target", required=True, help="Destination: fluss://host:port.")
 @click.option("--table", default="sagaz.saga_log_event", show_default=True,

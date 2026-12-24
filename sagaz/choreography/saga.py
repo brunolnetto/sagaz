@@ -327,7 +327,6 @@ class ChoreographedSaga(_JoiningMixin, _TransactionEndMixin):
         tenant: TenantContext | str | None = None,
         deadline: timedelta | float | None = None,
         deadline_policy: DeadlinePolicy | None = None,
-        tenant_id: str | None = None,
         allow_rerun: bool = False,
     ) -> Event:
         """Start a new transaction by publishing its first event.
@@ -341,8 +340,7 @@ class ChoreographedSaga(_JoiningMixin, _TransactionEndMixin):
 
         The event gets a new correlation id (or *correlation_id*), the given
         *tenant*, a ``TenantContext`` or a tenant id (default: the current tenant
-        scope), and this participant as source. ``tenant_id=`` is the deprecated
-        name of ``tenant`` (until 3.0).
+        scope), and this participant as source.
 
         With a *deadline* (a ``timedelta`` or seconds), this participant owns
         the transaction's time limit: if no completion event arrives in time,
@@ -355,9 +353,9 @@ class ChoreographedSaga(_JoiningMixin, _TransactionEndMixin):
         and one over its ``max_concurrent_sagas`` raises ``QuotaExceededError``, before
         anything is claimed or published.
         """
-        from sagaz.core.tenant import TenantContext, tenant_argument, tenant_scope
+        from sagaz.core.tenant import TenantContext, tenant_scope
 
-        given = tenant_argument(f"{type(self).__name__}.begin", tenant, tenant_id=tenant_id)
+        given = tenant
         if self._publish is None:
             msg = f"{self.name} is not registered with a ChoreographyEngine"
             raise RuntimeError(msg)

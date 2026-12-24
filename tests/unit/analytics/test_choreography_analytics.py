@@ -82,7 +82,7 @@ class TestPipeline:
             flows = by(pipeline.query(SagaQueries.CHOREOGRAPHY_SUMMARY), "flow")
         order = flows["order.created"]
         assert (order["transactions"], order["completed"]) == (6, 4)
-        assert (order["compensated"], order["failed"], order["in_flight"]) == (1, 1, 0)
+        assert (order["rolled_back"], order["failed"], order["in_flight"]) == (1, 1, 0)
         assert order["compensation_rate_pct"] == pytest.approx(33.33)
         assert order["p50_duration_ms"] >= 0
         assert flows["refund.requested"]["in_flight"] == 1
