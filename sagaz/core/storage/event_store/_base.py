@@ -1,4 +1,4 @@
-"""The event store interface (ADR-033, #57)."""
+"""The event store interface (ADR-033, #57), implemented over the saga log (ADR-041)."""
 
 from __future__ import annotations
 
@@ -39,10 +39,10 @@ class SagaEventStore(InstrumentedStorage, ABC, store="event_store"):
     authoritative: ClassVar[bool] = False
     """Whether the store is the saga's record of truth (#688).
 
-    An ADR-033 event store is an optional history: an append that fails is logged and
-    the saga goes on. The unified saga log (ADR-041) is the record itself: a saga whose
-    transition it could not record fails, unless its config sets
-    ``tolerate_persistence_errors``.
+    The unified saga log (ADR-041) is the record itself: a saga whose transition it
+    could not record fails, unless its config sets ``tolerate_persistence_errors``. On a
+    store that is not authoritative (a test double) an append that fails is logged and
+    the saga goes on.
     """
 
     @abstractmethod

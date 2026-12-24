@@ -121,7 +121,7 @@ The statuses and their transitions are in the
 | `interfaces/` | `SagaStorage`, `OutboxStorage` and `SnapshotStorage`: the contracts every backend implements |
 | `backends/` | memory, SQLite, PostgreSQL and Redis saga and outbox storage; snapshot storage on PostgreSQL, Redis, S3 and the filesystem |
 | `manager.py`, `factory.py` | `StorageManager` (`create_storage_manager(url)`): one facade for saga and outbox storage, on one backend or two ([ADR-016](adr/adr-016-unified-storage-layer.md)); `create_storage()` for saga storage alone |
-| `event_store/` | `SagaEventStore` (memory, SQLite, PostgreSQL) and the recorder: an opt-in history of a saga's lifecycle events, with snapshots ([ADR-033](adr/adr-033-event-sourcing-integration.md)) |
+| `event_store/` | The `SagaEventStore` interface, the projection and the recorder that appends a run's lifecycle events, with snapshots, to the saga log ([ADR-033](adr/adr-033-event-sourcing-integration.md)); the 2.x backends were removed in 3.0 |
 | `saga_log/` | The unified saga log, `SagaLogStore` on memory, SQLite and PostgreSQL ([ADR-041](adr/adr-041-unified-saga-log.md)); see below |
 | `transfer/` | `TransferService`: copying saga and outbox data between backends. `SagaStorageMigrator` (`sagaz.core.storage.migration`) wraps it for `sagaz migrate`. The former paths `sagaz.storage.transfer` and `sagaz.storage.migration` are deprecated, removed in 3.0 (#775) |
 | `core/` | Shared errors, serialization, health checks and connection management |
@@ -130,9 +130,9 @@ The statuses and their transitions are in the
 
 `SagaLogStore.write()` applies one `LogWrite` atomically: the transaction row and its
 version-checked status change, the activities (steps or handled events), the appended log
-events, and the outbox messages they produce. Orchestrated sagas with
-`storage_layout="unified"` write through an adapter (`saga_log/event_store.py`) that turns
-each lifecycle event into one `LogWrite`, so the event-sourcing view reads the same log.
+events, and the outbox messages they produce. Orchestrated sagas write through an adapter
+(`saga_log/event_store.py`) that turns each lifecycle event into one `LogWrite`, so the
+event-sourcing view reads the same log.
 Choreography participants with `saga_log=` write their actions, deliveries and deadlines
 to the same tables. The log also holds the export cursor that analytics and the Fluss
 export read from (`export.py`), and `migrate.py` copies the classic layout into it

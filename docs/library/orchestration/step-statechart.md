@@ -88,7 +88,7 @@ status = await saga.resume_compensation(saga_id)     # ROLLED_BACK, or FAILED
   and on a local PostgreSQL, and nothing measurable in memory.
 - **Idempotency:** a step that was **compensating** has its compensation run again, so
   compensations should be idempotent.
-- **Event log:** if the saga is event-sourced, the outcome is recorded there too.
+- **Event log:** the outcome is recorded in the saga log too.
 - **Forward re-execution:** resuming forward execution is `SagaReplay`'s job
   ([saga replay](../state/saga-replay.md)).
 
