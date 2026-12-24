@@ -12,7 +12,6 @@ from sagaz.cli.app import cli
 from sagaz.core.config import SagaConfig
 from sagaz.core.events import SagaStarted, StepExecuted
 from sagaz.core.exceptions import SagaFailedError
-from sagaz.core.saga import Saga as ClassicSaga
 from sagaz.core.storage.event_store.recorder import event_sourcing_settings
 from sagaz.core.storage.saga_log import InMemorySagaLogStore, LogWrite
 from sagaz.core.storage.saga_log.event_store import SagaLogEventStore
@@ -160,49 +159,6 @@ class TestDeclarative:
         assert (transaction.status, transaction.initiator) == ("completed", "orchestrator")
         assert activities["only"].status == "completed"
         assert config.with_storage(None).saga_log is log
-
-
-class TestClassic:
-    async def test_sequential_with_retries_and_participant(self, log):
-        attempts = []
-
-        async def flaky(ctx):
-            attempts.append(1)
-            if len(attempts) == 1:
-                msg = "transient"
-                raise ConnectionError(msg)
-            return {"paid": True}
-
-        async def undo(result, ctx):
-            return None
-
-        saga = ClassicSaga(
-            name="billing", saga_log=log, participant="billing-svc", retry_backoff_base=0.001
-        )
-        await saga.add_step("charge", flaky, undo, max_retries=2)
-        await saga.execute()
-        transaction, activities, _ = await state(log, saga.saga_id)
-        assert (transaction.status, transaction.initiator) == ("completed", "billing-svc")
-        assert (activities["charge"].status, activities["charge"].attempt) == ("completed", 2)
-
-    async def test_dag_rollback(self, log):
-        async def ok(ctx):
-            return {"x": 1}
-
-        async def boom(ctx):
-            msg = "declined"
-            raise ValueError(msg)
-
-        async def undo(result, ctx):
-            return None
-
-        saga = ClassicSaga(name="dag", saga_log=log)
-        await saga.add_step("a", ok, undo, max_retries=0, dependencies=set())
-        await saga.add_step("b", boom, undo, max_retries=0, dependencies={"a"})
-        await saga.execute()
-        transaction, activities, _ = await state(log, saga.saga_id)
-        assert transaction.status == "rolled_back"
-        assert (activities["a"].status, activities["b"].status) == ("compensated", "failed")
 
 
 class TestAdapter:

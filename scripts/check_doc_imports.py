@@ -42,10 +42,16 @@ OPTIONAL_SAGAZ_MODULES = {
 }
 
 
+# Modules removed in a major version, which a migration guide still shows as "before".
+REMOVED_MODULES = {"sagaz.core.saga"}  # the classic engine, removed in 3.0 (#544)
+
+
 def _extra_missing(statement: str) -> bool:
     import importlib.util
 
     module = statement.split()[1]
+    if module in REMOVED_MODULES:
+        return True
     for prefix, package in OPTIONAL_SAGAZ_MODULES.items():
         if module == prefix or module.startswith(prefix + "."):
             return importlib.util.find_spec(package) is None

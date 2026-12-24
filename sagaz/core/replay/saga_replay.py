@@ -18,7 +18,6 @@ from uuid import UUID, uuid4
 if TYPE_CHECKING:
     from sagaz.core.decorators import Saga as DeclarativeSaga
     from sagaz.core.replay import SagaSnapshot
-    from sagaz.core.saga import Saga
 
 from sagaz.core.decorators._snapshots import snapshot_saga_id
 from sagaz.core.exceptions import SagaFailedError
@@ -35,30 +34,17 @@ logger = logging.getLogger(__name__)
 
 
 async def _run_from_snapshot(
-    saga: "Saga | DeclarativeSaga",
+    saga: "DeclarativeSaga",
     snapshot: "SagaSnapshot",
     context_override: dict[str, Any] | None,
     new_id: str,
 ) -> str | None:
-    """Run *saga* from *snapshot* as run *new_id*; the error message if it failed.
-
-    *saga* is a ``sagaz.Saga`` (``run_from_snapshot``) or a classic
-    ``sagaz.core.saga.Saga`` (``execute_from_snapshot``).
-    """
-    from sagaz.core.decorators import Saga as _Declarative
-
-    if isinstance(saga, _Declarative):
-        try:
-            await saga.run_from_snapshot(snapshot, context_override, saga_id=new_id)
-        except SagaFailedError as failure:
-            return str(failure)
-        return None
-    saga.saga_id = new_id
-    build = getattr(saga, "build", None)  # a subclass's own method, by convention
-    if not saga.steps and build is not None:  # build its steps, if not built yet
-        await build()
-    result = await saga.execute_from_snapshot(snapshot, context_override)
-    return None if result.success else str(result.error)
+    """Run *saga* (a ``sagaz.Saga``) from *snapshot* as run *new_id*; the error if it failed."""
+    try:
+        await saga.run_from_snapshot(snapshot, context_override, saga_id=new_id)
+    except SagaFailedError as failure:
+        return str(failure)
+    return None
 
 
 class SagaReplay:

@@ -7,12 +7,10 @@ from collections import Counter
 from typing import TYPE_CHECKING, Any
 
 from sagaz.core.exceptions import SagaFailedError
-from sagaz.core.saga import Saga, SagaResult
 from sagaz.core.tenant import (
     TenantContext,
     TenantRegistry,
     resolve_tenant,
-    tenant_execution,
 )
 from sagaz.core.types import SagaStatus
 
@@ -28,9 +26,9 @@ if TYPE_CHECKING:
 class SagaOrchestrator:
     """Runs sagas and tracks their outcome.
 
-    ``run(saga, context)`` runs a ``sagaz.Saga`` (#544); ``execute_saga(saga)`` runs
-    the classic imperative ``sagaz.core.saga.Saga``. Both are tracked by saga id, and
-    the status and statistics methods cover both.
+    ``run(saga, context)`` runs a ``sagaz.Saga`` and tracks it by saga id; the status
+    and statistics methods read what each run came to. The classic imperative saga
+    and ``execute_saga`` went in 3.0 (#544).
     """
 
     def __init__(
@@ -51,31 +49,13 @@ class SagaOrchestrator:
                 id is resolved through ``tenant_registry`` when one is given.
             tenant_registry: Registry used to resolve tenant ids.
         """
-        self.sagas: dict[str, Saga | DeclarativeSaga] = {}
+        self.sagas: dict[str, DeclarativeSaga] = {}
         # sagaz.Saga keeps no status of its own: what each of its runs came to.
         self._runs: dict[str, dict[str, Any]] = {}
         self._lock = asyncio.Lock()
         self.logger = logger or logging.getLogger(__name__)
         self.verbose = verbose
         self.tenant = resolve_tenant(tenant, tenant_registry) if tenant is not None else None
-
-    async def execute_saga(self, saga: Saga) -> SagaResult:
-        """Execute a saga and track it"""
-        async with self._lock:
-            self.sagas[saga.saga_id] = saga
-
-        if self.tenant is None:
-            result = await saga.execute()
-        else:
-            async with tenant_execution(self.tenant):
-                result = await saga.execute()
-
-        if self.verbose:
-            self.logger.info(
-                f"Saga {saga.name} [{saga.saga_id}] finished with status: {result.status.value}"
-            )
-
-        return result
 
     async def run(
         self,
@@ -136,18 +116,14 @@ class SagaOrchestrator:
         if self.verbose:
             self.logger.info(f"Saga {name} [{saga_id}] finished with status: {status.value}")
 
-    async def get_saga(self, saga_id: str) -> Saga | DeclarativeSaga | None:
+    async def get_saga(self, saga_id: str) -> DeclarativeSaga | None:
         """Get saga by ID"""
         async with self._lock:
             return self.sagas.get(saga_id)
 
     def _status(self, saga_id: str) -> dict[str, Any]:
-        """A tracked saga's status: its run record, or the classic saga's own."""
-        if saga_id in self._runs:
-            return dict(self._runs[saga_id])
-        saga = self.sagas[saga_id]
-        assert isinstance(saga, Saga)  # only run() tracks a sagaz.Saga
-        return saga.get_status()
+        """A tracked saga's status: its run record."""
+        return dict(self._runs[saga_id])
 
     def _statuses(self) -> list[SagaStatus]:
         return [SagaStatus(self._status(saga_id)["status"]) for saga_id in self.sagas]

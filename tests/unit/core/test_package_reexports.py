@@ -29,7 +29,6 @@ from sagaz.core.env import _manager
         ("sagaz.core.listeners", "sagaz.core.listeners._defaults"),
         ("sagaz.core.outbox.brokers", "sagaz.core.outbox.brokers._lazy"),
         ("sagaz.core.replay", "sagaz.core.replay._models"),
-        ("sagaz.core.saga", "sagaz.core.saga._saga"),
         ("sagaz.demonstrations", "sagaz.demonstrations._discovery"),
     ],
 )
@@ -44,10 +43,8 @@ def test_package_reexports_are_the_private_module_objects(package, private_modul
 
 def test_top_level_saga_classes_are_the_moved_classes():
     from sagaz.core.decorators._saga import Saga as DeclarativeSaga
-    from sagaz.core.saga._saga import Saga as ImperativeSaga
 
     assert sagaz.Saga is DeclarativeSaga
-    assert sagaz.core.saga.Saga is ImperativeSaga
 
 
 class TestGlobalConfigSingleton:
@@ -95,7 +92,6 @@ class TestGlobalEnvSingleton:
     ("module", "logger_name"),
     [
         ("sagaz.core.config._config", "sagaz.core.config"),
-        ("sagaz.core.saga._saga", "sagaz.core.saga"),
         ("sagaz.core.decorators._saga", "sagaz.core.decorators"),
     ],
 )

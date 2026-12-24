@@ -217,10 +217,9 @@ result = await saga.run({"order_id": "123", "amount": 99.99})
 
 > **Note:** You cannot mix both approaches. Once you use decorators, `add_step()` will raise an error, and vice versa.
 
-> **Which `Saga`?** Use `sagaz.Saga`. The older `sagaz.core.saga.Saga`
-> (`await add_step(...)`, `execute()` returning a `SagaResult`) is deprecated since 2.6.0
-> and will be removed in 3.0: `sagaz.Saga` has everything it had, snapshot replay and
-> `SagaOrchestrator` included. See
+> **Which `Saga`?** `sagaz.Saga`, the only one. The older `sagaz.core.saga.Saga`
+> (`await add_step(...)`, `execute()` returning a `SagaResult`) was removed in 3.0:
+> `sagaz.Saga` has everything it had, snapshot replay and `SagaOrchestrator` included. See
 > [Migrating from the classic Saga](docs/releases/migrating-from-the-classic-saga.md).
 
 ### Transactional Outbox + Optimistic Sending

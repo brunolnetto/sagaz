@@ -11,7 +11,6 @@ sagaz/
 ├── __init__.py          # the public API: Saga, action, compensate, SagaConfig, ...
 ├── core/
 │   ├── decorators/      # the declarative sagaz.Saga and its execution engine
-│   ├── saga/            # the deprecated imperative Saga (sagaz.core.saga.Saga)
 │   ├── execution/       # execution graph, state charts, pivots, SagaOrchestrator
 │   ├── context/         # SagaContext
 │   ├── config/          # SagaConfig, configure()
@@ -81,12 +80,6 @@ On construction the saga collects its steps and builds a `SagaExecutionGraph` fr
   one chart, persisted with the saga ([ADR-040](adr/adr-040-statechart-saga-lifecycle.md)).
 - **Event sourcing and snapshots.** The engine records lifecycle events and replay
   snapshots when the saga opts in.
-
-### `sagaz.core.saga`: the classic engine
-
-`sagaz.core.saga.Saga` (with `SagaStep`) is the imperative engine that came before
-`sagaz.Saga`. It is deprecated since 2.6.0 and removed in 3.0; see
-[Migrating from the classic Saga](../releases/migrating-from-the-classic-saga.md).
 
 ### `sagaz.core.execution`
 

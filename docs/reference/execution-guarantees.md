@@ -23,7 +23,6 @@ The services each one needs, and the templates that run them, are in
 |---|---|---|---|---|
 | Orchestrated | `sagaz.Saga` | classic (default) | saga storage: memory, SQLite, PostgreSQL, Redis. Optional ADR-033 event store: memory, SQLite, PostgreSQL | outbox brokers, through `OutboxSagaListener` |
 | Orchestrated | `sagaz.Saga` | unified (`storage_layout="unified"`) | saga log: memory, SQLite, PostgreSQL | outbox brokers: the events a `Publication` selects, queued in the log write ([#687]); `OutboxSagaListener` is not atomic |
-| Orchestrated | `sagaz.core.saga.Saga` (deprecated since 2.6.0) | classic, or unified with `saga_log=` | as for `sagaz.Saga` | as for `sagaz.Saga` |
 | Choreographed | `ChoreographyEngine` | classic | participant state: memory, SQLite, PostgreSQL. Tracker records: any saga storage, or in process | choreography buses: in-memory `EventBus`, Redis Streams, Kafka, RabbitMQ |
 | Choreographed | `ChoreographyEngine(saga_log=...)` | unified | saga log: memory, SQLite, PostgreSQL | the log's outbox, relayed to a choreography bus |
 

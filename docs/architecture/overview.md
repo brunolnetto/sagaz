@@ -70,8 +70,8 @@ graph TB
   protocol every participant must follow. A tracker derives each transaction's status
   from the events it observes.
 
-The older imperative engine, `sagaz.core.saga.Saga`, still exists and is deprecated since
-2.6.0: see [Migrating from the classic Saga](../releases/migrating-from-the-classic-saga.md).
+The older imperative engine, `sagaz.core.saga.Saga`, was removed in 3.0: see
+[Migrating from the classic Saga](../releases/migrating-from-the-classic-saga.md).
 
 ## Two storage layouts
 
@@ -89,7 +89,6 @@ atomically are tabled in
 | Package | Responsibility |
 |---|---|
 | `sagaz.core.decorators` | The declarative `sagaz.Saga`: `@action`/`@step`, `@compensate`, `@forward_recovery`, and its execution engine (durability, retries, deadlines, idempotency keys, pivots, resume) |
-| `sagaz.core.saga` | The deprecated imperative `Saga` and `SagaStep` |
 | `sagaz.core.execution` | The execution graph, the saga and step state charts, pivot analysis, `SagaOrchestrator` |
 | `sagaz.core.context` | `SagaContext`: the shared context, with external storage for large values |
 | `sagaz.core.config`, `sagaz.core.env` | `SagaConfig` and `configure()`; `.env` and environment loading |
