@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
-Choreography over Kafka, with participant state and tracker records in PostgreSQL
+Choreography over Kafka, with the saga log in PostgreSQL
 
 The same order choreography as ``choreography_redis``, on a Kafka topic: each
 participant has its own consumer group, so each sees every event. Each keeps its state
-(the actions it may have to undo, the deliveries it handled) in PostgreSQL, which a
-participant's replicas share, and the tracker saves each transaction's status there,
-where this process reads it.
+(the actions it may have to undo, the deliveries it handled) on the saga log in
+PostgreSQL, which a participant's replicas share, and publishes through the log's
+outbox. This process reads each transaction's status from the log.
 
 Template: ``sagaz/deployment/resources/local/choreography_kafka/`` (``kafka``,
 ``postgres``, ``inventory``, ``payments``, ``tracker``). Topologies: "Kafka bus" and
@@ -72,20 +72,26 @@ def initiator_bus(kind: str) -> AbstractEventBus:
 
 
 async def _run() -> None:
-    """Initiate two orders on Kafka; read the outcomes the tracker saved in PostgreSQL."""
-    from sagaz.choreography.tracker import load_status
-    from sagaz.core.storage.backends.postgresql.saga import PostgreSQLSagaStorage
+    """Initiate two orders on Kafka; read their outcomes from the saga log in PostgreSQL."""
+    from sagaz.choreography._transaction import status_from_log
+    from sagaz.core.storage.saga_log.postgresql import PostgreSQLSagaLogStore
+    from sagaz.demonstrations.topologies.choreography_redis.main import checkout
 
     intro(
         "Choreography over Kafka, state in PostgreSQL",
         "choreography_kafka",
         "Kafka, PostgreSQL, the participants and a tracker",
     )
-    storage = PostgreSQLSagaStorage(DATABASE_URL)
+    log = PostgreSQLSagaLogStore(DATABASE_URL)
+    ending = checkout().completion_events
     try:
-        await initiate(initiator_bus(BUS), lambda saga_id: load_status(storage, saga_id))
+        await initiate(
+            initiator_bus(BUS),
+            lambda saga_id: status_from_log(log, saga_id, ending),
+            saga_log=log,  # the order begins on the log too, published by its relay
+        )
     finally:
-        await storage.close()
+        await log.close()
 
 
 def main() -> None:

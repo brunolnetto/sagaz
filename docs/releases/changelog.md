@@ -140,6 +140,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A `SagaLogParticipantState` given to `ChoreographyEngine(state=...)` published to its
   log's outbox, which nothing relayed, so its events never reached the bus. The engine
   now relays it, as with `saga_log=`.
+- `ChoreographyRelay.relay()` called while the background pass ran could return before
+  the messages that pass had claimed were on the bus. It now waits for that pass, and
+  the background pass skips its turn while a call runs.
 
 - **CLI:** `sagaz saga pending | resume | resolve | compensate` close the stores of the
   saga they load before the command ends. Before, an SQLite store's thread reported to

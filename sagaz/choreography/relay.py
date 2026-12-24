@@ -15,6 +15,7 @@ marking a message sent publishes it again, and participants deduplicate by
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import TYPE_CHECKING
 
@@ -105,8 +106,13 @@ class ChoreographyRelay:
         )
         self._sent = 0
         self.poll_interval = poll_interval
-        self._poller = Poller(self.relay, poll_interval, name="choreography-relay")
+        self._poller = Poller(self._background, poll_interval, name="choreography-relay")
         self._ready = False
+        #: Set while no background pass runs. A call to :meth:`relay` waits for one in
+        #: progress, which may hold messages it claimed: they are on the bus when it returns.
+        self._idle = asyncio.Event()
+        self._idle.set()
+        self._calls = 0  # passes of relay() under way: the background one skips its turn
 
     async def _ensure_ready(self) -> None:
         if self._ready:
@@ -124,9 +130,27 @@ class ChoreographyRelay:
         Publishing can trigger handlers that write more messages (on an
         in-process bus), so this repeats while messages get published. A batch
         that publishes nothing (the bus is down) stops it: the failed messages
-        are retried on the next call, up to ``max_retries`` times.
+        are retried on the next call, up to ``max_retries`` times. A call made
+        while the background pass runs waits for it first.
         """
         await self._ensure_ready()
+        self._calls += 1
+        try:
+            await self._idle.wait()
+            return await self._pass()
+        finally:
+            self._calls -= 1
+
+    async def _background(self) -> int:
+        if self._calls:  # a relay() call publishes everything pending: not at the same time
+            return 0
+        self._idle.clear()
+        try:
+            return await self._pass()
+        finally:
+            self._idle.set()
+
+    async def _pass(self) -> int:
         total = 0
         while True:
             self._sent = 0
