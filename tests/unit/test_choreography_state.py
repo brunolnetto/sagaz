@@ -1,4 +1,4 @@
-"""Durable choreography participant state (#448)."""
+"""Choreography participant state (#448): in memory and on the saga log (3.0)."""
 
 from __future__ import annotations
 
@@ -8,17 +8,17 @@ import pytest
 
 from sagaz.choreography import COMPENSATE, ChoreographyEngine, Event, EventBus
 from sagaz.choreography.state import InMemoryParticipantState, create_participant_state
-from sagaz.choreography.state.sqlite import SQLiteParticipantState
 from sagaz.core.tenant import system_scope, tenant_scope
+from tests.unit._log_state import sqlite_log_state
 from tests.unit.test_choreography_compensation import Inventory
 
 
-@pytest.fixture(params=["memory", "sqlite"])
+@pytest.fixture(params=["memory", "log-sqlite"])
 async def state(request, tmp_path):
     if request.param == "memory":
         yield InMemoryParticipantState()
         return
-    sqlite_state = SQLiteParticipantState(str(tmp_path / "state.db"))
+    sqlite_state = sqlite_log_state(str(tmp_path / "state.db"))
     yield sqlite_state
     await sqlite_state.close()
 
@@ -109,46 +109,45 @@ class TestContract:
             assert await state.deadline("orders", "t-1") is None
 
     async def test_prune(self, state):
+        """Neither deletes: memory is bounded; the saga log keeps every row (no retention yet)."""
         await state.finish("inventory", "t-1", compensated=True)
         await state.first_delivery("inventory", "e-1")
-        assert await state.prune(timedelta(days=1)) == 0
-        removed = await state.prune(timedelta(seconds=-1))
-        if isinstance(state, InMemoryParticipantState):
-            assert removed == 0  # bounded instead
-        else:
-            assert removed == 2
-            assert not await state.was_compensated("inventory", "t-1")
-            assert await state.first_delivery("inventory", "e-1")
+        assert await state.prune(timedelta(seconds=-1)) == 0
+        assert await state.was_compensated("inventory", "t-1")
 
 
 class TestFactory:
     def test_urls(self, tmp_path):
         assert isinstance(create_participant_state("memory://"), InMemoryParticipantState)
-        assert create_participant_state(f"sqlite://{tmp_path}/s.db").db_path == f"{tmp_path}/s.db"
-        assert create_participant_state("sqlite://").db_path == ":memory:"
-        pg = create_participant_state("postgresql://u@h/db")
-        assert type(pg).__name__ == "PostgreSQLParticipantState"
         with pytest.raises(ValueError, match="Unsupported"):
             create_participant_state("mongodb://x")
 
+    @pytest.mark.parametrize("url", ["sqlite://s.db", "postgresql://u@h/db"])
+    def test_a_classic_state_url_points_at_the_saga_log(self, url):
+        """3.0 removed the SQLite and PostgreSQL participant states."""
+        with pytest.raises(ValueError, match="saga_log=.*migrating-to-3.0"):
+            create_participant_state(url)
+        with pytest.raises(ValueError, match="removed in 3.0"):
+            ChoreographyEngine(EventBus(), state=url)
+
 
 async def run_inventory(url: str, *events: Event) -> Inventory:
-    """One 'process': a fresh engine and participant on the shared state."""
+    """One 'process': a fresh engine and participant on the shared saga log."""
     bus = EventBus()
-    engine = ChoreographyEngine(bus, state=url)
+    engine = ChoreographyEngine(bus, saga_log=url)
     inventory = Inventory()
     engine.register(inventory)
     await engine.start()
     for event in events:
         await bus.publish(event)
-    await engine.stop()
-    await engine._state.close()
+    await engine.relay.relay()
+    await engine.stop()  # closes the log it built from the URL
     return inventory
 
 
 class TestAcrossProcesses:
     async def test_a_restarted_participant_compensates_earlier_actions(self, tmp_path):
-        url = f"sqlite://{tmp_path / 'state.db'}"
+        url = f"sqlite://{tmp_path / 'log.db'}"
         order = created("t-1")
         before = await run_inventory(url, order)
         assert before.reserved == ["o-1"]
@@ -157,14 +156,14 @@ class TestAcrossProcesses:
         assert after.released == ["o-1"]
 
     async def test_a_redelivery_after_restart_is_not_handled_again(self, tmp_path):
-        url = f"sqlite://{tmp_path / 'state.db'}"
+        url = f"sqlite://{tmp_path / 'log.db'}"
         order = created("t-1")
         await run_inventory(url, order)
         again = await run_inventory(url, order)
         assert again.reserved == []
 
     async def test_a_late_event_after_restart_still_hits_the_tombstone(self, tmp_path):
-        url = f"sqlite://{tmp_path / 'state.db'}"
+        url = f"sqlite://{tmp_path / 'log.db'}"
         await run_inventory(url, Event(COMPENSATE, saga_id="t-1"))
         late = await run_inventory(url, created("t-1"))
         assert late.reserved == []

@@ -30,7 +30,7 @@ from sagaz.choreography import (
 from sagaz.choreography._holds import DEFAULT_HOLD
 from sagaz.choreography.relay import ChoreographyRelay
 from sagaz.choreography.state import InMemoryParticipantState
-from sagaz.choreography.state.unified import UnifiedParticipantState
+from sagaz.choreography.state.saga_log import SagaLogParticipantState
 from sagaz.core.storage.saga_log import InMemorySagaLogStore
 from tests.unit._blueprint import blueprint
 from tests.unit.test_choreography_compensation import Inventory, Orders
@@ -146,7 +146,7 @@ class TestEnvelope:
 
     async def test_the_unified_log_publishes_it(self, clock):
         log = InMemorySagaLogStore()
-        state = UnifiedParticipantState(log)
+        state = SagaLogParticipantState(log)
         sent = event("order.created", 1)
         await state.publish("orders", sent, EventBus().publish)
         bus = EventBus()

@@ -14,7 +14,6 @@ from typing import TYPE_CHECKING, Any
 
 from sagaz.choreography.events import Event
 from sagaz.choreography.state._base import COMPENSATED, COMPLETED, Deadline, ParticipantState
-from sagaz.choreography.state._pg_stops import STOPS_SCHEMA, PostgreSQLRecoveryMixin, prune_stops
 from sagaz.core.exceptions import MissingDependencyError
 from sagaz.core.storage._pool_metrics import track_pool, untrack_pool
 from sagaz.core.storage._tenancy import write_tenant
@@ -24,6 +23,7 @@ from sagaz.core.storage.backends.postgresql._tenancy import (
     acquire_scoped,
     tenant_isolation_sql,
 )
+from tests.old_layout._pg_stops import STOPS_SCHEMA, PostgreSQLRecoveryMixin, prune_stops
 
 if TYPE_CHECKING:
     from asyncpg import Pool

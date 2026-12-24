@@ -6,9 +6,8 @@ environment picks the topology (``local/choreography/`` and its siblings):
 
 - ``BUS``: ``redis`` (the default, Redis Streams at ``REDIS_URL``), ``kafka``
   (``SAGAZ_BUS_KAFKA_*``) or ``rabbitmq`` (``SAGAZ_BUS_RABBITMQ_*``);
-- ``STATE_URL``: where participants keep their state, for example a PostgreSQL URL
-  shared by a participant's replicas (default: in memory);
-- ``SAGA_LOG_URL``: the unified saga log, for participants and tracker alike;
+- ``SAGA_LOG_URL``: the saga log, where participants keep their state (shared by a
+  participant's replicas) and the tracker reads each status (default: in memory);
 - ``TRACKER_STORAGE_URL``: where the tracker saves each status without a log, a
   ``redis://`` or ``postgresql://`` URL (default: ``REDIS_URL``);
 - ``SCHEMA_REGISTRY_URL``: on Kafka, every event is checked against its schema in
@@ -55,7 +54,6 @@ logger = logging.getLogger("choreography")
 
 REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379")
 BUS = os.getenv("BUS", "redis")
-STATE_URL = os.getenv("STATE_URL") or None
 SAGA_LOG_URL = os.getenv("SAGA_LOG_URL") or None
 TRACKER_STORAGE_URL = os.getenv("TRACKER_STORAGE_URL") or REDIS_URL
 SCHEMA_REGISTRY_URL = os.getenv("SCHEMA_REGISTRY_URL") or None
@@ -167,9 +165,7 @@ async def serve(role: str) -> None:
         await tracker.start()
     else:
         participant = {"inventory": Inventory, "payments": Payments}[role](name=role)
-        engine = ChoreographyEngine(
-            events, choreography=CHECKOUT, state=STATE_URL, saga_log=SAGA_LOG_URL
-        )
+        engine = ChoreographyEngine(events, choreography=CHECKOUT, saga_log=SAGA_LOG_URL)
         engine.register(participant)
         await engine.start()
     READY.touch()

@@ -25,7 +25,7 @@ from sagaz.choreography._retention import (
 )
 from sagaz.choreography._transaction_hooks import ANNOUNCED_LIMIT
 from sagaz.choreography.events import COMPENSATE, COMPENSATED, Event
-from sagaz.choreography.state.unified import to_log_event
+from sagaz.choreography.state.saga_log import to_log_event
 from sagaz.choreography.tracker import ChoreographyTracker
 from sagaz.core.listeners import SagaListener
 from sagaz.core.storage import InMemorySagaStorage

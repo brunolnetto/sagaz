@@ -37,11 +37,11 @@ from sagaz.choreography import (
 )
 from sagaz.choreography._deadlines import DEADLINE_EXCEEDED
 from sagaz.choreography.state import InMemoryParticipantState
-from sagaz.choreography.state.sqlite import SQLiteParticipantState
 from sagaz.core.exceptions import SagaDefinitionError
 from sagaz.core.storage.saga_log import InMemorySagaLogStore
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
 from tests.unit._blueprint import blueprint
+from tests.unit._log_state import sqlite_log_state
 from tests.unit.test_choreography_compensation import Inventory, Orders
 
 SHIPPED = "order.shipped"
@@ -91,14 +91,9 @@ def clock(monkeypatch):
     return fake
 
 
-@pytest.fixture(params=["memory", "sqlite"])
-async def state(request, tmp_path):
-    if request.param == "memory":
-        yield InMemoryParticipantState()
-        return
-    sqlite_state = SQLiteParticipantState(str(tmp_path / "state.db"))
-    yield sqlite_state
-    await sqlite_state.close()
+@pytest.fixture
+async def state():
+    return InMemoryParticipantState()  # on the saga log: TestDurable
 
 
 class Shipping(ChoreographedSaga):
@@ -140,7 +135,13 @@ class Shop:
 
     async def begin(self) -> Event:
         self.first = await self.orders.begin("order.created", {"order_id": "o-1"}, deadline=30)
+        await self.relayed()
         return self.first
+
+    async def relayed(self) -> None:
+        """On the saga log, what the participants published goes out through the relay."""
+        if self.engine.relay is not None:
+            await self.engine.relay.relay()
 
     def at(self, offset: float) -> datetime:
         assert self.first is not None
@@ -171,6 +172,7 @@ class Shop:
         )
         self.clock.at = self.at(arrives)
         await self.bus.publish(event)
+        await self.relayed()
         return event
 
 
@@ -325,12 +327,12 @@ class TestAfterTheEnd:
 class TestDurable:
     async def test_an_event_time_deadline_survives_a_restart(self, clock, tmp_path):
         path = str(tmp_path / "state.db")
-        state = SQLiteParticipantState(path)
+        state = sqlite_log_state(path)
         async with Shop(clock, state) as shop:
             first = await shop.begin()
         await state.close()
 
-        state = SQLiteParticipantState(path)
+        state = sqlite_log_state(path)
         try:
             async with Shop(clock, state) as restarted:
                 restarted.first = first
@@ -341,33 +343,6 @@ class TestDurable:
                 assert request.data["reason"] == LATE_EVENT
         finally:
             await state.close()
-
-    async def test_a_deadline_stored_before_749_reads_as_processing_time(self, tmp_path):
-        path = str(tmp_path / "old.db")
-        due = datetime(2026, 1, 1, tzinfo=UTC)
-        with (
-            closing(sqlite3.connect(path)) as conn,
-            conn,
-        ):  # the table as releases before #749 made it
-            conn.execute(
-                "CREATE TABLE choreography_deadlines (tenant_id TEXT NOT NULL,"
-                " participant TEXT NOT NULL, correlation_id TEXT NOT NULL,"
-                " due_at TEXT NOT NULL, claimed_until TEXT,"
-                " PRIMARY KEY (tenant_id, participant, correlation_id))"
-            )
-            conn.execute(
-                "INSERT INTO choreography_deadlines VALUES ('default', 'orders', 't-1', ?, NULL)",
-                (due.isoformat(),),
-            )
-        state = SQLiteParticipantState(path)
-        try:
-            deadline = await state.deadline("orders", "t-1")
-            assert (deadline.due_at, deadline.event_due_at) == (due, None)
-            await state.set_deadline("orders", "t-2", due, due - seconds(10))
-            assert (await state.deadline("orders", "t-2")).event_due_at == due - seconds(10)
-        finally:
-            await state.close()
-        await SQLiteParticipantState(path).close()  # the migration runs once
 
     async def test_a_log_deadline_stored_before_749_reads_as_processing_time(self, tmp_path):
         path = str(tmp_path / "log.db")

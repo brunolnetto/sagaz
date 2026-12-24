@@ -10,9 +10,9 @@ from typing import TYPE_CHECKING
 
 from sagaz.choreography.events import Event
 from sagaz.choreography.state._base import COMPENSATED, COMPLETED, Deadline, ParticipantState
-from sagaz.choreography.state._sqlite_stops import STOPS_SCHEMA, SQLiteRecoveryMixin, prune_stops
 from sagaz.core.exceptions import MissingDependencyError
 from sagaz.core.storage._tenancy import write_tenant
+from tests.old_layout._sqlite_stops import STOPS_SCHEMA, SQLiteRecoveryMixin, prune_stops
 
 # mypy reads the imports alone: no ignore is needed with or without the dependency.
 if TYPE_CHECKING:

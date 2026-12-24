@@ -31,8 +31,8 @@ from sagaz.choreography import (
     compensates,
     handles,
 )
-from sagaz.choreography.state.sqlite import SQLiteParticipantState
 from tests.unit._blueprint import ending
+from tests.unit._log_state import sqlite_log_state
 
 COMPLETED = "order.shipped"
 
@@ -175,6 +175,8 @@ class Run:
         await self.tracker.start()
         try:
             await self.orders.begin("order.created", {"order_id": "o-1"}, correlation_id="t-1")
+            if self.engine.relay is not None:  # on the saga log, events go out through it
+                await self.engine.relay.relay()
             status = await self.tracker.status("t-1")
         finally:
             await self.tracker.stop()
@@ -191,12 +193,12 @@ class Run:
         return str(asked.data["reason"])
 
 
-@pytest.fixture(params=["memory", "sqlite"])
+@pytest.fixture(params=["memory", "log-sqlite"])
 async def state(request, tmp_path):
     if request.param == "memory":
         yield None
     else:
-        sqlite = SQLiteParticipantState(str(tmp_path / "state.db"))
+        sqlite = sqlite_log_state(str(tmp_path / "state.db"))
         yield sqlite
         await sqlite.close()
 
@@ -241,7 +243,7 @@ class TestOnDurableState:
         assert shop.undone == ["reserve"]
 
     async def test_new_objects_over_the_same_database_compensate_from_the_ledger(self, tmp_path):
-        url = f"sqlite://{tmp_path / 'state.db'}"
+        url = f"sqlite://{tmp_path / 'log.db'}"
         before = Shop()
         await one_process(url, Inventory(before), Event("order.created", {}, saga_id="t-1"))
         assert before.done == ["reserve"]
@@ -253,10 +255,11 @@ class TestOnDurableState:
 
 async def one_process(url: str, participant: ChoreographedSaga, event: Event) -> None:
     bus = EventBus()
-    engine = ChoreographyEngine(bus, choreography=checkout, state=url)  # closed by stop()
+    engine = ChoreographyEngine(bus, choreography=checkout, saga_log=url)  # closed by stop()
     engine.register(participant)
     await engine.start()
     await bus.publish(event)
+    await engine.relay.relay()
     await engine.stop()
 
 
@@ -295,7 +298,7 @@ SCRIPT = textwrap.dedent(
 
     async def main():
         bus = EventBus()
-        engine = ChoreographyEngine(bus, choreography=checkout, state="sqlite://" + sys.argv[1])
+        engine = ChoreographyEngine(bus, choreography=checkout, saga_log="sqlite://" + sys.argv[1])
         shop = Shop()
         engine.register(Inventory(shop))
         await engine.start()
@@ -308,7 +311,7 @@ SCRIPT = textwrap.dedent(
 )
 
 
-def test_the_process_exits_after_stop_with_a_state_url(tmp_path):
+def test_the_process_exits_after_stop_with_a_saga_log_url(tmp_path):
     """ADR-044's prototype stayed alive 25 s on the state the engine built (#767)."""
     root = str(Path(__file__).resolve().parents[2])
     env = {**os.environ, "PYTHONPATH": root}

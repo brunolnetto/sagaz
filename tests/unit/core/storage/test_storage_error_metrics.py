@@ -32,8 +32,6 @@ BACKEND_CLASSES = {
     "sagaz.core.storage.backends.postgresql.saga.PostgreSQLSagaStorage": ("saga", "postgresql"),
     "sagaz.core.storage.backends.redis.saga.RedisSagaStorage": ("saga", "redis"),
     "sagaz.choreography.state.memory.InMemoryParticipantState": ("saga", "memory"),
-    "sagaz.choreography.state.sqlite.SQLiteParticipantState": ("saga", "sqlite"),
-    "sagaz.choreography.state.postgresql.PostgreSQLParticipantState": ("saga", "postgresql"),
     "sagaz.core.storage.backends.memory.outbox.InMemoryOutboxStorage": ("outbox", "memory"),
     "sagaz.core.storage.backends.sqlite.outbox.SQLiteOutboxStorage": ("outbox", "sqlite"),
     "sagaz.core.storage.backends.postgresql.outbox.PostgreSQLOutboxStorage": (
@@ -66,7 +64,7 @@ BACKEND_CLASSES = {
 #: Wrappers that delegate to another store, which counts the failure.
 DELEGATING = [
     "sagaz.core.storage.saga_log.event_store.SagaLogEventStore",
-    "sagaz.choreography.state.unified.UnifiedParticipantState",
+    "sagaz.choreography.state.saga_log.SagaLogParticipantState",
     "sagaz.core.tenant.encryption._storage.EncryptedSagaStorage",
 ]
 #: One call per store, as ``(operation, args)``.

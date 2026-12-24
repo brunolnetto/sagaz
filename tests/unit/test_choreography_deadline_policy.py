@@ -25,8 +25,8 @@ from sagaz.choreography import (
     _lateness,
 )
 from sagaz.choreography.state import InMemoryParticipantState
-from sagaz.choreography.state.sqlite import SQLiteParticipantState
 from sagaz.core.exceptions import SagaDefinitionError
+from tests.unit._log_state import sqlite_log_state
 from tests.unit.test_choreography_compensation import Orders
 from tests.unit.test_choreography_lateness import (
     SHIPPED,
@@ -60,6 +60,7 @@ async def begin(shop: Shop, policy: DeadlinePolicy | None = None, **options) -> 
     shop.first = await shop.orders.begin(
         "order.created", {"order_id": "o-1"}, deadline=30, **options
     )
+    await shop.relayed()
     return shop.first
 
 
@@ -218,12 +219,12 @@ class TestLookups:
 class TestDurable:
     async def test_a_restart_keeps_the_overrides_effect(self, clock, tmp_path):
         path = str(tmp_path / "state.db")
-        state = SQLiteParticipantState(path)
+        state = sqlite_log_state(path)
         async with Shop(clock, state, owner=Orders(name="orders")) as shop:
             first = await begin(shop, EVENT_10)
         await state.close()
 
-        state = SQLiteParticipantState(path)
+        state = sqlite_log_state(path)
         try:
             async with Shop(clock, state, owner=Orders(name="orders")) as restarted:
                 restarted.first = first
@@ -238,12 +239,12 @@ class TestDurable:
 
     async def test_a_restart_keeps_a_processing_time_override(self, clock, tmp_path):
         path = str(tmp_path / "state.db")
-        state = SQLiteParticipantState(path)
+        state = sqlite_log_state(path)
         async with Shop(clock, state) as shop:  # Owner: event time
             first = await begin(shop, PROCESSING)
         await state.close()
 
-        state = SQLiteParticipantState(path)
+        state = sqlite_log_state(path)
         try:
             async with Shop(clock, state) as restarted:
                 restarted.first = first

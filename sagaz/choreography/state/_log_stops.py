@@ -1,4 +1,4 @@
-"""Stops for forward recovery as unified saga log activities (#665, ADR-045).
+"""Stops for forward recovery as saga log activities (#665, ADR-045).
 
 A stop is a ``__stop__`` activity of the participant, in the failed event's
 transaction: ``triggered_by`` is the failed event, ``result`` what the stop keeps

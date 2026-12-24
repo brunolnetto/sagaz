@@ -69,7 +69,7 @@ Give your own `correlation_id` (a request id, an order id) to make `begin` safe 
 retry: a correlation id runs once per tenant, as a saga id does with `Saga.run`. A
 second `begin` with it raises `SagaAlreadyExistsError` before anything is published;
 `allow_rerun=True` starts the transaction anyway. The record is kept with the
-participant state's handled deliveries, so it lasts as long as they do (see `prune`).
+participant state's handled deliveries, so it lasts as long as they do.
 Participant names starting with `__sagaz_` are reserved.
 
 ### Without a subclass
@@ -647,16 +647,7 @@ Which clock each of these decisions uses (the publisher's event time, or the tim
 store recorded the event) is defined in [time axes](../reference/time-axes.md), with
 the late-event policy (#628).
 
-## On the unified saga log
-
-`ChoreographyEngine(bus, saga_log="postgresql://...")` keeps participant state on the
-unified saga log (ADR-041). Each published event is then written to the log and to an
-outbox in the same database transaction as the state change, and `engine.relay`
-publishes the outbox, a transaction's events in the order they were written (#920). A crash
-can no longer lose the state change or the event. See
-[Unified saga log](state/unified-saga-log.md#choreography-on-the-log).
-
-## Durable participant state
+## Durable participant state: the saga log
 
 A participant remembers which of its actions it may have to compensate, the
 transactions it finished or compensated, and the deliveries it already handled. By
@@ -665,35 +656,46 @@ what to compensate and may handle a redelivered event again. Replicas of a parti
 also do not see each other's actions: the replica that receives
 `choreography.compensate` can only undo its own.
 
-Give the engine a durable state to remove both limits:
+Give the engine a saga log to remove both limits (ADR-041):
 
 ```python
 engine = ChoreographyEngine(bus, choreography=checkout,
-                            state="postgresql://...")   # or sqlite://<path>, or a ParticipantState
+                            saga_log="postgresql://...")   # or sqlite://<path>, redis://...
 ```
 
-A state given as a URL is created by the engine, so `await engine.stop()` closes it
-(its connection or pool), after the deadline watcher, the late-completion holds and
-the relay have stopped. A `ParticipantState` object belongs to you: the engine never
-closes it, so close it yourself (`await state.close()`) once every engine using it has
-stopped. The same rule holds for `saga_log=`. Calling `stop()` twice is safe, and an
-engine started again reopens its state.
+Each published event is then written to the log and to an outbox in the same database
+transaction as the state change, and `engine.relay` publishes the outbox, a
+transaction's events in the order they were written (#920), every `relay_interval`
+seconds while the engine runs (or call `await engine.relay.relay()`). A crash can no
+longer lose the state change or the event. See
+[Unified saga log](state/unified-saga-log.md#choreography-on-the-log). 3.0 removed the
+SQLite and PostgreSQL participant states (`state="sqlite://..."`, `state="postgresql://..."`
+raise `ValueError`); `sagaz migrate unify` moves their tables into the log
+([Migrating to 3.0](../releases/migrating-to-3.0.md)).
 
-Every replica of a participant (same `name`) shares its state, separated by tenant
-(row-level security in PostgreSQL). In PostgreSQL, recording an action and ending its
-transaction are serialized per transaction, so an action is never recorded after
-compensation started. A delivery is reserved while its handler runs, so that a replica
-receiving a copy meanwhile drops it; if the process crashes during the handler, the
-reservation expires and the redelivery is handled (see [Delivery guarantees](#delivery-guarantees)).
-Finished transactions and handled deliveries accumulate. Delete old ones
-with `await state.prune(timedelta(days=7))`. The in-memory state bounds itself instead.
+A log given as a URL is created by the engine, so `await engine.stop()` closes it,
+after the deadline watcher, the late-completion holds and the relay have stopped. A
+store object belongs to you: the engine never closes it, so close it yourself once
+every engine using it has stopped. Calling `stop()` twice is safe, and an engine
+started again reopens its log. `state=` still takes a `ParticipantState` object (or
+`memory://`); a `SagaLogParticipantState` given there publishes through its log's
+outbox, which the engine relays, as with `saga_log=`.
+
+Every replica of a participant (same `name`) shares the log, separated by tenant
+(row-level security in PostgreSQL). Recording an action and ending its transaction are
+one guarded write, so an action is never recorded after compensation started. A
+delivery is reserved while its handler runs, so that a replica receiving a copy
+meanwhile drops it; if the process crashes during the handler, the reservation expires
+and the redelivery is handled (see [Delivery guarantees](#delivery-guarantees)). The
+log keeps finished transactions and handled deliveries; the in-memory state bounds
+itself instead.
 
 ## Who a participant is
 
 A participant is its **`name`**, not a process, a host or an address. Its state is kept
 under the name, and the `lineage` of events names it. So replicas of a service share the
 name, and scaling out, restarts, load balancers and changing addresses do not matter, as
-long as the replicas share a [durable state](#durable-participant-state): the replica
+long as the replicas share a [durable state](#durable-participant-state-the-saga-log): the replica
 that receives a request to compensate is rarely the one that acted.
 
 That makes two rules, and sagaz guards each:

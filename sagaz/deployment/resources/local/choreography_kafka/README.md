@@ -11,12 +11,12 @@ there.
 | Service | Image | Necessary | Role |
 |---------|-------|-----------|------|
 | `kafka` | `confluentinc/cp-kafka:8.4.1` | yes | the bus (host port 9092) |
-| `postgres` | `postgres:19-alpine` | yes for this topology | participant state (`STATE_URL`) and the tracker's records (`TRACKER_STORAGE_URL`); host port 5433 |
+| `postgres` | `postgres:19-alpine` | yes for this topology | the saga log (`SAGA_LOG_URL`): participant state and the tracker's statuses; host port 5433 |
 | `inventory`, `payments` | built from `../choreography/Dockerfile` | yes | the participants of `../choreography/services.py` |
-| `tracker` | built from `../choreography/Dockerfile` | yes | `ChoreographyTracker`, its records in PostgreSQL |
+| `tracker` | built from `../choreography/Dockerfile` | yes | `ChoreographyTracker`, reading the saga log |
 
 **Optional:** a schema registry for the events; more replicas of a participant (same
-consumer group, the same state). Without `STATE_URL` a participant keeps its state in
+consumer group, the same state). Without `SAGA_LOG_URL` a participant keeps its state in
 memory, and a restart forgets what it would have to undo.
 
 ## Run it

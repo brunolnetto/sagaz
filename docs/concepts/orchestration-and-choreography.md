@@ -69,8 +69,8 @@ The full protocol, and what an engine bound to it enforces, is in
 - **No atomic "record and publish" in choreography.** A participant updates its state
   and publishes an event in two steps. A crash in between loses one of them.
 
-This holds for the classic participant state; on the
-[unified saga log](../library/state/unified-saga-log.md#choreography-on-the-log) one
+This holds for the in-memory participant state; on the
+[saga log](../library/state/unified-saga-log.md#choreography-on-the-log) one
 database transaction records the action and queues the event.
 
 ## Literature

@@ -1,9 +1,8 @@
 """Stops, the stop claim and the deadline suspension on PostgreSQL (#665, ADR-045).
 
-The contract of tests/unit/test_choreography_stops.py against the PostgreSQL participant
-state and the unified state on the PostgreSQL saga log; the claim across replicas (two
-pools); and the migrations: the participant state's stops table and suspension column,
-and the saga log's ``recovery`` kind. Runs against the PostgreSQL container, or the server
+The contract of tests/unit/test_choreography_stops.py against the participant state on
+the PostgreSQL saga log; the claim across replicas (two pools); and the migration of the
+saga log's ``recovery`` kind. Runs against the PostgreSQL container, or the server
 in ``SAGAZ_TEST_POSTGRES_URL``.
 """
 
@@ -17,8 +16,7 @@ import pytest
 
 from sagaz.choreography.state import ParticipantState
 from sagaz.choreography.state._stop import RESOLVE, RESUME
-from sagaz.choreography.state.postgresql import PostgreSQLParticipantState
-from sagaz.choreography.state.unified import UnifiedParticipantState
+from sagaz.choreography.state.saga_log import SagaLogParticipantState
 from sagaz.core.storage.saga_log import (
     PIVOT_NOTICE,
     Coordination,
@@ -88,36 +86,30 @@ async def sql(url: str, *statements: str) -> list[list[asyncpg.Record]]:
 
 
 def make_state(kind: str, url: str) -> tuple[ParticipantState, Callable[[], Awaitable[None]]]:
-    if kind == "state":
-        pg_state = PostgreSQLParticipantState(url)
-        return pg_state, pg_state.close
+    """The participant state on the saga log at *url* (*kind*: ``unified``), and its close."""
     log = PostgreSQLSagaLogStore(url)
-    return UnifiedParticipantState(log), log.close
+    return SagaLogParticipantState(log), log.close
 
 
-STATE_TABLES = (
-    "choreography_actions, choreography_transactions, choreography_deliveries,"
-    " choreography_deadlines, choreography_settled, choreography_stops"
-)
 LOG_TABLES = (
     "saga_transaction, saga_activity, saga_log_event, saga_snapshot, saga_participant,"
     " saga_delivery, saga_deadline, saga_outbox"
 )
 
 
-@pytest.fixture(params=["state", "unified"])
+@pytest.fixture(params=["unified"])
 async def state(request, database_url) -> AsyncIterator[ParticipantState]:
     made, close = make_state(request.param, database_url)
     try:
         yield made
     finally:
         await close()
-        tables = STATE_TABLES if request.param == "state" else LOG_TABLES
+        tables = LOG_TABLES
         await sql(database_url, f"TRUNCATE {tables}")
 
 
 class TestTheClaimAcrossReplicas:
-    @pytest.mark.parametrize("kind", ["state", "unified"])
+    @pytest.mark.parametrize("kind", ["unified"])
     async def test_two_replicas_answering_one_stop_let_one_win(self, database_url, kind):
         replicas = [make_state(kind, database_url) for _ in range(2)]
         try:
@@ -139,10 +131,10 @@ class TestTheClaimAcrossReplicas:
         finally:
             for _made, close in replicas:
                 await close()
-            tables = STATE_TABLES if kind == "state" else LOG_TABLES
+            tables = LOG_TABLES
             await sql(database_url, f"TRUNCATE {tables}")
 
-    @pytest.mark.parametrize("kind", ["state", "unified"])
+    @pytest.mark.parametrize("kind", ["unified"])
     async def test_two_replicas_recording_one_failure_keep_one_stop(self, database_url, kind):
         replicas = [make_state(kind, database_url) for _ in range(2)]
         try:
@@ -154,28 +146,8 @@ class TestTheClaimAcrossReplicas:
         finally:
             for _made, close in replicas:
                 await close()
-            tables = STATE_TABLES if kind == "state" else LOG_TABLES
+            tables = LOG_TABLES
             await sql(database_url, f"TRUNCATE {tables}")
-
-
-class TestParticipantStateMigration:
-    async def test_a_state_from_before_gets_the_stops_and_the_suspension(self, fresh_url):
-        pg_state = PostgreSQLParticipantState(fresh_url)
-        await pg_state._get_pool()
-        await pg_state.close()
-        await sql(  # as a release before #665 left it
-            fresh_url,
-            "DROP TABLE choreography_stops",
-            "ALTER TABLE choreography_deadlines DROP COLUMN suspended_at",
-            "DELETE FROM sagaz_schema_version WHERE component = 'choreography_state'",
-        )
-        pg_state = PostgreSQLParticipantState(fresh_url)
-        try:
-            await pg_state.set_deadline("orders", "t-1", NOW)
-            assert await pg_state.suspend_deadline("orders", "t-1", NOW)
-            assert (await pg_state.record_stop(stop())).open
-        finally:
-            await pg_state.close()
 
 
 async def kind_check(url: str) -> list[tuple[str, bool, bool, bool]]:

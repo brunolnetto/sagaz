@@ -12,7 +12,7 @@ import pytest
 
 import sagaz.core.events as events_module
 from sagaz.choreography.events import COMPENSATE, COMPENSATED, PIVOTED, Event
-from sagaz.choreography.state.unified import to_log_event
+from sagaz.choreography.state.saga_log import to_log_event
 from sagaz.core.events import (
     TERMINAL_EVENTS,
     SagaEvent,
