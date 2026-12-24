@@ -186,6 +186,8 @@ class TestRunAndFeedback:
 def test_keepalive_answers_once_per_interval(cursor, server, monkeypatch):
     stream, _ = make_stream(cursor)
     stream.keepalive_interval = 10
+    # A round clock: (t + 10) - t is 9.999... for some float t, and the reply would wait.
+    stream._last_reply = 1000.0
     clock = [stream._last_reply]
     monkeypatch.setattr("sagaz.integrations.cdc._pg_stream.time.monotonic", lambda: clock[0])
     stream.keepalive()
