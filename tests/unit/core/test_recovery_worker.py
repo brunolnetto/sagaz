@@ -77,9 +77,10 @@ async def test_a_saga_another_worker_finished_after_the_listing_is_left(db):
         first, second = (
             RecoveryWorker([Order], config=_crashing_saga.config(store)) for store in (one, two)
         )
-        (listed,) = await second._candidates(two)  # read before the first worker ends it
+        ((runs, names),) = second._sources()
+        (listed,) = await second._candidates(runs, names)  # read before the first ends it
         assert len(await first.run_once()) == 1
-        assert await second._take(two, listed) is None
+        assert await second._take(two, runs, listed) is None
     assert Path(db + ".log").read_text().split().count("release") == 2  # not a third time
 
 
@@ -222,3 +223,22 @@ async def test_an_interrupted_forward_resume_goes_on(outcome, expected, monkeypa
     worker = RecoveryWorker([_Resumable], config=SagaConfig(storage=InMemorySagaStorage()))
     done = await worker._resume("r-1", "resumable")
     assert (done.outcome, done.detail) == expected
+
+
+@pytest.mark.parametrize("mode", ["compensating", "executing"])
+async def test_a_unified_saga_whose_process_died_is_finished(db, mode, monkeypatch):
+    """Listed and checked in the saga log; the lease stays in SagaConfig.storage (3.0)."""
+    from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
+
+    log_path = db + ".saga-log"
+    monkeypatch.setenv("SAGA_LOG", f"sqlite://{log_path}")
+    ran = crash(db, mode)
+    await asyncio.sleep(LEASE + 0.2)  # the dead process stopped renewing its lease
+    async with SQLiteSagaStorage(db) as storage, SQLiteSagaLogStore(log_path) as log:
+        config = _crashing_saga.config(storage, saga_log=log)
+        (done,) = await RecoveryWorker([Order], config=config).run_once()
+        assert (done.saga_id, done.outcome) == ("o-1", COMPENSATED)
+        assert (await log.get_transaction("o-1")).status == "rolled_back"
+        assert await RecoveryWorker([Order], config=config).run_once() == []
+    assert ran[0] == "reserve"
+    assert "release" in Path(db + ".log").read_text().split()

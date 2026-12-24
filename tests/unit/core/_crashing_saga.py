@@ -48,15 +48,24 @@ class Order(Saga):
         raise ValueError(msg)
 
 
-def config(storage) -> SagaConfig:
-    return SagaConfig(storage=storage, use_step_statechart=True, run_lease=LEASE)
+def config(storage, saga_log: str | None = None) -> SagaConfig:
+    """Classic, or unified on *saga_log* (the storage then keeps only the run leases)."""
+    if saga_log is None:
+        return SagaConfig(storage=storage, use_step_statechart=True, run_lease=LEASE)
+    return SagaConfig(
+        storage=storage,
+        use_step_statechart=True,
+        run_lease=LEASE,
+        storage_layout="unified",
+        saga_log=saga_log,
+    )
 
 
 async def main(path: str, saga_id: str) -> None:
     from sagaz.core.storage.backends.sqlite.saga import SQLiteSagaStorage
 
     async with SQLiteSagaStorage(path) as storage:
-        await Order(config=config(storage)).run({}, saga_id=saga_id)
+        await Order(config=config(storage, os.environ.get("SAGA_LOG"))).run({}, saga_id=saga_id)
 
 
 if __name__ == "__main__":
