@@ -32,7 +32,6 @@ from contextlib import AbstractAsyncContextManager
 from datetime import UTC, datetime
 from typing import Any, Protocol, TypeVar, cast
 
-from sagaz.core._renamed import renamed
 from sagaz.core.outbox._metrics import PROMETHEUS_AVAILABLE as PROMETHEUS_AVAILABLE
 from sagaz.core.outbox._metrics import Counter, Histogram
 
@@ -82,24 +81,18 @@ class TransactionalInboxStorage(Protocol):
 
 
 # Metrics (no-op if prometheus not installed)
-INBOX_PROCESSED = renamed(
-    Counter,
+INBOX_PROCESSED = Counter(
     "sagaz_inbox_processed_total",
-    "consumer_inbox_processed_total",
     "Total events processed",
     ["consumer_name", "event_type"],
 )
-INBOX_DUPLICATES = renamed(
-    Counter,
+INBOX_DUPLICATES = Counter(
     "sagaz_inbox_duplicates_total",
-    "consumer_inbox_duplicates_total",
     "Total duplicate events skipped",
     ["consumer_name", "event_type"],
 )
-INBOX_PROCESSING_DURATION = renamed(
-    Histogram,
+INBOX_PROCESSING_DURATION = Histogram(
     "sagaz_inbox_processing_duration_seconds",
-    "consumer_inbox_processing_duration_seconds",
     "Time to process event",
     ["consumer_name", "event_type"],
 )

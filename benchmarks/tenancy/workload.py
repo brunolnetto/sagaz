@@ -30,7 +30,7 @@ class Mode:
 
     Attributes:
         name: Label in reports.
-        tenancy: Run each worker's sagas as its tenant (``tenant_context=``);
+        tenancy: Run each worker's sagas as its tenant (``tenant=``);
             otherwise every saga runs in the default tenant.
         registry: Resolve tenant ids through a ``TenantRegistry`` instead of
             passing ``TenantContext`` objects.
@@ -210,7 +210,7 @@ async def run_once(storage: Any, plan: Plan, mode: Mode, round_: int, label: str
             saga.step_sleep = plan.step_sleep_ms / 1000
             saga_id = f"{label}-{tenant_index}-{slot}-{i}"
             started = time.perf_counter()
-            await saga.run({"amount": 10}, saga_id, tenant_context=tenant)
+            await saga.run({"amount": 10}, saga_id, tenant=tenant)
             latencies.append(time.perf_counter() - started)
             if slot == 0 and i == 0:
                 first_ids.append((_tenant_id(tenant), saga_id))

@@ -65,10 +65,10 @@ class TestUnifiedSource:
         by_flow = {(r["coordination"], r["flow"]): r for r in flows}
         orchestrated = by_flow[("orchestrated", "order")]
         assert (orchestrated["transactions"], orchestrated["completed"]) == (3, 1)
-        assert (orchestrated["compensated"], orchestrated["failed"]) == (1, 1)
+        assert (orchestrated["rolled_back"], orchestrated["failed"]) == (1, 1)
         choreographed = by_flow[("choreographed", "order.created")]
         assert (choreographed["transactions"], choreographed["completed"]) == (3, 2)
-        assert choreographed["compensated"] == 1
+        assert choreographed["rolled_back"] == 1
         assert choreographed["compensation_rate_pct"] == pytest.approx(33.33)
         assert orchestrated["p50_duration_ms"] >= 0
 

@@ -8,10 +8,11 @@ Since 2.6.0 every metric is named `sagaz_*` (#572). Three groups were renamed:
 | `consumer_inbox_*` | `sagaz_inbox_*` |
 | `saga_*` (`PrometheusMetrics`, default prefix) | `sagaz_saga_*` |
 
-The old names are still emitted, alongside the new ones, while the environment
-variable `SAGAZ_METRICS_OLD_NAMES` is on, which is the default. Move your dashboards and
-alerts to the new names, then set `SAGAZ_METRICS_OLD_NAMES=0`. Version 3.0 removes the
-old names and the variable. A `PrometheusMetrics` created with its own `prefix=` is not
+In 2.x the old names were emitted alongside the new ones while the environment variable
+`SAGAZ_METRICS_OLD_NAMES` was on, which was the default. **3.0 removes the old names and
+the variable** (#690): move your dashboards and alerts to the new names before you
+upgrade. The `compensated` status of `sagaz_flow_transactions` is gone too: it counted
+the same transactions as `rolled_back`. A `PrometheusMetrics` created with its own `prefix=` is not
 affected.
 
 Metrics added in 2.6.0 or later (`sagaz_saga_step_executions_total`,

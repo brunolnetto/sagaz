@@ -30,7 +30,7 @@ def test_a_status_stored_before_2_6_reads_as_rolled_back():
     assert status.status == ROLLED_BACK
 
 
-def test_reports_count_rolled_back_and_keep_the_old_column():
+def test_reports_count_rolled_back_without_the_old_column():
     duckdb = pytest.importorskip("duckdb")
     from sagaz.analytics.queries import SagaQueries
 
@@ -46,7 +46,8 @@ def test_reports_count_rolled_back_and_keep_the_old_column():
     cursor = conn.execute(SagaQueries.CHOREOGRAPHY_SUMMARY)
     names = [d[0] for d in cursor.description]
     (row,) = [dict(zip(names, r, strict=True)) for r in cursor.fetchall()]
-    assert row["rolled_back"] == row["compensated"] == 1
+    assert row["rolled_back"] == 1
+    assert "compensated" not in row  # removed in 3.0 (#695)
     assert row["compensation_rate_pct"] == 50
 
 

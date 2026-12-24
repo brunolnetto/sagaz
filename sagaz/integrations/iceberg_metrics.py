@@ -30,7 +30,6 @@ from typing import TYPE_CHECKING, Any
 
 from sagaz.core.exceptions import MissingDependencyError
 from sagaz.integrations._iceberg_sql import FLOW_SUMMARY
-from sagaz.observability._renamed import emit_old_names
 
 if TYPE_CHECKING:
     from pyarrow import Table
@@ -180,9 +179,8 @@ class IcebergFlowCollector:
 
     Metrics, labelled by ``coordination`` and ``flow``:
 
-    - ``sagaz_flow_transactions{status}``: the flow summary's status columns and in_flight
-      (and ``compensated``, rolled_back's name before 2.6.0, while ``SAGAZ_METRICS_OLD_NAMES``
-      is on). ``forward_recovery`` counts orchestrated sagas that wait for a person;
+    - ``sagaz_flow_transactions{status}``: the flow summary's status columns and
+      in_flight. ``forward_recovery`` counts orchestrated sagas that wait for a person;
     - ``sagaz_flow_compensation_rate_percent``;
     - ``sagaz_flow_duration_milliseconds{quantile="0.5"|"0.95"}``;
     - ``sagaz_flow_report_age_seconds``, ``sagaz_flow_report_errors_total``.
@@ -275,8 +273,6 @@ class IcebergFlowCollector:
             key = [str(row["coordination"]), str(row["flow"])]
             for status in (*_STATUSES, "in_flight"):
                 transactions.add_metric([*key, status], float(row[status]))
-            if emit_old_names():  # rolled_back was "compensated" before 2.6.0 (#572)
-                transactions.add_metric([*key, "compensated"], float(row["rolled_back"]))
             if row["compensation_rate_pct"] is not None:
                 rate.add_metric(key, float(row["compensation_rate_pct"]))
             for quantile, column in (("0.5", "p50_duration_ms"), ("0.95", "p95_duration_ms")):

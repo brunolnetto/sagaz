@@ -63,6 +63,6 @@ async def statements_per_saga(
         with count_statements() as counts:
             for i, tenant in enumerate(tenants):
                 saga = BenchOrderSaga(config=config)
-                await saga.run({"amount": 10}, f"count-{mode.name}-{i}", tenant_context=tenant)
+                await saga.run({"amount": 10}, f"count-{mode.name}-{i}", tenant=tenant)
         result[mode.name] = sum(counts.values()) / sagas
     return result

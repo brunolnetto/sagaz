@@ -94,5 +94,5 @@ def capped_retries(retries: int) -> int:
     return retries if limit is None else min(retries, limit)
 
 
-#: Process-wide enforcer used by ``Saga.run(..., tenant_context=...)``.
+#: Process-wide enforcer used by ``Saga.run(..., tenant=...)``.
 quota_enforcer = QuotaEnforcer()
