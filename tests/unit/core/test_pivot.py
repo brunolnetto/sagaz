@@ -14,7 +14,6 @@ import pytest
 from sagaz import (
     PivotInfo,
     RecoveryAction,
-    SagaResult,
     SagaStatus,
     SagaStepStatus,
     SagaZones,
@@ -350,77 +349,6 @@ class TestForwardRecoveryMetadata:
         )
         assert meta.max_retries == 5
         assert meta.timeout_seconds == 60.0
-
-
-class TestSagaResultPivot:
-    """Tests for SagaResult pivot fields."""
-
-    def test_default_values(self):
-        """Test that pivot fields default correctly."""
-        result = SagaResult(
-            success=True,
-            saga_name="test",
-            status=SagaStatus.COMPLETED,
-            completed_steps=3,
-            total_steps=3,
-        )
-        assert result.pivot_reached is False
-        assert result.committed_step_names == []
-        assert result.tainted_step_names == []
-        assert result.forward_recovery_needed is False
-        assert result.rollback_boundary is None
-
-    def test_pivot_fields_can_be_set(self):
-        """Test that pivot fields can be set."""
-        result = SagaResult(
-            success=False,
-            saga_name="test",
-            status=SagaStatus.PARTIALLY_COMMITTED,
-            completed_steps=2,
-            total_steps=3,
-            pivot_reached=True,
-            committed_step_names=["charge_payment"],
-            tainted_step_names=["reserve_funds"],
-            forward_recovery_needed=True,
-            rollback_boundary="charge_payment",
-        )
-        assert result.pivot_reached is True
-        assert result.committed_step_names == ["charge_payment"]
-        assert result.tainted_step_names == ["reserve_funds"]
-        assert result.forward_recovery_needed is True
-        assert result.rollback_boundary == "charge_payment"
-
-    def test_is_partially_committed(self):
-        """Test is_partially_committed property."""
-        result = SagaResult(
-            success=False,
-            saga_name="test",
-            status=SagaStatus.PARTIALLY_COMMITTED,
-            completed_steps=2,
-            total_steps=3,
-        )
-        assert result.is_partially_committed is True
-
-    def test_needs_intervention(self):
-        """Test needs_intervention property."""
-        result1 = SagaResult(
-            success=False,
-            saga_name="test",
-            status=SagaStatus.FORWARD_RECOVERY,
-            completed_steps=2,
-            total_steps=3,
-        )
-        assert result1.needs_intervention is True
-
-        result2 = SagaResult(
-            success=False,
-            saga_name="test",
-            status=SagaStatus.FAILED,
-            completed_steps=2,
-            total_steps=3,
-            forward_recovery_needed=True,
-        )
-        assert result2.needs_intervention is True
 
 
 class TestNewSagaStatuses:

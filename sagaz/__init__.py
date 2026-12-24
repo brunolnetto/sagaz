@@ -143,7 +143,7 @@ from sagaz.core.replay import ReplayConfig, SnapshotStrategy
 # =============================================================================
 from sagaz.core.retry import PermanentError, RetryPolicy
 from sagaz.core.storage import create_storage_manager
-from sagaz.core.types import ParallelFailureStrategy, SagaResult, SagaStatus, SagaStepStatus
+from sagaz.core.types import ParallelFailureStrategy, SagaStatus, SagaStepStatus
 
 # =============================================================================
 # Dry-Run Mode (ADR-019, v1.3.0)
@@ -252,7 +252,6 @@ __all__ = [
     # =========================================================================
     # Types and Results
     # =========================================================================
-    "SagaResult",
     "SagaStatus",
     "SagaStepDefinition",
     "SagaStepError",

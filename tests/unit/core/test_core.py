@@ -23,7 +23,6 @@ from sagaz import (
     SagaContext,
     SagaExecutionError,
     SagaOrchestrator,
-    SagaResult,
     SagaStatus,
     SagaTimeoutError,
 )
@@ -174,70 +173,6 @@ class TestOrchestrator:
 # ============================================
 # HELPER METHODS AND PROPERTIES TESTS
 # ============================================
-
-
-class TestSagaResultProperties:
-    """Test SagaResult properties"""
-
-    def test_is_completed_property(self):
-        """Test is_completed property"""
-        # Completed result
-        result = SagaResult(
-            success=True,
-            saga_name="TestSaga",
-            status=SagaStatus.COMPLETED,
-            completed_steps=2,
-            total_steps=2,
-            error=None,
-            execution_time=1.0,
-            context={},
-            compensation_errors=[],
-        )
-        assert result.is_completed is True
-
-        # Not completed
-        result_pending = SagaResult(
-            success=False,
-            saga_name="TestSaga",
-            status=SagaStatus.PENDING,
-            completed_steps=0,
-            total_steps=2,
-            error=None,
-            execution_time=0.0,
-            context={},
-            compensation_errors=[],
-        )
-        assert result_pending.is_completed is False
-
-    def test_is_rolled_back_property(self):
-        """Test is_rolled_back property"""
-        # Rolled back result
-        result = SagaResult(
-            success=False,
-            saga_name="TestSaga",
-            status=SagaStatus.ROLLED_BACK,
-            completed_steps=1,
-            total_steps=2,
-            error=ValueError("Failed"),
-            execution_time=1.0,
-            context={},
-            compensation_errors=[],
-        )
-        assert result.is_rolled_back is True
-
-        # Not rolled back
-        result_completed = SagaResult(
-            success=True,
-            saga_name="TestSaga",
-            status=SagaStatus.COMPLETED,
-            completed_steps=2,
-            total_steps=2,
-            error=None,
-            execution_time=1.0,
-            context={},
-            compensation_errors=[],
-        )
-        assert result_completed.is_rolled_back is False
 
 
 # ============================================

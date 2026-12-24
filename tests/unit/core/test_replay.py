@@ -560,7 +560,6 @@ class TestSagaReplayExecutionPaths:
     @pytest.mark.asyncio
     async def test_sync_factory_success(self, storage, saga_id, snapshot):
         """A sync factory: run_from_snapshot succeeds."""
-        from sagaz.core.types import SagaResult, SagaStatus
 
         await storage.save_snapshot(snapshot)
 
