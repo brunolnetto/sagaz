@@ -175,9 +175,35 @@ def postgres_container(request):
     return container_manager.containers["postgres"]
 
 
+class _ExternalRedis:
+    """Stands in for a Redis container when ``SAGAZ_TEST_REDIS_URL`` is set."""
+
+    def __init__(self, url: str) -> None:
+        from urllib.parse import urlsplit
+
+        parts = urlsplit(url)
+        self._host = parts.hostname or "localhost"
+        self._port = parts.port or 6379
+
+    def get_container_host_ip(self) -> str:
+        return self._host
+
+    def get_exposed_port(self, port: int) -> int:
+        return self._port
+
+
 @pytest.fixture(scope="session")
-def redis_container(container_manager):
-    """Redis container (started lazily on first use)."""
+def redis_container(request):
+    """Redis container (started lazily on first use).
+
+    Set ``SAGAZ_TEST_REDIS_URL`` to the URL of an existing server to run the Redis
+    tests without Docker.
+    """
+    import os
+
+    if url := os.environ.get("SAGAZ_TEST_REDIS_URL"):
+        return _ExternalRedis(url)
+    container_manager = request.getfixturevalue("container_manager")
     if not container_manager:
         pytest.skip("testcontainers not available")
     container_manager.ensure_redis()

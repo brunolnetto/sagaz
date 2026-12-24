@@ -35,6 +35,7 @@ from sagaz.core.storage.saga_log import (
 )
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
 from tests.unit._blueprint import ending
+from tests.unit._redis_log import redis_log
 from tests.unit.test_choreography_lifecycle_transitions import (
     Recorder,
     captured,
@@ -177,11 +178,13 @@ class TestTheNotice:
 class TestOneWrite:
     """On the unified log the stop, its log entry and its outbox message are one write."""
 
-    @pytest.fixture(params=["memory", "sqlite"])
+    @pytest.fixture(params=["memory", "sqlite", "redis"])
     async def log(self, request, tmp_path):
         made = (
             InMemorySagaLogStore()
             if request.param == "memory"
+            else redis_log()
+            if request.param == "redis"
             else SQLiteSagaLogStore(str(tmp_path / "log.db"))
         )
         yield made

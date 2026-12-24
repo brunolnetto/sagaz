@@ -119,8 +119,8 @@ The bugs the first audit found (#549–#559) were fixed in v2.4.0.
 
 The mode is one axis; these also change what a feature guarantees:
 
-- **Storage backend × store kind.** Redis has no event store, saga log or participant
-  state. A saga id runs once across processes only with a shared storage (the default
+- **Storage backend × store kind.** Redis keeps the unified saga log, but no ADR-033
+  event store or classic participant state. A saga id runs once across processes only with a shared storage (the default
   in-memory storage is per process).
 - **Storage layout** (classic tables or unified log). Outbox atomicity, `saga show` and
   `event-log` behave differently.

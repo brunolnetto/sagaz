@@ -15,6 +15,7 @@ from sagaz.core.exceptions import SagaFailedError, SagaPersistenceError
 from sagaz.core.outbox.publication import Publication, identity_payload
 from sagaz.core.storage.saga_log import InMemorySagaLogStore
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
+from tests.unit._redis_log import redis_log
 
 
 def quiet(**kwargs) -> SagaConfig:
@@ -123,12 +124,14 @@ class TestMessage:
 # --- queued in the log write (#703) ---------------------------------------------------
 
 
-@pytest.fixture(params=["memory", "sqlite"])
+@pytest.fixture(params=["memory", "sqlite", "redis"])
 async def log(request, tmp_path):
     if request.param == "memory":
         yield InMemorySagaLogStore()
         return
-    store = SQLiteSagaLogStore(str(tmp_path / "log.db"))
+    store = (
+        redis_log() if request.param == "redis" else SQLiteSagaLogStore(str(tmp_path / "log.db"))
+    )
     yield store
     await store.close()
 

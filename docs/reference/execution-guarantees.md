@@ -22,18 +22,22 @@ The services each one needs, and the templates that run them, are in
 | Coordination | Engine | Layout | State and history stores | Transport |
 |---|---|---|---|---|
 | Orchestrated | `sagaz.Saga` | classic (default) | saga storage: memory, SQLite, PostgreSQL, Redis. Optional ADR-033 event store: memory, SQLite, PostgreSQL | outbox brokers, through `OutboxSagaListener` |
-| Orchestrated | `sagaz.Saga` | unified (`storage_layout="unified"`) | saga log: memory, SQLite, PostgreSQL | outbox brokers: the events a `Publication` selects, queued in the log write ([#687]); `OutboxSagaListener` is not atomic |
+| Orchestrated | `sagaz.Saga` | unified (`storage_layout="unified"`) | saga log: memory, SQLite, PostgreSQL, Redis | outbox brokers: the events a `Publication` selects, queued in the log write ([#687]); `OutboxSagaListener` is not atomic |
 | Choreographed | `ChoreographyEngine` | classic | participant state: memory, SQLite, PostgreSQL. Tracker records: any saga storage, or in process | choreography buses: in-memory `EventBus`, Redis Streams, Kafka, RabbitMQ |
-| Choreographed | `ChoreographyEngine(saga_log=...)` | unified | saga log: memory, SQLite, PostgreSQL | the log's outbox, relayed to a choreography bus |
+| Choreographed | `ChoreographyEngine(saga_log=...)` | unified | saga log: memory, SQLite, PostgreSQL, Redis | the log's outbox, relayed to a choreography bus |
 
 Brokers and buses are separate things. An **outbox broker** (`sagaz.core.outbox.brokers`:
 memory, Redis Streams, Kafka, RabbitMQ) is what the outbox worker publishes to. A
 **choreography bus** (`sagaz.choreography.buses`) is what participants subscribe to.
 `EventBusBroker` connects the two for the unified layout.
 
-Redis holds classic saga storage and outbox storage, but no saga log: a `redis://` saga
-log URL is refused (`test_only_memory_sqlite_and_postgresql_hold_a_saga_log`
-`tests/unit/core/test_saga_log.py::test_only_memory_sqlite_and_postgresql_hold_a_saga_log`).
+Redis holds a saga log too (`redis://`, `rediss://` for TLS), with the contract of the
+SQL stores: one write stores the transaction, its events, activities, deadlines and outbox
+messages in one `MULTI`, or nothing, and a write that lost a race to another client is
+tried again (`tests/unit/core/test_saga_log_redis.py::TestConflicts::test_a_write_that_lost_a_race_is_tried_again`).
+How much of an acknowledged write survives a crash of the server is what its persistence
+settings make it: run it with AOF (`appendfsync always`, or `everysec` to lose at most
+about a second).
 
 ## Authoritative state and projections
 
@@ -90,7 +94,7 @@ same database:
 | `PostgreSQLOutboxStorage.insert(event, connection=conn)`, with `conn` in your transaction | ✅ both commit or both roll back `tests/integration/test_outbox_caller_transaction_postgresql.py::test_a_rolled_back_transaction_keeps_neither` |
 | `PostgreSQLOutboxStorage.insert(event)`, without `connection=` | ❌ the storage takes its own pooled connection: the event survives a rollback of your transaction (`tests/integration/test_outbox_caller_transaction_postgresql.py::test_without_the_connection_the_event_outlives_a_rollback`) |
 | `SQLiteOutboxStorage.insert(event, connection=...)` | — refused with an error, not silently separate (`tests/unit/core/outbox/test_outbox_tenancy.py::TestSQLiteOutboxRefusesACallersConnection::test_insert_refuses_a_connection`). For an atomic SQLite write, use the outbox shared with `SQLiteSagaLogStore` |
-| Redis or in-memory outbox storage | ❌ no transaction to join |
+| Redis or in-memory outbox storage | ❌ no transaction to join. For an atomic Redis write, use the outbox of `RedisSagaLogStore`, written in the log's `MULTI` |
 
 ## Delivery and deduplication
 
@@ -222,7 +226,7 @@ or weakens it in a documented way:
 | `OutboxSagaListener` | weaker: not atomic with the saga's state; it is not a durability boundary |
 | A `Publication` in the classic layout | refused: only the unified log's write can queue the message with the transition `tests/unit/core/test_orchestration_publication.py::TestConfiguration::test_the_classic_layout_refuses_a_publication` |
 | `tolerate_persistence_errors=True` with a `Publication` | weakens: a transition the log could not record loses its message too, because both were in the failed write |
-| A Redis saga log | refused |
+| A Redis saga log | keeps the log's atomicity; durability is the server's AOF setting `tests/integration/test_saga_log_redis.py::test_one_of_two_racing_status_changes_wins` |
 | A caller's connection on the SQLite outbox | refused |
 | A bus message that cannot be deserialized | weakens: logged and skipped, never retried |
 | Fluss and Iceberg export | keeps: a projection of the log, not an authority; each event lands once per primary key |

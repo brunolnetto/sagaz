@@ -121,6 +121,8 @@ dev = [
     "pytest-watch>=4.2.0",
     # SQLite storage (for unit tests)
     "aiosqlite>=0.19.0",
+    # Redis saga log contract on an in-process server (for unit tests)
+    "fakeredis>=2.26.0",
     # Code Quality
     "ruff>=0.1.6",
     "mypy==2.5.0",

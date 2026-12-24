@@ -7,7 +7,7 @@ for reliable event delivery with consumer groups.
 
 import logging
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, TypeAlias
 
 from sagaz.core.outbox.types import OutboxEvent, OutboxStatus
 from sagaz.core.storage._outbox_tenancy import resolve_event_tenant
@@ -23,6 +23,9 @@ from sagaz.core.storage.backends.redis._outbox_status import RedisOutboxStatusUp
 from sagaz.core.storage.backends.redis._outbox_transfer import RedisOutboxTransferMixin
 from sagaz.core.storage.interfaces import OutboxStorage, OutboxStorageError
 from sagaz.core.tenant import DEFAULT_TENANT, tenant_scope
+
+#: A ``redis.asyncio`` pipeline (redis-py's command types are too loose to await).
+Pipe: TypeAlias = Any
 
 logger = logging.getLogger(__name__)
 
@@ -157,33 +160,34 @@ class RedisOutboxStorage(
         return event
 
     async def _insert_scoped(self, event: OutboxEvent) -> None:
-        stream_key = self._scoped_stream_key()
-        await self._ensure_group(stream_key)
-
-        # Store full metadata in hash
-        meta_key = self._meta_key(event.event_id)
-        event_data = self._serialize_event(event)
-
+        await self.prepare_insert()
         async with self._redis.pipeline() as pipe:
-            # Store metadata
-            pipe.hset(meta_key, mapping=event_data)
-            pipe.expire(meta_key, self._event_ttl_seconds)
-
-            # Add to stream (minimal data for claiming)
-            stream_data = {
-                "event_id": event.event_id,
-                "saga_id": event.saga_id,
-                "event_type": event.event_type,
-            }
-            pipe.xadd(
-                stream_key,
-                stream_data,
-                maxlen=self._max_stream_length,
-            )
-            if event.tenant_id != DEFAULT_TENANT:
-                pipe.sadd(self._tenants_key, event.tenant_id)
-
+            self.queue_insert(pipe, event)
             await pipe.execute()
+
+    async def prepare_insert(self) -> None:
+        """Create the current tenant's stream and group, before :meth:`queue_insert`."""
+        if not self._initialized:
+            await self.initialize()
+        await self._ensure_group(self._scoped_stream_key())
+
+    def queue_insert(self, pipe: Pipe, event: OutboxEvent) -> None:
+        """Queue the commands that insert *event* on *pipe*, in the current tenant.
+
+        The Redis saga log queues them in the ``MULTI`` of its write, so the message is
+        stored with the log entry or not at all (ADR-041).
+        """
+        meta_key = self._meta_key(event.event_id)
+        pipe.hset(meta_key, mapping=self._serialize_event(event))  # the full metadata
+        pipe.expire(meta_key, self._event_ttl_seconds)
+        stream_data = {  # what claiming needs
+            "event_id": event.event_id,
+            "saga_id": event.saga_id,
+            "event_type": event.event_type,
+        }
+        pipe.xadd(self._scoped_stream_key(), stream_data, maxlen=self._max_stream_length)
+        if event.tenant_id != DEFAULT_TENANT:
+            pipe.sadd(self._tenants_key, event.tenant_id)
 
     async def get_by_id(self, event_id: str) -> OutboxEvent | None:
         """Get an event of the current tenant (any tenant in the system scope)."""
