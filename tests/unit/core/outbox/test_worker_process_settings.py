@@ -67,21 +67,14 @@ def test_an_unreadable_value_names_its_variable(
 
 
 @pytest.mark.parametrize(
-    ("old", "value", "field", "expected"),
-    [
-        ("SAGAZ_LOG_LEVEL", "WARNING", "log_level", "WARNING"),
-        ("SAGAZ_LOG_JSON", "true", "log_format", "json"),
-        ("SAGAZ_LOG_JSON", "false", "log_format", "text"),
-        ("SAGAZ_METRICS_PORT", "9000", "metrics_port", 9000),
-    ],
+    ("old", "value"),
+    [("SAGAZ_LOG_LEVEL", "WARNING"), ("SAGAZ_LOG_JSON", "true"), ("SAGAZ_METRICS_PORT", "9000")],
 )
-def test_the_names_sagaz_deploy_wrote_still_work_with_a_warning(
-    monkeypatch: pytest.MonkeyPatch, old: str, value: str, field: str, expected: object
+def test_the_names_sagaz_deploy_wrote_are_not_read_since_3_0(
+    monkeypatch: pytest.MonkeyPatch, old: str, value: str
 ) -> None:
     monkeypatch.setenv(old, value)
-    with pytest.warns(DeprecationWarning, match=old):
-        settings = WorkerProcessSettings.from_env()
-    assert getattr(settings, field) == expected
+    assert WorkerProcessSettings.from_env() == WorkerProcessSettings()
 
 
 def test_the_canonical_name_wins_and_the_old_one_is_not_read(

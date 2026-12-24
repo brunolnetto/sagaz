@@ -146,9 +146,8 @@ configure(global_config)
 
 `DATABASE_URL` is the database holding the outbox table: the separate outbox database when
 you use one, the saga database otherwise. `pg_logical` CDC reads it too unless
-`SAGAZ_CDC_DSN` is set. `POSTGRES_URL`, which earlier `sagaz deploy` selfhost and hybrid
-files set, still works with a deprecation warning until 3.0; `DATABASE_URL` wins when both
-are set.
+`SAGAZ_CDC_DSN` is set. `POSTGRES_URL`, which `sagaz deploy` selfhost and hybrid files set
+before 2.7.0, is not read since 3.0.
 
 ### Broker
 
@@ -174,13 +173,12 @@ There is no Kafka topic setting: each event goes to the topic (Kafka) or routing
 | `OUTBOX_POLL_INTERVAL` | Seconds between polls | `1.0` | `0.5` |
 | `OUTBOX_MAX_RETRIES` | Publish attempts before an event is dead-lettered | `10` | `5` |
 | `OUTBOX_CLAIM_TIMEOUT` | Seconds before a claimed event is considered stuck | `300` | `120` |
-| `OUTBOX_ARCHIVE_DAYS` | Deprecated (#962), ignored: pass `older_than_days=` to `archive_sent_events()` | unset | |
 | `SAGAZ_CDC_SWEEP_INTERVAL` / `SAGAZ_CDC_SWEEP_MIN_AGE` | CDC mode sweep (seconds; interval `0` disables it) | `30` / `30` | `60` / `120` |
 | `OUTBOX_METRICS_INTERVAL` | Seconds between the health poll's reads of the backlog (outbox lag, DLQ age and depth); `0` disables it | `30` | `15` |
 
 The worker and `OutboxConfig.from_env()` read the same variables (#773). `BATCH_SIZE`,
-`POLL_INTERVAL` and `MAX_RETRIES`, the names the worker read before 2.6.1, still work
-with a deprecation warning until 3.0.
+`POLL_INTERVAL` and `MAX_RETRIES`, the names the worker read before 2.6.1, are not read
+since 3.0. To archive sent events, pass `older_than_days=` to `archive_sent_events()`.
 Booleans read true/false, 1/0, yes/no or on/off, as `SagaConfig.from_env()` does. A value
 that cannot be read raises `ValueError` naming the variable, before the worker starts
 (#806).
@@ -211,8 +209,8 @@ The worker process (`python -m sagaz.core.outbox.worker`) reads:
 while the worker runs and its broker is connected, 503 with the reason otherwise. The
 Kubernetes manifests and the Helm chart probe them.
 
-`SAGAZ_LOG_LEVEL`, `SAGAZ_LOG_JSON` (`true` for `json`) and `SAGAZ_METRICS_PORT`, which
-earlier `sagaz deploy` files set, still work with a deprecation warning until 3.0.
+`SAGAZ_LOG_LEVEL`, `SAGAZ_LOG_JSON` and `SAGAZ_METRICS_PORT`, which `sagaz deploy` files set
+before 2.7.0, are not read since 3.0: use `LOG_LEVEL`, `LOG_FORMAT=json` and `METRICS_PORT`.
 The worker does no tracing, so it reads no `OTEL_*` variable.
 
 ### Optimistic sending

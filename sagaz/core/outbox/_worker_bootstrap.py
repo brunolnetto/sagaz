@@ -24,10 +24,9 @@ if TYPE_CHECKING:
 def database_url() -> str | None:
     """``DATABASE_URL``, the database holding the outbox table.
 
-    ``POSTGRES_URL``, which earlier ``sagaz deploy`` releases wrote, is read
-    with a ``DeprecationWarning`` until 3.0; ``DATABASE_URL`` wins when both are set (#954).
+    ``POSTGRES_URL``, which ``sagaz deploy`` wrote before 2.7.0, is not read since 3.0 (#954).
     """
-    found = _env("DATABASE_URL", old="POSTGRES_URL")
+    found = _env("DATABASE_URL")
     return found[1] if found and found[1] else None
 
 

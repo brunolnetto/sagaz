@@ -27,8 +27,7 @@ from sagaz.core.compliance._encryption import (
     decrypt_context,
     encrypt_context,
     is_sensitive,
-    simple_decrypt,
-    simple_encrypt,
+    passphrase_key,
 )
 from sagaz.core.compliance._manager import ComplianceConfig, ComplianceManager
 
@@ -44,6 +43,5 @@ __all__ = [
     "delete_user_data",
     "encrypt_context",
     "is_sensitive",
-    "simple_decrypt",
-    "simple_encrypt",
+    "passphrase_key",
 ]

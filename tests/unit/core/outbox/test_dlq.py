@@ -901,12 +901,12 @@ class TestDLQReplayValidator:
 
 
 class TestReplayLoopPrometheusCounter:
-    def test_the_name_stays_importable_but_registers_no_metric(self):
+    def test_the_names_are_gone_and_register_no_metric(self):
         prometheus_client = pytest.importorskip("prometheus_client")
         import sagaz.core.outbox.worker as worker_mod
 
-        assert worker_mod.OUTBOX_REPLAY_LOOP_DETECTED is None
-        assert worker_mod.OUTBOX_EVENTS_BY_STATE is None
+        assert not hasattr(worker_mod, "OUTBOX_REPLAY_LOOP_DETECTED")  # removed in 3.0
+        assert not hasattr(worker_mod, "OUTBOX_EVENTS_BY_STATE")
         names = prometheus_client.REGISTRY._names_to_collectors
         assert "sagaz_outbox_replay_loop_detected_total" not in names
         assert "sagaz_outbox_events_by_state" not in names
