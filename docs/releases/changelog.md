@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Redis saga log** (3.0 cutover, decision of 2026-12-23): `RedisSagaLogStore`, and
+  `create_saga_log_store("redis://...")` (or `rediss://`), keep the unified saga log on
+  Redis with the contract of the PostgreSQL and SQLite stores: the shared contract tests
+  now run on it too. A write watches the keys it reads and queues the transaction,
+  events, activities, deadlines and outbox messages in one `MULTI`, tried again when
+  another client won; every key shares one hash tag, so it works on a cluster. Durability
+  is the server's persistence setting: run it with AOF. `sagaz migrate unify --source
+  redis://...` now copies classic Redis sagas into a log on the same server.
+  `RedisOutboxStorage` gains `prepare_insert()` and `queue_insert(pipe, event)`, so
+  another write can carry its insert. Tests set `SAGAZ_TEST_REDIS_URL` to use a running
+  server instead of a container, and the unit tests use `fakeredis` (a new dev
+  dependency).
+
 ### Changed
 
 - **Coverage** (#1060): CI now reports what the unit and integration tests cover

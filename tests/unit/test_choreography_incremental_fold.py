@@ -30,6 +30,7 @@ from sagaz.core.storage.saga_log._model import Coordination, Transaction
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
 from sagaz.core.tenant import tenant_scope
 from tests.unit._blueprint import ending
+from tests.unit._redis_log import redis_log
 
 T0 = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
 DONE = frozenset({"order.done"})
@@ -41,12 +42,14 @@ SCENARIOS = {"memory": 150, "sqlite": 25, "postgresql": 15}
 # -- fixtures (the PostgreSQL module overrides ``log`` and ``storage``) --------------------
 
 
-@pytest.fixture(params=["memory", "sqlite"])
+@pytest.fixture(params=["memory", "sqlite", "redis"])
 async def log(request, tmp_path):
     if request.param == "memory":
         yield InMemorySagaLogStore()
         return
-    store = SQLiteSagaLogStore(str(tmp_path / "log.db"))
+    store = (
+        redis_log() if request.param == "redis" else SQLiteSagaLogStore(str(tmp_path / "log.db"))
+    )
     yield store
     await store.close()
 

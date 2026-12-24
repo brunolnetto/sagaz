@@ -24,12 +24,13 @@ from sagaz.core.exceptions import SagaDefinitionError
 from sagaz.core.storage.saga_log import InMemorySagaLogStore, SagaLogStore
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
 from sagaz.core.tenant import system_scope, tenant_scope
+from tests.unit._redis_log import redis_log
 
 NOW = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
 LEASE = timedelta(seconds=30)
 
 
-@pytest.fixture(params=["memory", "sqlite", "unified-memory", "unified-sqlite"])
+@pytest.fixture(params=["memory", "sqlite", "unified-memory", "unified-sqlite", "unified-redis"])
 async def state(request, tmp_path):
     if request.param == "memory":
         yield InMemoryParticipantState()
@@ -41,6 +42,10 @@ async def state(request, tmp_path):
         return
     if request.param == "unified-memory":
         yield UnifiedParticipantState(InMemorySagaLogStore())
+        return
+    if request.param == "unified-redis":
+        async with redis_log() as log:
+            yield UnifiedParticipantState(log)
         return
     async with SQLiteSagaLogStore(str(tmp_path / "log.db")) as log:
         yield UnifiedParticipantState(log)

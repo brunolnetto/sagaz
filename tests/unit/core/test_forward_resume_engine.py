@@ -29,6 +29,7 @@ from sagaz.core.storage.saga_log import (
 from sagaz.core.storage.saga_log.event_store import SagaLogEventStore
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
 from sagaz.core.types import ParallelFailureStrategy
+from tests.unit._redis_log import redis_log
 
 STOPPED = SagaStatus.FORWARD_RECOVERY
 
@@ -73,7 +74,9 @@ class Layout:
         return [e.event_type for e in await self.log.events(saga_id)]
 
 
-@pytest.fixture(params=["classic-memory", "classic-sqlite", "unified-memory", "unified-sqlite"])
+@pytest.fixture(
+    params=["classic-memory", "classic-sqlite", "unified-memory", "unified-sqlite", "unified-redis"]
+)
 async def layout(request, tmp_path):
     kind, backend = request.param.split("-")
     if kind == "classic":
@@ -87,7 +90,7 @@ async def layout(request, tmp_path):
     if backend == "memory":
         yield Layout(request.param, log=InMemorySagaLogStore())
         return
-    log = SQLiteSagaLogStore(str(tmp_path / "log.db"))
+    log = redis_log() if backend == "redis" else SQLiteSagaLogStore(str(tmp_path / "log.db"))
     yield Layout(request.param, log=log)
     await log.close()
 

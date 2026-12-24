@@ -33,6 +33,7 @@ from sagaz.core.storage.saga_log import (
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
 from sagaz.core.tenant import tenant_scope
 from sagaz.integrations.fluss import FlussSink, fluss_ddl, fluss_row, table_properties
+from tests.unit._redis_log import redis_log
 
 pa = pytest.importorskip("pyarrow")
 
@@ -146,11 +147,13 @@ async def fill(log) -> int:
     return 5
 
 
-@pytest.fixture(params=["memory", "sqlite"])
+@pytest.fixture(params=["memory", "sqlite", "redis"])
 async def log(request, tmp_path):
     store = (
         InMemorySagaLogStore()
         if request.param == "memory"
+        else redis_log()
+        if request.param == "redis"
         else SQLiteSagaLogStore(str(tmp_path / "log.db"))
     )
     yield store

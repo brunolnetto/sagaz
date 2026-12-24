@@ -22,17 +22,20 @@ from sagaz.cli.app import cli
 from sagaz.core.storage.saga_log import InMemorySagaLogStore, LogWrite
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
 from tests.unit._blueprint import ending
+from tests.unit._redis_log import redis_log
 from tests.unit.test_choreography_compensation import Inventory, Orders, Payments, Shipping
 
 COMPLETION = {"order.shipped"}
 
 
-@pytest.fixture(params=["memory", "sqlite"])
+@pytest.fixture(params=["memory", "sqlite", "redis"])
 async def log(request, tmp_path):
     if request.param == "memory":
         yield InMemorySagaLogStore()
         return
-    store = SQLiteSagaLogStore(str(tmp_path / "log.db"))
+    store = (
+        redis_log() if request.param == "redis" else SQLiteSagaLogStore(str(tmp_path / "log.db"))
+    )
     yield store
     await store.close()
 

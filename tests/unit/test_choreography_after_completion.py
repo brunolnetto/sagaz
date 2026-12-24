@@ -30,6 +30,7 @@ from sagaz.core.storage.saga_log import InMemorySagaLogStore
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
 from sagaz.core.tenant import tenant_scope
 from tests.unit._blueprint import blueprint
+from tests.unit._redis_log import redis_log
 from tests.unit.test_choreography_compensation import Inventory
 from tests.unit.test_choreography_lateness import events_counted
 
@@ -243,11 +244,13 @@ class TestLimits:
         assert done.store.reserved == ["o-2"]  # t-1 completed before the upgrade
 
 
-@pytest.fixture(params=["memory", "sqlite"])
+@pytest.fixture(params=["memory", "sqlite", "redis"])
 async def log_state(request, tmp_path):
     log = (
         InMemorySagaLogStore()
         if request.param == "memory"
+        else redis_log()
+        if request.param == "redis"
         else SQLiteSagaLogStore(str(tmp_path / "log.db"))
     )
     yield UnifiedParticipantState(log)

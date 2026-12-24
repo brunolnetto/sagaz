@@ -38,7 +38,17 @@ async with create_saga_log_store("postgresql://...") as log:
 A `LogWrite` is applied atomically: insert the transaction (once), change its status
 if it is still at `expected_version` (`ConcurrencyError` otherwise), append the events,
 upsert the activities, then set or clear deadlines. Stores: `postgresql://`
-(reference), `sqlite://<path>` and `memory://`.
+(reference), `sqlite://<path>`, `redis://` (or `rediss://`) and `memory://`.
+
+On Redis the tables above are keys under one hash tag (`{sagaz:log}` by default): a
+transaction is a JSON value, its activities a hash, its events a list (the list length
+gives the next `sequence`), and the log in commit order a list that `read_committed`
+reads by position. A write watches the keys it reads and queues everything, its outbox
+messages included, in one `MULTI`; when another client changed a watched key, nothing is
+written and the write starts again, so concurrent writers never share a `sequence` and
+one of two racing status changes gets `ConcurrencyError`. Records keep the columns of
+the SQL tables, so `sagaz migrate unify --source redis://...` copies classic Redis sagas
+into a log on the same server.
 
 ## When a write fails
 

@@ -33,7 +33,11 @@ from sagaz.core.storage.saga_log.memory import InMemorySagaLogStore
 
 
 def create_saga_log_store(url: str) -> SagaLogStore:
-    """A saga log store for *url*: ``memory://``, ``sqlite://<path>`` or ``postgresql://...``."""
+    """A saga log store for *url*.
+
+    ``memory://``, ``sqlite://<path>``, ``postgresql://...`` or ``redis://...``
+    (``rediss://`` for TLS).
+    """
     if url.startswith("memory://"):
         return InMemorySagaLogStore()
     if url.startswith("sqlite://"):
@@ -44,7 +48,11 @@ def create_saga_log_store(url: str) -> SagaLogStore:
         from sagaz.core.storage.saga_log.postgresql import PostgreSQLSagaLogStore
 
         return PostgreSQLSagaLogStore(url)
-    msg = f"Unsupported saga log URL {url!r}: use memory://, sqlite:// or postgresql://"
+    if url.startswith(("redis://", "rediss://")):
+        from sagaz.core.storage.saga_log.redis import RedisSagaLogStore
+
+        return RedisSagaLogStore(url)
+    msg = f"Unsupported saga log URL {url!r}: use memory://, sqlite://, postgresql:// or redis://"
     raise ValueError(msg)
 
 

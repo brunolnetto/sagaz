@@ -31,6 +31,7 @@ from sagaz.choreography.state.unified import UnifiedParticipantState
 from sagaz.core.storage.saga_log import InMemorySagaLogStore, SagaLogStore
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
 from sagaz.core.tenant import tenant_scope
+from tests.unit._redis_log import redis_log
 
 SHORT = timedelta(milliseconds=30)
 LONG = timedelta(minutes=5)
@@ -40,7 +41,7 @@ async def expire() -> None:
     await asyncio.sleep(SHORT.total_seconds() * 2)
 
 
-@pytest.fixture(params=["memory", "sqlite", "unified-memory", "unified-sqlite"])
+@pytest.fixture(params=["memory", "sqlite", "unified-memory", "unified-sqlite", "unified-redis"])
 async def state(request, tmp_path):
     kind = request.param
     if kind == "memory":
@@ -51,7 +52,8 @@ async def state(request, tmp_path):
         yield sqlite_state
         await sqlite_state.close()
         return
-    log = InMemorySagaLogStore() if kind == "unified-memory" else SQLiteSagaLogStore()
+    logs = {"unified-memory": InMemorySagaLogStore, "unified-redis": redis_log}
+    log = logs.get(kind, SQLiteSagaLogStore)()
     yield UnifiedParticipantState(log)
     await log.close()
 

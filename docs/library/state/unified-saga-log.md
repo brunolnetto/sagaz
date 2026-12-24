@@ -16,7 +16,7 @@ Opt in per saga, or for every saga through `SagaConfig`:
 class OrderSaga(Saga):
     class Meta:
         storage_layout = "unified"          # default: "classic" ("legacy" also accepted)
-        saga_log = "postgresql://..."       # or a SagaLogStore
+        saga_log = "postgresql://..."       # sqlite://, redis://, memory:// or a SagaLogStore
         participant = "orders-service"      # who runs the steps (default: "orchestrator")
         snapshot_threshold = 50
 
@@ -35,6 +35,13 @@ back to `executing` (`SagaResumed`) or to `completed` / `partially_committed`
 (`SagaResolved`). The current state and the log cannot diverge. When the saga ends, or
 stops in `forward_recovery`, its accumulated context (the initial context plus step
 results) is stored on the transaction.
+
+Four stores keep the log, all with the same contract: `InMemorySagaLogStore`
+(`memory://`), `SQLiteSagaLogStore` (`sqlite://<path>`), `PostgreSQLSagaLogStore`
+(`postgresql://`) and `RedisSagaLogStore` (`redis://`, `rediss://`). On Redis a write is
+one `MULTI` over keys that share one hash tag (`{sagaz:log}`, set with `prefix=`), so it
+works on a cluster too; run the server with AOF, because a write is as durable as its
+persistence settings make it.
 
 The unified layout includes event sourcing: there is no separate event store. The
 ADR-033 view reads the log, so projections, snapshots and `sagaz event-log --layout

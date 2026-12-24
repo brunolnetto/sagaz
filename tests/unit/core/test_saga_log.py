@@ -30,6 +30,7 @@ from sagaz.core.storage.saga_log import (
     Transaction,
     create_saga_log_store,
 )
+from sagaz.core.storage.saga_log.redis import RedisSagaLogStore
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
 from sagaz.core.tenant import system_scope, tenant_scope
 
@@ -37,8 +38,15 @@ T0 = datetime(2026, 11, 18, 12, 0, tzinfo=UTC)
 MINUTE = timedelta(seconds=60)
 
 
-@pytest.fixture(params=["memory", "sqlite"])
+@pytest.fixture(params=["memory", "sqlite", "redis"])
 async def store(request, tmp_path):
+    if request.param == "redis":
+        import fakeredis
+
+        redis_store = RedisSagaLogStore(client=fakeredis.FakeAsyncRedis())
+        yield redis_store
+        await redis_store.close()
+        return
     if request.param == "memory":
         yield InMemorySagaLogStore()
         return
@@ -304,8 +312,16 @@ class TestFactory:
             assert await store.participants() == []
 
 
-@pytest.mark.parametrize("url", ["redis://localhost:6379", "s3://bucket/log"])
-def test_only_memory_sqlite_and_postgresql_hold_a_saga_log(url):
-    """Redis keeps classic saga storage only: it is refused, not silently weaker (#641)."""
+@pytest.mark.parametrize("url", ["s3://bucket/log", "mongodb://h/db"])
+def test_a_backend_without_a_saga_log_is_refused(url):
+    """A URL no saga log store serves is refused, not silently weaker (#641)."""
     with pytest.raises(ValueError, match="Unsupported saga log URL"):
         create_saga_log_store(url)
+
+
+@pytest.mark.parametrize("url", ["redis://localhost:6379/0", "rediss://h:6380"])
+def test_redis_holds_a_saga_log(url):
+    """Redis keeps the unified log too, with the same contract (3.0 cutover)."""
+    found = create_saga_log_store(url)
+    assert isinstance(found, RedisSagaLogStore)
+    assert found.url == url
