@@ -31,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   read values 2.x encrypted with one, add `passphrase_key(<passphrase>)` after your own
   key entry. `simple_encrypt` and `simple_decrypt`, the XOR obfuscation, are gone; values
   they wrote before 2.7.0 still decrypt, with a warning (#947).
+- **Breaking (3.0):** `OUTBOX_EVENTS_BY_STATE` and `OUTBOX_REPLAY_LOOP_DETECTED` of
+  `sagaz.core.outbox.worker`, always `None` since #943.
 - **Breaking (3.0):** the `sagaz.storage.migration`, `sagaz.storage.transfer` and
   `sagaz.storage.transfer.service` import paths. Import from
   `sagaz.core.storage.migration` and `sagaz.core.storage.transfer` (#775).

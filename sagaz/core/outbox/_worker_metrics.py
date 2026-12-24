@@ -32,12 +32,6 @@ OUTBOX_BATCH_SIZE: prometheus_client.Gauge | None
 OUTBOX_DLQ_DEPTH: prometheus_client.Gauge | None
 OUTBOX_PUBLISH_DURATION: prometheus_client.Histogram | None
 
-# Registered, but never recorded, until #943: sagaz_outbox_events_by_state (the
-# backlog gauges and sagaz_dlq_depth give the states) and
-# sagaz_outbox_replay_loop_detected_total (replays run in the CLI, where no one scrapes;
-# ReplayLoopError tells the operator). The names stay importable, always None, until 3.0.
-OUTBOX_EVENTS_BY_STATE: None = None
-OUTBOX_REPLAY_LOOP_DETECTED: None = None
 
 # ============================================================================
 # Prometheus Metrics (optional - gracefully degrade if not installed)
