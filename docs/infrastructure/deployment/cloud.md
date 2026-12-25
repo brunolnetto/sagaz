@@ -1,8 +1,7 @@
 # Cloud deployment
 
 `sagaz deploy` runs the sagaz **outbox worker** in production on AWS, GCP or
-Kubernetes, with a managed PostgreSQL for saga and outbox storage and Redis as the
-message broker. `sagaz teardown` removes it. The Terraform modules and the Helm chart
+Kubernetes, with a managed PostgreSQL for the outbox and Redis as the message broker. `sagaz teardown` removes it. The Terraform modules and the Helm chart
 ship with sagaz, under `sagaz/deployment/resources/infra/{aws,gcp}` and
 `sagaz/deployment/resources/charts/sagaz`, so the commands work from a plain
 `pip install sagaz`.
@@ -19,8 +18,8 @@ ship with sagaz, under `sagaz/deployment/resources/infra/{aws,gcp}` and
    the target can pull from:
 
    ```bash
-   docker build -t ghcr.io/acme/sagaz-worker:2.6.2 .
-   docker push ghcr.io/acme/sagaz-worker:2.6.2
+   docker build -t ghcr.io/acme/sagaz-worker:3.0.0 .
+   docker push ghcr.io/acme/sagaz-worker:3.0.0
    ```
 
 2. **Install the tool for your target**: [Terraform](https://developer.hashicorp.com/terraform/install)
@@ -33,14 +32,14 @@ ship with sagaz, under `sagaz/deployment/resources/infra/{aws,gcp}` and
 
 ```bash
 # AWS: ECS + RDS + ElastiCache, region us-east-1 by default
-sagaz deploy --provider aws --image ghcr.io/acme/sagaz-worker:2.6.2 --cost-estimate
+sagaz deploy --provider aws --image ghcr.io/acme/sagaz-worker:3.0.0 --cost-estimate
 
 # GCP: Cloud Run + Cloud SQL + Memorystore
 sagaz deploy --provider gcp --project-id acme-prod \
-    --image us-docker.pkg.dev/acme-prod/sagaz/worker:2.6.2 --region us-central1
+    --image us-docker.pkg.dev/acme-prod/sagaz/worker:3.0.0 --region us-central1
 
 # Kubernetes: the Helm chart in the current kube context
-sagaz deploy --provider k8s --namespace sagaz --image ghcr.io/acme/sagaz-worker:2.6.2 \
+sagaz deploy --provider k8s --namespace sagaz --image ghcr.io/acme/sagaz-worker:3.0.0 \
     --values my-values.yaml
 ```
 
@@ -85,6 +84,12 @@ Both modules output `database_endpoint`, `redis_endpoint`, `worker_service_name`
 `database_url` and `redis_url`. The two URLs are sensitive: read them with
 `terraform -chdir=.sagaz/deploy/aws output -raw database_url`. They are also stored in
 the cloud secret manager, which is where the worker reads them from.
+
+Your services, which `sagaz deploy` does not run, can use the same database: point their
+`SagaConfig(saga_log=...)` at `database_url` to record their sagas on the
+[saga log](../../library/state/unified-saga-log.md), and write their outbox events to
+its `saga_outbox` table, which the worker relays. The log creates its tables the first
+time a process opens it.
 
 ## Cost estimate
 

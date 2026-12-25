@@ -94,7 +94,7 @@ Commits must follow [Conventional Commits](https://www.conventionalcommits.org/)
 
 ### Approved Scopes
 
-Choose from: `saga`, `dag`, `outbox`, `storage`, `strategies`, `monitoring`, `cli`, `execution`, `triggers`, `visualization`, `integrations`, `sagaz`, `docs`, `ci`, `deps`, `tests`
+Choose from: `saga`, `dag`, `outbox`, `storage`, `strategies`, `monitoring`, `cli`, `execution`, `triggers`, `visualization`, `integrations`, `sagaz`, `docs`, `ci`, `deps`, `tests`, `release`, `changelog`
 
 ### Examples
 
@@ -103,7 +103,7 @@ Choose from: `saga`, `dag`, `outbox`, `storage`, `strategies`, `monitoring`, `cl
 feat(saga): add compensation timeout handling
 fix(storage): correct postgres connection pool leak
 test(dag): add unit tests for parallel step ordering
-docs(contributing): document branching policy
+docs(docs): document branching policy
 ci(ci): add direct push protection
 
 Closes #131
@@ -135,19 +135,18 @@ Keep tests strictly separated by category:
 | Category | Location | Purpose |
 |----------|----------|---------|
 | Unit | `tests/unit/` | Fast, isolated, no I/O |
-| Integration | `tests/integration/` | Real dependencies via containers |
-| End-to-End | `tests/e2e/` | Full workflow across services |
-| Performance | `tests/performance/` | Benchmarks and throughput assertions |
+| Integration | `tests/integration/` (marker `integration`) | Real dependencies via containers |
+| Performance | marker `performance` (with `slow` or `stress`) | Benchmarks and throughput assertions |
 
 ```bash
 # Unit tests only (fast, no dependencies)
 pytest tests/unit/
 
-# Integration tests (requires Docker)
-pytest tests/integration/
+# Integration tests (requires Docker); pytest deselects them by default
+pytest tests/integration/ -m integration
 
-# Performance benchmarks
-pytest tests/performance/
+# Performance tests
+pytest -m performance
 ```
 
 Use **lightweight testcontainers** (e.g. `testcontainers-python`) for integration and e2e tests instead of assuming an external environment.
@@ -156,12 +155,12 @@ Use **lightweight testcontainers** (e.g. `testcontainers-python`) for integratio
 
 ## Coverage Policy
 
-- Coverage must not drop below **95%** relative to `main` for any PR that touches production code.
-- Check before opening a PR:
+- CI fails a PR below **95%** coverage from the unit tests, and below **98%** from the
+  unit and integration tests together.
+- Check the first figure before opening a PR:
   ```bash
   make coverage
   ```
-- The CI pipeline enforces this threshold automatically.
 
 ---
 
@@ -195,7 +194,6 @@ Only `develop` pushes to `main` — never feature branches directly.
 ## See Also
 
 - [Development Policy](https://github.com/brunolnetto/sagaz/blob/main/.github/skills/development-policy/SKILL.md) — enforced policies and branch protection
-- Workflow Improvements — potential future enhancements
 - [Testing Guide](testing.md) — running tests and writing new ones
 - [Makefile Reference](makefile.md) — all available make targets
 - [Changelog](../releases/changelog.md) — project history

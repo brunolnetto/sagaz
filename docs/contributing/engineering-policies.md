@@ -143,7 +143,7 @@ Detect and signal errors as early as possible.
 | Mechanism | Scope |
 |-----------|-------|
 | PR review | Design and behaviour validation |
-| CI checks | Code quality (ruff, mypy, coverage ≥ 95%) |
+| CI checks | Code quality: ruff check and format, mypy, the typing budget and suppression comments (`quality-gates.yml`); cyclomatic complexity ≤ 10 per function, ≤ 400 lines and maintainability index ≥ 20 per module (`Code Complexity`); coverage ≥ 95% from the unit tests and ≥ 98% from the unit and integration tests together (`test-gates.yml`) |
 | Integration tests | Behaviour validation via BDD scenarios |
 | Architecture docs | Domain consistency (ADRs) |
 
