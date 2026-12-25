@@ -92,11 +92,6 @@ async def call(listeners: Listeners, calls: list[Call]) -> None:
         await notify(listeners, hook, *args)
 
 
-async def announce(listeners: Listeners, announced: OrderedDict[str, None], change: Change) -> None:
-    """Tell *listeners* what *change* means for the whole transaction, now (inline)."""
-    await call(listeners, plan(announced, change))
-
-
 def failure_error(status: TransactionStatus) -> Exception:
     """The error an ``on_saga_failed`` listener gets: the failing participant's report."""
     from sagaz.core.exceptions import SagaExecutionError

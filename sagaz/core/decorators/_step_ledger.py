@@ -45,6 +45,11 @@ class StepLedger:
         if record is not None:
             record["retry_count"] = attempt
 
+    def attempt(self, step_id: str) -> int:
+        """The attempt of the step that ran last: 1 for the first."""
+        record = self._records.get(step_id) or {}
+        return int(record.get("retry_count") or 0) + 1
+
     def was_attempted(self, step_id: str) -> bool:
         """Whether the step's action ran in this run (a key in doubt never runs it)."""
         return step_id in self._attempted

@@ -19,9 +19,10 @@ from sagaz.choreography import (
     on_event,
 )
 from sagaz.choreography._pivot import commit, split
-from sagaz.choreography.state.sqlite import SQLiteParticipantState
 from sagaz.core.listeners import SagaListener
 from sagaz.core.storage.saga_log import InMemorySagaLogStore
+from tests.unit._blueprint import ending
+from tests.unit._log_state import sqlite_log_state
 
 COMPLETIONS = ["order.shipped"]
 
@@ -82,7 +83,6 @@ class Run:
         self.seen: list[Event] = []
         self.engine = ChoreographyEngine(
             self.bus,
-            completion_events=COMPLETIONS,
             retry_backoff_base=0,
             default_max_retries=0,
             state=state,
@@ -90,7 +90,7 @@ class Run:
             relay_interval=3600,
         )
         self.tracker = ChoreographyTracker(
-            self.bus, completion_events=COMPLETIONS, saga_log=saga_log, listeners=listeners
+            self.bus, choreography=ending(COMPLETIONS), saga_log=saga_log, listeners=listeners
         )
         for participant in shop.participants:
             self.engine.register(participant)
@@ -131,7 +131,7 @@ async def backend(request, tmp_path):
     if request.param == "memory":
         yield {}
     elif request.param == "sqlite":
-        state = SQLiteParticipantState(str(tmp_path / "state.db"))
+        state = sqlite_log_state(str(tmp_path / "state.db"))
         yield {"state": state}
         await state.close()
     else:
@@ -358,7 +358,7 @@ class TestWarnings:
         assert "inventory has a pivot" not in caplog.text
 
         caplog.clear()
-        state = SQLiteParticipantState(str(tmp_path / "state.db"))
+        state = sqlite_log_state(str(tmp_path / "state.db"))
         with caplog.at_level("WARNING", logger="sagaz.choreography"):
             run = Run(Shop(), state=state)
             await run.engine.start()

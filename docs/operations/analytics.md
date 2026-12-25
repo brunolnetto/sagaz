@@ -148,7 +148,7 @@ scripts/lakehouse/lakehouse.sh sql     # then: SET 'execution.runtime-mode' = 'b
 
 | Report | |
 |--------|-|
-| `flow-summary` | Per coordination style and flow: transactions, completed, rolled back (`rolled_back`; the `compensated` column repeats it until 3.0), `partially_committed`, `forward_recovery`, failed and in flight; the compensation rate; p50 and p95 durations. Same semantics as the embedded `SagaQueries.FLOW_SUMMARY` ([status columns](../reference/saga-lifecycle.md#status-columns)). |
+| `flow-summary` | Per coordination style and flow: transactions, completed, rolled back (`rolled_back`), `partially_committed`, `forward_recovery`, failed and in flight; the compensation rate; p50 and p95 durations. Same semantics as the embedded `SagaQueries.FLOW_SUMMARY` ([status columns](../reference/saga-lifecycle.md#status-columns)). |
 | `throughput` | Per minute, coordination style and flow: transactions, events and compensations requested. |
 
 On the same log, `flow-summary` in Flink and in the embedded DuckDB pipeline
@@ -183,7 +183,7 @@ again.
 
 | Metric | Labels |
 |--------|--------|
-| `sagaz_flow_transactions` | `coordination`, `flow`, `status`: completed, rolled_back, partially_committed, forward_recovery, failed, in_flight (and `compensated`, rolled_back's name before 2.6.0, while `SAGAZ_METRICS_OLD_NAMES` is on). `forward_recovery` counts the orchestrated sagas waiting for a person, at the export's freshness |
+| `sagaz_flow_transactions` | `coordination`, `flow`, `status`: completed, rolled_back, partially_committed, forward_recovery, failed, in_flight. `forward_recovery` counts the orchestrated sagas waiting for a person, at the export's freshness |
 | `sagaz_flow_compensation_rate_percent` | `coordination`, `flow`. The ended transactions that did not complete: rolled back, partially committed or failed. `forward_recovery` has not ended and is left out |
 | `sagaz_flow_duration_milliseconds` | `coordination`, `flow`, `quantile`: 0.5, 0.95 |
 | `sagaz_flow_report_age_seconds`, `sagaz_flow_report_errors_total` | none |

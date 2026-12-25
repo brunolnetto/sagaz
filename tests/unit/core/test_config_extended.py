@@ -10,6 +10,8 @@ from unittest import mock
 import pytest
 
 from sagaz.core.config import SagaConfig, configure, get_config
+from sagaz.core.storage.saga_log import InMemorySagaLogStore
+from tests.unit._stored import seed
 
 # Check for optional dependencies
 try:
@@ -304,17 +306,11 @@ class TestDecoratorsCoverage:
 
         saga = TestSaga()
 
-        # Mock saga state with 'compensating' status
-        mock_data = {
-            "steps": [
-                {"name": "step_a", "status": "compensating"},
-            ]
-        }
+        log = InMemorySagaLogStore()
 
-        mock_storage = MagicMock()
-        mock_storage.load_saga_state = AsyncMock(return_value=mock_data)
+        await seed(log, "saga-id", "executing", {"step_a": "compensating"})
 
-        mermaid = await saga.to_mermaid_with_execution("saga-id", mock_storage)
+        mermaid = await saga.to_mermaid_with_execution("saga-id", log)
 
         # step_a should be in completed (it completed before compensating)
         assert "step_a" in mermaid

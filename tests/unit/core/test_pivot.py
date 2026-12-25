@@ -14,7 +14,6 @@ import pytest
 from sagaz import (
     PivotInfo,
     RecoveryAction,
-    SagaResult,
     SagaStatus,
     SagaStepStatus,
     SagaZones,
@@ -27,7 +26,6 @@ from sagaz.core.decorators import (
     StepMetadata,
 )
 from sagaz.core.exceptions import SagaFailedError
-from sagaz.core.saga import SagaStep
 
 
 class TestRecoveryAction:
@@ -293,38 +291,6 @@ class TestTaintPropagator:
         assert "pivot" not in zones.reversible
 
 
-class TestSagaStepPivot:
-    """Tests for SagaStep pivot support."""
-
-    def test_pivot_default_false(self):
-        """Test that pivot defaults to False."""
-        step = SagaStep(name="test", action=lambda x: x)
-        assert step.pivot is False
-        assert step.tainted is False
-
-    def test_pivot_can_be_set(self):
-        """Test that pivot can be set to True."""
-        step = SagaStep(name="charge", action=lambda x: x, pivot=True)
-        assert step.pivot is True
-
-    def test_can_compensate_not_tainted(self):
-        """Test can_compensate when not tainted."""
-        step = SagaStep(name="test", action=lambda x: x, compensation=lambda x: x)
-        assert step.can_compensate() is True
-
-    def test_can_compensate_tainted(self):
-        """Test can_compensate when tainted."""
-        step = SagaStep(name="test", action=lambda x: x, compensation=lambda x: x)
-        step.mark_tainted()
-        assert step.can_compensate() is False
-        assert step.status == SagaStepStatus.TAINTED
-
-    def test_can_compensate_no_compensation(self):
-        """Test can_compensate without compensation function."""
-        step = SagaStep(name="test", action=lambda x: x, compensation=None)
-        assert step.can_compensate() is False
-
-
 class TestStepMetadataPivot:
     """Tests for StepMetadata pivot support."""
 
@@ -383,77 +349,6 @@ class TestForwardRecoveryMetadata:
         )
         assert meta.max_retries == 5
         assert meta.timeout_seconds == 60.0
-
-
-class TestSagaResultPivot:
-    """Tests for SagaResult pivot fields."""
-
-    def test_default_values(self):
-        """Test that pivot fields default correctly."""
-        result = SagaResult(
-            success=True,
-            saga_name="test",
-            status=SagaStatus.COMPLETED,
-            completed_steps=3,
-            total_steps=3,
-        )
-        assert result.pivot_reached is False
-        assert result.committed_step_names == []
-        assert result.tainted_step_names == []
-        assert result.forward_recovery_needed is False
-        assert result.rollback_boundary is None
-
-    def test_pivot_fields_can_be_set(self):
-        """Test that pivot fields can be set."""
-        result = SagaResult(
-            success=False,
-            saga_name="test",
-            status=SagaStatus.PARTIALLY_COMMITTED,
-            completed_steps=2,
-            total_steps=3,
-            pivot_reached=True,
-            committed_step_names=["charge_payment"],
-            tainted_step_names=["reserve_funds"],
-            forward_recovery_needed=True,
-            rollback_boundary="charge_payment",
-        )
-        assert result.pivot_reached is True
-        assert result.committed_step_names == ["charge_payment"]
-        assert result.tainted_step_names == ["reserve_funds"]
-        assert result.forward_recovery_needed is True
-        assert result.rollback_boundary == "charge_payment"
-
-    def test_is_partially_committed(self):
-        """Test is_partially_committed property."""
-        result = SagaResult(
-            success=False,
-            saga_name="test",
-            status=SagaStatus.PARTIALLY_COMMITTED,
-            completed_steps=2,
-            total_steps=3,
-        )
-        assert result.is_partially_committed is True
-
-    def test_needs_intervention(self):
-        """Test needs_intervention property."""
-        result1 = SagaResult(
-            success=False,
-            saga_name="test",
-            status=SagaStatus.FORWARD_RECOVERY,
-            completed_steps=2,
-            total_steps=3,
-        )
-        assert result1.needs_intervention is True
-
-        result2 = SagaResult(
-            success=False,
-            saga_name="test",
-            status=SagaStatus.FAILED,
-            completed_steps=2,
-            total_steps=3,
-            forward_recovery_needed=True,
-        )
-        assert result2.needs_intervention is True
 
 
 class TestNewSagaStatuses:
@@ -660,31 +555,6 @@ class TestPivotSagaIntegration:
         # Pivot was still marked as reached
         assert saga._pivot_reached is True
         assert "reserve" in saga._tainted_steps
-
-
-class TestImperativeSagaPivot:
-    """Tests for pivot support in imperative saga API."""
-
-    @pytest.mark.asyncio
-    async def test_add_step_with_pivot(self):
-        """Test adding step with pivot=True in imperative API."""
-        from sagaz.core.saga import Saga as ImperativeSaga
-        from sagaz.core.saga import SagaContext
-
-        async def charge_action(ctx):
-            ctx.set("charged", True)
-            return {"charge_id": "CHG-123"}
-
-        async def refund_comp(result, ctx):
-            pass
-
-        saga = ImperativeSaga(name="test")
-        await saga.add_step("charge", charge_action, refund_comp, pivot=True)
-
-        # Verify step was added with pivot flag
-        step = saga.steps[0]
-        assert step.pivot is True
-        assert step.name == "charge"
 
 
 # =============================================================================

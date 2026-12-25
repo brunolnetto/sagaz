@@ -11,7 +11,6 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING
 
-from sagaz.core._renamed import renamed
 from sagaz.core.outbox._worker_logging import logger
 
 if TYPE_CHECKING:
@@ -32,12 +31,6 @@ OUTBOX_BATCH_SIZE: prometheus_client.Gauge | None
 OUTBOX_DLQ_DEPTH: prometheus_client.Gauge | None
 OUTBOX_PUBLISH_DURATION: prometheus_client.Histogram | None
 
-# Registered, but never recorded, until #943: sagaz_outbox_events_by_state (the
-# backlog gauges and sagaz_dlq_depth give the states) and
-# sagaz_outbox_replay_loop_detected_total (replays run in the CLI, where no one scrapes;
-# ReplayLoopError tells the operator). The names stay importable, always None, until 3.0.
-OUTBOX_EVENTS_BY_STATE: None = None
-OUTBOX_REPLAY_LOOP_DETECTED: None = None
 
 # ============================================================================
 # Prometheus Metrics (optional - gracefully degrade if not installed)
@@ -49,66 +42,50 @@ try:
     PROMETHEUS_AVAILABLE = True
 
     # Counters
-    OUTBOX_BATCH_PROCESSED = renamed(
-        Counter,
+    OUTBOX_BATCH_PROCESSED = Counter(
         "sagaz_outbox_batch_processed_total",
-        "outbox_batch_processed_total",
         "Total batches processed by outbox worker",
         ["worker_id"],
     )
 
-    OUTBOX_PUBLISHED_EVENTS = renamed(
-        Counter,
+    OUTBOX_PUBLISHED_EVENTS = Counter(
         "sagaz_outbox_published_events_total",
-        "outbox_published_events_total",
         "Total events successfully published",
         ["worker_id", "event_type"],
     )
 
-    OUTBOX_FAILED_EVENTS = renamed(
-        Counter,
+    OUTBOX_FAILED_EVENTS = Counter(
         "sagaz_outbox_failed_events_total",
-        "outbox_failed_events_total",
         "Total events that failed to publish",
         ["worker_id", "event_type"],
     )
 
-    OUTBOX_DEAD_LETTER_EVENTS = renamed(
-        Counter,
+    OUTBOX_DEAD_LETTER_EVENTS = Counter(
         "sagaz_outbox_dead_letter_events_total",
-        "outbox_dead_letter_events_total",
         "Total events moved to dead letter queue",
         ["worker_id", "event_type", "error_type"],
     )
 
-    OUTBOX_RETRY_ATTEMPTS = renamed(
-        Counter,
+    OUTBOX_RETRY_ATTEMPTS = Counter(
         "sagaz_outbox_retry_attempts_total",
-        "outbox_retry_attempts_total",
         "Total retry attempts",
         ["worker_id"],
     )
 
     # Gauges
-    OUTBOX_PENDING_EVENTS = renamed(
-        Gauge,
+    OUTBOX_PENDING_EVENTS = Gauge(
         "sagaz_outbox_pending_events_total",
-        "outbox_pending_events_total",
         "Current number of pending events in outbox",
     )
 
-    OUTBOX_PROCESSING_EVENTS = renamed(
-        Gauge,
+    OUTBOX_PROCESSING_EVENTS = Gauge(
         "sagaz_outbox_processing_events_total",
-        "outbox_processing_events_total",
         "Current number of events being processed",
         ["worker_id"],
     )
 
-    OUTBOX_BATCH_SIZE = renamed(
-        Gauge,
+    OUTBOX_BATCH_SIZE = Gauge(
         "sagaz_outbox_batch_size",
-        "outbox_batch_size",
         "Size of last processed batch",
         ["worker_id"],
     )
@@ -121,10 +98,8 @@ try:
     )
 
     # Histograms
-    OUTBOX_PUBLISH_DURATION = renamed(
-        Histogram,
+    OUTBOX_PUBLISH_DURATION = Histogram(
         "sagaz_outbox_publish_duration_seconds",
-        "outbox_publish_duration_seconds",
         "Time to publish an event to the broker",
         ["worker_id", "event_type"],
         buckets=[0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 5.0],

@@ -46,17 +46,16 @@ Each service runs an engine on its bus:
 from sagaz.choreography import ChoreographyEngine, create_event_bus
 
 bus = create_event_bus("kafka")            # or "redis" (Redis Streams), "rabbitmq", "memory"
-engine = ChoreographyEngine(bus, completion_events={"order.shipped"})
+engine = ChoreographyEngine(bus, choreography=checkout)
 engine.register(Inventory())
 await bus.start()
 await engine.start()
 ```
 
-`completion_events=` is deprecated (#758): declare the completion events once, in a
-[`Choreography`](../reference/choreography-protocol.md) every service shares, and pass
-`ChoreographyEngine(bus, choreography=checkout)` (and the same to the tracker). The
-setting still works until 3.0, with a `DeprecationWarning`; see
-[Versioning](../reference/choreography-protocol.md#versioning).
+`checkout` is the [`Choreography`](../reference/choreography-protocol.md) every service
+shares: who handles what, who emits what, and the completion events that end a
+transaction. Pass the same one to the tracker. Without one, an engine checks nothing and
+no event completes a transaction: `completion_events=` went in 3.0 (#758).
 
 A transaction starts with `begin()`, which gives it a new correlation id:
 
@@ -70,7 +69,7 @@ Give your own `correlation_id` (a request id, an order id) to make `begin` safe 
 retry: a correlation id runs once per tenant, as a saga id does with `Saga.run`. A
 second `begin` with it raises `SagaAlreadyExistsError` before anything is published;
 `allow_rerun=True` starts the transaction anyway. The record is kept with the
-participant state's handled deliveries, so it lasts as long as they do (see `prune`).
+participant state's handled deliveries, so it lasts as long as they do.
 Participant names starting with `__sagaz_` are reserved.
 
 ### Without a subclass
@@ -227,8 +226,8 @@ completed **in that transaction**, newest first, and reports with
 `choreography.compensated`. The failed action itself is not compensated, because it
 never completed.
 
-An action counts as completed once its handler emits its result, or returns. Use
-`completion_events` so that participants can forget a finished transaction. Each
+An action counts as completed once its handler emits its result, or returns. The
+choreography's completion events let participants forget a finished transaction. Each
 participant also caps what it remembers (`max_tracked_transactions`, 10,000 by
 default).
 
@@ -245,7 +244,7 @@ and a redelivery is counted as a duplicate first. A `choreography.compensate` af
 completion still runs, and undoes nothing: the actions were forgotten. Before #816,
 handlers ran after a completion; `ChoreographyEngine(..., act_after_completion=True)`
 keeps that behaviour. Each participant remembers its last `max_tracked_transactions`
-ended transactions in memory; durable states keep them until pruned. See
+ended transactions in memory; the saga log keeps them (`prune()` does not delete them). See
 [late events](../reference/time-axes.md#late-events).
 
 #### A handler still running when its transaction is compensated
@@ -453,6 +452,41 @@ Handlers that call external systems should still be idempotent: a handler that d
 after its external effect runs again. Without a durable state, the deduplication only
 holds for the lifetime of the process.
 
+### Redelivery on Redis Streams
+
+Kafka and RabbitMQ redeliver what a dead consumer did not commit or acknowledge. A Redis
+stream does not: an entry a consumer read and never acknowledged stays in the consumer
+group's pending entries list. `RedisStreamsEventBus` takes such entries back (Redis 6.2
+or later):
+
+- Every `claim_interval_ms`, and when it starts, the bus takes the group's entries idle
+  for `claim_min_idle_ms` or more (`XPENDING ... IDLE`, then `XCLAIM`) and handles them
+  again. That covers a process restarted under the same `consumer_name` and a consumer
+  that never comes back (a replica scaled down, a new consumer name).
+- While it handles a batch, the bus resets the idle time of the entries it has not
+  acknowledged yet, every `claim_interval_ms`, so another consumer never takes an entry
+  from a slow but live handler, nor the rest of the batch waiting behind it.
+- An entry delivered `max_deliveries` times without being acknowledged (it crashed the
+  consumer each time) is not delivered again: it is copied to `dead_letter_stream` when
+  set, with `dead_letter_stream`, `dead_letter_id` and `dead_letter_deliveries` fields,
+  logged as an error, and acknowledged.
+
+| `RedisStreamsBusConfig` | Default | Environment variable |
+|---|---|---|
+| `claim_min_idle_ms` | `600000` (10 minutes) | `SAGAZ_BUS_REDIS_CLAIM_MIN_IDLE_MS` |
+| `claim_interval_ms` | `30000`, below `claim_min_idle_ms` | `SAGAZ_BUS_REDIS_CLAIM_INTERVAL_MS` |
+| `max_deliveries` | `5` | `SAGAZ_BUS_REDIS_MAX_DELIVERIES` |
+| `dead_letter_stream` | `None`: logged only | `SAGAZ_BUS_REDIS_DEAD_LETTER_STREAM` |
+
+Keep `claim_min_idle_ms` above the engine's delivery lease (5 minutes with the default
+retries and timeout, longer for a handler with more retries or a longer timeout, an hour
+without a timeout; or `delivery_lease`). A redelivery that reaches the participant while
+the crashed delivery is still reserved is dropped as a duplicate, and the bus then
+acknowledges it, so it is not delivered again. Without a durable participant state the
+reservation dies with the process, and a shorter `claim_min_idle_ms` only brings the
+redelivery sooner. A redelivery of a delivery that finished (the process died between
+the handler and the acknowledgement) is dropped: the handler runs once per participant.
+
 How each bus orders a transaction's events is in
 [Execution guarantees](../reference/execution-guarantees.md#ordering-per-choreography-bus).
 Participants handle a `choreography.compensate` that overtakes a business event
@@ -468,7 +502,7 @@ transaction:
 await orders.begin("order.created", data, deadline=30)   # seconds, or a timedelta
 ```
 
-If no completion event (`completion_events`) arrives in time, that participant's engine
+If none of the choreography's completion events arrives in time, that participant's engine
 publishes `choreography.compensate` with `reason="deadline exceeded"`, and every
 participant undoes its part. A completion or a compensation clears the deadline. Events
 that arrive after the deadline hit the compensation tombstone and are not acted on.
@@ -634,11 +668,11 @@ The tracker can also report transactions that have stopped moving, without
 compensating them:
 
 ```python
-tracker = ChoreographyTracker(bus, storage=saga_storage, stall_after=300)
+tracker = ChoreographyTracker(bus, saga_log=log, stall_after=300)
 ```
 
 ```bash
-sagaz choreography status <correlation-id> --stall-after 300
+sagaz choreography status <correlation-id> --saga-log-url postgresql://... --stall-after 300
 ```
 
 An executing transaction with no event for `stall_after` seconds is reported as
@@ -648,16 +682,7 @@ Which clock each of these decisions uses (the publisher's event time, or the tim
 store recorded the event) is defined in [time axes](../reference/time-axes.md), with
 the late-event policy (#628).
 
-## On the unified saga log
-
-`ChoreographyEngine(bus, saga_log="postgresql://...")` keeps participant state on the
-unified saga log (ADR-041). Each published event is then written to the log and to an
-outbox in the same database transaction as the state change, and `engine.relay`
-publishes the outbox, a transaction's events in the order they were written (#920). A crash
-can no longer lose the state change or the event. See
-[Unified saga log](state/unified-saga-log.md#choreography-on-the-log).
-
-## Durable participant state
+## Durable participant state: the saga log
 
 A participant remembers which of its actions it may have to compensate, the
 transactions it finished or compensated, and the deliveries it already handled. By
@@ -666,35 +691,103 @@ what to compensate and may handle a redelivered event again. Replicas of a parti
 also do not see each other's actions: the replica that receives
 `choreography.compensate` can only undo its own.
 
-Give the engine a durable state to remove both limits:
+Give the engine a saga log to remove both limits (ADR-041):
 
 ```python
-engine = ChoreographyEngine(bus, completion_events={"order.shipped"},
-                            state="postgresql://...")   # or sqlite://<path>, or a ParticipantState
+engine = ChoreographyEngine(bus, choreography=checkout,
+                            saga_log="postgresql://...")   # or sqlite://<path>, redis://...
 ```
 
-A state given as a URL is created by the engine, so `await engine.stop()` closes it
-(its connection or pool), after the deadline watcher, the late-completion holds and
-the relay have stopped. A `ParticipantState` object belongs to you: the engine never
-closes it, so close it yourself (`await state.close()`) once every engine using it has
-stopped. The same rule holds for `saga_log=`. Calling `stop()` twice is safe, and an
-engine started again reopens its state.
+Each published event is then written to the log and to an outbox in the same database
+transaction as the state change, and `engine.relay` publishes the outbox, a
+transaction's events in the order they were written (#920), every `relay_interval`
+seconds while the engine runs (or call `await engine.relay.relay()`). A crash can no
+longer lose the state change or the event. See
+[Unified saga log](state/unified-saga-log.md#choreography-on-the-log). 3.0 removed the
+SQLite and PostgreSQL participant states (`state="sqlite://..."`, `state="postgresql://..."`
+raise `ValueError`); `sagaz migrate unify` moves their tables into the log
+([Migrating to 3.0](../releases/migrating-to-3.0.md)).
 
-Every replica of a participant (same `name`) shares its state, separated by tenant
-(row-level security in PostgreSQL). In PostgreSQL, recording an action and ending its
-transaction are serialized per transaction, so an action is never recorded after
-compensation started. A delivery is reserved while its handler runs, so that a replica
-receiving a copy meanwhile drops it; if the process crashes during the handler, the
-reservation expires and the redelivery is handled (see [Delivery guarantees](#delivery-guarantees)).
-Finished transactions and handled deliveries accumulate. Delete old ones
-with `await state.prune(timedelta(days=7))`. The in-memory state bounds itself instead.
+A log given as a URL is created by the engine, so `await engine.stop()` closes it,
+after the deadline watcher, the late-completion holds and the relay have stopped. A
+store object belongs to you: the engine never closes it, so close it yourself once
+every engine using it has stopped. Calling `stop()` twice is safe, and an engine
+started again reopens its log. `state=` still takes a `ParticipantState` object (or
+`memory://`); a `SagaLogParticipantState` given there publishes through its log's
+outbox, which the engine relays, as with `saga_log=`.
+
+Every replica of a participant (same `name`) shares the log, separated by tenant
+(row-level security in PostgreSQL). Recording an action and ending its transaction are
+one guarded write, so an action is never recorded after compensation started. A
+delivery is reserved while its handler runs, so that a replica receiving a copy
+meanwhile drops it; if the process crashes during the handler, the reservation expires
+and the redelivery is handled (see [Delivery guarantees](#delivery-guarantees)). The
+in-memory state bounds itself; the log keeps everything until you prune it.
+
+### Retention of handled deliveries
+
+Each handled delivery is a `saga_delivery` row, so the table grows with the traffic.
+`prune()` deletes the deliveries finished before a cutoff, in the current tenant scope
+(run it per tenant):
+
+```python
+from datetime import timedelta
+
+from sagaz.choreography.state import SagaLogParticipantState
+from sagaz.core.storage.saga_log import create_saga_log_store
+from sagaz.core.tenant import tenant_scope
+
+state = SagaLogParticipantState(create_saga_log_store("postgresql://..."))
+with tenant_scope("acme"):
+    await state.prune(timedelta(days=7))                # every participant of the tenant
+    await state.prune(timedelta(days=7), "inventory")   # one participant
+await state.close()
+```
+
+- A redelivery of a pruned event is handled again, so keep deliveries longer than your
+  broker can redeliver.
+- A reserved delivery (its handler still running) is never deleted.
+- Without a participant, it covers every reader of the log in the tenant: participants,
+  `begin`'s correlation ids (a retried `begin` past the cutoff starts the transaction
+  again), and a `ConsumerInbox` on the same log.
+- It keeps the claim that ends a participant's part of a transaction once, so a later
+  `choreography.compensate` never undoes the same actions twice.
+- It deletes nothing else: transactions, activities (actions, markers, stops) and
+  events are the log's history, which `sagaz saga show` and the analytics read. See
+  [Saga log maintenance](../operations/saga-log-maintenance.md#retention).
+- On Redis, only deliveries finished by 3.0 or later are found.
+
+## A participant as a FastAPI service
+
+In production each participant is usually its own service: one process, its own saga
+log (its own database) and a bus shared with the other services (Redis Streams, Kafka or
+RabbitMQ). `choreography_lifespan` runs the service's engine for the life of its FastAPI
+app: it starts the bus (when passed), then a tracker (when passed), then the engine, and
+stops them in reverse after the app stopped taking requests.
+
+```python
+from fastapi import FastAPI
+
+from sagaz.choreography import ChoreographyEngine
+from sagaz.integrations.fastapi import choreography_lifespan
+
+bus = RedisStreamsEventBus(config)  # the bus every service shares
+engine = ChoreographyEngine(bus, choreography=checkout, saga_log="postgresql://.../inventory")
+engine.register(Inventory(name="inventory"))
+
+app = FastAPI(lifespan=choreography_lifespan(engine, bus=bus))
+```
+
+A bus that several engines of one process share is not passed: it belongs to whoever
+created it. To keep an app's own lifespan, enter this one inside it:
+`async with choreography_lifespan(engine, bus=bus)(app): yield`.
 
 ## Who a participant is
 
 A participant is its **`name`**, not a process, a host or an address. Its state is kept
 under the name, and the `lineage` of events names it. So replicas of a service share the
 name, and scaling out, restarts, load balancers and changing addresses do not matter, as
-long as the replicas share a [durable state](#durable-participant-state): the replica
+long as the replicas share a [durable state](#durable-participant-state-the-saga-log): the replica
 that receives a request to compensate is rarely the one that acted.
 
 That makes two rules, and sagaz guards each:
@@ -791,22 +884,35 @@ they were recorded, never by the services' clocks. An event that arrives before 
 cause is marked `cause_pending` until the cause arrives. `started_at` and `ended_at` are
 the event times of the events that started and ended the transaction, not of the last
 one to arrive ([time axes](../reference/time-axes.md)). Run **one** tracker (or one per
-partition, see [Scaling the tracker](../operations/choreography.md#scaling-the-tracker)) with a saga storage so that
-other processes can read it:
+partition, see [Scaling the tracker](../operations/choreography.md#scaling-the-tracker)).
+Without a store it keeps the statuses in its memory. On the saga log the participants
+write (`saga_log=`, ADR-041), a status is a projection of the log, and every process
+reads it there:
 
 ```python
 from sagaz.choreography import ChoreographyTracker
+from sagaz.core.storage.saga_log import create_saga_log_store
 
-tracker = ChoreographyTracker(bus, storage=saga_storage, completion_events={"order.shipped"})
+log = create_saga_log_store("postgresql://...")  # the participants' saga log
+tracker = ChoreographyTracker(bus, saga_log=log, choreography=checkout)
 await tracker.start()
 ```
 
 ```bash
-sagaz choreography status <correlation-id> --tenant acme --storage-url postgresql://...
-sagaz choreography status <correlation-id> --events      # every event seen, causally
-sagaz choreography status <correlation-id> --json
-sagaz choreography list --status partially_committed --storage-url postgresql://...
+sagaz choreography status <correlation-id> --tenant acme --saga-log-url postgresql://...
+sagaz choreography status <correlation-id> --saga-log-url ... --events  # every event, causally
+sagaz choreography status <correlation-id> --saga-log-url ... --json
+sagaz choreography list --status partially_committed --saga-log-url postgresql://...
 ```
+
+On the log a participant's events go out through the log's outbox, which its engine's
+relay publishes. The tracker reads the log, so it sees a status as soon as the log has
+it, possibly before the bus carries the event.
+
+3.0 removed `ChoreographyTracker(bus, storage=...)`, the saga records named
+`choreography` it saved, `load_status` and `--storage-url` on `choreography status` and
+`list`. A storage given to the tracker raises `ValueError`; `sagaz migrate unify` copies
+the records onto the log ([migrating to 3.0](../releases/migrating-to-3.0.md)).
 
 The tracker folds each event into the status it already has, so a transaction's events
 cost the same each, however many came before (#738):
@@ -817,15 +923,13 @@ cost the same each, however many came before (#738):
   one it folded (a transaction recreated under the same id), it folds the transaction
   again from its first entry: a restart or a second tracker makes it slower once, never
   wrong. It keeps the 10 000 transactions it observed last this way.
-- With a saga storage, the record keeps the latest 100 events, plus the ones that decide
-  when the transaction started and ended (uncaused events, compensation orders and
-  reports, pivot notices, completion events), and `event_count`, how many events it
-  folded. The facts the status comes from (the failure, the compensations, the pivots,
+- In memory, a status keeps the latest 100 events, plus the ones that decide when the
+  transaction started and ended (uncaused events, compensation orders and reports,
+  pivot notices, completion events), and `event_count`, how many events it folded
+  (#739). The facts the status comes from (the failure, the compensations, the pivots,
   the participants) are kept whole, so the status never depends on the cap. Once events
   were dropped, none is marked `cause_pending` (a dropped cause cannot be told from one
-  never seen), and `--events` lists the events kept. Records stored before are read as
-  they are, and capped at their next event. A tracker without a store caps its
-  in-memory statuses the same way (#739).
+  never seen).
 
 What a tracker keeps in memory is bounded too (#739). An ended transaction (`completed`,
 `rolled_back`, `partially_committed` or `failed`) leaves memory `retention_grace` seconds
@@ -837,15 +941,14 @@ least recently observed fold also leaves past the bound, whatever its status, si
 log still has it.
 
 ```python
-tracker = ChoreographyTracker(bus, completion_events={"order.shipped"},
+tracker = ChoreographyTracker(bus, choreography=checkout,
                               retention_grace=300,     # seconds, or a timedelta (the default)
                               max_transactions=10_000)  # the default
 ```
 
 | The tracker | What leaves memory | An event of a transaction that left |
 |---|---|---|
-| On the unified saga log | The transaction's fold of the log (#738) | Folded again from the log: the same status, the same announcements |
-| With a saga storage | Nothing: the record is read for each event | Folded into the record, as before |
+| On the unified saga log (the participants', or its own with `records_events=True`) | The transaction's fold of the log (#738) | Folded again from the log (recorded first on its own log): the same status, the same announcements |
 | In memory | The whole status: `status()` returns `None` | Not folded. Logged as a warning; the transaction keeps the status it ended with and is never announced again |
 
 Without a store, the tracker remembers how each of the last 100 000 transactions it
@@ -854,8 +957,8 @@ dropped ended, so a late event of one is never taken for a new transaction: no s
 reused for a new transaction there). An event that would still have
 changed the status, such as the compensation that answers a completion late for its
 deadline (#817), is not folded after the grace: give a grace at least as long as the
-participants' `allowed_lateness` plus their engines' `late_completion_hold`, or use a
-store. On the log and in a store, `on_saga_start` is still announced once per transaction
+participants' `allowed_lateness` plus their engines' `late_completion_hold`, or use the
+saga log. On the log, `on_saga_start` is still announced once per transaction
 for the last 10 000 transactions announced, eviction or not.
 `sagaz_choreography_tracker_transactions` is the number of transactions held, summed
 over the trackers of the process ([metrics reference](../reference/metrics.md#the-choreography-trackers-memory)).
@@ -863,12 +966,51 @@ over the trackers of the process ([metrics reference](../reference/metrics.md#th
 `sagaz choreography list --status <status>` lists the transactions in a status, with the
 participant whose failure started the compensation and when the transaction ended:
 `partially_committed` ones failed after a [pivot](#pivots) and wait for a person. It reads
-the tracker's records (`--storage-url`) or the unified saga log (`--saga-log-url`), one
-tenant (`--tenant`) or every tenant (`--all-tenants`), a page at a time (`--limit`,
+the saga log (`--saga-log-url`), one tenant (`--tenant`) or every tenant (`--all-tenants`), a page at a time (`--limit`,
 `--offset`), and prints a table or, with `--json`, a list.
 
 Scaling the tracker across processes is in
 [Running choreography](../operations/choreography.md#scaling-the-tracker).
+
+### A tracker with a saga log of its own
+
+When the participants run as separate services, each with its saga log in its own
+database, no log holds a whole transaction. The tracker is then a service of its own
+on the shared bus, and it records what it observes on a saga log of its own
+(`records_events=True`, #630):
+
+```python
+log = create_saga_log_store("postgresql://.../tracker")  # written by the tracker only
+tracker = ChoreographyTracker(bus, saga_log=log, records_events=True, choreography=checkout)
+await tracker.start()
+```
+
+For each event it observes, the tracker writes, in one write, the transaction row the
+first time (`flow` is the type of the first event it saw, `initiator` that event's
+source, `context` is `{"recorded_by": "choreography_tracker"}`), and the event itself,
+the same log entry a participant writes. A redelivered event is written once (the log
+holds it already). Then it records the status as on the participants' log. So the
+statuses survive a restart, and `status_from_log` and `sagaz choreography status`/`list
+--saga-log-url` read them from any process. The statuses are those an in-memory
+tracker gives for the same events: the same fold. An event that arrives after its
+transaction left the tracker's memory is recorded and folded, as on the participants'
+log (the table below).
+
+The option says which case the tracker is in; nothing guesses it from the log:
+
+- Without it (the default), the participants record on the log and the tracker writes
+  only status changes. A transaction they did not record is not reported: given a log
+  of its own without the option, the tracker reports nothing.
+- With it, the tracker records only the transactions whose row it wrote (the `context`
+  above). A transaction whose row a participant wrote, or whose events a participant
+  logged, is left to them, so the option on a log the participants share writes no
+  event twice. It would only record transactions that no participant records there.
+
+Run one tracker per log. Two trackers on one log still write each event once: every
+write of an event also moves the row's version, so of two writes based on the same
+row one fails (`ConcurrencyError`, nothing applied), and that tracker reads the row
+again and finds the event there. The participants keep their own logs for their state
+and outbox ([Durable participant state](#durable-participant-state-the-saga-log)).
 
 ## Diagram
 
@@ -1098,8 +1240,7 @@ value, instead of misbehaving later (#731):
   (`InvalidTenantIdError`, the rule every tenant id follows). `begin()` refuses a
   `deadline` that is not a positive number of seconds or `timedelta`, before it
   claims the correlation id.
-- **Options** raise `ValueError`: a single string as `completion_events` (engine and
-  tracker); a `deadline_poll_interval`, `deadline_lease`, `relay_interval`,
+- **Options** raise `ValueError`: a `deadline_poll_interval`, `deadline_lease`, `relay_interval`,
   `default_timeout`, `delivery_lease` or `listener_timeout` that is not positive; a
   negative `default_max_retries`, `retry_backoff_base`, tracker `stall_after` or
   `listener_drain_timeout` or `retention_grace` (`stall_after=0` reports anything still
@@ -1108,7 +1249,9 @@ value, instead of misbehaving later (#731):
   is not an integer above 0, or a `listener_dispatch` other than `"inline"` and `"queued"`; an
   `InMemoryParticipantState` limit below 1; and a
   `RedisStreamsBusConfig` with a negative `block_timeout_ms` (0 blocks until a
-  message arrives) or a `max_stream_length` or `read_count` below 1.
+  message arrives), a `max_stream_length`, `read_count`, `claim_min_idle_ms`,
+  `claim_interval_ms` or `max_deliveries` below 1, or a `claim_interval_ms` that is not
+  below `claim_min_idle_ms`.
 
 [#626]: https://github.com/brunolnetto/sagaz/issues/626
 [#756]: https://github.com/brunolnetto/sagaz/issues/756

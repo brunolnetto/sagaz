@@ -6,6 +6,10 @@
 
 **Implementation Status**: Complete - dry-run is now a true DAG analysis tool
 
+> **Update (2026-12):** the CLI examples below use the `sagaz dry-run` group, which
+> [ADR-031](adr-031-dry-run-simplification.md) flattened: the layers are shown by
+> `sagaz simulate [-s SAGA] --show-parallel`, run in a project.
+
 ## Dependencies
 
 **Prerequisites**:

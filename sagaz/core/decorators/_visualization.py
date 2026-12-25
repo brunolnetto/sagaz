@@ -7,7 +7,7 @@ Extracted from Saga class in decorators.py to reduce module size.
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from sagaz.core.storage.base import SagaStorage
+    from sagaz.core.storage.saga_log import SagaLogStore
 
 
 class _DecoratorVisualizationMixin:
@@ -80,20 +80,20 @@ class _DecoratorVisualizationMixin:
     async def to_mermaid_with_execution(
         self,
         saga_id: str,
-        storage: "SagaStorage",
+        log: "SagaLogStore",
         direction: str = "TB",
         show_compensation: bool = True,
         show_state_markers: bool = True,
     ) -> str:
         """
-        Generate Mermaid diagram with execution trail from storage.
+        Generate Mermaid diagram with execution trail from the saga log.
 
-        Fetches the saga execution state from storage and highlights
-        the actual path taken.
+        Reads the run's step activities from the saga log and highlights the
+        path it took.
 
         Args:
             saga_id: The saga execution ID to visualize
-            storage: SagaStorage instance to fetch execution data from
+            log: The saga log the run is recorded on
             direction: Flowchart direction
             show_compensation: If True, show compensation nodes
             show_state_markers: If True, show initial/final nodes
@@ -102,22 +102,17 @@ class _DecoratorVisualizationMixin:
             Mermaid diagram with highlighted execution trail.
 
         Example:
-            >>> from sagaz.core.storage import PostgreSQLSagaStorage
-            >>> storage = PostgreSQLSagaStorage(...)
-            >>> diagram = await saga.to_mermaid_with_execution(
-            ...     saga_id="abc-123",
-            ...     storage=storage
-            ... )
+            >>> log = create_saga_log_store("postgresql://...")
+            >>> diagram = await saga.to_mermaid_with_execution("abc-123", log)
         """
-        # Fetch saga state from storage
-        saga_data = await storage.load_saga_state(saga_id)
+        from sagaz.core.decorators._stored_run import step_records
 
-        if not saga_data:
+        if await log.get_transaction(saga_id) is None:
             # No execution found, return diagram without highlighting
             return self.to_mermaid(direction, show_compensation, None, show_state_markers)
 
         # Parse steps to build highlight trail
-        steps_data = saga_data.get("steps", [])
+        steps_data = step_records(await log.activities(saga_id))
         completed_steps = set()
         failed_step = None
         compensated_steps = set()

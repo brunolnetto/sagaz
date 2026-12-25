@@ -16,8 +16,9 @@ from sagaz.core.execution.step_statechart import (
     step_state_value,
     step_states,
 )
-from sagaz.core.storage.backends.memory.saga import InMemorySagaStorage
+from sagaz.core.storage.saga_log import TRANSACTION_MARKER, InMemorySagaLogStore
 from sagaz.core.types import SagaStatus
+from tests.unit._stored import seed
 
 NAMES = ("reserve", "charge", "ship")
 
@@ -120,8 +121,18 @@ def order_saga(calls, seen, *, fail="ship", pivot=False, bad_undo=(), die_in_und
     return Order
 
 
-def config(storage=None, flag=True):
-    return SagaConfig(storage=storage, use_step_statechart=flag, metrics=False, logging=False)
+def config(log=None, flag=True, storage=None):
+    """Sagas of one test share *log*, where their runs are recorded (3.0)."""
+    return SagaConfig(
+        saga_log=log, storage=storage, use_step_statechart=flag, metrics=False, logging=False
+    )
+
+
+async def stored(log, saga_id):
+    """The run's status and step states, as the log records them."""
+    transaction = await log.get_transaction(saga_id)
+    steps = [a for a in await log.activities(saga_id) if a.name != TRANSACTION_MARKER]
+    return transaction, {a.name: a.status for a in steps}
 
 
 class TestDeclarative:
@@ -138,24 +149,23 @@ class TestDeclarative:
         }
 
     async def test_a_compensated_failure_is_stored_with_its_configuration(self):
-        storage, calls, seen = InMemorySagaStorage(), [], {}
-        saga = order_saga(calls, seen)(config=config(storage))
+        log, calls, seen = InMemorySagaLogStore(), [], {}
+        saga = order_saga(calls, seen)(config=config(log))
         with pytest.raises(SagaFailedError, match="no truck"):
             await saga.run({}, saga_id="o-1")
         assert calls[-3:] == ["undo:notify", "undo:charge", "undo:reserve"]
         assert seen["undo:reserve"]["charge"] == "compensated"
         assert seen["undo:reserve"]["ship"] == "failed"
-        stored = await storage.load_saga_state("o-1")
-        assert (stored["status"], stored["configuration"]) == ("rolled_back", ["rolled_back"])
+        assert (await log.get_transaction("o-1")).status == "rolled_back"
+        assert saga.state_configuration == ["rolled_back"]
 
     @pytest.mark.parametrize("flag", [False, True])
     async def test_a_failed_compensation_is_stored_as_failed(self, flag):
-        storage = InMemorySagaStorage()
-        saga = order_saga([], {}, bad_undo=("charge",))(config=config(storage, flag))
+        log = InMemorySagaLogStore()
+        saga = order_saga([], {}, bad_undo=("charge",))(config=config(log, flag))
         with pytest.raises(SagaFailedError):
             await saga.run({}, saga_id="o-2")
-        stored = await storage.load_saga_state("o-2")
-        assert stored["status"] == "failed"  # was rolled_back
+        assert (await log.get_transaction("o-2")).status == "failed"  # was rolled_back
         assert saga.state_configuration == (["failed"] if flag else [])
 
     async def test_a_pivot_taints_its_ancestors(self):
@@ -173,12 +183,12 @@ class TestDeclarative:
         for flag in (False, True):
             for pivot in (False, True):
                 calls = []
-                storage = InMemorySagaStorage()
-                saga = order_saga(calls, {}, pivot=pivot)(config=config(storage, flag))
+                log = InMemorySagaLogStore()
+                saga = order_saga(calls, {}, pivot=pivot)(config=config(log, flag))
                 with pytest.raises(SagaFailedError):
                     await saga.run({}, saga_id="o")
-                stored = await storage.load_saga_state("o")
-                outcomes[flag, pivot] = (calls, stored["status"], stored["steps"][0]["status"])
+                transaction, steps = await stored(log, "o")
+                outcomes[flag, pivot] = (calls, transaction.status, steps["reserve"])
         assert outcomes[False, False] == outcomes[True, False]
         assert outcomes[False, True] == outcomes[True, True]
 
@@ -203,108 +213,83 @@ class TestDeclarative:
 class TestResume:
     async def interrupted(self, pivot=False):
         """A run whose process dies while compensating reserve, after notify and charge were."""
-        storage = InMemorySagaStorage()
-        saga = order_saga([], {}, pivot=pivot, die_in_undo="reserve")(config=config(storage))
+        log = InMemorySagaLogStore()
+        saga = order_saga([], {}, pivot=pivot, die_in_undo="reserve")(config=config(log))
         with pytest.raises(ProcessDied):
             await saga.run({"order": 7}, saga_id="o-9")
-        return storage
+        return log
 
     async def test_a_compensation_resumes_from_its_last_checkpoint(self):
-        storage = await self.interrupted()
-        stored = await storage.load_saga_state("o-9")
-        assert stored["status"] == "compensating"
-        assert step_states(("reserve", "charge", "notify", "ship"), stored["configuration"]) == {
+        log = await self.interrupted()
+        transaction, steps = await stored(log, "o-9")
+        assert transaction.status == "compensating"
+        assert steps == {
             "reserve": "completed",
             "charge": "compensated",
             "notify": "compensated",
             "ship": "failed",
         }
         calls = []
-        saga = order_saga(calls, {})(config=config(storage))
+        saga = order_saga(calls, {})(config=config(log))
         assert await saga.resume_compensation("o-9") == SagaStatus.ROLLED_BACK
         assert calls == ["undo:reserve"]
-        stored = await storage.load_saga_state("o-9")
-        assert (stored["status"], stored["configuration"]) == ("rolled_back", ["rolled_back"])
-        assert stored["context"]["order"] == 7
+        transaction, _ = await stored(log, "o-9")
+        assert transaction.status == "rolled_back"
+        assert saga.state_configuration == ["rolled_back"]
+        assert transaction.context["order"] == 7
 
     async def test_resuming_an_executing_run_with_a_pivot(self):
-        storage = InMemorySagaStorage()
-        names = ("reserve", "charge", "notify", "ship")
-        states = {"reserve": "tainted", "charge": "completed", "notify": "completed"}
-        states["ship"] = "executing"
-        configuration = [
-            "active",
-            "lifecycle",
-            "executing",
-            "steps",
-            *(step_state_value(n) for n in names),
-            *(step_state_value(n, s) for n, s in states.items()),
-        ]
-        await storage.save_saga_state(
-            "o-5", "order", SagaStatus.EXECUTING, [], {}, configuration=configuration
-        )
+        log = InMemorySagaLogStore()
+        steps = {"reserve": "completed", "charge": "completed", "notify": "completed"}
+        await seed(log, "o-5", "executing", {**steps, "ship": "executing"})
         calls = []
-        saga = order_saga(calls, {}, pivot=True)(config=config(storage))
+        saga = order_saga(calls, {}, pivot=True)(config=config(log))
         # reserve is tainted and charge is the pivot: they stay done (#570).
         assert await saga.resume_compensation("o-5") == SagaStatus.PARTIALLY_COMMITTED
         assert calls == ["undo:notify"]  # reserve tainted, charge the pivot, ship in doubt
 
     async def test_pending_compensations_are_what_a_resume_would_undo(self):
-        storage = await self.interrupted()
+        log = await self.interrupted()
         calls = []
-        saga = order_saga(calls, {})(config=config(storage))
+        saga = order_saga(calls, {})(config=config(log))
         assert await saga.pending_compensations("o-9") == ["reserve"]
         assert calls == []  # nothing was compensated by asking
-        assert (await storage.load_saga_state("o-9"))["status"] == "compensating"
+        assert (await log.get_transaction("o-9")).status == "compensating"
         assert await saga.resume_compensation("o-9") == SagaStatus.ROLLED_BACK
         assert calls == ["undo:reserve"]
 
     async def test_pending_compensations_leave_out_tainted_pivot_and_in_doubt_steps(self):
-        storage = InMemorySagaStorage()
-        names = ("reserve", "charge", "notify", "ship")
-        states = {"reserve": "tainted", "charge": "completed", "notify": "completed"}
-        states["ship"] = "executing"
-        configuration = [
-            "active",
-            "lifecycle",
-            "executing",
-            "steps",
-            *(step_state_value(n) for n in names),
-            *(step_state_value(n, s) for n, s in states.items()),
-        ]
-        await storage.save_saga_state(
-            "o-5", "order", SagaStatus.EXECUTING, [], {}, configuration=configuration
-        )
-        saga = order_saga([], {}, pivot=True)(config=config(storage))
+        log = InMemorySagaLogStore()
+        steps = {"reserve": "completed", "charge": "completed", "notify": "completed"}
+        await seed(log, "o-5", "executing", {**steps, "ship": "executing"})
+        saga = order_saga([], {}, pivot=True)(config=config(log))
         assert await saga.pending_compensations("o-5") == ["notify"]
         assert saga.in_doubt_steps() == ["ship"]
 
     async def test_pending_compensations_need_a_resumable_run(self):
-        storage = await self.interrupted()
+        log = await self.interrupted()
         cls = order_saga([], {})
         with pytest.raises(ValueError, match="no stored state"):
-            await cls(config=config(storage)).pending_compensations("nope")
-        await cls(config=config(storage)).resume_compensation("o-9")
+            await cls(config=config(log)).pending_compensations("nope")
+        await cls(config=config(log)).resume_compensation("o-9")
         with pytest.raises(ValueError, match="already ended"):
-            await cls(config=config(storage)).pending_compensations("o-9")
+            await cls(config=config(log)).pending_compensations("o-9")
 
     async def test_a_resumed_compensation_that_fails(self):
-        storage = await self.interrupted()
-        saga = order_saga([], {}, bad_undo=("reserve",))(config=config(storage))
+        log = await self.interrupted()
+        saga = order_saga([], {}, bad_undo=("reserve",))(config=config(log))
         assert await saga.resume_compensation("o-9") == SagaStatus.FAILED
-        assert (await storage.load_saga_state("o-9"))["status"] == "failed"
+        assert (await log.get_transaction("o-9")).status == "failed"
 
     async def test_what_cannot_be_resumed(self):
-        storage = await self.interrupted()
+        log = await self.interrupted()
         cls = order_saga([], {})
         with pytest.raises(ValueError, match="use_step_statechart"):
-            await cls(config=config(storage, flag=False)).resume_compensation("o-9")
-        no_storage = cls(config=config())
-        no_storage._config.storage = None
-        with pytest.raises(ValueError, match="SagaConfig.storage"):
-            await no_storage.resume_compensation("o-9")
+            await cls(config=config(log, flag=False)).resume_compensation("o-9")
+        with pytest.raises(ValueError, match="no stored state"):  # another log: not there
+            await cls(config=config()).resume_compensation("o-9")
         with pytest.raises(ValueError, match="no stored state"):
-            await cls(config=config(storage)).resume_compensation("nope")
-        await cls(config=config(storage)).resume_compensation("o-9")
+            await cls(config=config(log)).resume_compensation("nope")
+        await cls(config=config(log)).resume_compensation("o-9")
         with pytest.raises(ValueError, match="already ended"):
-            await cls(config=config(storage)).resume_compensation("o-9")
+            await cls(config=config(log)).resume_compensation("o-9")

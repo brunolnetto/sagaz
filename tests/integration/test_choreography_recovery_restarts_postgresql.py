@@ -20,19 +20,13 @@ pytest.importorskip("asyncpg")
 pytestmark = [pytest.mark.integration, pytest.mark.xdist_group(name="postgres")]
 
 
-@pytest.fixture(params=["state", "unified"])
-def database(request, database_url) -> Database:  # noqa: F811
-    async def state() -> Any:
-        made, close = make_state("state", database_url)
-        return {"state": made}, close
-
+@pytest.fixture
+def database(database_url) -> Database:  # noqa: F811
     async def unified() -> Any:
         made, close = make_state("unified", database_url)
         return {"saga_log": made.log}, close  # type: ignore[attr-defined]
 
-    if request.param == "state":
-        return Database(state, database_url)
-    return Database(unified, None)
+    return Database(unified)
 
 
 class TestRestarts(RestartScenarios):

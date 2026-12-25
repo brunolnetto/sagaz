@@ -1,7 +1,6 @@
 """``sagaz saga list --status``: the sagas that wait for a person (#674).
 
-The same scenarios run against a memory and a SQLite saga storage and a unified saga
-log (``tests/integration/test_saga_list_postgresql.py`` runs them on PostgreSQL).
+The same scenarios run against a memory and a SQLite saga log (``tests/integration/test_saga_list_postgresql.py`` runs them on PostgreSQL).
 """
 
 from __future__ import annotations
@@ -13,37 +12,20 @@ from typing import Any
 import pytest
 from click.testing import CliRunner
 
-import sagaz.core.storage as storage_module
+import sagaz.core.storage.saga_log as saga_log_module
 from sagaz.cli.app import cli
-from sagaz.core.storage.backends.memory.saga import InMemorySagaStorage
-from sagaz.core.storage.backends.sqlite.saga import SQLiteSagaStorage
+from sagaz.core.storage.saga_log import InMemorySagaLogStore
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
 from sagaz.core.types import SagaStatus
 from tests.unit.cli._stopped_sagas import record
 
 
-class _Manager:
-    """A storage manager over one in-memory saga storage, shared by every command."""
-
-    def __init__(self, saga: InMemorySagaStorage) -> None:
-        self.saga = saga
-
-    async def __aenter__(self) -> _Manager:
-        return self
-
-    async def __aexit__(self, *exc: object) -> None:
-        pass
-
-
 @pytest.fixture(scope="module")
-def files(tmp_path_factory) -> dict[str, str]:
-    """A SQLite saga storage and a SQLite saga log holding ``RUNS``, recorded once."""
-    folder = tmp_path_factory.mktemp("stopped")
-    sagas, log_path = folder / "sagas.db", folder / "log.db"
+def log_url(tmp_path_factory) -> str:
+    """A SQLite saga log holding ``RUNS``, recorded once."""
+    log_path = tmp_path_factory.mktemp("stopped") / "log.db"
 
     async def recorded() -> None:
-        async with SQLiteSagaStorage(str(sagas)) as storage:
-            await record(storage=storage)
         log = SQLiteSagaLogStore(str(log_path))
         try:
             await record(log=log)
@@ -51,22 +33,18 @@ def files(tmp_path_factory) -> dict[str, str]:
             await log.close()
 
     asyncio.run(recorded())
-    return {"sqlite": f"sqlite:///{sagas}", "unified": f"sqlite://{log_path}"}
+    return f"sqlite://{log_path}"
 
 
-@pytest.fixture(params=["memory", "sqlite", "unified"])
-def source(request, files, monkeypatch) -> list[str]:
-    """The options that point ``saga list`` at a store holding ``RUNS``."""
+@pytest.fixture(params=["memory", "sqlite"])
+def source(request, log_url, monkeypatch) -> list[str]:
+    """The options that point ``saga list`` at a saga log holding ``RUNS``."""
     if request.param == "memory":
-        memory = InMemorySagaStorage()
-        asyncio.run(record(storage=memory))
-        monkeypatch.setattr(
-            storage_module, "create_storage_manager", lambda url=None, **_: _Manager(memory)
-        )
-        return ["--storage-url", "memory://"]
-    if request.param == "sqlite":
-        return ["--storage-url", files["sqlite"]]
-    return ["--saga-log-url", files["unified"]]
+        memory = InMemorySagaLogStore()
+        asyncio.run(record(log=memory))
+        monkeypatch.setattr(saga_log_module, "create_saga_log_store", lambda url: memory)
+        return ["--saga-log-url", "memory://"]
+    return ["--saga-log-url", log_url]
 
 
 def saga_list(source: list[str], *args: str) -> Any:
@@ -177,35 +155,4 @@ def test_a_source_is_required():
         cli, ["saga", "list", "--status", "failed"]
     )
     assert result.exit_code == 2
-    assert "--storage-url" in result.output
-
-
-async def test_tracker_records_and_reserved_records_are_not_sagas():
-    """The tracker's ``choreography`` records share the storage; pages skip them."""
-    from sagaz.cli._listing import list_sagas
-
-    storage = InMemorySagaStorage()
-    for index in range(150):  # more than one batch of the scan
-        await storage.save_saga_state(
-            f"c-{index}", "choreography", SagaStatus.PARTIALLY_COMMITTED, [], {}
-        )
-    await storage.save_saga_state(
-        "__t", "__sagaz_tenants__", SagaStatus.PARTIALLY_COMMITTED, [], {}
-    )
-    await storage.save_saga_state("s-1", "order", SagaStatus.PARTIALLY_COMMITTED, [], {})
-    rows = await list_sagas(storage, "partially_committed", limit=10, offset=0)
-    assert [row["saga_id"] for row in rows] == ["s-1"]
-    assert rows[0]["failed_step"] is None  # no step failed in this record
-
-
-async def test_pages_span_batches():
-    from sagaz.cli._listing import list_sagas
-
-    storage = InMemorySagaStorage()
-    for index in range(105):
-        await storage.save_saga_state(f"s-{index}", "order", SagaStatus.FORWARD_RECOVERY, [], {})
-    first = await list_sagas(storage, "forward_recovery", limit=100, offset=0)
-    rest = await list_sagas(storage, "forward_recovery", limit=100, offset=100)
-    assert len(first) == 100
-    assert len(rest) == 5
-    assert {row["saga_id"] for row in first + rest} == {f"s-{index}" for index in range(105)}
+    assert "--saga-log-url" in result.output

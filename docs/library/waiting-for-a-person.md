@@ -21,15 +21,40 @@ flowchart LR
 ```
 
 `approvals` is the part you write: it stores the requests, and publishes the one answer
-each gets.
+each gets. A person, or a provider's webhook, answers with `POST /approvals/{reference}`.
+
+The example is four services, each a FastAPI app of its own with its own saga log:
+`orders`, `approvals`, `shipping`, and a `tracker` that tells each order's status. They
+share only the bus, a Redis stream.
 
 ## Run it
 
-Save the [source](#the-source) as `approval.py` and run `python approval.py`:
+Save the files of [the source](#the-source) in a folder, and run, with Docker:
+
+```bash
+docker compose up -d --wait            # Redis and the four services
+docker compose run --rm client submit  # three orders wait for their answer
+```
 
 ```text
---8<-- "docs/library/examples/code/approval.out"
+--8<-- "docs/library/examples/code/approval/submit.out"
 ```
+
+The orders wait with no handler running. Stop and start the participants, then answer:
+
+```bash
+docker compose restart orders approvals shipping
+docker compose run --rm client answer
+```
+
+```text
+--8<-- "docs/library/examples/code/approval/answer.out"
+```
+
+`docker compose logs orders shipping` shows the goods released and the orders sent.
+`docker compose down -v` removes the containers and what they stored. Until sagaz 3.0 is
+on PyPI, build the image from a commit of the repository:
+`SAGAZ_SOURCE=https://github.com/brunolnetto/sagaz/archive/<commit>.tar.gz docker compose up -d --wait`.
 
 ## What to get right
 
@@ -40,11 +65,12 @@ correlation id has no lineage: participants log a warning, and if a
 [pivot](choreography.md#pivots) follows, what was done before the answer is undone instead
 of kept.
 
-**Decide who may answer before you record anything**, and put who, when and why in the
-answer's data. It is then in every log and tracker that sees the event.
+**Decide who may answer before you record anything** (`403` otherwise), and put who, when
+and why in the answer's data. It is then in every log and tracker that sees the event.
 
 **Let one statement decide.** `UPDATE ... WHERE answer IS NULL` records the first answer;
-a second person is told what was decided.
+a second person is told what was decided. The client's `ana again` and `bob refuses` get
+`order.approved by ana`.
 
 **Publish the recorded answer every time.** A process may die after recording the answer
 and before publishing it. So answering again publishes the stored event again, with the
@@ -55,8 +81,8 @@ same event id, and the participants drop it if they have seen it.
 deadline.
 
 **A late answer does nothing.** When the deadline passes, every participant compensates,
-`approvals` too: it closes the request, and can tell the person. A participant that
-compensated ignores an answer that still arrives.
+`approvals` too: it closes the request, and answers a late answer with `409`. A
+participant that compensated ignores an answer that still arrives.
 
 **Leave a margin before the deadline.** If the answer and the compensation cross, a
 participant that the compensation has not reached yet acts on the answer. It undoes that
@@ -64,32 +90,74 @@ when the compensation arrives, unless its event completed the transaction: a com
 makes the participants forget what they would undo. So stop accepting answers a little
 before the deadline when the step after the answer is the last one.
 
-**Make the wait outlive the process.** Give the engine a durable `state=` and the approval
-service a table of its own. With the in-memory state, a restart loses the deadline, and
-nothing ends a transaction whose answer never comes.
+**Make the wait outlive the process.** Give each service's engine a `saga_log=` of its
+own and the approval service a table of its own (here SQLite files in each service's
+volume). With the in-memory state, a restart loses the deadline, and nothing ends a
+transaction whose answer never comes. On the saga log, what a participant publishes goes
+to the log's outbox first, and the engine's relay puts it on the bus: `POST /orders`
+relays at once, so the request reaches `approvals` without waiting for the next round of
+the relay. Events published while a service is down wait in its consumer group of the
+Redis stream, and it reads them when it starts again.
+
+**Each service runs its engine for the life of its app.** `choreography_lifespan(engine,
+bus=events)` starts the bus and the engine with the FastAPI app, and stops them after it
+([A participant as a FastAPI service](choreography.md#a-participant-as-a-fastapi-service)).
+Each participant records on a log of its own, so the tracker keeps one too and records
+there every event it observes (`records_events=True`): a restarted tracker still knows
+every order ([A tracker with a saga log of its own](choreography.md#a-tracker-with-a-saga-log-of-its-own)).
 
 ## A webhook
 
 A provider's callback has the provider's id, not your correlation id. Store the request
-under that id, as `req_77` in the example. The endpoint then checks the signature and
-calls `answer()`:
+under that id, as `req_77` in the example: `POST /orders` takes a `provider_id`, and
+`approvals` stores the request under it. The provider's endpoint then checks the
+signature and answers as `POST /approvals/{reference}` does:
 
 ```python
-async def payment_settled(request):
+@app.post("/webhooks/payments")
+async def payment_settled(request: Request) -> dict[str, str]:
     verify_signature(request)             # who may answer
     body = await request.json()
-    return await approvals.answer(body["id"], approved=body["status"] == "settled", by="bank")
+    return await answer(body["id"], Answer(approved=body["status"] == "settled", by="bank"))
 ```
 
 Providers deliver a webhook again until they get a success response, and the same answer
 twice is already harmless here. Record the provider's id **before** it can call back: if
 you get the id from the call that creates the payment, a fast callback may arrive first.
-Return an error for an unknown id, and the provider will try again.
+An unknown id gets `404`, and the provider will try again.
 
 ## The source
 
-```python title="approval.py"
---8<-- "docs/library/examples/code/approval.py"
+```python title="protocol.py"
+--8<-- "docs/library/examples/code/approval/protocol.py"
+```
+
+```python title="orders.py"
+--8<-- "docs/library/examples/code/approval/orders.py"
+```
+
+```python title="approvals.py"
+--8<-- "docs/library/examples/code/approval/approvals.py"
+```
+
+```python title="shipping.py"
+--8<-- "docs/library/examples/code/approval/shipping.py"
+```
+
+```python title="tracker.py"
+--8<-- "docs/library/examples/code/approval/tracker.py"
+```
+
+```python title="client.py"
+--8<-- "docs/library/examples/code/approval/client.py"
+```
+
+```yaml title="docker-compose.yaml"
+--8<-- "docs/library/examples/code/approval/docker-compose.yaml"
+```
+
+```dockerfile title="Dockerfile"
+--8<-- "docs/library/examples/code/approval/Dockerfile"
 ```
 
 ## Going further

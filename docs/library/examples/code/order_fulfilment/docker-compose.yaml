@@ -1,0 +1,95 @@
+# Order fulfilment as five services: each a FastAPI app with its own saga log (a SQLite
+# file in a volume of its own), sharing only a Redis stream.
+#
+#   docker compose up -d --wait     # Redis and the services
+#   docker compose run --rm client  # places the three orders
+#   docker compose down -v
+
+x-service: &service
+  image: sagaz-order-fulfilment:local
+  build:
+    context: .
+    args:
+      SAGAZ_SOURCE: ${SAGAZ_SOURCE:-}
+  environment: &env
+    REDIS_URL: redis://redis:6379
+    STREAM: order-fulfilment
+  volumes:
+    - .:/app:ro
+  healthcheck:
+    test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/openapi.json')"]
+    interval: 2s
+    timeout: 2s
+    retries: 30
+  depends_on:
+    redis:
+      condition: service_healthy
+
+services:
+  redis:
+    image: redis:8-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+
+  orders:
+    <<: *service
+    command: ["uvicorn", "orders:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment: {<<: *env, SAGA_LOG_URL: "sqlite:///data/orders.db"}
+    volumes: [".:/app:ro", "orders:/data"]
+    ports: ["8001:8000"]
+
+  inventory:
+    <<: *service
+    command: ["uvicorn", "inventory:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment: {<<: *env, SAGA_LOG_URL: "sqlite:///data/inventory.db"}
+    volumes: [".:/app:ro", "inventory:/data"]
+    ports: ["8002:8000"]
+
+  payments:
+    <<: *service
+    command: ["uvicorn", "payments:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment: {<<: *env, SAGA_LOG_URL: "sqlite:///data/payments.db"}
+    volumes: [".:/app:ro", "payments:/data"]
+    ports: ["8003:8000"]
+
+  shipping:
+    <<: *service
+    command: ["uvicorn", "shipping:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment: {<<: *env, SAGA_LOG_URL: "sqlite:///data/shipping.db"}
+    volumes: [".:/app:ro", "shipping:/data"]
+    ports: ["8004:8000"]
+
+  # Keeps the statuses in memory: see tracker.py.
+  tracker:
+    <<: *service
+    command: ["uvicorn", "tracker:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment: {<<: *env, SAGA_LOG_URL: "sqlite:///data/tracker.db"}
+    volumes: [".:/app:ro", "tracker:/data"]
+    ports: ["8005:8000"]
+
+  client:
+    <<: *service
+    profiles: [client]
+    entrypoint: ["python", "client.py"]
+    environment:
+      ORDERS_URL: http://orders:8000
+      INVENTORY_URL: http://inventory:8000
+      PAYMENTS_URL: http://payments:8000
+      TRACKER_URL: http://tracker:8000
+    healthcheck: {disable: true}
+    depends_on:
+      orders: {condition: service_healthy}
+      inventory: {condition: service_healthy}
+      payments: {condition: service_healthy}
+      shipping: {condition: service_healthy}
+      tracker: {condition: service_healthy}
+
+volumes:
+  orders:
+  inventory:
+  payments:
+  shipping:
+  tracker:

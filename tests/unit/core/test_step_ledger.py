@@ -9,6 +9,8 @@ from sagaz.core.config import SagaConfig
 from sagaz.core.decorators._step_ledger import StepLedger
 from sagaz.core.exceptions import SagaFailedError
 from sagaz.core.storage.backends.memory.saga import InMemorySagaStorage
+from sagaz.core.storage.saga_log import InMemorySagaLogStore
+from tests.unit._stored import stored
 
 
 class TestStepLedger:
@@ -57,15 +59,15 @@ class OrderSaga(Saga):
 
 
 async def test_executor_persists_step_outcomes_with_durations():
-    storage = InMemorySagaStorage()
-    saga = OrderSaga(config=SagaConfig(storage=storage))
+    storage = InMemorySagaLogStore()
+    saga = OrderSaga(config=SagaConfig(saga_log=storage))
     with pytest.raises(SagaFailedError):
         await saga.run({"order": 1})
 
-    state = await storage.load_saga_state(saga._saga_id)
+    state = await stored(storage, saga._saga_id)
     steps = {s["name"]: s for s in state["steps"]}
     assert state["status"] == "rolled_back"
     assert steps["reserve"]["status"] == "compensated"
     assert steps["charge"]["status"] == "failed"
-    assert steps["charge"]["error"] == "declined"
-    assert all(s["duration_ms"] is not None for s in steps.values())
+    assert steps["charge"]["error"] == "RuntimeError: declined"  # the log names the type
+    assert steps["charge"]["retry_count"] == 3  # the attempt that failed last

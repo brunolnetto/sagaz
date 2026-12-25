@@ -70,12 +70,12 @@ class ChoreographyEngine(EngineRegistration, EngineViews, Operator):
         plays no role or differs from it, a participant emits only what its role declares,
         and a handler that must emit and does not fails. Its completion events are the
         engine's; every event published is stamped ``"<name>@<version>"`` (#758).
-    completion_events:
-        Event types that end a transaction successfully; participants then forget what
-        they would have compensated, and the deadline is cleared. A participant does not
-        act on a business event of a transaction it saw complete (#816): it is counted with
-        ``outcome="after_completion"``. Deprecated (#758, until 3.0, with a
-        ``DeprecationWarning``): declare them in *choreography*; a different set is refused.
+        The choreography's completion events end a transaction successfully:
+        participants then forget what they would have compensated, and the deadline is
+        cleared. A participant does not act on a business event of a transaction it saw
+        complete (#816): it is counted with ``outcome="after_completion"``. Without a
+        choreography no event completes a transaction (``completion_events=`` went in
+        3.0, #758).
     act_after_completion:
         ``True`` keeps running handlers of business events that arrive after their
         transaction completed, as releases before #816 did (nothing undoes what they do).
@@ -93,15 +93,17 @@ class ChoreographyEngine(EngineRegistration, EngineViews, Operator):
         ``deadline_policy``, then this; default ``None``: processing time.
     state:
         Where registered participants keep their completed actions, tombstones
-        and handled deliveries: a ``ParticipantState`` or a URL
-        (``sqlite://...``, ``postgresql://...``). Default: each participant's
-        own memory, lost on restart. A shared durable state lets replicas of a
-        participant compensate each other's actions (#448). A state given as a
-        URL is created by the engine, and ``stop()`` closes it; one given as an
-        object belongs to the caller, who closes it (#767).
+        and handled deliveries: a ``ParticipantState`` or ``memory://``. A
+        ``SagaLogParticipantState`` publishes through its log's outbox, as with
+        *saga_log*, and the engine relays it.
+        Default: each participant's own memory, lost on restart. For a durable
+        state, shared by the replicas of a participant (#448), pass *saga_log*:
+        3.0 removed the SQLite and PostgreSQL participant states, and their
+        URLs raise ``ValueError``. A state given as an object belongs to the
+        caller, who closes it (#767).
     saga_log:
         A ``SagaLogStore`` or URL (ADR-041): participant state lives on the
-        unified saga log, and every published event is written to the log and
+        saga log, and every published event is written to the log and
         its outbox in one database transaction. ``engine.relay`` then publishes
         the outbox on *bus*, every *relay_interval* seconds while the engine
         runs (or call ``await engine.relay.relay()``). As for *state*, ``stop()``
@@ -196,7 +198,6 @@ class ChoreographyEngine(EngineRegistration, EngineViews, Operator):
         bus: AbstractEventBus,
         *,
         choreography: Choreography | None = None,
-        completion_events: Iterable[str] = (),
         act_after_completion: bool = False,
         shared_deadlines: bool = True,
         deadline_policy: DeadlinePolicy | None = None,
@@ -231,9 +232,7 @@ class ChoreographyEngine(EngineRegistration, EngineViews, Operator):
         _checks.instance("deadline_policy", deadline_policy, DeadlinePolicy, optional=True)
         self._deadline_policy = deadline_policy
         #: The blueprint its participants are checked against (#757), or ``None``.
-        self.choreography, self._completion_events = _roles.completion_events(
-            choreography, completion_events
-        )
+        self.choreography, self._completion_events = _roles.completion_events(choreography)
         retries = (default_max_retries, default_timeout, retry_backoff_base, delivery_lease)
         defaults = RetryDefaults(*retries, compensation_backoff_base, retry_max_delay)
         self._bus = bus
@@ -251,14 +250,20 @@ class ChoreographyEngine(EngineRegistration, EngineViews, Operator):
             self._owned.add(create_participant_state(state)) if isinstance(state, str) else state
         )
         self.relay: ChoreographyRelay | None = None
+        from sagaz.choreography.state.saga_log import SagaLogParticipantState
+
+        if saga_log is None and isinstance(self._state, SagaLogParticipantState):
+            saga_log = self._state.log  # it publishes to the log's outbox: relay it
         if saga_log is not None:  # ADR-041: state and atomic publishing on the log
             if isinstance(saga_log, str):
                 from sagaz.core.storage.saga_log import create_saga_log_store
 
                 saga_log = self._owned.add(create_saga_log_store(saga_log))
-            from sagaz.choreography.state.unified import UnifiedParticipantState
-
-            self._state = UnifiedParticipantState(saga_log)
+            if (
+                not isinstance(self._state, SagaLogParticipantState)
+                or self._state.log is not saga_log
+            ):
+                self._state = SagaLogParticipantState(saga_log)
             self.relay = ChoreographyRelay(
                 saga_log.outbox_storage(), self._publisher, poll_interval=relay_interval
             )

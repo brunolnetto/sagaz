@@ -1,7 +1,7 @@
-"""Saga domain events for the event-sourced storage strategy (ADR-033, #57).
+"""Saga domain events (ADR-033, #57), recorded on the unified saga log (ADR-041).
 
-Each event records one state change of a saga run. Appended in order to a
-:class:`~sagaz.core.storage.event_store.SagaEventStore`, they form the saga's
+Each event records one state change of a saga run. Appended in order to the saga log
+(read as a :class:`~sagaz.core.storage.event_store.SagaEventStore`), they form the saga's
 history, from which its state is rebuilt (see :mod:`sagaz.projections`).
 
 Events are immutable. Their payloads hold JSON-safe values only, so a stream

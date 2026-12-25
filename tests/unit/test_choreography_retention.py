@@ -3,7 +3,7 @@
 The tracker's clock is ``_lateness.utcnow``: the ``clock`` fixture sets it, so no test
 sleeps. A late event of a dropped transaction must neither announce it again nor change
 the status it ended with: in memory the tracker remembers how it ended, on the saga log
-and in a saga storage the status is read back.
+the status is read back.
 """
 
 from __future__ import annotations
@@ -25,13 +25,13 @@ from sagaz.choreography._retention import (
 )
 from sagaz.choreography._transaction_hooks import ANNOUNCED_LIMIT
 from sagaz.choreography.events import COMPENSATE, COMPENSATED, Event
-from sagaz.choreography.state.unified import to_log_event
+from sagaz.choreography.state.saga_log import to_log_event
 from sagaz.choreography.tracker import ChoreographyTracker
 from sagaz.core.listeners import SagaListener
-from sagaz.core.storage import InMemorySagaStorage
 from sagaz.core.storage.saga_log import InMemorySagaLogStore, LogWrite
 from sagaz.core.storage.saga_log._model import Coordination, Transaction
 from sagaz.core.tenant import tenant_scope
+from tests.unit._blueprint import ending
 
 T0 = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
 DONE = "order.shipped"
@@ -100,7 +100,7 @@ def compensated(cid: str) -> Event:
 
 def tracker(**options: Any) -> ChoreographyTracker:
     options.setdefault("retention_grace", GRACE)
-    return ChoreographyTracker(EventBus(), completion_events={DONE}, **options)
+    return ChoreographyTracker(EventBus(), choreography=ending({DONE}), **options)
 
 
 async def run(t: ChoreographyTracker, cid: str) -> None:
@@ -332,19 +332,3 @@ class TestLog:
         assert len(t._folds) <= 20
         assert len(t._retention._ended) <= 20
         assert len(t._retention._evicted) == 0  # the log holds the status
-
-
-class TestStorage:
-    async def test_a_late_event_reads_the_status_back(self, clock):
-        storage = InMemorySagaStorage()
-        listener = Recorder()
-        t = tracker(storage=storage, listeners=[listener], retention_grace=0)
-        with tenant_scope("default"):
-            await run(t, "t-1")
-            clock.advance(GRACE)
-            await t.observe(placed("t-1"))
-            await t.observe(shipped("t-1"))
-            status = await t.status("t-1")
-        assert status.status == "completed"
-        assert t.held == 0
-        assert listener.calls == [("start", "t-1"), ("complete", "t-1")]

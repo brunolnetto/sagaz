@@ -10,21 +10,20 @@ it in [Streaming and historical analytics](../../operations/analytics.md#exporti
 
 ## Recording orchestrated sagas
 
-Opt in per saga, or for every saga through `SagaConfig`:
+Every saga records on the saga log, the only layout since 3.0.0
+([Migrating to 3.0](../../releases/migrating-to-3.0.md)). Name the log per saga, or for
+every saga through `SagaConfig`; without one, a config records on an in-memory log of
+its own, lost on exit:
 
 ```python
 class OrderSaga(Saga):
     class Meta:
-        storage_layout = "unified"          # default: "classic" ("legacy" also accepted)
-        saga_log = "postgresql://..."       # or a SagaLogStore
+        saga_log = "postgresql://..."       # sqlite://, redis://, memory:// or a SagaLogStore
         participant = "orders-service"      # who runs the steps (default: "orchestrator")
         snapshot_threshold = 50
 
-configure(SagaConfig(storage_layout="unified", saga_log="postgresql://..."))  # all sagas
+configure(SagaConfig(saga_log="postgresql://..."))  # all sagas
 ```
-
-The classic `sagaz.core.saga.Saga` (deprecated since 2.6.0) takes `saga_log=` and
-`participant=` as constructor arguments.
 
 Each lifecycle transition is **one** atomic write: the event (`SagaStarted`,
 `StepExecuted`, `StepFailed`, `CompensationStarted`, `StepCompensated`,
@@ -39,9 +38,16 @@ back to `executing` (`SagaResumed`) or to `completed` / `partially_committed`
 stops in `forward_recovery`, its accumulated context (the initial context plus step
 results) is stored on the transaction.
 
-The unified layout includes event sourcing: there is no separate event store. The
-ADR-033 view reads the log, so projections, snapshots and `sagaz event-log --layout
-unified` work as before.
+Four stores keep the log, all with the same contract: `InMemorySagaLogStore`
+(`memory://`), `SQLiteSagaLogStore` (`sqlite://<path>`), `PostgreSQLSagaLogStore`
+(`postgresql://`) and `RedisSagaLogStore` (`redis://`, `rediss://`). On Redis a write is
+one `MULTI` over keys that share one hash tag (`{sagaz:log}`, set with `prefix=`), so it
+works on a cluster too; run the server with AOF, because a write is as durable as its
+persistence settings make it.
+
+The log includes event sourcing: there is no separate event store. The ADR-033 view
+reads the log, so projections, snapshots and `sagaz event-log --saga-log-url ...` work
+as before.
 
 A transition the log cannot record stops the run (#688); what happens for each write is
 in [When a write fails](../../reference/saga-log.md#when-a-write-fails).
@@ -61,7 +67,6 @@ from sagaz.core.outbox import Publication
 
 class OrderSaga(Saga):
     class Meta:
-        storage_layout = "unified"
         saga_log = "postgresql://..."
         publish = Publication(
             {
@@ -73,8 +78,7 @@ class OrderSaga(Saga):
         )
 ```
 
-`SagaConfig(publish=...)` sets a default for every unified saga. The deprecated
-`sagaz.core.saga.Saga` does not take one. In the classic layout, a `Publication` is
+`SagaConfig(publish=...)` sets a default for every unified saga. In the classic layout, a `Publication` is
 refused: there, `OutboxSagaListener` publishes after the callback, through its own storage,
 not atomically with the saga's state.
 
@@ -99,10 +103,8 @@ Give the engine the log. Participant state then lives on the unified tables, and
 publishing becomes atomic:
 
 ```python
-engine = ChoreographyEngine(bus, completion_events={"order.shipped"},
-                            saga_log="postgresql://...")
-tracker = ChoreographyTracker(bus, completion_events={"order.shipped"},
-                              saga_log="postgresql://...")
+engine = ChoreographyEngine(bus, choreography=checkout, saga_log="postgresql://...")
+tracker = ChoreographyTracker(bus, choreography=checkout, saga_log="postgresql://...")
 ```
 
 - **Atomic record-and-publish.** When a handler `emit()`s, one database transaction
@@ -129,7 +131,8 @@ tracker = ChoreographyTracker(bus, completion_events={"order.shipped"},
 
 ## Analytics
 
-`SagaAnalyticsPipeline` reads the log directly (`sagaz[analytics]`):
+`SagaAnalyticsPipeline` reads the log directly (`sagaz[analytics]`). It is its only
+source since 3.0: a saga storage raises `TypeError`, naming the log.
 
 ```python
 async with create_saga_log_store("postgresql://...") as log:
@@ -142,4 +145,4 @@ Every existing Gold report works on the log. `FLOW_SUMMARY` adds one row per
 coordination style and flow, with completed, rolled back, partially committed, forward
 recovery, failed and in-flight counts, the compensation rate and p50/p95 durations (the
 columns are listed in [the saga lifecycle](../../reference/saga-lifecycle.md#status-columns)). After `sagaz migrate unify`, the reports
-match those of the old layout, apart from timings.
+match those 2.x gave from the old layout, apart from timings.

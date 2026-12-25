@@ -17,6 +17,7 @@ import pytest
 from sagaz.choreography import ChoreographyTracker, Event
 from sagaz.core.storage.saga_log import InMemorySagaLogStore
 from sagaz.core.tenant import tenant_scope
+from tests.unit._blueprint import ending
 from tests.unit.test_choreography_incremental_fold import DONE, make, write
 from tests.unit.test_choreography_partition import Announcements
 
@@ -114,7 +115,7 @@ async def test_kafka_a_rebalance_mid_transaction_announces_once(kafka_container)
     buses = [bus("tracker-a"), bus("tracker-b")]
     trackers = [
         ChoreographyTracker(
-            buses[i], completion_events=DONE, saga_log=log, listeners=[listeners[i]]
+            buses[i], choreography=ending(DONE), saga_log=log, listeners=[listeners[i]]
         )
         for i in range(2)
     ]

@@ -209,13 +209,6 @@ class TestRegistration:
 class TestTheEngineSettings:
     def test_the_completion_events_are_the_blueprints(self):
         assert engine()._completion_events == checkout.completion_events
-        assert engine(completion_events=["order.completed"]).choreography is checkout
-
-    def test_other_completion_events_are_refused(self):
-        with pytest.raises(
-            SagaDefinitionError, match=r"completion_events=\['order.shipped'\] differ"
-        ):
-            engine(completion_events=["order.shipped"])
 
     def test_the_choreography_must_be_one(self):
         with pytest.raises(SagaDefinitionError, match="choreography must be a Choreography"):

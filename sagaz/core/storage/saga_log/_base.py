@@ -60,6 +60,26 @@ class SagaLogStore(InstrumentedStorage, ABC, store="saga_log"):
     async def finish_delivery(self, participant: str, event_id: str) -> None:
         """Mark *event_id* consumed by *participant* for good."""
 
+    async def release_delivery(self, participant: str, event_id: str) -> None:
+        """Drop *participant*'s reservation of *event_id* if it is not finished (#700).
+
+        A handler that failed calls it, so that the redelivery is handled at once
+        instead of after the lease. A finished delivery stays.
+        """
+        raise NotImplementedError(type(self).__name__)
+
+    async def delete_deliveries(
+        self, participant: str | None, before: datetime, *, keep_prefix: str | None = None
+    ) -> int:
+        """Delete *participant*'s finished deliveries recorded before *before* (#700).
+
+        ``None`` deletes those of every participant (#696). Only in the current tenant;
+        a reserved delivery (being handled) is never deleted, nor one whose event id
+        starts with *keep_prefix*. Returns how many were deleted. A redelivery of a
+        deleted event is handled again.
+        """
+        raise NotImplementedError(type(self).__name__)
+
     @abstractmethod
     async def save_snapshot(self, snapshot: Snapshot) -> None:
         """Store *snapshot* (replacing one at the same sequence and kind)."""

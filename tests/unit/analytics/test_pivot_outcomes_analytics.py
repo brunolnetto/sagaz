@@ -55,7 +55,6 @@ STATUS_COLUMNS = [
     "transactions",
     "completed",
     "rolled_back",
-    "compensated",
     "partially_committed",
     "forward_recovery",
     "failed",
@@ -132,11 +131,10 @@ class TestEmbedded:
         assert list(rows[0]) == ["coordination", "flow", *STATUS_COLUMNS]
         flows = _by_flow(rows)
         orchestrated = flows[("orchestrated", "order")]
-        assert {k: orchestrated[k] for k in STATUS_COLUMNS[:8]} == {
+        assert {k: orchestrated[k] for k in STATUS_COLUMNS[:7]} == {
             "transactions": 5,
             "completed": 1,
             "rolled_back": 1,
-            "compensated": 1,
             "partially_committed": 1,
             "forward_recovery": 1,
             "failed": 1,
@@ -145,11 +143,10 @@ class TestEmbedded:
         # 3 of the 4 that ended did not complete; forward_recovery is in neither part.
         assert orchestrated["compensation_rate_pct"] == pytest.approx(75.0)
         choreographed = flows[("choreographed", "order.created")]
-        assert {k: choreographed[k] for k in STATUS_COLUMNS[:8]} == {
+        assert {k: choreographed[k] for k in STATUS_COLUMNS[:7]} == {
             "transactions": 3,
             "completed": 1,
             "rolled_back": 1,
-            "compensated": 1,
             "partially_committed": 1,
             "forward_recovery": 0,  # no forward recovery in a choreography (#665)
             "failed": 0,
@@ -325,33 +322,6 @@ class TestOldData:
         for rows in (embedded, flow_summary(table), run_flink_sql(table)):
             (row,) = rows
             assert (row["rolled_back"], row["partially_committed"]) == (1, 0)
-
-    async def test_the_classic_storage_had_the_statuses_all_along(self):
-        class Order(Saga):
-            saga_name = "classic"
-
-            @action("charge", pivot=True)
-            async def charge(self, ctx):
-                return {}
-
-            @action("ship", depends_on=["charge"])
-            async def ship(self, ctx):
-                msg = "no truck"
-                raise RuntimeError(msg)
-
-            @compensate("ship")
-            async def unship(self, ctx):
-                pass
-
-        storage = InMemorySagaStorage()
-        config = SagaConfig(storage=storage, metrics=False, logging=False, default_max_retries=0)
-        with pytest.raises(SagaFailedError):
-            await Order(config=config).run({})
-        with SagaAnalyticsPipeline(storage) as pipeline:
-            await pipeline.run()
-            (row,) = pipeline.query(SagaQueries.FLOW_SUMMARY)
-        assert (row["partially_committed"], row["compensation_rate_pct"]) == (1, 100.0)
-        assert row["p50_duration_ms"] is not None
 
     def test_a_lifecycle_table_created_before_722_gets_the_column(self, tmp_path):
         path = str(tmp_path / "old.duckdb")

@@ -3,6 +3,15 @@
 ## Status
 Accepted
 
+> **Update (2026-12):** the CLI has grown since this decision; `sagaz --help` still lists
+> its core commands by risk. Commands added later that change saga or outbox state are, by
+> the levels below, state modification: `sagaz saga resume | resolve | compensate` and `sagaz choreography
+> resume | resolve` (forward recovery, 2.7.0), `sagaz dlq replay | purge`, `sagaz migrate
+> unify` and `sagaz tenant delete`. Read-only ones (`sagaz saga show | list | pending`,
+> `sagaz choreography status | list`, `sagaz event-log`) read the saga log given with
+> `--saga-log-url` since 3.0.0. The `project` group named below does not exist: project
+> scaffolding is `sagaz init`, `sagaz check` and `sagaz list`.
+
 ## Context
 
 The Sagaz CLI has grown to include multiple commands with varying levels of risk and impact:

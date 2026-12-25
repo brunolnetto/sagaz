@@ -2,7 +2,7 @@
 
 Applies every SQL file shipped under ``sagaz/deployment/resources`` to a fresh
 database, then runs the backends' DDL and a first write on it: an outbox insert and
-claim, a consumer inbox claim and a saga save. A template that created one of these
+claim, a consumer's delivery claim on the saga log and a saga save. A template that created one of these
 tables with its own schema would make them fail (the backends keep an existing table).
 
 Runs against the PostgreSQL container, or the server in ``SAGAZ_TEST_POSTGRES_URL``,
@@ -83,16 +83,24 @@ async def test_the_backends_run_on_a_database_the_templates_prepared(database_ur
         claimed = await outbox.claim_batch("worker-1", batch_size=10)
         assert [e.event_id for e in claimed] == [event.event_id]
 
-        inbox = {
-            "consumer_name": "orders",
-            "source_topic": "orders",
-            "event_type": "OrderCreated",
-            "payload": {"id": 1},
-        }
-        assert await outbox.check_and_insert_inbox(event_id=event.event_id, **inbox) is False
-        assert await outbox.check_and_insert_inbox(event_id=event.event_id, **inbox) is True
     finally:
         await outbox.close()
+
+    from sagaz.core.outbox.consumer_inbox import ConsumerInbox
+    from sagaz.core.storage.saga_log.postgresql import PostgreSQLSagaLogStore
+
+    log = PostgreSQLSagaLogStore(database_url, pool_min_size=1, pool_max_size=2)
+    try:
+        inbox = ConsumerInbox(log, "orders")
+
+        async def handle(payload, conn):
+            return "ok"
+
+        args = (event.event_id, "orders", "OrderCreated", {"id": 1}, handle)
+        assert await inbox.process_in_transaction(*args) == "ok"
+        assert await inbox.process_in_transaction(*args) is None
+    finally:
+        await log.close()
 
     async with PostgreSQLSagaStorage(database_url, pool_min_size=1, pool_max_size=2) as sagas:
         steps = [{"name": "reserve", "status": "completed", "result": {"ok": True}}]

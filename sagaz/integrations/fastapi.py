@@ -7,6 +7,7 @@ Provides:
 - Background saga task runner
 - Webhook router factory for event triggers (async, fire-and-forget)
 - Webhook status tracking
+- A lifespan that runs a choreography service's engine with the app
 """
 
 from typing import TYPE_CHECKING
@@ -18,6 +19,8 @@ from sagaz.integrations._base import (
     generate_correlation_id,
     get_correlation_id,
 )
+from sagaz.integrations._fastapi_choreography import choreography_lifespan
+from sagaz.integrations._webhook_responses import missing_idempotency_key
 from sagaz.integrations.webhook_status import (
     build_status_response,
     ensure_listener_registered,
@@ -40,6 +43,7 @@ _WebhookStatusListener = _status._WebhookStatusListener
 
 __all__ = [
     "SagaContextManager",
+    "choreography_lifespan",
     "create_webhook_router",
     "generate_correlation_id",
     "get_correlation_id",
@@ -118,8 +122,6 @@ def create_webhook_router(url_prefix: str = "/webhooks") -> "APIRouter":
         The event is processed asynchronously in the background.
         Returns immediately with 202 Accepted.
         """
-        from sagaz.core.exceptions import IdempotencyKeyMissingInPayloadError
-
         try:
             payload = await request.json()
         except Exception:
@@ -128,48 +130,9 @@ def create_webhook_router(url_prefix: str = "/webhooks") -> "APIRouter":
         # Get or generate correlation ID
         correlation_id = request.headers.get("X-Correlation-ID") or generate_correlation_id()
 
-        # Validate idempotency requirements BEFORE accepting the request
-        # This ensures clients get immediate feedback if required fields are missing
-        try:
-            # Do a synchronous check by attempting to fire the event
-            # If idempotency key is missing, this will raise immediately
-            from sagaz.core.triggers.registry import TriggerRegistry
-
-            triggers = TriggerRegistry.get_triggers(source)
-            for trigger in triggers:
-                metadata = trigger.metadata
-                if metadata.idempotency_key:
-                    # Check if required key exists in payload
-                    key_name = (
-                        metadata.idempotency_key
-                        if isinstance(metadata.idempotency_key, str)
-                        else None
-                    )
-                    if key_name and isinstance(payload, dict) and key_name not in payload:
-                        # Missing required idempotency key - fail fast
-                        raise IdempotencyKeyMissingInPayloadError(
-                            saga_name=trigger.saga_class.__name__,
-                            source=source,
-                            key_name=key_name,
-                            payload_keys=list(payload.keys()) if isinstance(payload, dict) else [],
-                        )
-        except IdempotencyKeyMissingInPayloadError as e:
-            # Return 400 Bad Request with clear error message
-            return JSONResponse(
-                status_code=400,
-                content={
-                    "status": "rejected",
-                    "source": source,
-                    "error": "missing_idempotency_key",
-                    "message": f"Required field '{e.key_name}' is missing from payload",
-                    "details": {
-                        "saga": e.saga_name,
-                        "required_field": e.key_name,
-                        "payload_keys": e.payload_keys,
-                    },
-                    "help": f"Include '{e.key_name}' in your request payload to ensure idempotent processing",
-                },
-            )
+        rejection = missing_idempotency_key(source, payload)
+        if rejection is not None:
+            return JSONResponse(status_code=400, content=rejection)
 
         await webhook_accepted(correlation_id, source)
         background_tasks.add_task(process_webhook, correlation_id, source, payload)

@@ -29,7 +29,6 @@ from sagaz.core.tenant import (
     TenantContext,
     ensure_tenant_context_matches,
     resolve_tenant,
-    tenant_argument,
     tenant_execution,
 )
 
@@ -337,7 +336,6 @@ class Saga(
         tenant: TenantContext | str | None = None,
         allow_rerun: bool = False,
         deadline: Deadline = None,
-        tenant_context: TenantContext | str | None = None,
     ) -> dict[str, Any]:
         """
         Execute this saga.
@@ -353,12 +351,11 @@ class Saga(
                 ``ctx["tenant_id"]`` is set. A tenant id is resolved through
                 ``SagaConfig.tenant_registry`` when one is configured.
             allow_rerun: Run an existing ``saga_id`` again, all its steps included
-                (an event-sourced stream or unified-log transaction continues).
+                (its saga log transaction continues).
             deadline: Seconds (or a ``timedelta``) for all the steps together (#568);
                 default, the class's ``deadline``. Past it, the steps still running
                 are cancelled and the saga compensates and fails, caused by a
                 ``SagaTimeoutError``. Compensation is not bounded by it.
-            tenant_context: Deprecated name of ``tenant`` (until 3.0).
 
         Returns:
             Final context with all step results merged
@@ -376,7 +373,7 @@ class Saga(
             )
             raise TypeError(msg)
         initial_context = dict(initial_context)
-        given = tenant_argument("Saga.run", tenant, tenant_context=tenant_context)
+        given = tenant
         if given is None:
             return await self._engine(allow_rerun, deadline).run(initial_context, saga_id)
         registry = getattr(self._config, "tenant_registry", None)

@@ -13,9 +13,9 @@ from sagaz import RecoveryAction, Saga, SagaFailedError, SagaStatus, action, com
 from sagaz import forward_recovery as recovery
 from sagaz.core.config import SagaConfig
 from sagaz.core.execution.step_statechart import step_state_value
-from sagaz.core.storage.backends.memory.saga import InMemorySagaStorage
 from sagaz.core.storage.saga_log import InMemorySagaLogStore
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
+from tests.unit._stored import seed
 
 
 @pytest.fixture(params=["memory", "sqlite"])
@@ -173,28 +173,11 @@ class TestStoppedForRecovery:
 
 class TestResumedCompensation:
     async def test_a_resumed_compensation_after_a_pivot_is_partially_committed(self, log):
-        storage = InMemorySagaStorage()
-        names = ("reserve", "charge", "pack", "ship")
-        states = {"reserve": "tainted", "charge": "completed", "pack": "completed"}
-        states["ship"] = "failed"
-        configuration = [
-            "active",
-            "lifecycle",
-            "compensating",
-            "steps",
-            *(step_state_value(n) for n in names),
-            *(step_state_value(n, s) for n, s in states.items()),
-        ]
-        steps = [
-            {"name": "reserve", "status": "completed", "executed_at": "2026-01-01T00:00:01"},
-            {"name": "charge", "status": "completed", "executed_at": "2026-01-01T00:00:02"},
-            {"name": "pack", "status": "completed", "executed_at": "2026-01-01T00:00:03"},
-            {"name": "ship", "status": "failed", "error": "no truck"},
-        ]
-        await storage.save_saga_state(
-            "o-5", "order", SagaStatus.COMPENSATING, steps, {}, configuration=configuration
+        steps = {"reserve": "completed", "charge": "completed", "pack": "completed"}
+        await seed(
+            log, "o-5", "compensating", {**steps, "ship": "failed"}, errors={"ship": "no truck"}
         )
-        config = SagaConfig(storage=storage, use_step_statechart=True, metrics=False, logging=False)
+        config = SagaConfig(use_step_statechart=True, metrics=False, logging=False)
         saga = order(log, config=config)
         assert await saga.resume_compensation("o-5") == SagaStatus.PARTIALLY_COMMITTED
         transaction, types, last = await recorded(log, "o-5")
@@ -208,3 +191,74 @@ class TestResumedCompensation:
             "partially_committed",
             True,
         )
+
+
+class _Crash(BaseException):
+    """The process dies: nothing after it runs."""
+
+
+class TestResumedFromTheLogAlone:
+    """``resume_compensation`` rebuilds the step chart from the log, with no storage (3.0)."""
+
+    def crashing(self, log, calls: list, *, crash: bool) -> Saga:
+        class Order(Saga):
+            saga_name = "order"
+
+            class Meta:
+                storage_layout = "unified"
+                saga_log = log
+
+            @action("reserve")
+            async def reserve(self, ctx):
+                return {"reserved": True}
+
+            @compensate("reserve")
+            async def release(self, ctx):
+                calls.append("release")
+
+            @action("charge", depends_on=["reserve"], pivot=True)
+            async def charge(self, ctx):
+                return {"charged": True}
+
+            @action("pack", depends_on=["charge"])
+            async def pack(self, ctx):
+                return {"packed": True}
+
+            @compensate("pack")
+            async def unpack(self, ctx):
+                calls.append(("unpack", ctx.get("packed"), ctx.get("order")))
+                if crash:
+                    raise _Crash
+
+            @action("ship", depends_on=["pack"])
+            async def ship(self, ctx):
+                msg = "no truck"
+                raise RuntimeError(msg)
+
+        config = SagaConfig(
+            use_step_statechart=True, metrics=False, logging=False, default_max_retries=0
+        )
+        return Order(config=config)
+
+    async def test_a_compensation_a_crash_cut_short_finishes_from_the_log(self, log):
+        calls: list = []
+        with pytest.raises(_Crash):
+            await self.crashing(log, calls, crash=True).run({"order": "o"}, saga_id="o-1")
+        assert (await log.get_transaction("o-1")).status == "compensating"
+        resumed = await self.crashing(log, calls, crash=False).resume_compensation("o-1")
+        assert resumed == SagaStatus.PARTIALLY_COMMITTED
+        assert calls == [("unpack", True, "o")] * 2  # the context came back from the log
+        assert "release" not in calls  # reserve is before the completed pivot: tainted
+        assert (await log.get_transaction("o-1")).status == "partially_committed"
+
+    async def test_an_ended_run_has_nothing_to_resume(self, log):
+        calls: list = []
+        saga = self.crashing(log, calls, crash=False)
+        with pytest.raises(SagaFailedError):
+            await saga.run({}, saga_id="o-2")
+        with pytest.raises(ValueError, match="nothing to resume"):
+            await self.crashing(log, calls, crash=False).resume_compensation("o-2")
+
+    async def test_an_unknown_run_is_refused(self, log):
+        with pytest.raises(ValueError, match="no stored state"):
+            await self.crashing(log, [], crash=False).resume_compensation("missing")

@@ -17,21 +17,25 @@ from sagaz.choreography import (
     EventBus,
 )
 from sagaz.choreography.relay import ChoreographyRelay, EventBusBroker
-from sagaz.choreography.state.unified import UnifiedParticipantState
+from sagaz.choreography.state.saga_log import SagaLogParticipantState
 from sagaz.cli.app import cli
 from sagaz.core.storage.saga_log import InMemorySagaLogStore, LogWrite
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
+from tests.unit._blueprint import ending
+from tests.unit._redis_log import redis_log
 from tests.unit.test_choreography_compensation import Inventory, Orders, Payments, Shipping
 
 COMPLETION = {"order.shipped"}
 
 
-@pytest.fixture(params=["memory", "sqlite"])
+@pytest.fixture(params=["memory", "sqlite", "redis"])
 async def log(request, tmp_path):
     if request.param == "memory":
         yield InMemorySagaLogStore()
         return
-    store = SQLiteSagaLogStore(str(tmp_path / "log.db"))
+    store = (
+        redis_log() if request.param == "redis" else SQLiteSagaLogStore(str(tmp_path / "log.db"))
+    )
     yield store
     await store.close()
 
@@ -41,10 +45,8 @@ class Service:
 
     def __init__(self, log, *participants, bus=None) -> None:
         self.bus = bus or EventBus()
-        self.engine = ChoreographyEngine(
-            self.bus, completion_events=COMPLETION, saga_log=log, relay_interval=3600
-        )
-        self.tracker = ChoreographyTracker(self.bus, completion_events=COMPLETION, saga_log=log)
+        self.engine = ChoreographyEngine(self.bus, saga_log=log, relay_interval=3600)
+        self.tracker = ChoreographyTracker(self.bus, choreography=ending(COMPLETION), saga_log=log)
         self.participants = participants
         for participant in participants:
             self.engine.register(participant)
@@ -127,7 +129,7 @@ class TestFlows:
 
     async def test_the_tracker_agrees_with_the_bus_tracker(self, log):
         service, orders, _ = shop(log)
-        legacy = ChoreographyTracker(service.bus, completion_events=COMPLETION)
+        legacy = ChoreographyTracker(service.bus, choreography=ending(COMPLETION))
         await legacy.start()
         async with service:
             ids = []
@@ -242,7 +244,7 @@ class TestPieces:
         async def send(event):
             sent.append(event)
 
-        state = UnifiedParticipantState(InMemorySagaLogStore())
+        state = SagaLogParticipantState(InMemorySagaLogStore())
         await state.publish("orders", Event("ping"), send)
         assert [e.event_type for e in sent] == ["ping"]
 
@@ -274,7 +276,7 @@ class TestPieces:
         bus.subscribe("*", collect)
         relay = ChoreographyRelay(log.outbox_storage(), bus, poll_interval=0.01)
         await relay.start()
-        state = UnifiedParticipantState(log)
+        state = SagaLogParticipantState(log)
         await state.publish("orders", Event("x", saga_id="t"), bus.publish, begin=True)
         for _ in range(100):
             if received:
@@ -283,9 +285,34 @@ class TestPieces:
         await relay.close()
         assert [e.event_type for e in received] == ["x"]
 
+    async def test_a_call_during_a_background_pass_returns_after_it(self):
+        """What the background pass claimed is on the bus when relay() returns."""
+        log = InMemorySagaLogStore()
+        bus = EventBus()
+        received, entered, go_on = [], asyncio.Event(), asyncio.Event()
+
+        async def slow(event):
+            entered.set()
+            await go_on.wait()  # the background pass holds the message here
+            received.append(event)
+
+        bus.subscribe("*", slow)
+        relay = ChoreographyRelay(log.outbox_storage(), bus, poll_interval=0.01)
+        state = SagaLogParticipantState(log)
+        await state.publish("orders", Event("x", saga_id="t"), bus.publish, begin=True)
+        await relay.start()
+        await entered.wait()
+        call = asyncio.create_task(relay.relay())
+        await asyncio.sleep(0.05)
+        assert not call.done()  # it waits for the background pass
+        go_on.set()
+        await call
+        await relay.close()
+        assert [e.event_type for e in received] == ["x"]
+
     async def test_engines_accept_a_log_url(self, tmp_path):
         engine = ChoreographyEngine(EventBus(), saga_log=f"sqlite://{tmp_path / 'l.db'}")
-        assert isinstance(engine._state, UnifiedParticipantState)
+        assert isinstance(engine._state, SagaLogParticipantState)
         await engine._state.log.close()
 
 
@@ -314,7 +341,7 @@ def test_status_from_the_cli(tmp_path):
 
 
 def test_event_log_reads_a_choreographed_transaction(tmp_path):
-    """sagaz event-log --layout unified shows a choreography's events and status (#557)."""
+    """sagaz event-log shows a choreography's events and status (#557)."""
     path = tmp_path / "log.db"
 
     async def record():
@@ -329,18 +356,14 @@ def test_event_log_reads_a_choreographed_transaction(tmp_path):
     asyncio.run(record())
     url = f"sqlite://{path}"
     status = CliRunner().invoke(cli, ["choreography", "status", "bad", "--saga-log-url", url])
-    timeline = CliRunner().invoke(
-        cli, ["event-log", "bad", "--event-store-url", url, "--layout", "unified"]
-    )
+    timeline = CliRunner().invoke(cli, ["event-log", "bad", "--saga-log-url", url])
     assert timeline.exit_code == 0, timeline.output
     assert "Transaction bad (choreographed flow" in timeline.output
     assert "UnrecognizedEvent" not in timeline.output
     assert "order.created" in timeline.output
     assert "compensated" in status.output
     assert timeline.output.splitlines()[0].endswith(": rolled_back")
-    as_json = CliRunner().invoke(
-        cli, ["event-log", "bad", "--event-store-url", url, "--layout", "unified", "--json"]
-    )
+    as_json = CliRunner().invoke(cli, ["event-log", "bad", "--saga-log-url", url, "--json"])
     assert '"coordination": "choreographed"' in as_json.output
 
 

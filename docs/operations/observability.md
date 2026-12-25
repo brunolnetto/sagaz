@@ -27,7 +27,11 @@ What each process emits:
 - **Saga execution**: `MetricsSagaListener(metrics=PrometheusMetrics())` on your sagas.
 - **Stalled sagas and sagas waiting for a person**: a `SagaStallMonitor` started in a
   process that owns the saga storage
-  ([Stalled sagas](../reference/metrics.md#stalled-sagas)).
+  ([Stalled sagas](../reference/metrics.md#stalled-sagas)). In 3.0 the monitor still
+  polls `SagaConfig.storage`, which no longer receives saga state (sagas record on the
+  [saga log](../library/state/unified-saga-log.md)), so it reports no stalled or waiting
+  sagas. Until it reads the log, list them with `sagaz saga list --saga-log-url URL
+  --status executing` (or `compensating`, `forward_recovery`, `partially_committed`).
 - **Outbox, dead letter queue, CDC and brokers**: the outbox worker, which serves them
   on `/metrics` of `METRICS_PORT` (8000), with `/health/live` and `/health/ready`.
 - **Optimistic sending**: the process that runs your sagas, where events are committed.
@@ -174,8 +178,11 @@ Export endpoint: the `endpoint=` of `setup_tracing` (OTLP over gRPC). Without it
 
 | Dashboard | File | Description |
 |-----------|------|-------------|
-| **Saga Overview** | `grafana-dashboard-main.json` | Saga executions, success rates, step durations |
-| **Outbox Pattern** | `grafana-dashboard-outbox.json` | Outbox pending, throughput, latency, DLQ |
+| **Saga Overview** | `dashboards/main-dashboard.json` | Saga executions, success rates, step durations |
+| **Outbox Pattern** | `dashboards/outbox-dashboard.json` | Outbox pending, throughput, latency, DLQ |
+| **Logs** | `grafana-dashboard-logs.json` | Loki log panels |
+
+The files are under `sagaz/deployment/resources/k8s/monitoring/`.
 
 The panels of each dashboard and the metrics they read are listed in
 [Dashboards](../reference/metrics.md#dashboards).
@@ -242,8 +249,8 @@ environment:
 | `LOG_LEVEL` | Log level | `INFO` |
 | `LOG_FORMAT` | `text` or `json` | `text` |
 
-It accepts the names earlier `sagaz deploy` files wrote, `SAGAZ_METRICS_PORT`,
-`SAGAZ_LOG_LEVEL` and `SAGAZ_LOG_JSON`, with a deprecation warning until 3.0. See the
+Since 3.0 it no longer reads the older names `SAGAZ_METRICS_PORT`, `SAGAZ_LOG_LEVEL` and
+`SAGAZ_LOG_JSON`. See the
 [configuration reference](../reference/configuration.md#logging-and-http).
 
 ---
@@ -268,7 +275,3 @@ Use this checklist to verify observability is working:
 - [ ] Traces appearing in Jaeger/Zipkin/Tempo
 - [ ] Spans correctly nested (saga -> steps)
 - [ ] Step durations matching metrics
-
----
-
-*Last updated: December 2024*

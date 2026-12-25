@@ -121,10 +121,10 @@ ones, how to run it and what its end-to-end check asserts. They are not copied b
 | [`local/outbox/`](local/outbox/README.md) | transactional outbox: the worker polls `saga_outbox` and publishes to Redis Streams |
 | [`local/cdc/`](local/cdc/README.md) | change data capture: Debezium streams `saga_outbox` to Kafka, the worker publishes in CDC mode |
 | [`local/cdc_pg_logical/`](local/cdc_pg_logical/README.md) | change data capture without Debezium: the worker streams `saga_outbox` from PostgreSQL's WAL and publishes to Redis |
-| [`local/choreography/`](local/choreography/README.md) | choreographed participants and a tracker on Redis Streams |
-| [`local/choreography_kafka/`](local/choreography_kafka/README.md) | the same on Kafka, with participant state and tracker records in PostgreSQL |
-| [`local/choreography_rabbitmq/`](local/choreography_rabbitmq/README.md) | the same on RabbitMQ, participants and tracker on the unified saga log in PostgreSQL |
-| [`local/choreography_redpanda/`](local/choreography_redpanda/README.md) | the same on Redpanda, every event checked against the schema registry, two trackers splitting the partitions |
+| [`local/choreography/`](local/choreography/README.md) | choreography as four FastAPI services on Redis Streams, each with its saga log in a Redis database of its own |
+| [`local/choreography_kafka/`](local/choreography_kafka/README.md) | the same on Kafka, a PostgreSQL database per service |
+| [`local/choreography_rabbitmq/`](local/choreography_rabbitmq/README.md) | the same on RabbitMQ, a unified saga log per service in PostgreSQL |
+| [`local/choreography_redpanda/`](local/choreography_redpanda/README.md) | the same on Redpanda, every event checked against the schema registry, two trackers splitting the partitions, a PostgreSQL database per service |
 | [`local/multi_region/`](local/multi_region/README.md) | regional workers on a shared Redis Streams bus |
 | [`local/observability/`](local/observability/README.md) | metrics, alerts, logs and traces, with the rules and dashboards of `k8s/monitoring/` |
 

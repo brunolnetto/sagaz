@@ -1,6 +1,6 @@
 [project]
 name = "sagaz"
-version = "2.12.0"
+version = "3.0.0"
 description = "Production-ready Saga pattern with DAG support"
 readme = "README.md"
 license = "MIT"
@@ -121,6 +121,8 @@ dev = [
     "pytest-watch>=4.2.0",
     # SQLite storage (for unit tests)
     "aiosqlite>=0.19.0",
+    # Redis saga log contract on an in-process server (for unit tests)
+    "fakeredis>=2.26.0",
     # Code Quality
     "ruff>=0.1.6",
     "mypy==2.5.0",
@@ -400,8 +402,8 @@ exclude = [
 # when a count differs: above, debt was added; below, lower the number here so the gain
 # is kept. ANN401 is the one annotation rule not enabled yet (#595).
 [tool.sagaz.typing-budget]
-ANN401 = 289        # a bare Any as a whole annotation
-"type-ignore" = 45  # "# type: ignore" comments
+ANN401 = 270        # a bare Any as a whole annotation
+"type-ignore" = 42  # "# type: ignore" comments
 
 # ============================================================================
 # Pytest Configuration
@@ -458,11 +460,14 @@ filterwarnings = [
 [tool.coverage.run]
 source = ["sagaz"]
 branch = true
+concurrency = ["multiprocessing", "thread"]
+parallel = true
 
 [tool.coverage.report]
 exclude_lines = [
     "pragma: no cover",
     "if TYPE_CHECKING:",
+    "if typing.TYPE_CHECKING:",
     "def __repr__",
     "if self.debug:",
     "if settings.DEBUG",
@@ -484,6 +489,8 @@ omit = [
     "sagaz/cli.py",
     "sagaz/cli_app.py",
     "sagaz/cli/main.py",  # CLI entry point - thin wrapper
+    "sagaz/cli/dry_run.py",
+    "sagaz/cli/examples.py",
     # Split out of the omitted cli/examples.py and cli/dry_run.py (1.8.2)
     "sagaz/cli/_examples_discovery.py",
     "sagaz/cli/_examples_menu.py",
@@ -499,6 +506,9 @@ omit = [
     # Topology demonstrations: run against live templates by the deployment-templates
     # and lakehouse workflows (#865), not by the unit suite
     "sagaz/demonstrations/topologies/*/main.py",
+    # Application code of the local deployment templates: it runs inside their
+    # containers, which the deployment-templates workflow starts, not in the test suites
+    "sagaz/deployment/resources/*",
 ]
 
 [tool.coverage.html]

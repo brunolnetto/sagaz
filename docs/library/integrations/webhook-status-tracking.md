@@ -88,7 +88,7 @@ this process's record.
 ### Retention
 
 Run `cleanup_webhook_status` from your scheduler, next to the storage's other retention
-methods (`cleanup_completed_sagas`, `archive_sent_events`, `cleanup_inbox`). It deletes the
+methods (`cleanup_completed_sagas`, `archive_sent_events`, `ConsumerInbox.cleanup_old_entries`). It deletes the
 webhook records last updated before the cutoff whose webhook is finished: firing the event
 failed, it triggered no saga (this covers records left `queued` or `processing` by a
 process that stopped), or each saga it triggered is `completed`, `failed`, `rolled_back` or

@@ -4,8 +4,7 @@
 """
 Core module for Sagaz - contains the fundamental building blocks.
 
-This module re-exports all core components for backward compatibility
-with existing imports like `from sagaz.core.saga import Saga`.
+This module re-exports the core components.
 """
 
 from sagaz.core.compliance import ComplianceConfig, ComplianceManager
@@ -69,8 +68,7 @@ from sagaz.core.replay import (
 from sagaz.core.replay.saga_replay import SagaReplay
 from sagaz.core.replay.time_travel import HistoricalState, SagaTimeTravel
 from sagaz.core.retry import PermanentError, RetryPolicy
-from sagaz.core.saga import SagaStep
-from sagaz.core.types import ParallelFailureStrategy, SagaResult, SagaStatus, SagaStepStatus
+from sagaz.core.types import ParallelFailureStrategy, SagaStatus, SagaStepStatus
 
 __all__ = [
     "ComplianceConfig",
@@ -106,10 +104,8 @@ __all__ = [
     "SagaExecutionError",
     "SagaListener",
     "SagaReplay",
-    "SagaResult",
     "SagaSnapshot",
     "SagaStatus",
-    "SagaStep",
     "SagaStepDefinition",
     "SagaStepError",
     "SagaStepStatus",

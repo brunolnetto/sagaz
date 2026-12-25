@@ -30,9 +30,9 @@ from sagaz.choreography import (
 from sagaz.choreography import _retention as retention
 from sagaz.choreography.buses.kafka import partition_key
 from sagaz.core.listeners import SagaListener
-from sagaz.core.storage import InMemorySagaStorage
 from sagaz.core.storage.saga_log import InMemorySagaLogStore
 from sagaz.core.tenant import tenant_scope
+from tests.unit._blueprint import ending
 from tests.unit.test_choreography_incremental_fold import DONE, make, write
 
 COMPLETIONS = ["order.shipped"]
@@ -94,7 +94,6 @@ async def run_shop(bus: EventBus, saga_log: Any = None, count: int = TRANSACTION
     shop = Shop()
     engine = ChoreographyEngine(
         bus,
-        completion_events=COMPLETIONS,
         retry_backoff_base=0,
         default_max_retries=0,
         saga_log=saga_log,
@@ -258,7 +257,7 @@ class TestPartitionedTrackers:
         bus = EventBus()
         listener = Announcements()
         trackers = PartitionedTrackers(
-            bus, partitions, completion_events=COMPLETIONS, listeners=[listener]
+            bus, partitions, choreography=ending(COMPLETIONS), listeners=[listener]
         )
         await trackers.start()
         try:
@@ -269,8 +268,8 @@ class TestPartitionedTrackers:
 
     async def test_they_agree_with_one_tracker(self) -> None:
         bus = EventBus()
-        single = ChoreographyTracker(bus, completion_events=COMPLETIONS)
-        trackers = PartitionedTrackers(bus, 4, completion_events=COMPLETIONS)
+        single = ChoreographyTracker(bus, choreography=ending(COMPLETIONS))
+        trackers = PartitionedTrackers(bus, 4, choreography=ending(COMPLETIONS))
         await single.start()
         await trackers.start()
         try:
@@ -287,28 +286,12 @@ class TestPartitionedTrackers:
             await trackers.stop()
             await single.stop()
 
-    async def test_with_a_shared_saga_storage(self) -> None:
-        bus = EventBus()
-        storage = InMemorySagaStorage()
-        listener = Announcements()
-        trackers = PartitionedTrackers(
-            bus, 3, storage=storage, completion_events=COMPLETIONS, listeners=[listener]
-        )
-        await trackers.start()
-        try:
-            await run_shop(bus)
-            found = [await trackers.status(f"t-{n}") for n in range(4)]
-        finally:
-            await trackers.stop()
-        assert [s.status if s else None for s in found] == ["completed", "rolled_back"] * 2
-        assert Counter(listener.calls) == expected_calls()
-
     async def test_on_the_unified_log(self) -> None:
         bus = EventBus()
         log = InMemorySagaLogStore()
         listener = Announcements()
         trackers = PartitionedTrackers(
-            bus, 3, saga_log=log, completion_events=COMPLETIONS, listeners=[listener]
+            bus, 3, saga_log=log, choreography=ending(COMPLETIONS), listeners=[listener]
         )
         await trackers.start()
         try:
@@ -350,7 +333,7 @@ class TestPartitionedTrackers:
             pytest.skip("prometheus_client is not installed")
         monkeypatch.setattr(retention, "_HELD", weakref.WeakKeyDictionary())  # this test's
         bus = EventBus()
-        trackers = PartitionedTrackers(bus, 4, completion_events=["order.done"])
+        trackers = PartitionedTrackers(bus, 4, choreography=ending(["order.done"]))
         await trackers.start()
         try:
             for n in range(40):  # left executing: held whatever the retention
@@ -382,10 +365,10 @@ async def test_a_redelivery_to_another_tracker_does_not_announce_the_end_again()
     done = make("order.done", f"{cid}-b", first.event_id, "svc-b", 1, cid)
     old_owner, new_owner = Announcements(), Announcements()
     before = ChoreographyTracker(
-        EventBus(), completion_events=DONE, saga_log=log, listeners=[old_owner]
+        EventBus(), choreography=ending(DONE), saga_log=log, listeners=[old_owner]
     )
     after = ChoreographyTracker(
-        EventBus(), completion_events=DONE, saga_log=log, listeners=[new_owner]
+        EventBus(), choreography=ending(DONE), saga_log=log, listeners=[new_owner]
     )
     with tenant_scope("default"):
         await write(log, cid, [first], first=True)
@@ -407,7 +390,7 @@ async def test_two_owners_at_once_on_the_log_end_it_once() -> None:
     done = make("order.done", f"{cid}-b", first.event_id, "svc-b", 1, cid)
     listeners = [Announcements(), Announcements()]
     trackers = [
-        ChoreographyTracker(EventBus(), completion_events=DONE, saga_log=log, listeners=[one])
+        ChoreographyTracker(EventBus(), choreography=ending(DONE), saga_log=log, listeners=[one])
         for one in listeners
     ]
     with tenant_scope("default"):
@@ -444,7 +427,7 @@ async def test_a_first_event_redelivered_to_another_tracker_does_not_announce_th
     first = make("order.placed", f"{cid}-a", None, "svc-a", 0, cid)
     listeners = [Announcements(), Announcements()]
     trackers = [
-        ChoreographyTracker(EventBus(), completion_events=DONE, saga_log=log, listeners=[one])
+        ChoreographyTracker(EventBus(), choreography=ending(DONE), saga_log=log, listeners=[one])
         for one in listeners
     ]
     with tenant_scope("default"):

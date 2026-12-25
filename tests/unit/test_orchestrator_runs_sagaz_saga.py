@@ -9,14 +9,14 @@ import pytest
 from sagaz import Saga, SagaAlreadyExistsError, SagaFailedError, action, compensate
 from sagaz.core.config import SagaConfig
 from sagaz.core.execution.orchestrator import SagaOrchestrator
-from sagaz.core.saga import Saga as ClassicSaga
-from sagaz.core.storage.backends.memory.saga import InMemorySagaStorage
+from sagaz.core.storage.saga_log import InMemorySagaLogStore
 from sagaz.core.tenant import TenantContext, TenantQuotas, current_tenant_id
 from sagaz.core.types import SagaStatus
 
 
-def config(storage=None) -> SagaConfig:
-    return SagaConfig(metrics=False, logging=False, storage=storage, default_max_retries=0)
+def config(log=None) -> SagaConfig:
+    """*log*: the saga log runs are recorded on, shared by the sagas of one test (3.0)."""
+    return SagaConfig(metrics=False, logging=False, saga_log=log, default_max_retries=0)
 
 
 class Order(Saga):
@@ -78,7 +78,7 @@ class TestRun:
         assert (await orchestrator.get_saga_status("s-1"))["status"] == "failed"
 
     async def test_a_run_refused_before_any_step_is_tracked_as_failed(self):
-        storage = InMemorySagaStorage()
+        storage = InMemorySagaLogStore()
         orchestrator = SagaOrchestrator()
         await orchestrator.run(Order(config=config(storage)), {}, saga_id="s-1")
         with pytest.raises(SagaAlreadyExistsError):
@@ -101,30 +101,6 @@ class TestRun:
 
 
 class TestBothKinds:
-    async def test_statistics_and_counts_cover_classic_and_sagaz_sagas(self):
-        orchestrator = SagaOrchestrator()
-        await orchestrator.run(Order(config=config()), {}, saga_id="new-ok")
-        with pytest.raises(SagaFailedError):
-            await orchestrator.run(Order(config=config()), {"decline": True}, saga_id="new-bad")
-
-        async def step(ctx):
-            return "done"
-
-        classic = ClassicSaga("classic")
-        await classic.add_step("a", step)
-        await orchestrator.execute_saga(classic)
-
-        stats = await orchestrator.get_statistics()
-        assert stats["total_sagas"] == 3
-        assert stats["completed"] == 2
-        assert stats["rolled_back"] == 1
-        assert await orchestrator.count_completed() == 2
-        assert await orchestrator.count_rolled_back() == 1
-        assert await orchestrator.count_by_status(SagaStatus.FAILED) == 0
-        statuses = {s["status"] for s in await orchestrator.get_all_sagas_status()}
-        assert statuses == {"completed", "rolled_back"}
-        assert (await orchestrator.get_saga_status(classic.saga_id))["status"] == "completed"
-
     async def test_an_unknown_saga_has_no_status(self):
         assert await SagaOrchestrator().get_saga_status("nope") is None
 

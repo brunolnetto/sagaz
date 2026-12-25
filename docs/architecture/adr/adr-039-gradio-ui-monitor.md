@@ -37,7 +37,7 @@ infrastructure beyond the store.
 
 ### Entry points
 
-- **CLI:** `sagaz monitor --ui gradio --saga-log URL`, or `--storage-url URL` for a
+- **CLI:** `sagaz monitor --ui gradio --saga-log-url URL`, or `--storage-url URL` for a
   classic-layout saga storage.
 - **Python:** `sagaz.visualization.gradio.launch(saga_log=..., storage=...)`, and
   `build_app(...)` for embedding.
@@ -79,3 +79,10 @@ infrastructure beyond the store.
     ADR-035; since #643 the shared read token turns on Gradio's login form;
   - `--host` binds to loopback by default, and a non-loopback address needs
     `--unsafe-expose` and the read token (or the insecure `--insecure-no-read-auth`).
+
+## Update (v3.0.0, #700)
+
+The classic-storage mode is removed: a saga storage holds no saga runs since 3.0. The
+monitor reads the saga log only; `--storage-url` without `--saga-log-url`, and
+`launch(storage=...)` or `AssetSource(storage=...)`, are refused with a message that names
+the saga log and [the migration guide](../../releases/migrating-to-3.0.md).

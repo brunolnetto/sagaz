@@ -19,11 +19,9 @@ from sagaz.analytics.sources import read_saga_log
 from sagaz.choreography import COMPENSATE, COMPENSATED, STOPPED, ChoreographedSaga, Event
 from sagaz.choreography.state import InMemoryParticipantState, ParticipantState
 from sagaz.choreography.state._stop import Stop
-from sagaz.choreography.state.sqlite import SQLiteParticipantState
-from sagaz.choreography.state.unified import UnifiedParticipantState
+from sagaz.choreography.state.saga_log import SagaLogParticipantState
 from sagaz.choreography.tracker import ChoreographyTracker
 from sagaz.core.listeners import SagaListener
-from sagaz.core.storage.memory import InMemorySagaStorage
 from sagaz.core.storage.saga_log import (
     Activity,
     ConcurrencyError,
@@ -34,6 +32,9 @@ from sagaz.core.storage.saga_log import (
     OutboxMessage,
 )
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
+from tests.unit._blueprint import ending
+from tests.unit._log_state import sqlite_log_state
+from tests.unit._redis_log import redis_log
 from tests.unit.test_choreography_lifecycle_transitions import (
     Recorder,
     captured,
@@ -53,7 +54,7 @@ async def backend(request, tmp_path):
     if request.param == "memory":
         yield {"state": InMemoryParticipantState()}
     elif request.param == "sqlite":
-        state = SQLiteParticipantState(str(tmp_path / "state.db"))
+        state = sqlite_log_state(str(tmp_path / "state.db"))
         yield {"state": state}
         await state.close()
     elif request.param == "unified":
@@ -176,18 +177,20 @@ class TestTheNotice:
 class TestOneWrite:
     """On the unified log the stop, its log entry and its outbox message are one write."""
 
-    @pytest.fixture(params=["memory", "sqlite"])
+    @pytest.fixture(params=["memory", "sqlite", "redis"])
     async def log(self, request, tmp_path):
         made = (
             InMemorySagaLogStore()
             if request.param == "memory"
+            else redis_log()
+            if request.param == "redis"
             else SQLiteSagaLogStore(str(tmp_path / "log.db"))
         )
         yield made
         await made.close()
 
     async def test_concurrent_deliveries_keep_one_stop_and_one_notice(self, log):
-        state = UnifiedParticipantState(log)
+        state = SagaLogParticipantState(log)
         event = Event("payment.captured", {}, saga_id="t-1")
 
         def notice(stop: Stop) -> Event:
@@ -301,19 +304,6 @@ class TestTheStatus:
         assert status.stops["stop-1"]["reason"] == "manual_intervention"
         assert status.participants == ["orders", "payments"]
         assert (status.failure, status.ended_at) == (None, None)
-
-    async def test_it_waits_for_a_person_in_a_saga_storage(self):
-        storage = InMemorySagaStorage()
-        run = Run(stopping())
-        run.tracker = ChoreographyTracker(run.bus, completion_events=COMPLETIONS, storage=storage)
-        assert await run.go() == "forward_recovery"
-        record = await storage.load_saga_state("t-1")
-        assert record is not None
-        assert record["status"] == "forward_recovery"
-        waiting = await storage.saga_attention_summary()
-        assert [(w.saga_name, w.status, w.sagas) for w in waiting] == [
-            ("choreography", "forward_recovery", 1)
-        ]
 
     async def test_the_reports_count_it(self):
         log = InMemorySagaLogStore()

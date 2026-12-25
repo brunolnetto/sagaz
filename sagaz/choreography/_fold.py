@@ -91,7 +91,7 @@ async def fold_log(
     still be the one folded: otherwise the log is not the one *fold* came from, and
     the transaction is folded again from the start.
     """
-    from sagaz.choreography.state.unified import from_log_event
+    from sagaz.choreography.state.saga_log import from_log_event
 
     after = fold.sequence - 1 if fold is not None else 0
     entries = await log.events(correlation_id, after_sequence=after)

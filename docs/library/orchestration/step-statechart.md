@@ -88,7 +88,7 @@ status = await saga.resume_compensation(saga_id)     # ROLLED_BACK, or FAILED
   and on a local PostgreSQL, and nothing measurable in memory.
 - **Idempotency:** a step that was **compensating** has its compensation run again, so
   compensations should be idempotent.
-- **Event log:** if the saga is event-sourced, the outcome is recorded there too.
+- **Event log:** the outcome is recorded in the saga log too.
 - **Forward re-execution:** resuming forward execution is `SagaReplay`'s job
   ([saga replay](../state/saga-replay.md)).
 
@@ -104,6 +104,10 @@ worker = RecoveryWorker([OrderSaga, RefundSaga], config=config, interval=30)
 await worker.run()          # or: done = await worker.run_once()
 ```
 
+- **Where it looks:** a saga class on the unified layout (`storage_layout="unified"`) is
+  listed from its saga log; any other from `SagaConfig.storage`. The leases below live
+  in `SagaConfig.storage` in both layouts, so give the worker one with leases (SQLite,
+  PostgreSQL or Redis) when the sagas run in more than one process.
 - **Who runs a saga:** each run holds a lease in the saga storage, renewed every third
   of `SagaConfig.run_lease` (60 s by default). The worker only takes a saga that is
   executing or compensating and whose lease has expired, so a slow saga that is still
@@ -118,29 +122,3 @@ await worker.run()          # or: done = await worker.run_once()
 - **Upgrades:** sagas started by a version before 2.9 hold no lease, so the worker may
   take them while they run. Start the worker once every process runs 2.9.
 - **Idempotency:** the compensation that was running when the process died runs again.
-
-### Classic engine
-
-The classic `sagaz.core.saga.Saga` (deprecated since 2.6.0: see
-[Migrating from the classic Saga](../../releases/migrating-from-the-classic-saga.md)) does not store its state, so you give it the
-configuration and the completed steps yourself, from a snapshot:
-
-```python
-snapshot = await storage.get_latest_snapshot(saga_id)
-
-saga = build_order_saga(use_step_statechart=True)       # the same step definitions
-await saga.restore_state(snapshot.configuration, snapshot.completed_steps)
-saga.pending_compensations()
-result = await saga.resume_compensation()   # a SagaResult: ROLLED_BACK, or FAILED
-```
-
-`restore_state` refuses a configuration that is not one of this saga's chart, and steps
-it does not define. Moving to `sagaz.Saga`:
-
-| Classic engine | `sagaz.Saga` |
-|---|---|
-| `await saga.restore_state(configuration, completed_steps)` | Not needed: the state is loaded from `SagaConfig.storage` |
-| `saga.pending_compensations()` | `await saga.pending_compensations(saga_id)` |
-| `saga.in_doubt_steps()` | `saga.in_doubt_steps()`, after either call above |
-| `await saga.resume_compensation()` → `SagaResult` | `await saga.resume_compensation(saga_id)` → `SagaStatus` |
-| Reverse completion order | The compensation graph's order |

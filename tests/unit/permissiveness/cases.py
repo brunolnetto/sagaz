@@ -32,11 +32,11 @@ from sagaz.core.storage.backends.memory.saga import InMemorySagaStorage
 from sagaz.core.storage.backends.postgresql.saga import PostgreSQLSagaStorage
 from sagaz.core.storage.backends.redis.saga import RedisSagaStorage
 from sagaz.core.storage.backends.sqlite.saga import SQLiteSagaStorage
-from sagaz.core.storage.event_store._factory import create_event_store
 from sagaz.core.storage.saga_log import create_saga_log_store
 from sagaz.core.strategies.fail_fast_grace import FailFastWithGraceStrategy
 from sagaz.core.tenant import TenantContext, TenantQuotas
 from sagaz.testing import ChaosMonkey
+from tests.unit._blueprint import ending
 
 #: what -> the callable that tries it. Keys are the ids used in known_accepted.json.
 CASES: dict[str, Callable[[], Any]] = {}
@@ -107,16 +107,6 @@ def _():
         async def charge(self, ctx): ...
 
     S()
-
-
-@case('ChoreographyEngine(completion_events="order.completed")')
-def _():
-    ChoreographyEngine(EventBus(), completion_events="order.completed")
-
-
-@case('ChoreographyTracker(completion_events="order.completed")')
-def _():
-    ChoreographyTracker(EventBus(), completion_events="order.completed")
 
 
 @case('participant.on("x", handler, emits="stock.reserved")')
@@ -524,7 +514,6 @@ def url_case(label: str, factory: Callable[[str], Any], url: str) -> None:
 
 url_case("create_saga_log_store", create_saga_log_store, "postgres-ql://x")
 url_case("create_saga_log_store", create_saga_log_store, "")
-url_case("create_event_store", create_event_store, "mysql://x")
 url_case("create_participant_state", create_participant_state, "redis://x")
 url_case("create_participant_state", create_participant_state, "justaname")
 url_case("create_event_bus", create_event_bus, "nats://x")

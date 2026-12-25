@@ -247,19 +247,6 @@ class TestPersistentRegistry:
         assert await SagaVersionRegistry(storage).load() == 0
 
 
-async def test_analytics_ignores_version_records():
-    pytest.importorskip("duckdb")
-    from sagaz.analytics.sources import bronze_records_from_storage
-
-    storage = InMemorySagaStorage()
-    registry = SagaVersionRegistry(storage)
-    registry.register(SagaVersion("order", Version(1, 0, 0)))
-    await registry.save()
-
-    sagas, steps = await bronze_records_from_storage(storage)
-    assert (sagas, steps) == ([], [])
-
-
 def test_any_descriptor_accepts_any_present_value():
     assert schema_violations({"payload": "any"}, {"payload": object()}) == []
 

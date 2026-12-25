@@ -36,7 +36,7 @@ logger = get_logger("sagaz.core.decorators")
 
 
 class _EventSourcingMixin:
-    """Records a run's events when its saga is event-sourced; a no-op otherwise."""
+    """Records a run's events on the saga log; a no-op when the saga has none."""
 
     saga: Saga
     _ledger: StepLedger
@@ -51,7 +51,7 @@ class _EventSourcingMixin:
         def _failure_status(self) -> SagaStatus: ...
 
     def _init_event_sourcing(self) -> None:
-        # Set by run() for event-sourced sagas.
+        # Set by run() when the saga records on a saga log.
         self._recorder: SagaEventRecorder | None = None
         self._failed_step: str | None = None
         self._compensation_failed = False
@@ -60,7 +60,7 @@ class _EventSourcingMixin:
         self._unrecorded: list[SagaPersistenceError] = []
 
     async def _open_recorder(self, saga_name: str) -> None:
-        """Start recording events if the saga is event-sourced (ADR-033)."""
+        """Start recording events on the saga's log (ADR-041), if it has one."""
         from sagaz.core.storage.event_store.recorder import (
             SagaEventRecorder,
             event_sourcing_settings,
@@ -84,8 +84,11 @@ class _EventSourcingMixin:
         if self._recorder is None:
             return
         step = self.saga._step_registry.get(fields.get("step_name", ""))
-        if step is not None and step.region is not None:
-            fields["metadata"] = {"region": step.region}  # where the step ran (ADR-034)
+        if step is not None:
+            metadata: dict[str, Any] = {"attempt": self._ledger.attempt(step.step_id)}
+            if step.region is not None:
+                metadata["region"] = step.region  # where the step ran (ADR-034)
+            fields["metadata"] = metadata
         await self._recorder.record(event_type(self.saga._saga_id, **fields))
 
     async def _record_after_failure(self, event_type: type[SagaEvent], **fields: Any) -> None:

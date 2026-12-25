@@ -98,7 +98,7 @@ from sagaz.choreography.registry import (
     StorageManifestRegistry,
 )
 from sagaz.choreography.saga import ChoreographedSaga
-from sagaz.choreography.tracker import ChoreographyTracker, TransactionStatus, load_status
+from sagaz.choreography.tracker import ChoreographyTracker, TransactionStatus
 
 if TYPE_CHECKING:
     from sagaz.choreography.buses.kafka import KafkaEventBus, KafkaEventBusConfig
@@ -156,7 +156,6 @@ __all__ = [
     "forward_recovery",
     "handles",
     "join_key",
-    "load_status",
     "on_all",
     "on_event",
     "partition_of",

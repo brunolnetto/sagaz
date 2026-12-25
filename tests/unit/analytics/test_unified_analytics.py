@@ -15,7 +15,6 @@ from click.testing import CliRunner  # noqa: E402
 
 from sagaz.analytics import SagaAnalyticsPipeline, SagaQueries  # noqa: E402
 from sagaz.cli.app import cli  # noqa: E402
-from sagaz.core.storage.backends.sqlite.saga import SQLiteSagaStorage  # noqa: E402
 from sagaz.core.storage.saga_log import InMemorySagaLogStore  # noqa: E402
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore  # noqa: E402
 from sagaz.core.tenant import system_scope  # noqa: E402
@@ -24,14 +23,15 @@ from tests.unit.core.test_unified_orchestration import order_saga  # noqa: E402
 from tests.unit.test_choreography_unified import shop  # noqa: E402
 
 
-async def fill(log) -> None:
-    """Orchestrated and choreographed transactions, all on one saga log."""
-    await order_saga(log).run({"order_id": "o-1"}, saga_id="orch-ok")
+async def fill(log, *, again: bool = False) -> None:
+    """Orchestrated and choreographed transactions, all on one saga log (*again*: rerun)."""
+    await order_saga(log).run({"order_id": "o-1"}, saga_id="orch-ok", allow_rerun=again)
     with pytest.raises(SagaFailedError):
-        await order_saga(log, fail_charge=True).run({"order_id": "o-2"}, saga_id="orch-bad")
+        failing = order_saga(log, fail_charge=True)
+        await failing.run({"order_id": "o-2"}, saga_id="orch-bad", allow_rerun=again)
     with pytest.raises(SagaFailedError):
         failing = order_saga(log, fail_charge=True, fail_release=True)
-        await failing.run({"order_id": "o-3"}, saga_id="orch-stuck")
+        await failing.run({"order_id": "o-3"}, saga_id="orch-stuck", allow_rerun=again)
     service, orders, _ = shop(log)
     async with service:
         for amount in (40, 40, 500):
@@ -65,10 +65,10 @@ class TestUnifiedSource:
         by_flow = {(r["coordination"], r["flow"]): r for r in flows}
         orchestrated = by_flow[("orchestrated", "order")]
         assert (orchestrated["transactions"], orchestrated["completed"]) == (3, 1)
-        assert (orchestrated["compensated"], orchestrated["failed"]) == (1, 1)
+        assert (orchestrated["rolled_back"], orchestrated["failed"]) == (1, 1)
         choreographed = by_flow[("choreographed", "order.created")]
         assert (choreographed["transactions"], choreographed["completed"]) == (3, 2)
-        assert choreographed["compensated"] == 1
+        assert choreographed["rolled_back"] == 1
         assert choreographed["compensation_rate_pct"] == pytest.approx(33.33)
         assert orchestrated["p50_duration_ms"] >= 0
 
@@ -101,14 +101,45 @@ class TestUnifiedSource:
         assert all(r["skewed"] == 0 and r["p50_ms"] >= 0 for r in rows)  # #747, one clock
 
 
-GOLD = (
-    "SAGA_SUMMARY",
-    "COMPENSATION_EVENTS",
-    "CHOREOGRAPHY_SUMMARY",
-    "CHOREOGRAPHY_PARTICIPANTS",
-    "CHOREOGRAPHY_FAILURES",
-    "FLOW_SUMMARY",
-)
+#: The reports of ``build_old_layout``'s 2.x records, as the 2.x saga storage source gave
+#: them before 3.0 removed it (timing columns left out): ``migrate unify`` must keep them.
+MIGRATED_REPORTS = {
+    "SAGA_SUMMARY": [
+        {"saga_name": "order", "total_sagas": 2, "completed": 1, "compensated": 1,
+         "partially_committed": 0, "forward_recovery": 0, "compensation_rate_pct": 50.0},
+    ],
+    "COMPENSATION_EVENTS": [
+        {"saga_name": "order", "step_name": "reserve", "compensation_count": 1},
+    ],
+    "CHOREOGRAPHY_SUMMARY": [
+        {"flow": "order.created", "transactions": 3, "completed": 1, "rolled_back": 1,
+         "partially_committed": 0, "forward_recovery": 0, "failed": 0, "in_flight": 1,
+         "compensation_rate_pct": 50.0, "avg_participants": 2.67},
+    ],
+    "CHOREOGRAPHY_PARTICIPANTS": [
+        {"participant": "inventory", "events_emitted": 3, "transactions": 3,
+         "failures_caused": 0, "actions_undone": 1, "compensation_failures": 0},
+        {"participant": "orders", "events_emitted": 3, "transactions": 3,
+         "failures_caused": 0, "actions_undone": 0, "compensation_failures": 0},
+        {"participant": "payments", "events_emitted": 1, "transactions": 1,
+         "failures_caused": 1, "actions_undone": 0, "compensation_failures": 0},
+        {"participant": "shipping", "events_emitted": 1, "transactions": 1,
+         "failures_caused": 0, "actions_undone": 0, "compensation_failures": 0},
+    ],
+    "CHOREOGRAPHY_FAILURES": [
+        {"flow": "order.created", "participant": "payments",
+         "failed_event_type": "inventory.reserved", "reason": "ValueError: card declined",
+         "transactions": 1, "left_inconsistent": 0},
+    ],
+    "FLOW_SUMMARY": [
+        {"coordination": "choreographed", "flow": "order.created", "transactions": 3,
+         "completed": 1, "rolled_back": 1, "partially_committed": 0, "forward_recovery": 0,
+         "failed": 0, "in_flight": 1, "compensation_rate_pct": 50.0},
+        {"coordination": "orchestrated", "flow": "order", "transactions": 2, "completed": 1,
+         "rolled_back": 1, "partially_committed": 0, "forward_recovery": 0, "failed": 0,
+         "in_flight": 0, "compensation_rate_pct": 50.0},
+    ],
+}  # fmt: skip
 
 
 def _comparable(rows: list[dict]) -> list[dict]:
@@ -120,26 +151,18 @@ def _comparable(rows: list[dict]) -> list[dict]:
     )
 
 
-def test_reports_are_identical_after_migrating(tmp_path):
+def test_reports_are_kept_after_migrating(tmp_path):
     path = str(tmp_path / "old.db")
     asyncio.run(build_old_layout(path))
-
-    async def legacy():
-        async with SQLiteSagaStorage(path) as storage:
-            return await reports(storage, *GOLD, "STEP_LATENCY")
-
-    before = asyncio.run(legacy())
-    for query in GOLD:  # the comparison below must not pass on empty reports
-        assert before[query], query
     result = CliRunner().invoke(cli, ["migrate", "unify", "--source", f"sqlite://{path}"])
     assert result.exit_code == 0, result.output
 
     async def unified():
         async with SQLiteSagaLogStore(path) as log:
-            return await reports(log, *GOLD, "STEP_LATENCY")
+            return await reports(log, *MIGRATED_REPORTS, "STEP_LATENCY")
 
     after = asyncio.run(unified())
-    for query in GOLD:
-        assert _comparable(after[query]) == _comparable(before[query]), query
-    executions = {r["step_name"]: r["executions"] for r in before["STEP_LATENCY"]}
-    assert {r["step_name"]: r["executions"] for r in after["STEP_LATENCY"]} == executions
+    for query, expected in MIGRATED_REPORTS.items():
+        assert _comparable(after[query]) == _comparable(expected), query
+    executions = {r["step_name"]: r["executions"] for r in after["STEP_LATENCY"]}
+    assert executions == {"reserve": 2, "charge": 2}

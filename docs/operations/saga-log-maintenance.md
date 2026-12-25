@@ -1,8 +1,29 @@
 # Saga log maintenance
 
-Moving existing data into the unified saga log. The tables it fills are in the
-[saga log reference](../reference/saga-log.md); exporting the log is in
-[Streaming and historical analytics](analytics.md#exporting-the-log).
+Moving existing data into the unified saga log, and keeping its delivery table small.
+The tables it fills are in the [saga log reference](../reference/saga-log.md);
+exporting the log is in [Streaming and historical analytics](analytics.md#exporting-the-log).
+
+## Retention
+
+The log is the history of every saga: `sagaz saga show`, the reports and the analytics
+read its transactions, activities and events, so sagaz never deletes them. To keep that
+history somewhere else, export it ([Exporting the log](analytics.md#exporting-the-log):
+`sagaz analytics export`, or your own `SagaLogReader`); sagaz has no command that
+deletes exported rows from the log.
+
+What grows with the traffic and is not history is `saga_delivery`, one row per event a
+participant or consumer handled. Delete old finished rows on a schedule, per tenant:
+
+- choreography participants: `SagaLogParticipantState.prune(older_than, participant=None)`
+  ([Retention of handled deliveries](../library/choreography.md#retention-of-handled-deliveries));
+- a `ConsumerInbox`: `inbox.cleanup_old_entries(older_than_days)`
+  ([Consumer inbox](../library/messaging/consumer-inbox.md)).
+
+Both call `SagaLogStore.delete_deliveries(participant, before)` (a `None` participant
+means every participant of the tenant). Reserved deliveries, whose handler is still
+running, are never deleted. A redelivery of a deleted event is handled again, so keep
+rows longer than your broker can redeliver.
 
 ## Migrating existing data
 
@@ -18,7 +39,7 @@ It reads, across every tenant:
 - the choreography tracker's records;
 - the event store;
 - choreography participant state, deliveries and deadlines;
-- `consumer_inbox`;
+- `consumer_inbox` (2.x; 3.0 deduplicates consumers in `saga_delivery`);
 - projection and replay snapshots.
 
 It writes them into the unified tables and leaves the old tables untouched. Running it
@@ -67,8 +88,9 @@ same values, the rest is copied, and the check confirms the result.
   events as of the copy: running `unify` again copies new sagas, but does not update
   one it already copied (the transaction is inserted once, and its log is only filled
   while empty).
-- Switch the processes to `storage_layout="unified"` once the check passes. The old
-  tables can be kept, read-only, until you no longer need them.
+- Upgrade the processes to 3.0.0, with `saga_log` set to the log, once the check
+  passes ([Migrating to 3.0](../releases/migrating-to-3.0.md)). The old tables can be
+  kept, read-only, until you no longer need them.
 
 Orchestrated steps migrated from the old layout are attributed to the participant
 `orchestrator`, because the old tables do not record which service ran them.

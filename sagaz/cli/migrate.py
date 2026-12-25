@@ -149,8 +149,9 @@ def migrate_unify(
 
     Reads sagas and steps, the tracker's choreography records, the event store,
     choreography participant state, consumer inboxes and snapshots, a batch at a time.
-    The old tables are not changed. Running it again adds nothing, so a run that
-    stopped part way is finished by running it again. Progress goes to stderr.
+    The old tables are not changed. Running it again adds only what is missing and
+    overwrites nothing in the log, so a run that stopped part way is finished by running
+    it again, and rows 3.0 changed since are kept (and listed). Progress goes to stderr.
     """
     from sagaz.core.storage.saga_log import create_saga_log_store
     from sagaz.core.storage.saga_log.migrate import check, open_old_tables, unify
@@ -166,6 +167,7 @@ def migrate_unify(
         ):
             report = await unify(manager.saga, log, old_tables, dry_run=dry_run, progress=progress)
             _print_report(report.counts, dry_run, target or source)
+            _print_kept(report.kept)
             if dry_run or not verify:
                 return 0
             missing = await check(manager.saga, log, old_tables)
@@ -180,6 +182,14 @@ def _print_report(counts: Mapping[str, int], dry_run: bool, where: str) -> None:
         click.echo(f"  {kind}: {count}")
     if not counts:
         click.echo("  nothing to migrate")
+
+
+def _print_kept(kept: Mapping[str, int]) -> None:
+    if not kept:
+        return
+    click.echo("Already in the log with other values, left as they are (3.0 wrote them):")
+    for kind, count in sorted(kept.items()):
+        click.echo(f"  {kind}: {count}")
 
 
 def _print_check(missing: Mapping[str, int]) -> int:

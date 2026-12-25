@@ -5,19 +5,21 @@ When a process dies while a saga runs or compensates, the saga stays ``executing
 worker, finds such sagas and resumes them without a person:
 
 1. It lists the sagas stored ``executing`` or ``compensating`` whose saga class it was
-   given (``RecoveryWorker([OrderSaga, ...])``).
+   given (``RecoveryWorker([OrderSaga, ...])``): from the unified saga log a class
+   records on (``storage_layout = "unified"``), or else from ``SagaConfig.storage``.
 2. It takes each one's run lease (``saga-run:<id>``). The process running a saga holds
    that lease and renews it, so a slow saga is never taken; the lease only frees once
    its process stopped renewing it for ``SagaConfig.run_lease`` seconds. Two workers
-   never take the same saga.
+   never take the same saga. Leases live in ``SagaConfig.storage`` in either layout.
 3. It resumes the saga in its tenant: a forward resume that a stop interrupted goes on
    (``continue_resumed``); any other run is compensated (``resume_compensation``, which
    needs ``use_step_statechart=True``). A step that was running when the process died
    is left in doubt and reported, unless its compensation covers a start
    (``@compensate(when="started")``, #968), which undoes it.
 
-Sagas in ``forward_recovery`` are not listed: they wait for a person. A storage without
-the lease operations is left alone, since a worker could not tell a dead process.
+Sagas in ``forward_recovery`` are not listed: they wait for a person. Without a
+``SagaConfig.storage`` that has the lease operations, running sagas are left alone,
+since a worker could not tell a dead process.
 
 Example::
 
@@ -35,6 +37,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from sagaz.core._recovery_runs import Runs, runs_of
 from sagaz.core.config import SagaConfig, get_config
 from sagaz.core.decorators._run_lease import DEFAULT_RUN_LEASE, RunLease
 from sagaz.core.logger import get_logger
@@ -49,6 +52,7 @@ logger = get_logger(__name__)
 
 #: What the worker did with one saga.
 CONTINUED, COMPENSATED, FAILED, SKIPPED = "continued", "compensated", "failed", "skipped"
+_ABANDONED = (SagaStatus.EXECUTING.value, SagaStatus.COMPENSATING.value)
 
 
 @dataclass(frozen=True)
@@ -103,29 +107,36 @@ class RecoveryWorker:
 
     async def run_once(self) -> list[Recovered]:
         """One pass: every abandoned saga found is resumed; returns what was done."""
-        storage = self.config.storage
-        if storage is None:
-            return []
         done: list[Recovered] = []
-        for record in await self._candidates(storage):
-            recovered = await self._take(storage, record)
-            if recovered is not None:
-                done.append(recovered)
-        return done + await self._expired_waits(storage)
+        storage = self.config.storage
+        for runs, names in self._sources():
+            if storage is not None:  # the lease tells a dead process from a slow one
+                for record in await self._candidates(runs, names):
+                    recovered = await self._take(storage, runs, record)
+                    done += [recovered] if recovered else []
+            done += await self._expired_waits(runs, names)
+        return done
 
-    async def _expired_waits(self, storage: SagaStorage) -> list[Recovered]:
+    def _sources(self) -> list[tuple[Runs, set[str]]]:
+        """Where the given classes record their runs, each store once with its classes."""
+        found: dict[int, tuple[Runs, set[str]]] = {}
+        for name, cls in self._classes.items():
+            runs = runs_of(cls(config=self.config))
+            if runs is not None:
+                found.setdefault(runs.key, (runs, set()))[1].add(name)
+        return list(found.values())
+
+    async def _expired_waits(self, runs: Runs, names: set[str]) -> list[Recovered]:
         """Compensate the sagas stopped before a pivot past their ``max_wait`` (#974)."""
         with system_scope():
-            stopped = await storage.list_sagas(
-                status=SagaStatus.FORWARD_RECOVERY, limit=self.batch_size
-            )
+            stopped = await runs.listed(SagaStatus.FORWARD_RECOVERY, self.batch_size)
         done: list[Recovered] = []
-        for summary in stopped or []:
+        for summary in stopped:
             name, saga_id = summary.get("saga_name"), str(summary["saga_id"])
-            if name not in self._classes:
+            if name not in names:
                 continue
             with tenant_scope(summary.get("tenant_id") or "default"):
-                record = await storage.load_saga_state(saga_id) or {}
+                record = await runs.record(saga_id)
                 saga = self._classes[name](config=self.config)
                 limit = _wait_limit(saga, record)
                 if limit is not None and _waited(record) >= limit:
@@ -145,34 +156,28 @@ class RecoveryWorker:
         outcome = COMPENSATED if status == SagaStatus.ROLLED_BACK else FAILED
         return Recovered(saga_id, name, outcome, note)
 
-    async def _candidates(self, storage: SagaStorage) -> list[dict[str, Any]]:
+    async def _candidates(self, runs: Runs, names: set[str]) -> list[dict[str, Any]]:
         found: list[dict[str, Any]] = []
         with system_scope():  # every tenant's sagas
             for status in (SagaStatus.EXECUTING, SagaStatus.COMPENSATING):
-                records = await storage.list_sagas(status=status, limit=self.batch_size)
-                found += [r for r in records or [] if r.get("saga_name") in self._classes]
+                records = await runs.listed(status, self.batch_size)
+                found += [r for r in records if r.get("saga_name") in names]
         return found
 
-    async def _take(self, storage: SagaStorage, record: dict[str, Any]) -> Recovered | None:
+    async def _take(
+        self, storage: SagaStorage, runs: Runs, record: dict[str, Any]
+    ) -> Recovered | None:
         saga_id, name = str(record["saga_id"]), str(record["saga_name"])
         lease = RunLease(storage, saga_id, self._lease_seconds(), holder=self.worker_id)
         if not await lease.take():
             return None  # its process is alive, or another worker has it
         try:
             with tenant_scope(record.get("tenant_id") or "default"):
-                if not await self._still_abandoned(storage, saga_id):
+                if await runs.status_of(saga_id) not in _ABANDONED:
                     return None  # another worker finished it since it was listed
                 return await self._resume(saga_id, name)
         finally:
             await lease.give_back()
-
-    @staticmethod
-    async def _still_abandoned(storage: SagaStorage, saga_id: str) -> bool:
-        """Whether *saga_id* is still executing or compensating, read under the lease."""
-        state = await storage.load_saga_state(saga_id)
-        status = (state or {}).get("status")
-        status = str(getattr(status, "value", status) or "")
-        return status in (SagaStatus.EXECUTING.value, SagaStatus.COMPENSATING.value)
 
     def _lease_seconds(self) -> float:
         seconds = self.config.run_lease

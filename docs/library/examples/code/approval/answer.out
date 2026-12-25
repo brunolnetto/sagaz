@@ -1,0 +1,13 @@
+o-1, approved:
+  eve: eve may not answer
+  ana: order.approved by ana
+  ana again: order.approved by ana
+  bob refuses: order.approved by ana
+  -> completed
+o-2, refused:
+  -> rolled_back
+o-3, answered by a webhook that knows only req_77:
+  -> completed
+o-4, no answer before its deadline:
+  -> rolled_back
+  ana: too late: the order was cancelled

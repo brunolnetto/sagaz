@@ -29,6 +29,7 @@ from sagaz.core.storage.saga_log import (
 from sagaz.core.storage.saga_log.event_store import SagaLogEventStore
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
 from sagaz.core.types import ParallelFailureStrategy
+from tests.unit._redis_log import redis_log
 
 STOPPED = SagaStatus.FORWARD_RECOVERY
 
@@ -73,21 +74,13 @@ class Layout:
         return [e.event_type for e in await self.log.events(saga_id)]
 
 
-@pytest.fixture(params=["classic-memory", "classic-sqlite", "unified-memory", "unified-sqlite"])
+@pytest.fixture(params=["unified-memory", "unified-sqlite", "unified-redis"])
 async def layout(request, tmp_path):
     kind, backend = request.param.split("-")
-    if kind == "classic":
-        if backend == "memory":
-            yield Layout(request.param, storage=InMemorySagaStorage())
-            return
-        storage = SQLiteSagaStorage(str(tmp_path / "sagas.db"))
-        yield Layout(request.param, storage=storage)
-        await storage.close()
-        return
     if backend == "memory":
         yield Layout(request.param, log=InMemorySagaLogStore())
         return
-    log = SQLiteSagaLogStore(str(tmp_path / "log.db"))
+    log = redis_log() if backend == "redis" else SQLiteSagaLogStore(str(tmp_path / "log.db"))
     yield Layout(request.param, log=log)
     await log.close()
 
@@ -401,8 +394,8 @@ class TestPendingSteps:
 
 class TestIdempotencyKeys:
     async def test_a_completed_key_reuses_its_result(self):
-        storage = InMemorySagaStorage()
-        layout = Layout("classic-memory", storage=storage)
+        storage = InMemorySagaStorage()  # the step keys; the run is in the log
+        layout = Layout("unified-memory", storage=storage, log=InMemorySagaLogStore())
         world = World()
         await stop(world, layout)
         # ship took effect in another saga with the same key: its result was stored.
@@ -422,8 +415,8 @@ class TestIdempotencyKeys:
         assert result["carrier_used"] == "x"
 
     async def test_a_key_in_doubt_fails_the_step_and_its_handler_stops_again(self):
-        storage = InMemorySagaStorage()
-        layout = Layout("classic-memory", storage=storage)
+        storage = InMemorySagaStorage()  # the step keys; the run is in the log
+        layout = Layout("unified-memory", storage=storage, log=InMemorySagaLogStore())
         world = World()
         await stop(world, layout)
         key = "ship-7"
@@ -511,8 +504,7 @@ class TestOneOperatorWins:
 
 class TestStepChart:
     async def test_a_saga_on_the_step_chart_resumes(self):
-        storage = InMemorySagaStorage()
-        layout = Layout("classic-memory", storage=storage)
+        layout = Layout("unified-memory", log=InMemorySagaLogStore())
         world = World()
         await stop(world, layout, use_step_statechart=True)
         world.ship_fails = 0
@@ -520,5 +512,4 @@ class TestStepChart:
         saga = order(world, layout, use_step_statechart=True)
         await saga._resume_forward("o-1")
         assert world.calls == ["ship", "notify"]
-        state = await storage.load_saga_state("o-1")
-        assert state["configuration"] == ["completed"]
+        assert await layout.status() == "completed"

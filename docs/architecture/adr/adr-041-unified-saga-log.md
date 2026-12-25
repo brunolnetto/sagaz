@@ -2,7 +2,7 @@
 
 ## Status
 
-**Accepted** — 2026-11-18 | Target: v2.1.0 | Milestone: "v2.1.0: Unified Saga Log"
+**Implemented** — accepted 2026-11-18 | Phases 1–4: v2.1.0 (milestone "v2.1.0: Unified Saga Log") | Phase 5: v3.0.0
 
 **Implementation:** phase 1 (#464): tables, `SagaLogStore` (PostgreSQL, SQLite,
 memory), participant isolation, and `sagaz migrate unify`. Phase 2 (#465):
@@ -12,6 +12,21 @@ choreography on the log, with atomic publishing through the outbox
 projection. Phase 4 (#467): analytics reads the log (`SagaAnalyticsPipeline(saga_log)`,
 `FLOW_SUMMARY`). Guide:
 [Unified saga log](../../library/state/unified-saga-log.md). Phases 2–4: #465, #466, #467.
+
+**Phase 5 shipped in v3.0.0** (#696): the saga log is the only record of a saga's
+state, on every backend (memory, SQLite, PostgreSQL, and Redis, new in 3.0.0).
+`storage_layout="classic"` and `"legacy"` are refused (#699). Removed (#700): saga state
+in the saga storage (`sagas`, `saga_steps` no longer receive runs), the tracker's
+`choreography` records, the ADR-033 event store backends and their tables
+(`saga_events`, `saga_event_snapshots`; the ADR-033 view reads the log), the SQLite and
+PostgreSQL participant states (`choreography_*` tables) and `consumer_inbox` (consumers
+deduplicate in `saga_delivery`). Kept: `SagaConfig.storage` for the records that are not
+a saga's state (run leases, trigger slots, step idempotency keys, tenants, versions,
+manifests, webhook status), the replay snapshot storages (ADR-024: memory, filesystem,
+PostgreSQL, Redis, S3), and the outbox tables. `sagaz migrate unify` stays the upgrade
+path through 3.x; it never changes or drops the old tables. The cutover was validated by
+drills on SQLite and PostgreSQL (#701); the runbook is
+[Migrating to 3.0](../../releases/migrating-to-3.0.md).
 
 Prerequisite of the Fluss/Iceberg analytics (ADR-013, now v2.2.0): the log this ADR
 introduces is what gets streamed and tiered.
@@ -137,8 +152,9 @@ the trade-off ADR-029 already documents.
 
 PostgreSQL is the reference, with RLS and advisory locks. SQLite implements the same
 model for development and tests, with no RLS. The in-memory backend implements it for
-unit tests. Redis does not implement the log: Redis users keep the current snapshot
-storage.
+unit tests. In 2.x Redis did not implement the log, and Redis users kept the classic
+saga storage. 3.0.0 adds a Redis log with the same contract (decided on 2026-12-23, #697),
+so phase 5 leaves no backend on the classic layout.
 
 ## Migration
 
@@ -150,10 +166,12 @@ Additive first, removal later:
 | 2 | v2.1.0 | Orchestrated engines (`sagaz.Saga`, `sagaz.core.saga.Saga`) write the log, activities and transaction (opt-in `storage_layout = "unified"`). The ADR-033 event store becomes a view on `saga_log_event` |
 | 3 | v2.1.0 | Choreography writes the log atomically with the outbox. The tracker becomes a projection. Participant state moves to `saga_activity` / `saga_delivery` / `saga_deadline` |
 | 4 | v2.1.0 | Analytics reads the unified tables. The Silver/Gold layer of #459 stays, and its Bronze extraction is replaced |
-| 5 | v3.0.0 | `unified` becomes the default; the old tables and the tracker's JSON records are removed |
+| 5 | v3.0.0 | `unified` is the only layout; sagaz stops reading and writing the old tables and the tracker's JSON records (shipped) |
 
-Until phase 5, the old layout keeps working unchanged, and `sagaz migrate` converts a
-database in place. What phase 5 touches, per backend, and the open decisions for it are
+Before phase 5, the old layout kept working unchanged, and `sagaz migrate unify` copied a
+database into the log. In 3.0.0 the copy is the upgrade path, run once in a maintenance
+window; the old tables stay until an operator drops them. What phase 5 touches, per backend, and the decisions taken for it on
+2026-12-23 (every saga store unified, Redis included; the classic layout rejected) are
 in [the phase 5 cutover inventory](https://github.com/brunolnetto/sagaz/blob/develop/project/planning/unified-layout-cutover.md)
 (#697).
 
@@ -166,7 +184,7 @@ in [the phase 5 cutover inventory](https://github.com/brunolnetto/sagaz/blob/dev
 - Fewer tables and concepts: one inbox, one snapshot table, one deadline table.
 
 **Negative**
-- A larger migration, and two layouts to maintain until v3.0.0.
+- A larger migration, and two layouts maintained from v2.1.0 to v3.0.0.
 - A shared database is a shared failure domain and needs per-service roles and
   policies to be configured.
 - Writing the log on every step adds a write per step for orchestrated sagas that did

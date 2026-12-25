@@ -56,8 +56,8 @@ The strategy says when one is taken:
 
 The snapshot storage compresses, from its own `enable_compression=`: gzip files for
 `FilesystemSnapshotStorage`, zstd for `RedisSnapshotStorage` and `S3SnapshotStorage`
-(see [Snapshot storage](snapshot-storage.md)). `ReplayConfig.compression` is
-deprecated: it is ignored, warns, and goes in 3.0.
+(see [Snapshot storage](snapshot-storage.md)). `ReplayConfig` has no compression setting:
+the 2.x `compression=`, which nothing read, is refused since 3.0.
 
 `ReplayConfig.max_snapshots_per_saga` caps the snapshots kept per saga: each save
 deletes that saga's oldest snapshots beyond the cap (#962). `None`, the default, keeps
@@ -101,8 +101,6 @@ else:
   bookkeeping keys.
 - **Without `SagaReplay`:** `await saga.run_from_snapshot(snapshot, context_override)`
   does the same from a snapshot you loaded, and returns and raises what `run()` does.
-- **The classic engine:** a factory may also return a classic `sagaz.core.saga.Saga`
-  (deprecated since 2.6.0), replayed with its `execute_from_snapshot`.
 
 ### 3. Query Historical State
 
@@ -309,8 +307,9 @@ rotation and the errors.
 values of sensitive keys (`password`, `token`, `ssn`, `card`, ...) with AES-256-GCM, for
 data you hand to other systems. `ComplianceConfig(enable_encryption=True)` requires
 `encryption_key`, given as `"<key-id>:<base64 32-byte key>"` entries (the first encrypts,
-all decrypt); a passphrase still works, deprecated. Values that earlier releases
-XOR-obfuscated still decrypt, with a `DeprecationWarning`. `ComplianceConfig` does not
+all decrypt). A passphrase is refused since 3.0: to read values 2.x encrypted with one, add
+the entry `passphrase_key(<passphrase>)` returns after your key. Values that releases before
+2.7.0 XOR-obfuscated still decrypt, with a `DeprecationWarning`. `ComplianceConfig` does not
 configure snapshot encryption, and has no `sensitive_fields` option.
 
 ### Async Saga Factory

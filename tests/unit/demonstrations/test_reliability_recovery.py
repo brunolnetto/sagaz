@@ -590,24 +590,24 @@ def test_saga_replay_main():
 
 @pytest.mark.asyncio
 async def test_run_order_success():
-    from sagaz.core.storage.backends.memory.saga import InMemorySagaStorage
+    from sagaz.core.storage.saga_log import InMemorySagaLogStore
     from sagaz.demonstrations.reliability_recovery.sqlite_storage.main import _run_order
 
-    storage = InMemorySagaStorage()
-    saga_id, status = await _run_order("ORD-1", storage, fail=False)
+    log = InMemorySagaLogStore()
+    saga_id, status = await _run_order("ORD-1", log, fail=False)
     assert status.value == "completed"
-    assert (await storage.load_saga_state(saga_id))["context"]["charge_id"] == "CHG-ORD-1"
+    assert (await log.get_transaction(saga_id)).context["charge_id"] == "CHG-ORD-1"
 
 
 @pytest.mark.asyncio
 async def test_run_order_failure():
-    from sagaz.core.storage.backends.memory.saga import InMemorySagaStorage
+    from sagaz.core.storage.saga_log import InMemorySagaLogStore
     from sagaz.demonstrations.reliability_recovery.sqlite_storage.main import _run_order
 
-    storage = InMemorySagaStorage()
-    saga_id, status = await _run_order("ORD-ERR", storage, fail=True)
+    log = InMemorySagaLogStore()
+    saga_id, status = await _run_order("ORD-ERR", log, fail=True)
     assert status.value == "rolled_back"
-    assert str((await storage.load_saga_state(saga_id))["status"]).endswith("rolled_back")
+    assert (await log.get_transaction(saga_id)).status == "rolled_back"
 
 
 @pytest.mark.asyncio

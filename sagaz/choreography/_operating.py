@@ -27,7 +27,7 @@ from sagaz.choreography.events import (
 from sagaz.core.events import RESOLUTIONS
 from sagaz.core.storage._tenancy import write_tenant
 from sagaz.core.storage.saga_log._model import NotAwaitingRecoveryError
-from sagaz.core.tenant import tenant_argument, tenant_scope
+from sagaz.core.tenant import tenant_scope
 
 if TYPE_CHECKING:
     from sagaz.choreography.state import ParticipantState
@@ -249,5 +249,4 @@ class Operator:
 
 def _scope(method: str, tenant: TenantContext | str | None) -> AbstractContextManager[object]:
     """The scope of *tenant*, or the ambient one."""
-    given = tenant_argument(f"ChoreographyEngine.{method}", tenant)
-    return tenant_scope(write_tenant() if given is None else given)
+    return tenant_scope(write_tenant() if tenant is None else tenant)

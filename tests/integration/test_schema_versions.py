@@ -29,13 +29,13 @@ def _snapshot(url):
 
 
 def _event_store(url):
-    from sagaz.core.storage.event_store.postgresql import PostgreSQLEventStore
+    from tests.old_layout.event_store_postgresql import PostgreSQLEventStore
 
     return PostgreSQLEventStore(url)
 
 
 def _participant_state(url):
-    from sagaz.choreography.state.postgresql import PostgreSQLParticipantState
+    from tests.old_layout.participant_state_postgresql import PostgreSQLParticipantState
 
     return PostgreSQLParticipantState(url)
 

@@ -166,12 +166,13 @@ def test_the_cli_exits_1_when_the_copy_is_incomplete(old_db, monkeypatch):
 async def test_progress_is_reported_every_so_many_items():
     rows = [{"consumer_name": "billing", "event_id": f"e-{n}"} for n in range(5)]
     seen: list[tuple[str, int]] = []
-    report = await unify(
-        SQLiteSagaStorage(":memory:"),
-        InMemorySagaLogStore(),
-        ListedOldTables({"consumer_inbox": rows}, batch_size=2),
-        progress=lambda kind, count: seen.append((kind, count)),
-    )
+    async with SQLiteSagaStorage(":memory:") as storage:
+        report = await unify(
+            storage,
+            InMemorySagaLogStore(),
+            ListedOldTables({"consumer_inbox": rows}, batch_size=2),
+            progress=lambda kind, count: seen.append((kind, count)),
+        )
     assert report.counts["deliveries"] == 5
     assert seen == []  # under progress_every
     report.progress_every = 2
@@ -217,6 +218,38 @@ async def test_postgresql_streams_each_table_through_a_cursor():
         keys = [(r["tenant_id"], r["saga_id"], r["sequence"]) for b in batches for r in b]
         assert keys == sorted(keys)
         assert [b async for b in source.batches("consumer_inbox")] == []  # no such table
+    finally:
+        await conn.execute(f"DROP SCHEMA {schema} CASCADE")
+        await conn.close()
+
+
+@pytest.mark.skipif(not PG_URL, reason="no PostgreSQL")
+@pytest.mark.parametrize("tenancy", [True, False])
+async def test_postgresql_consumer_inbox_rows_become_deliveries(tenancy):
+    """2.x inbox rows, written with plain SQL, are claimed in ``saga_delivery`` (#700)."""
+    import asyncpg
+
+    from sagaz.core.tenant import tenant_scope
+    from tests.old_layout import consumer_inbox
+
+    schema = f"old_{uuid4().hex[:8]}"
+    first, second = str(uuid4()), str(uuid4())
+    conn = await asyncpg.connect(PG_URL)
+    try:
+        await conn.execute(f"CREATE SCHEMA {schema}")
+        await consumer_inbox.create(conn, schema, tenancy=tenancy)
+        await consumer_inbox.insert(conn, schema, "billing", first)
+        await consumer_inbox.insert(conn, schema, "billing", second, "acme" if tenancy else None)
+        url = f"{PG_URL}{'&' if '?' in PG_URL else '?'}search_path={schema}"
+        log = InMemorySagaLogStore()
+        async with SQLiteSagaStorage(":memory:") as storage:
+            report = await unify(storage, log, PostgreSQLOldTables(url))
+        assert report.counts["deliveries"] == 2
+        assert not await log.claim_delivery("billing", first)
+        with tenant_scope("acme" if tenancy else "default"):
+            assert not await log.claim_delivery("billing", second)
+        if tenancy:  # the acme row is not the default tenant's
+            assert await log.claim_delivery("billing", second)
     finally:
         await conn.execute(f"DROP SCHEMA {schema} CASCADE")
         await conn.close()

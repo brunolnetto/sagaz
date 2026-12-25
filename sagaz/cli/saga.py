@@ -16,32 +16,32 @@ from typing import Any
 import click
 
 from sagaz.cli import _listing, _recovery_cmds
-from sagaz.cli._url_option import RenamedOption
 from sagaz.core.tenant import DEFAULT_TENANT, TenantError, tenant_scope
 from sagaz.core.types import SagaStatus
 
 
 @click.group(name="saga")
 def saga_cli() -> None:
-    """Look up saga runs stored by a saga storage."""
+    """Look up saga runs recorded in the saga log."""
 
 
 @saga_cli.command(name="show")
 @click.argument("saga_id")
 @click.option(
-    "--storage-url",
-    envvar="SAGAZ_STORAGE_URL",
+    "--saga-log-url",
+    "saga_log",
+    envvar="SAGAZ_SAGA_LOG_URL",
     required=True,
-    help="Saga storage URL, e.g. postgresql://..., sqlite:///sagas.db, redis://... "
-    "(env: SAGAZ_STORAGE_URL)",
+    help="Saga log URL, e.g. postgresql://..., sqlite://sagas.db, redis://... "
+    "(env: SAGAZ_SAGA_LOG_URL)",
 )
 @click.option("--tenant", default=DEFAULT_TENANT, show_default=True, help="Tenant scope.")
 @click.option("--json", "as_json", is_flag=True, help="Print the stored record as JSON.")
-def show_cmd(saga_id: str, storage_url: str, tenant: str, as_json: bool) -> None:
+def show_cmd(saga_id: str, saga_log: str, tenant: str, as_json: bool) -> None:
     """Show a saga run: its status, each step's status and error, and its context."""
-    record = asyncio.run(_load(storage_url, saga_id, tenant))
+    record = asyncio.run(_load(saga_log, saga_id, tenant))
     if record is None:
-        msg = f"no saga {saga_id!r} in {_redacted(storage_url)}"
+        msg = f"no saga {saga_id!r} in {_redacted(saga_log)}"
         raise click.ClickException(msg)
     if as_json:
         click.echo(json.dumps(record, indent=2, default=str))
@@ -58,26 +58,17 @@ def show_cmd(saga_id: str, storage_url: str, tenant: str, as_json: bool) -> None
     "for a person.",
 )
 @click.option(
-    "--storage-url",
-    envvar="SAGAZ_STORAGE_URL",
-    metavar="URL",
-    help="Saga storage URL (env: SAGAZ_STORAGE_URL).",
-)
-@click.option(
     "--saga-log-url",
-    "--saga-log",
     "saga_log",
-    cls=RenamedOption,
     envvar="SAGAZ_SAGA_LOG_URL",
     metavar="URL",
-    help="Read the unified saga log instead, for sagas with storage_layout='unified' "
-    "(env: SAGAZ_SAGA_LOG_URL).",
+    required=True,
+    help="Saga log URL (env: SAGAZ_SAGA_LOG_URL).",
 )
 @_listing.listing_options
 def list_cmd(
     status: str,
-    storage_url: str | None,
-    saga_log: str | None,
+    saga_log: str,
     tenant: str,
     all_tenants: bool,
     limit: int,
@@ -86,11 +77,8 @@ def list_cmd(
 ) -> None:
     """List the sagas in STATUS, with the step that failed and when they stopped."""
     _listing.check_scope(tenant, all_tenants)
-    if not (saga_log or storage_url):
-        msg = "Give --storage-url (saga storage) or --saga-log-url (unified saga log)"
-        raise click.UsageError(msg)
     try:
-        rows = asyncio.run(_list(storage_url, saga_log, status, tenant, all_tenants, limit, offset))
+        rows = asyncio.run(_list(saga_log, status, tenant, all_tenants, limit, offset))
     except TenantError as error:
         raise click.ClickException(str(error)) from error
     _listing.emit(rows, _listing.SAGA_FIELDS, as_json, limit, offset)
@@ -103,37 +91,37 @@ saga_cli.add_command(_recovery_cmds.compensate_cmd)
 
 
 async def _list(
-    storage_url: str | None,
-    saga_log: str | None,
-    status: str,
-    tenant: str,
-    all_tenants: bool,
-    limit: int,
-    offset: int,
+    saga_log: str, status: str, tenant: str, all_tenants: bool, limit: int, offset: int
 ) -> list[dict[str, Any]]:
-    if saga_log:
-        from sagaz.core.storage.saga_log import create_saga_log_store
+    from sagaz.core.storage.saga_log import create_saga_log_store
 
-        async with create_saga_log_store(saga_log) as log:
-            with _listing.listing_scope(tenant, all_tenants):
-                return await _listing.list_sagas_from_log(log, status, limit, offset)
-    from sagaz.core.storage import create_storage_manager
-
-    async with create_storage_manager(url=storage_url) as manager:
+    async with create_saga_log_store(saga_log) as log:
         with _listing.listing_scope(tenant, all_tenants):
-            return await _listing.list_sagas(manager.saga, status, limit, offset)
+            return await _listing.list_sagas_from_log(log, status, limit, offset)
 
 
 async def _load(url: str, saga_id: str, tenant: str) -> dict[str, Any] | None:
-    from sagaz.core.storage import create_storage_manager
+    """The run *saga_id* of the saga log at *url*, as a record to show."""
+    from sagaz.core._recovery_runs import LogRuns
+    from sagaz.core.decorators._stored_run import step_records
+    from sagaz.core.storage.saga_log import create_saga_log_store
 
-    manager = create_storage_manager(url)
-    await manager.initialize()
-    try:
+    async with create_saga_log_store(url) as log:
         with tenant_scope(tenant):
-            return await manager.saga.load_saga_state(saga_id)
-    finally:
-        await manager.close()
+            transaction = await log.get_transaction(saga_id)
+            if transaction is None:
+                return None
+            stopped = await LogRuns(log).record(saga_id)
+            return {
+                "saga_id": saga_id,
+                "saga_name": transaction.flow,
+                "status": transaction.status,
+                "created_at": transaction.started_at,
+                "updated_at": transaction.updated_at,
+                "metadata": stopped.get("metadata") or {},
+                "steps": step_records(await log.activities(saga_id)),
+                "context": transaction.context,
+            }
 
 
 def _render(record: dict[str, Any]) -> str:

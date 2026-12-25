@@ -14,6 +14,16 @@
 > What shipped is described in [Implementation (v1.10.0)](#implementation-v1100); the
 > rest of this ADR is the original proposal.
 
+> **3.0.0 (2026-12):** the tracker no longer writes saga storage: it keeps statuses in
+> memory or on the unified saga log (`ChoreographyTracker(bus, saga_log=...)`), and
+> `sagaz choreography status` reads `--saga-log-url`. A durable participant keeps its
+> deliveries, actions and deadlines on the log (`ChoreographyEngine(bus, saga_log=...)`),
+> which gives the cross-restart deduplication listed below as not implemented. Later
+> decisions extend this one: the shared protocol ([ADR-044](adr-044-choreography-blueprint-and-role-scripts.md)),
+> forward recovery ([ADR-045](adr-045-choreography-forward-recovery.md)) and the log
+> ([ADR-041](adr-041-unified-saga-log.md)). The current behaviour, joins, signed events and
+> the map across services included, is in the [choreography guide](../../library/choreography.md).
+
 ## Implementation (v1.10.0)
 
 Guide: [Saga choreography](../../library/choreography.md).

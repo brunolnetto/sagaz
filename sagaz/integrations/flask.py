@@ -17,6 +17,7 @@ from sagaz.integrations._base import (
     generate_correlation_id,
 )
 from sagaz.integrations._webhook_loop import run_sync, submit
+from sagaz.integrations._webhook_responses import missing_idempotency_key
 from sagaz.integrations.webhook_status import (
     build_status_response,
     ensure_listener_registered,
@@ -96,7 +97,7 @@ class SagaFlask:
         """
         try:
             from flask import Blueprint, jsonify, request
-        except ImportError as exc:
+        except ImportError as exc:  # pragma: no cover - optional package
             msg = "Flask is required. Install with: pip install flask"
             raise ImportError(msg) from exc
 
@@ -109,53 +110,14 @@ class SagaFlask:
 
             Returns immediately with 202 Accepted.
             """
-            from sagaz.core.exceptions import IdempotencyKeyMissingInPayloadError
-
             payload = request.get_json(silent=True) or {}
 
             # Get or generate correlation ID
             correlation_id = request.headers.get("X-Correlation-ID") or generate_correlation_id()
 
-            # Validate idempotency requirements BEFORE accepting the request
-            try:
-                from sagaz.core.triggers.registry import TriggerRegistry
-
-                triggers = TriggerRegistry.get_triggers(source)
-                for trigger in triggers:
-                    metadata = trigger.metadata
-                    if metadata.idempotency_key:
-                        key_name = (
-                            metadata.idempotency_key
-                            if isinstance(metadata.idempotency_key, str)
-                            else None
-                        )
-                        if key_name and isinstance(payload, dict) and key_name not in payload:
-                            raise IdempotencyKeyMissingInPayloadError(
-                                saga_name=trigger.saga_class.__name__,
-                                source=source,
-                                key_name=key_name,
-                                payload_keys=list(payload.keys())
-                                if isinstance(payload, dict)
-                                else [],
-                            )
-            except IdempotencyKeyMissingInPayloadError as e:
-                return (
-                    jsonify(
-                        {
-                            "status": "rejected",
-                            "source": source,
-                            "error": "missing_idempotency_key",
-                            "message": f"Required field '{e.key_name}' is missing from payload",
-                            "details": {
-                                "saga": e.saga_name,
-                                "required_field": e.key_name,
-                                "payload_keys": e.payload_keys,
-                            },
-                            "help": f"Include '{e.key_name}' in your request payload to ensure idempotent processing",
-                        }
-                    ),
-                    400,
-                )
+            rejection = missing_idempotency_key(source, payload)
+            if rejection is not None:
+                return jsonify(rejection), 400
 
             run_sync(webhook_accepted(correlation_id, source))
 

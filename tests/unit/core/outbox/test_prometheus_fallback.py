@@ -131,10 +131,9 @@ class TestConsumerInboxPrometheusFallback:
     def test_consumer_inbox_works_with_noop(self):
         """Verify ConsumerInbox can be instantiated with NoOp metrics."""
         with _without_prometheus("sagaz.core.outbox.consumer_inbox") as mod:
-            from unittest.mock import AsyncMock
+            from sagaz.core.storage.saga_log import InMemorySagaLogStore
 
-            storage = AsyncMock()
-            inbox = mod.ConsumerInbox(storage=storage, consumer_name="test-consumer")
+            inbox = mod.ConsumerInbox(InMemorySagaLogStore(), consumer_name="test-consumer")
             assert inbox is not None
             assert not mod.PROMETHEUS_AVAILABLE
 

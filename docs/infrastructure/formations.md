@@ -34,7 +34,7 @@ flowchart LR
 | Isolation | separates tenants that share the services | none; tenant scoping in the application; scoping enforced by the database | `TenantRegistry`; PostgreSQL row-level security |
 | Projection | a read-only copy of the history for analysis | none; embedded queries; a streaming table tiered to a lake table | `SagaAnalyticsPipeline` (DuckDB); `sagaz analytics export` (Fluss, Iceberg) |
 | Telemetry | metrics, logs, traces, alerts | none, or any subset | Prometheus, Loki, an OTLP receiver, Alertmanager |
-| Monitor | shows runs live or from storage | none; web; Gradio | `sagaz monitor` |
+| Monitor | shows runs live or from the saga log | none; web; Gradio | `sagaz monitor` |
 
 ## Rules
 
@@ -91,10 +91,16 @@ placement, projection, telemetry, monitor) add to any base that satisfies their 
 | Formation | Participant state | History | Transport | Observer | Local template |
 |---|---|---|---|---|---|
 | C1. In process | in process | in process | in process | optional | none needed |
-| C2. Distributed, state in memory | in process, per participant | none | a stream, log or queue | one tracker | `local/choreography/` |
+| C2. Distributed, state in memory | in process, per participant | none | a stream, log or queue | one tracker | `local/choreography/` without `SAGA_LOG_URL` |
 | C3. Distributed, shared state | relational, shared by replicas | none | as C2 | one tracker | `local/choreography_kafka/` |
-| C4. Distributed, unified log | in the log | relational, unified | the log's outbox relayed to the bus | one tracker | `local/choreography_rabbitmq/` |
-| C5. Partitioned, with a schema contract | in process, per participant | tracker records, relational | a partitioned log with a registry | one tracker per partition | `local/choreography_redpanda/` |
+| C4. Distributed, unified log | in the log | relational or key-value, unified | the log's outbox relayed to the bus | one tracker | `local/choreography_rabbitmq/`, `local/choreography/` (Redis) |
+| C5. Partitioned, with a schema contract | in the log | relational, unified | a partitioned log with a registry, fed by the log's outbox | one tracker per partition | `local/choreography_redpanda/` |
+
+In the choreography templates (`local/choreography/` and its siblings) each service is a
+FastAPI app in its own container with a store of its own (a PostgreSQL database or a Redis
+database per service), shared only by its replicas; the services share the transport and
+nothing else. The tracker is a service too, with a saga log of its own where it records the
+events it observes (`records_events=True`), so its statuses survive a restart.
 
 ### Overlays
 

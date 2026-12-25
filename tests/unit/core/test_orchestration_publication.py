@@ -15,6 +15,7 @@ from sagaz.core.exceptions import SagaFailedError, SagaPersistenceError
 from sagaz.core.outbox.publication import Publication, identity_payload
 from sagaz.core.storage.saga_log import InMemorySagaLogStore
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
+from tests.unit._redis_log import redis_log
 
 
 def quiet(**kwargs) -> SagaConfig:
@@ -123,12 +124,14 @@ class TestMessage:
 # --- queued in the log write (#703) ---------------------------------------------------
 
 
-@pytest.fixture(params=["memory", "sqlite"])
+@pytest.fixture(params=["memory", "sqlite", "redis"])
 async def log(request, tmp_path):
     if request.param == "memory":
         yield InMemorySagaLogStore()
         return
-    store = SQLiteSagaLogStore(str(tmp_path / "log.db"))
+    store = (
+        redis_log() if request.param == "redis" else SQLiteSagaLogStore(str(tmp_path / "log.db"))
+    )
     yield store
     await store.close()
 
@@ -235,20 +238,6 @@ class TestConfiguration:
     def test_sagaconfig_refuses_anything_else(self):
         with pytest.raises(TypeError, match="SagaConfig.publish must be a Publication"):
             quiet(publish={"SagaCompleted": "x"})
-
-    async def test_the_classic_layout_refuses_a_publication(self):
-        class Classic(Saga):
-            saga_name = "classic"
-
-            class Meta:
-                publish = Publication({"SagaCompleted": "x"})
-
-            @action("a")
-            async def a(self, ctx):
-                return {}
-
-        with pytest.raises(ValueError, match="publish needs storage_layout='unified'"):
-            await Classic(config=quiet()).run({})
 
     async def test_sagaconfig_publication_is_the_default_for_unified_sagas(self):
         log = InMemorySagaLogStore()

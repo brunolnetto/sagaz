@@ -34,6 +34,7 @@ from sagaz.choreography._arrival import ARRIVAL_DELAY_BUCKETS
 from sagaz.core import _bus
 from sagaz.core.storage.saga_log._model import LogEvent
 from sagaz.core.tenant import TenantRegistry
+from tests.unit._blueprint import ending
 
 #: A day ahead of the real clock: the deadline watcher reads the real one, and must not
 #: find an event-time deadline expired while a test runs.
@@ -105,8 +106,8 @@ class Chain:
     def __init__(self, clocks: Clocks, hops: dict[str, tuple[float, float]], *, owner=False):
         self.clocks, self.hops = clocks, hops
         self.bus = EventBus()
-        self.engine = ChoreographyEngine(self.bus, completion_events={"c.done"})
-        self.tracker = ChoreographyTracker(self.bus, completion_events={"c.done"})
+        self.engine = ChoreographyEngine(self.bus)
+        self.tracker = ChoreographyTracker(self.bus, choreography=ending({"c.done"}))
         self.a = (Owner if owner else ChoreographedSaga)(name=unique("a"))
         self.b = ChoreographedSaga(name=unique("b"))
         self.c = ChoreographedSaga(name=unique("c"))

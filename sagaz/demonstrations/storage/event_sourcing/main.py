@@ -2,11 +2,11 @@
 """
 Event sourcing: a saga's full history, and its state rebuilt from it (#57)
 
-An order saga opts in to event sourcing, so every state change is appended to
-an event store instead of overwriting one record:
+Every saga records its state changes in the saga log, as events appended in order,
+instead of overwriting one record. The event store view (ADR-033) reads them back:
 
-  1. Setup   → an in-memory event store; ``OrderSaga.Meta`` opts in, with a
-               snapshot every 4 events
+  1. Setup   → an in-memory saga log and its event store view; ``OrderSaga.Meta``
+               takes a snapshot every 4 events
   2. Execute → order-1001 completes; order-1002's payment is declined, so the
                saga compensates the stock reservation
   3. Verify  → each saga's events are numbered 1..n with unique ids; replaying
@@ -14,7 +14,7 @@ an event store instead of overwriting one record:
                only the first events shows the saga as it was mid-run
 
 Everything runs in-process; no external services are required. In production,
-use ``event_store = "postgresql://..."`` and ``sagaz event-log <saga-id>``.
+use ``saga_log = "postgresql://..."`` and ``sagaz event-log <saga-id>``.
 
 Usage:
     sagaz demo run event_sourcing
@@ -31,22 +31,23 @@ from sagaz import Saga, action, compensate
 from sagaz.core.config import SagaConfig
 from sagaz.core.events import SagaEvent
 from sagaz.core.exceptions import SagaFailedError
-from sagaz.core.storage.event_store import InMemoryEventStore, SagaEventStore
+from sagaz.core.storage.event_store import SagaEventStore
+from sagaz.core.storage.saga_log import InMemorySagaLogStore
+from sagaz.core.storage.saga_log.event_store import SagaLogEventStore
 from sagaz.projections import SagaSummaryProjection, build_projection, load_projection
 
 COMPLETED_ORDER, DECLINED_ORDER = "order-1001", "order-1002"
 CARD_LIMIT = 100
 
 
-def order_saga(store: SagaEventStore) -> Saga:
-    """An order saga recording its events in *store*."""
+def order_saga(store: SagaLogEventStore) -> Saga:
+    """An order saga recording its events on *store*'s saga log."""
 
     class OrderSaga(Saga):
         saga_name = "order"
 
         class Meta:
-            storage_strategy = "event_sourced"
-            event_store = store
+            saga_log = store.log
             snapshot_threshold = 4
 
         @action("reserve_stock")
@@ -73,7 +74,9 @@ def order_saga(store: SagaEventStore) -> Saga:
 
 @dataclass
 class Demo:
-    store: SagaEventStore = field(default_factory=InMemoryEventStore)
+    store: SagaLogEventStore = field(
+        default_factory=lambda: SagaLogEventStore(InMemorySagaLogStore())
+    )
     outcomes: dict[str, str] = field(default_factory=dict)
 
 
@@ -137,7 +140,7 @@ async def _timeline(store: SagaEventStore, saga_id: str) -> None:
 async def _run() -> None:
     # Phase 1: Setup
     demo = Demo()
-    print("📜 OrderSaga opts in: Meta.storage_strategy = 'event_sourced' (snapshot every 4)")
+    print("📜 OrderSaga records on the saga log, read as an event store (snapshot every 4)")
 
     # Phase 2: Execute
     await execute(demo)

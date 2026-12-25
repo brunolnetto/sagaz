@@ -1,6 +1,6 @@
-# Choreography over Kafka: the services of local/choreography on a Kafka topic, each
-# participant with its state in PostgreSQL, and the tracker's records there too.
-# See README.md.
+# Choreography over Kafka: the FastAPI services of local/choreography on a Kafka topic,
+# each with its saga log in a PostgreSQL database of its own (../choreography/databases.sh
+# creates them). See README.md.
 
 x-service: &service
   image: sagaz-choreography-kafka:local
@@ -10,10 +10,10 @@ x-service: &service
       SAGAZ_EXTRAS: kafka,postgres
       SAGAZ_SOURCE: ${SAGAZ_SOURCE:-}
   volumes:
-    - ../choreography/services.py:/app/services.py:ro
+    - ../choreography/services:/app:ro
   restart: unless-stopped
   healthcheck:
-    test: ["CMD", "test", "-f", "/tmp/ready"]
+    test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/health')"]
     interval: 2s
     timeout: 2s
     retries: 30
@@ -27,8 +27,6 @@ x-environment: &environment
   BUS: kafka
   SAGAZ_BUS_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
   SAGAZ_BUS_KAFKA_TOPIC: sagaz.orders
-  STATE_URL: postgresql://postgres:postgres@postgres:5432/sagaz
-  TRACKER_STORAGE_URL: postgresql://postgres:postgres@postgres:5432/sagaz
 
 services:
   # The event bus.
@@ -58,38 +56,57 @@ services:
       timeout: 10s
       retries: 10
 
-  # The participants' state and the tracker's records.
+  # The saga logs: a database per service (orders, inventory, payments).
   postgres:
     image: postgres:19-alpine
     container_name: sagaz-choreography-kafka-postgres
     environment:
-      POSTGRES_DB: sagaz
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
     ports:
       - "5433:5432" # 5433 avoids a local PostgreSQL
     volumes:
       - postgres_data:/var/lib/postgresql
+      - ../choreography/databases.sh:/docker-entrypoint-initdb.d/databases.sh:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d sagaz"]
+      test: ["CMD-SHELL", "pg_isready -h localhost -U postgres -d payments"]
       interval: 5s
       timeout: 5s
       retries: 10
 
+  # The initiator: POST /orders begins a transaction.
+  orders:
+    <<: *service
+    command: ["uvicorn", "orders:app", "--app-dir", "/app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      <<: *environment
+      SAGA_LOG_URL: postgresql://postgres:postgres@postgres:5432/orders
+    ports:
+      - "8000:8000"
+
   inventory:
     <<: *service
-    environment: *environment
-    command: ["python", "/app/services.py", "inventory"]
+    command: ["uvicorn", "inventory:app", "--app-dir", "/app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      <<: *environment
+      SAGA_LOG_URL: postgresql://postgres:postgres@postgres:5432/inventory
 
   payments:
     <<: *service
-    environment: *environment
-    command: ["python", "/app/services.py", "payments"]
+    command: ["uvicorn", "payments:app", "--app-dir", "/app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      <<: *environment
+      SAGA_LOG_URL: postgresql://postgres:postgres@postgres:5432/payments
 
+  # GET /transactions/{id}: each transaction's status, on the tracker's own saga log.
   tracker:
     <<: *service
-    environment: *environment
-    command: ["python", "/app/services.py", "tracker"]
+    command: ["uvicorn", "tracker:app", "--app-dir", "/app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      <<: *environment
+      SAGA_LOG_URL: postgresql://postgres:postgres@postgres:5432/tracker
+    ports:
+      - "8001:8000"
 
 volumes:
   postgres_data:

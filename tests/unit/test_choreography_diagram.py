@@ -15,6 +15,7 @@ from sagaz.choreography import (
     compensate,
     on_event,
 )
+from tests.unit._blueprint import blueprint
 
 
 async def reserve(event: Event, me: ChoreographedSaga) -> None:
@@ -34,19 +35,20 @@ async def ship(event: Event, me: ChoreographedSaga) -> None:
 
 
 def shop(*, ship_declares: bool = False) -> ChoreographyEngine:
-    engine = ChoreographyEngine(EventBus(), completion_events={"order.completed"})
-    engine.register(ChoreographedSaga(name="orders"))
-    engine.register(
-        ChoreographedSaga(name="inventory").on(
-            "order.created", reserve, release, emits={"stock.reserved"}
-        )
-    )
-    engine.register(
-        ChoreographedSaga(name="payments").on("stock.reserved", pay, emits={"order.completed"})
-    )
     shipping = ChoreographedSaga(name="shipping")
     shipping.on("order.completed", ship, emits=set() if ship_declares else None)
-    engine.register(shipping)
+    participants = [
+        ChoreographedSaga(name="orders"),
+        ChoreographedSaga(name="inventory").on(
+            "order.created", reserve, release, emits={"stock.reserved"}
+        ),
+        ChoreographedSaga(name="payments").on("stock.reserved", pay, emits={"order.completed"}),
+        shipping,
+    ]
+    protocol = blueprint(participants, "order.completed", entries={"orders": {"order.created"}})
+    engine = ChoreographyEngine(EventBus(), choreography=protocol)
+    for participant in participants:
+        engine.register(participant)
     return engine
 
 
@@ -97,8 +99,9 @@ class TestTheGraph:
         assert "compensate" not in shop().to_mermaid(show_compensation=False).split("classDef")[0]
 
     def test_the_output_does_not_depend_on_registration_order(self):
-        engine = ChoreographyEngine(EventBus(), completion_events={"order.completed"})
-        participants = shop().registered_sagas
+        first = shop()
+        engine = ChoreographyEngine(EventBus(), choreography=first.choreography)
+        participants = first.registered_sagas
         for participant in reversed(participants):
             participant._publish = None  # registered once already
             engine.register(participant)

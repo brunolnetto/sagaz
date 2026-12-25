@@ -19,6 +19,7 @@ from prometheus_client import REGISTRY, CollectorRegistry
 from sagaz.core.listeners import MetricsSagaListener
 from sagaz.core.storage._saga_idle import SagaIdleRow
 from sagaz.core.storage.backends.memory.saga import InMemorySagaStorage
+from sagaz.core.storage.saga_log import InMemorySagaLogStore
 from sagaz.core.tenant import is_system_scope, tenant_scope
 from sagaz.core.types import SagaStatus
 from sagaz.observability.monitoring import SagaStallMonitor
@@ -142,7 +143,7 @@ class TestStartedCounter:
 
         registry = CollectorRegistry()
         listener = MetricsSagaListener(metrics=PrometheusMetrics(registry=registry))
-        storage = InMemorySagaStorage()
+        storage = InMemorySagaLogStore()
         saga = order_saga([], {}, die_in_undo="reserve")(config=config(storage))
         saga.add_listener(listener)
         with pytest.raises(ProcessDied):

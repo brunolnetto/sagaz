@@ -92,8 +92,9 @@ kubectl get pods -n sagaz -w
 
 The template creates no sagaz table. The storage backends create theirs, with their own
 schema, the first time they initialize (`CREATE TABLE IF NOT EXISTS`, versioned in
-`sagaz_schema_version`): `sagas` and `saga_steps` (saga storage), `saga_outbox`,
-`saga_outbox_archive` and `consumer_inbox` (outbox storage). On Kubernetes the migration
+`sagaz_schema_version`): `sagas` and `saga_steps` (saga storage), `saga_outbox` and
+`saga_outbox_archive` (outbox storage), and the unified saga log's tables, among them
+`saga_delivery`, where consumers deduplicate (3.0 no longer creates `consumer_inbox`). On Kubernetes the migration
 Job runs the same DDL before the workers start. A table created beforehand with another
 schema would be kept as it is and break the backends, so a test
 (`tests/unit/deployment/test_postgres_template_schema.py`) rejects a template that
@@ -112,7 +113,7 @@ storage's retention methods instead, run from your own scheduler:
 | Table | Retention | Method |
 |-------|-----------|--------|
 | `saga_outbox` | sent events move to `saga_outbox_archive` | `PostgreSQLOutboxStorage.archive_sent_events(older_than_days=7)` |
-| `consumer_inbox` | per consumer | `PostgreSQLOutboxStorage.cleanup_inbox(consumer_name, older_than_days)` |
+| `saga_delivery` (consumers and participants) | per participant and tenant | `ConsumerInbox.cleanup_old_entries(older_than_days)`, `SagaLogParticipantState.prune(older_than)`, or `PostgreSQLSagaLogStore.delete_deliveries(name, before)` |
 | `sagas`, `saga_steps` | finished sagas | `PostgreSQLSagaStorage.cleanup_completed_sagas(older_than, statuses=None)` |
 | `sagas` (`__sagaz_webhooks__` records) | finished webhooks | `sagaz.integrations.webhook_status.cleanup_webhook_status(storage, older_than)` |
 

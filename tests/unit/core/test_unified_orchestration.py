@@ -12,8 +12,8 @@ from sagaz.cli.app import cli
 from sagaz.core.config import SagaConfig
 from sagaz.core.events import SagaStarted, StepExecuted
 from sagaz.core.exceptions import SagaFailedError
-from sagaz.core.saga import Saga as ClassicSaga
 from sagaz.core.storage.event_store.recorder import event_sourcing_settings
+from sagaz.core.storage.saga_log import TRANSACTION_MARKER as MARKER
 from sagaz.core.storage.saga_log import InMemorySagaLogStore, LogWrite
 from sagaz.core.storage.saga_log.event_store import SagaLogEventStore
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
@@ -65,7 +65,7 @@ def order_saga(log, *, fail_charge=False, fail_release=False, slow=False):
 
 async def state(log, tid):
     transaction = await log.get_transaction(tid)
-    activities = {a.activity_id: a for a in await log.activities(tid)}
+    activities = {a.activity_id: a for a in await log.activities(tid) if a.name != MARKER}
     events = await log.events(tid)
     return transaction, activities, events
 
@@ -162,49 +162,6 @@ class TestDeclarative:
         assert config.with_storage(None).saga_log is log
 
 
-class TestClassic:
-    async def test_sequential_with_retries_and_participant(self, log):
-        attempts = []
-
-        async def flaky(ctx):
-            attempts.append(1)
-            if len(attempts) == 1:
-                msg = "transient"
-                raise ConnectionError(msg)
-            return {"paid": True}
-
-        async def undo(result, ctx):
-            return None
-
-        saga = ClassicSaga(
-            name="billing", saga_log=log, participant="billing-svc", retry_backoff_base=0.001
-        )
-        await saga.add_step("charge", flaky, undo, max_retries=2)
-        await saga.execute()
-        transaction, activities, _ = await state(log, saga.saga_id)
-        assert (transaction.status, transaction.initiator) == ("completed", "billing-svc")
-        assert (activities["charge"].status, activities["charge"].attempt) == ("completed", 2)
-
-    async def test_dag_rollback(self, log):
-        async def ok(ctx):
-            return {"x": 1}
-
-        async def boom(ctx):
-            msg = "declined"
-            raise ValueError(msg)
-
-        async def undo(result, ctx):
-            return None
-
-        saga = ClassicSaga(name="dag", saga_log=log)
-        await saga.add_step("a", ok, undo, max_retries=0, dependencies=set())
-        await saga.add_step("b", boom, undo, max_retries=0, dependencies={"a"})
-        await saga.execute()
-        transaction, activities, _ = await state(log, saga.saga_id)
-        assert transaction.status == "rolled_back"
-        assert (activities["a"].status, activities["b"].status) == ("compensated", "failed")
-
-
 class TestAdapter:
     async def test_regions_and_attempts_come_from_metadata(self):
         log = InMemorySagaLogStore()
@@ -259,11 +216,14 @@ class TestSettings:
         store, threshold = event_sourcing_settings(Saga(name="x", config=unified))
         assert isinstance(store, SagaLogEventStore)
         assert (store.log, store.participant, threshold) == (log, "svc", 50)
-        with pytest.raises(ValueError, match="needs a saga log"):
-            event_sourcing_settings(Saga(name="x", config=SagaConfig(storage_layout="unified")))
-        with pytest.raises(ValueError, match="storage_layout must be"):
-            event_sourcing_settings(Saga(name="x", config=SagaConfig(storage_layout="v2")))
-        assert event_sourcing_settings(Saga(name="x", config=SagaConfig())) is None
+        default = SagaConfig(storage_layout="unified")  # no saga_log: its in-memory log
+        store, _ = event_sourcing_settings(Saga(name="x", config=default))
+        assert store.log is default.default_saga_log
+        for removed in ("classic", "legacy"):
+            with pytest.raises(ValueError, match="removed in 3.0.0.*sagaz migrate unify"):
+                SagaConfig(storage_layout=removed)
+        with pytest.raises(ValueError, match="must be 'unified'"):
+            SagaConfig(storage_layout="v2")
 
     def test_urls_share_one_log(self, monkeypatch):
         from sagaz.core.storage.event_store import recorder
@@ -284,9 +244,7 @@ def test_event_log_reads_the_unified_layout(tmp_path):
                 await order_saga(log, fail_charge=True).run({"order_id": "o"}, saga_id="bad")
 
     asyncio.run(record())
-    result = CliRunner().invoke(
-        cli, ["event-log", "bad", "--event-store-url", f"sqlite://{path}", "--layout", "unified"]
-    )
+    result = CliRunner().invoke(cli, ["event-log", "bad", "--saga-log-url", f"sqlite://{path}"])
     assert result.exit_code == 0, result.output
     assert result.output.splitlines()[0] == "Saga bad (order, tenant default): rolled_back"
     assert "CompensationStarted" in result.output

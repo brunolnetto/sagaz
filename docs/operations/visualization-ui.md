@@ -123,15 +123,15 @@ client falls behind, the oldest queued events are dropped and the client gets an
 
 ### Analytics reports (`sagaz[analytics]`)
 
-The live views above are built from events. For history across every run in
-the saga database, start the monitor with the storage those sagas persist to:
+The live views above are built from events. For history across every run, start
+the monitor with the saga log the sagas record to (ADR-041):
 
 ```bash
 pip install "sagaz[monitor,analytics]"
-sagaz monitor --storage-url postgresql://user:pass@db/sagas   # or env SAGAZ_STORAGE_URL
+sagaz monitor --saga-log-url postgresql://user:pass@db/sagas   # or env SAGAZ_SAGA_LOG_URL
 ```
 
-Each request rebuilds the Bronze → Silver → Gold pipeline from that storage
+Each request rebuilds the Bronze → Silver → Gold pipeline from that log
 (read-only) and returns one Gold query:
 
 | Method | Path | Gold query |
@@ -148,10 +148,14 @@ Each request rebuilds the Bronze → Silver → Gold pipeline from that storage
 | `GET` | `/analytics/flows` | Orchestrated and choreographed transactions per flow: outcomes, compensation rate, p50 / p95 duration |
 | `GET` | `/analytics/choreography-failures` | Failing participant, event and reason, and how many transactions were left inconsistent |
 
-Responses are `{report, rows, sagas_loaded, quality_errors}`. Without
-`--storage-url` the reports answer `503`; without the `sagaz[analytics]` extra
-they answer `501`. Step latency comes from the `duration_ms` that declarative
-(`@action`) sagas now persist per step.
+Responses are `{report, rows, sagas_loaded, choreography_loaded, quality_errors}`.
+Without `--saga-log-url` the reports answer `503`; without the `sagaz[analytics]` extra
+they answer `501`. Step latency comes from the `duration_ms` the log records per step.
+
+Since 3.0 the reports read only the saga log. `--storage-url` (`SAGAZ_STORAGE_URL`)
+names the saga storage the choreography map reads its manifests from; it no longer
+feeds the reports, because a saga storage holds no saga runs since 3.0. Copy 2.x records
+onto the log with `sagaz migrate unify` ([migrating to 3.0](../releases/migrating-to-3.0.md)).
 
 ### Event schema
 
@@ -328,14 +332,17 @@ run_server(app, host="127.0.0.1", port=7070)
 ## Asset monitor (Gradio)
 
 The dashboard above shows runs as they happen, from a listener, and keeps nothing.
-The asset monitor (ADR-039) shows what is **persisted** instead: transactions of a
-unified saga log, or sagas of a classic-layout saga storage, for both coordination styles.
+The asset monitor (ADR-039) shows what is **persisted** instead: transactions of the
+unified saga log, for both coordination styles.
 
 ```bash
 pip install 'sagaz[gradio]'
 sagaz monitor --ui gradio --saga-log-url postgresql://...      # or sqlite:///log.db
-sagaz monitor --ui gradio --storage-url sqlite:///sagas.db # a classic-layout saga storage
 ```
+
+3.0 removed its classic-storage mode: `--storage-url` without `--saga-log-url`, and
+`launch(storage=...)` or `AssetSource(storage=...)`, are refused with a message naming the
+saga log ([migrating to 3.0](../releases/migrating-to-3.0.md)).
 
 The monitor reads only. It has these views:
 

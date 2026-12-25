@@ -15,6 +15,7 @@ from sagaz.core.decorators import (
 )
 from sagaz.core.exceptions import SagaFailedError
 from sagaz.core.execution.graph import CompensationType
+from sagaz.core.storage.saga_log import InMemorySagaLogStore
 
 
 class TestStepDecorator:
@@ -661,7 +662,7 @@ class TestDecoratorsMissingBranches:
         with pytest.raises(ValueError, match="already exists"):
             saga.add_step(name="step_a", action=act)
 
-    # ---- 753: to_mermaid_with_execution with no storage data ----
+    # ---- to_mermaid_with_execution reads the saga log ----
 
     @pytest.mark.asyncio
     async def test_to_mermaid_with_execution_no_data(self):
@@ -676,10 +677,7 @@ class TestDecoratorsMissingBranches:
                 return {}
 
         saga = SimpleSaga()
-        storage = AsyncMock()
-        storage.load_saga_state = AsyncMock(return_value=None)
-
-        result = await saga.to_mermaid_with_execution("fake-id", storage)
+        result = await saga.to_mermaid_with_execution("fake-id", InMemorySagaLogStore())
         assert "flowchart" in result or "graph" in result
 
     # ---- 770: failed step in to_mermaid_with_execution ----
@@ -701,16 +699,8 @@ class TestDecoratorsMissingBranches:
                 return {}
 
         saga = SimpleSaga()
-        storage = AsyncMock()
-        storage.load_saga_state = AsyncMock(
-            return_value={
-                "steps": [
-                    {"name": "s1", "status": "completed"},
-                    {"name": "s2", "status": "failed"},
-                ]
-            }
-        )
-        result = await saga.to_mermaid_with_execution("fake-id", storage)
+        log = await _trail_log(("s1", "completed"), ("s2", "failed"))
+        result = await saga.to_mermaid_with_execution("fake-id", log)
         assert isinstance(result, str)
 
     @pytest.mark.asyncio
@@ -726,15 +716,8 @@ class TestDecoratorsMissingBranches:
                 return {}
 
         saga = SimpleSaga()
-        storage = AsyncMock()
-        storage.load_saga_state = AsyncMock(
-            return_value={
-                "steps": [
-                    {"name": "s1", "status": "compensated"},
-                ]
-            }
-        )
-        result = await saga.to_mermaid_with_execution("fake-id", storage)
+        log = await _trail_log(("s1", "compensated"))
+        result = await saga.to_mermaid_with_execution("fake-id", log)
         assert isinstance(result, str)
 
     @pytest.mark.asyncio
@@ -750,15 +733,8 @@ class TestDecoratorsMissingBranches:
                 return {}
 
         saga = SimpleSaga()
-        storage = AsyncMock()
-        storage.load_saga_state = AsyncMock(
-            return_value={
-                "steps": [
-                    {"name": "s1", "status": "compensating"},
-                ]
-            }
-        )
-        result = await saga.to_mermaid_with_execution("fake-id", storage)
+        log = await _trail_log(("s1", "compensating"))
+        result = await saga.to_mermaid_with_execution("fake-id", log)
         assert isinstance(result, str)
 
     # ---- 880->892: run() with no storage (skip persist start) ----
@@ -782,75 +758,7 @@ class TestDecoratorsMissingBranches:
 
     # ---- 889-890: storage.save_saga_state raises on start ----
 
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize("tolerate", [False, True])
-    async def test_run_storage_exception_on_start(self, tolerate):
-        """A failure to create the saga stops it before any step runs (#534)."""
-        from unittest.mock import AsyncMock, MagicMock
-
-        from sagaz.core.exceptions import SagaPersistenceError
-
-        ran = []
-
-        class TinySaga(Saga):
-            saga_name = "tiny2"
-
-            @step("only")
-            async def only(self, ctx):
-                ran.append(1)
-                return {"done": True}
-
-        saga = TinySaga()
-        mock_storage = AsyncMock()
-        mock_storage.create_saga_state = AsyncMock(side_effect=RuntimeError("db error"))
-        mock_config = MagicMock()
-        mock_config.listener_timeout = None
-        mock_config.storage = mock_storage
-        mock_config.listeners = []
-        mock_config.tolerate_persistence_errors = tolerate
-        saga._config = mock_config
-        saga._instance_listeners = []
-
-        if tolerate:  # the behavior before 2.4: logged, and the saga goes on
-            assert (await saga.run({}))["done"] is True
-            assert ran == [1]
-        else:
-            with pytest.raises(SagaPersistenceError, match=r"\(start\): db error"):
-                await saga.run({})
-            assert ran == []
-
     # ---- storage.save_saga_state raises on completion ----
-
-    @pytest.mark.parametrize("tolerate", [False, True])
-    async def test_run_storage_exception_on_completion(self, tolerate):
-        """A completed saga whose state cannot be saved says so (#534)."""
-        from unittest.mock import AsyncMock, MagicMock
-
-        from sagaz.core.exceptions import SagaPersistenceError
-
-        class TinySaga(Saga):
-            saga_name = "tiny3"
-
-            @step("only")
-            async def only(self, ctx):
-                return {"done": True}
-
-        saga = TinySaga()
-        mock_storage = AsyncMock()
-        mock_storage.save_saga_state = AsyncMock(side_effect=RuntimeError("completion db error"))
-        mock_config = MagicMock()
-        mock_config.listener_timeout = None
-        mock_config.storage = mock_storage
-        mock_config.listeners = []
-        mock_config.tolerate_persistence_errors = tolerate
-        saga._config = mock_config
-        saga._instance_listeners = []
-
-        if tolerate:
-            assert (await saga.run({}))["done"] is True
-        else:
-            with pytest.raises(SagaPersistenceError, match="completed"):
-                await saga.run({})
 
     # ---- 912->922, 917-918: storage handling in failure path ----
 
@@ -871,35 +779,6 @@ class TestDecoratorsMissingBranches:
 
         with pytest.raises(SagaFailedError, match="intentional failure"):
             await saga.run({})
-
-    @pytest.mark.asyncio
-    async def test_run_failure_storage_exception_on_persist_reraises_original(self):
-        """Lines 917-918: exception in save_saga_state during failure is swallowed, original re-raised."""
-        from unittest.mock import AsyncMock, MagicMock
-
-        class FailSaga(Saga):
-            saga_name = "fail_saga2"
-
-            @step("boom")
-            async def boom(self, ctx):
-                msg = "intentional failure"
-                raise ValueError(msg)
-
-        saga = FailSaga()
-        mock_storage = AsyncMock()
-        mock_storage.save_saga_state = AsyncMock(side_effect=RuntimeError("db error"))
-        mock_config = MagicMock()
-        mock_config.listener_timeout = None
-        mock_config.storage = mock_storage
-        mock_config.listeners = []
-        saga._config = mock_config
-        saga._instance_listeners = []
-
-        with pytest.raises(SagaFailedError, match="intentional failure") as raised:
-            await saga.run({})
-        # The step's error is the cause; the failed save is noted on it.
-        assert isinstance(raised.value.__cause__, ValueError)
-        assert any("could not save saga" in note for note in raised.value.__cause__.__notes__)
 
     # ---- 964->961: listener with no handler for event ----
 
@@ -1034,24 +913,23 @@ class TestCoreDecoratorsBranches:
 
         saga = SimpleSaga()
 
-        # Mock storage that returns saga_data with steps having various statuses
-        mock_storage = AsyncMock()
-        mock_storage.load_saga_state = AsyncMock(
-            return_value={
-                "steps": [
-                    {"name": "step1", "status": "completed"},
-                    {"name": "step2", "status": "compensating"},  # triggers 775->True
-                    {"name": "step3", "status": "pending"},  # triggers 775->763 (unknown status)
-                ]
-            }
+        log = await _trail_log(
+            ("step1", "completed"), ("step2", "compensating"), ("step3", "pending")
         )
-
-        result = await saga.to_mermaid_with_execution(
-            saga_id="test-saga-id",
-            storage=mock_storage,
-        )
+        result = await saga.to_mermaid_with_execution("fake-id", log)
         assert isinstance(result, str)
 
 
 # ==========================================================================
 # core/listeners.py  – 194->exit, 198
+
+
+async def _trail_log(*steps: tuple[str, str]) -> InMemorySagaLogStore:
+    """A saga log holding run ``fake-id`` with these step activities."""
+    from sagaz.core.storage.saga_log import Activity, Coordination, LogWrite, Transaction
+
+    log = InMemorySagaLogStore()
+    run = Transaction("fake-id", "vis", Coordination.ORCHESTRATED, initiator="orchestrator")
+    activities = [Activity("fake-id", name, "orchestrator", name, status) for name, status in steps]
+    await log.write(LogWrite(transaction=run, activities=activities))
+    return log

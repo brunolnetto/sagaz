@@ -70,15 +70,18 @@ graph TB
   protocol every participant must follow. A tracker derives each transaction's status
   from the events it observes.
 
-The older imperative engine, `sagaz.core.saga.Saga`, still exists and is deprecated since
-2.6.0: see [Migrating from the classic Saga](../releases/migrating-from-the-classic-saga.md).
+The older imperative engine, `sagaz.core.saga.Saga`, was removed in 3.0: see
+[Migrating from the classic Saga](../releases/migrating-from-the-classic-saga.md).
 
-## Two storage layouts
+## One storage layout: the saga log
 
-| Layout | Orchestrated sagas record to | Choreography participants record to | Publishing |
-|---|---|---|---|
-| **Classic** (default) | a saga storage (memory, SQLite, PostgreSQL, Redis), saved at the start, after each level of steps and at the outcome; optionally an event store ([ADR-033](adr/adr-033-event-sourcing-integration.md)) | a participant state store (memory, SQLite, PostgreSQL) | `OutboxSagaListener` writes to the outbox after the saga callback, not in the same transaction as the saga state. Participants publish on the bus after recording their action |
-| **Unified** (`storage_layout="unified"`, or `saga_log=`) | the unified saga log ([ADR-041](adr/adr-041-unified-saga-log.md)): memory, SQLite or PostgreSQL | the same log | the event and its outbox message are written in one `LogWrite`; the outbox worker relays them to a broker or a bus |
+Since 3.0 every saga records in the unified saga log
+([ADR-041](adr/adr-041-unified-saga-log.md)): memory, SQLite, PostgreSQL or Redis.
+Orchestrated sagas and choreography participants write the same log, and an event and its
+outbox message are written in one `LogWrite`; the outbox worker relays them to a broker
+or a bus. The 2.x classic layout (a saga storage, an optional event store and participant
+state stores) is refused; `sagaz migrate unify` copies a 2.x database into the log
+([Migrating to 3.0](../releases/migrating-to-3.0.md)).
 
 The supported combinations, which record is authoritative in each, and what commits
 atomically are tabled in
@@ -89,7 +92,6 @@ atomically are tabled in
 | Package | Responsibility |
 |---|---|
 | `sagaz.core.decorators` | The declarative `sagaz.Saga`: `@action`/`@step`, `@compensate`, `@forward_recovery`, and its execution engine (durability, retries, deadlines, idempotency keys, pivots, resume) |
-| `sagaz.core.saga` | The deprecated imperative `Saga` and `SagaStep` |
 | `sagaz.core.execution` | The execution graph, the saga and step state charts, pivot analysis, `SagaOrchestrator` |
 | `sagaz.core.context` | `SagaContext`: the shared context, with external storage for large values |
 | `sagaz.core.config`, `sagaz.core.env` | `SagaConfig` and `configure()`; `.env` and environment loading |
@@ -143,9 +145,8 @@ configuration needs, and the templates that run them, are in
 
 - Outbox workers are stateless and can be scaled independently; `SKIP LOCKED` keeps them
   from contending for the same rows.
-- Choreography participants scale as replicas when the replicas share a durable state
-  (a PostgreSQL participant state or saga log), so any replica can compensate what
-  another did.
+- Choreography participants scale as replicas when the replicas share a saga log
+  (PostgreSQL or Redis), so any replica can compensate what another did.
 
 ### Observability
 

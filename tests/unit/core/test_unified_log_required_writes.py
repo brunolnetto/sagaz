@@ -1,8 +1,8 @@
 """The unified saga log is required persistence for orchestrated sagas (#688).
 
 A transition the log cannot record stops the run: no later step runs, completed
-steps are compensated, and the run never reports a durable success. An optional
-ADR-033 event store keeps its best-effort contract, and
+steps are compensated, and the run never reports a durable success. A store that is not
+authoritative (a test double) keeps the best-effort contract, and
 ``tolerate_persistence_errors=True`` is the explicit way to get it on the log.
 """
 
@@ -14,8 +14,8 @@ from sagaz import Saga, action, compensate
 from sagaz.core.config import SagaConfig
 from sagaz.core.exceptions import SagaFailedError, SagaPersistenceError, SagaStepError
 from sagaz.core.storage.event_store import (
-    InMemoryEventStore,
     SagaEventRecorder,
+    SagaEventStore,
     recording_required,
 )
 from sagaz.core.storage.saga_log import InMemorySagaLogStore, LogWrite
@@ -37,14 +37,28 @@ class FailingLog(InMemorySagaLogStore):
         return await super().write(batch)
 
 
-class FailingEventStore(InMemoryEventStore):
+class FailingEventStore(SagaEventStore):
+    """A store that is not authoritative, whose appends fail."""
+
     async def append(self, event):
         msg = "event store unavailable"
         raise ConnectionError(msg)
 
+    async def load_stream(self, saga_id):
+        return []
+
+    async def load_stream_after(self, saga_id, after_sequence):
+        return []
+
+    async def save_snapshot(self, snapshot):
+        pass
+
+    async def load_latest_snapshot(self, saga_id):
+        return None
+
 
 def order_saga(*, tolerate: bool = False, fail_charge: bool = False, ran=None, **meta):
-    """reserve -> charge -> ship, recording on ``meta`` (``saga_log`` or ``event_store``)."""
+    """reserve -> charge -> ship, recording on ``meta`` (its ``saga_log``)."""
     ran = ran if ran is not None else []
 
     class OrderSaga(Saga):
@@ -91,7 +105,7 @@ def unified(log, **kwargs):
 class TestPolicy:
     def test_the_unified_log_is_authoritative(self):
         assert SagaLogEventStore.authoritative is True
-        assert InMemoryEventStore.authoritative is False
+        assert SagaEventStore.authoritative is False
 
     def test_required_on_the_log_unless_tolerated(self):
         log = SagaLogEventStore(InMemorySagaLogStore())
@@ -100,9 +114,9 @@ class TestPolicy:
         assert recording_required(log, tolerant) is False
         assert recording_required(log, None) is True
 
-    def test_never_required_on_an_optional_event_store(self):
+    def test_never_required_on_a_store_that_is_not_authoritative(self):
         config = SagaConfig(metrics=False, logging=False)
-        assert recording_required(InMemoryEventStore(), config) is False
+        assert recording_required(FailingEventStore(), config) is False
 
     async def test_a_required_recorder_raises_and_counts(self):
         from sagaz.core.events import SagaStarted
@@ -187,98 +201,3 @@ class TestDeclarativeUnified:
         await saga.run({}, saga_id="s-1")
         assert ran == ["reserve", "charge", "ship"]
         assert (await log.get_transaction("s-1")).status == "completed"
-
-
-class TestDeclarativeEventSourced:
-    """ADR-033 event sourcing stays best effort (unchanged by #688)."""
-
-    async def test_a_failing_event_store_does_not_fail_the_saga(self):
-        saga, ran = order_saga(storage_strategy="event_sourced", event_store=FailingEventStore())
-        result = await saga.run({}, saga_id="s-1")
-        assert ran == ["reserve", "charge", "ship"]
-        assert result["charge"] == "ch-1"
-
-
-def classic_saga(log, ran, *, dag=False, fail_second=False, tolerate=False):
-    """The imperative engine (deprecated, still supported in 2.x): first -> second -> third."""
-    from sagaz.core.saga import Saga as ClassicSaga
-
-    def step(name, fail=False):
-        async def run(ctx):
-            ran.append(name)
-            if fail:
-                msg = f"{name} declined"
-                raise ValueError(msg)
-            return {name: True}
-
-        async def undo(result, ctx):
-            ran.append(f"undo-{name}")
-
-        return run, undo
-
-    saga = ClassicSaga(name="order", saga_log=log, tolerate_persistence_errors=tolerate)
-    deps = {"first": set(), "second": {"first"}, "third": {"second"}}
-    return saga, [
-        (name, *step(name, fail_second and name == "second"), deps[name] if dag else None)
-        for name in ("first", "second", "third")
-    ]
-
-
-async def run_classic(log, *, dag=False, **kwargs):
-    ran: list[str] = []
-    saga, steps = classic_saga(log, ran, dag=dag, **kwargs)
-    for name, run, undo, deps in steps:
-        await saga.add_step(name, run, undo, max_retries=0, dependencies=deps)
-    return saga, ran
-
-
-@pytest.mark.parametrize("dag", [False, True], ids=["sequential", "dag"])
-class TestImperativeUnified:
-    async def test_a_failed_start_runs_no_step(self, dag):
-        saga, ran = await run_classic(FailingLog("SagaStarted"), dag=dag)
-        result = await saga.execute()
-        assert result.success is False
-        assert isinstance(result.error, SagaPersistenceError)
-        assert ran == []
-
-    async def test_a_failed_step_record_stops_and_compensates(self, dag):
-        log = FailingLog("StepExecuted")
-        saga, ran = await run_classic(log, dag=dag)
-        result = await saga.execute()
-        assert result.success is False
-        assert isinstance(result.error, SagaPersistenceError)
-        assert result.error.phase == "record StepExecuted"
-        # first ran, its record failed: nothing later runs, and first is undone.
-        assert ran == ["first", "undo-first"]
-        assert result.status == SagaStatus.ROLLED_BACK
-
-    async def test_a_failed_completion_record_is_not_a_success(self, dag):
-        saga, ran = await run_classic(FailingLog("SagaCompleted"), dag=dag)
-        with pytest.raises(SagaPersistenceError) as raised:
-            await saga.execute()
-        assert raised.value.phase == "record SagaCompleted"
-        assert ran == ["first", "second", "third"]
-
-    async def test_a_failed_compensation_record_keeps_the_step_error(self, dag):
-        log = FailingLog("StepCompensated")
-        saga, ran = await run_classic(log, dag=dag, fail_second=True)
-        result = await saga.execute()
-        assert result.success is False
-        assert isinstance(result.error, SagaStepError)  # the step's failure, not the log's
-        assert isinstance(result.error.__cause__, ValueError)
-        assert ran == ["first", "second", "undo-first"]
-        notes = "\n".join(getattr(result.error, "__notes__", []))
-        assert "record StepCompensated" in notes
-
-    async def test_tolerate_persistence_errors_keeps_going(self, dag):
-        saga, ran = await run_classic(FailingLog("StepExecuted"), dag=dag, tolerate=True)
-        result = await saga.execute()
-        assert result.success is True
-        assert ran == ["first", "second", "third"]
-
-    async def test_a_healthy_log_completes(self, dag):
-        log = InMemorySagaLogStore()
-        saga, ran = await run_classic(log, dag=dag)
-        result = await saga.execute()
-        assert result.success is True
-        assert (await log.get_transaction(saga.saga_id)).status == "completed"

@@ -1,18 +1,18 @@
 #!/usr/bin/env python3
 """
-SQLite Storage — embedded saga state persistence for local development
+SQLite Storage — embedded saga persistence for local development
 
-Demonstrates SQLiteSagaStorage: a zero-infrastructure persistent backend
-that uses an on-disk SQLite file (or ':memory:') — no Docker, no external
-service required.
+Demonstrates SQLiteSagaLogStore: the saga log on an on-disk SQLite file (or
+':memory:') — no Docker, no external service required. Since 3.0 the saga log
+is where every saga's state is recorded.
 
 Phases:
-  1. Execute three order sagas (two succeed, one fails) with a file-based
-     SQLite database.
-  2. Open a second storage connection to the same file — simulating a
-     process restart — and load each saga back by ID.
-  3. Query all persisted records with status filtering.
-  4. Demonstrate ':memory:' usage: state is isolated to the connection and
+  1. Execute three order sagas (two succeed, one fails) on a file-based
+     SQLite saga log.
+  2. Open a second connection to the same file — simulating a process
+     restart — and load each saga back by ID.
+  3. List the recorded sagas, filtered by status.
+  4. Demonstrate ':memory:' usage: the log is isolated to the connection and
      lost when it closes (useful for integration tests).
 
 Prerequisites:
@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from sagaz.core.storage.interfaces import SagaStorage
+    from sagaz.core.storage.saga_log import SagaLogStore
     from sagaz.core.types import SagaStatus
 
 logging.basicConfig(level=logging.WARNING, format="%(asctime)s - %(levelname)s - %(message)s")
@@ -45,9 +45,9 @@ logger = logging.getLogger("sagaz.demo.sqlite_storage")
 
 
 async def _run_order(
-    order_id: str, storage: SagaStorage, fail: bool = False
+    order_id: str, log: SagaLogStore, fail: bool = False
 ) -> tuple[str, SagaStatus]:
-    """Run an order saga on *storage*, which it saves its state to; (saga_id, status)."""
+    """Run an order saga recorded on the saga log *log*; (saga_id, status)."""
     from uuid import uuid4
 
     from sagaz import Saga, SagaConfig, SagaFailedError
@@ -68,7 +68,7 @@ async def _run_order(
     async def refund(ctx: dict) -> None:
         pass  # pragma: no cover - the demo never compensates this step
 
-    config = SagaConfig(storage=storage, default_max_retries=0, metrics=False, logging=False)
+    config = SagaConfig(saga_log=log, default_max_retries=0, metrics=False, logging=False)
     saga = Saga(config=config)
     saga.saga_name = "order"
     saga.add_step("validate", validate, cancel_validate)
@@ -89,9 +89,9 @@ async def _run_order(
 
 async def _run() -> None:
     try:
-        from sagaz.core.storage.backends.sqlite.saga import SQLiteSagaStorage
+        from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
         from sagaz.core.types import SagaStatus
-    except ImportError as exc:
+    except ImportError as exc:  # pragma: no cover - aiosqlite is a dev dependency
         print(f"\n  Missing dependency: {exc}")
         print("  Install with: pip install aiosqlite")
         return
@@ -99,82 +99,52 @@ async def _run() -> None:
     with tempfile.TemporaryDirectory() as tmpdir:
         db_path = str(Path(tmpdir) / "demo_sagas.db")
 
-        # ----------------------------------------------------------------
-        # Phase 1: execute sagas and persist state
-        # ----------------------------------------------------------------
         print("\n" + "=" * 60)
-        print("Phase 1 — Execute sagas and persist state to SQLite")
+        print("Phase 1 — Execute sagas, recorded on a SQLite saga log")
         print("=" * 60)
 
         saved_ids: list[tuple[str, str, SagaStatus]] = []  # (saga_id, order_id, status)
-
-        async with SQLiteSagaStorage(db_path) as storage:
+        async with SQLiteSagaLogStore(db_path) as log:
             for order_id, should_fail in [("ORD-1", False), ("ORD-2", False), ("ORD-3", True)]:
-                saga_id, status = await _run_order(order_id, storage, fail=should_fail)
+                saga_id, status = await _run_order(order_id, log, fail=should_fail)
                 print(f"\n  {order_id}  saga_id={saga_id[:8]}…  status={status.value}")
-                saved_ids.append((saga_id, order_id, status))  # the saga saved its own state
+                saved_ids.append((saga_id, order_id, status))
+            print(f"\n  {len(saved_ids)} sagas recorded in {db_path}")
 
-            print(f"\n  {len(saved_ids)} sagas written to {db_path}")
-
-        # ----------------------------------------------------------------
-        # Phase 2: simulate restart — new connection to same file
-        # ----------------------------------------------------------------
         print("\n" + "=" * 60)
-        print("Phase 2 — Simulate restart: reload state from same file")
+        print("Phase 2 — Simulate restart: reload them from the same file")
         print("=" * 60)
 
-        async with SQLiteSagaStorage(db_path) as storage2:
+        async with SQLiteSagaLogStore(db_path) as log2:
             for saga_id, order_id, original_status in saved_ids:
-                record = await storage2.load_saga_state(saga_id)
-                if record:
-                    loaded_status = record.get("status")
-                    match = "✓" if str(loaded_status) in str(original_status.value) else "✗"
-                    print(f"\n  {match} {order_id}  loaded status={loaded_status}")
-                else:
+                transaction = await log2.get_transaction(saga_id)
+                if transaction:
+                    match = "✓" if transaction.status == original_status.value else "✗"
+                    print(f"\n  {match} {order_id}  loaded status={transaction.status}")
+                else:  # pragma: no cover - every saga is recorded
                     print(f"\n  ✗ {order_id}  not found (unexpected)")
 
-            # ----------------------------------------------------------------
-            # Phase 3: list with status filter
-            # ----------------------------------------------------------------
             print("\n" + "=" * 60)
             print("Phase 3 — List sagas by status")
             print("=" * 60)
-
-            all_sagas = await storage2.list_sagas()
-            print(f"\n  All sagas: {len(all_sagas)}")
-
+            print(f"\n  All sagas: {len(await log2.list_transactions())}")
             for status_filter in (SagaStatus.COMPLETED, SagaStatus.ROLLED_BACK):
-                filtered = await storage2.list_sagas(status=status_filter)
+                filtered = await log2.list_transactions(status=status_filter.value)
                 print(f"  Status={status_filter.value}: {len(filtered)} saga(s)")
 
-        # ----------------------------------------------------------------
-        # Phase 4: in-memory isolation
-        # ----------------------------------------------------------------
         print("\n" + "=" * 60)
-        print("Phase 4 — In-memory storage (isolated, test-friendly)")
+        print("Phase 4 — An in-memory saga log (isolated, test-friendly)")
         print("=" * 60)
 
         first_saga_id, _, _ = saved_ids[0]
-
-        async with SQLiteSagaStorage(":memory:") as mem:
-            # The on-disk saga should NOT appear here
-            record = await mem.load_saga_state(first_saga_id)
-            isolated = record is None
+        async with SQLiteSagaLogStore(":memory:") as mem:
+            isolated = await mem.get_transaction(first_saga_id) is None
             print(f"\n  In-memory is isolated from on-disk file: {isolated}")
-
-            # Write a fresh saga
-            await mem.save_saga_state(
-                saga_id="test-123",
-                saga_name="test",
-                status=SagaStatus.COMPLETED,
-                steps=[],
-                context={},
-            )
-            all_mem = await mem.list_sagas()
-            print(f"  In-memory sagas after one write: {len(all_mem)}")
+            await _run_order("ORD-MEM", mem)
+            print(f"  In-memory sagas after one run: {len(await mem.list_transactions())}")
 
     print("\n" + "=" * 60)
-    print("Done — SQLite storage demonstration complete")
+    print("Done — SQLite saga log demonstration complete")
     print("=" * 60 + "\n")
 
 

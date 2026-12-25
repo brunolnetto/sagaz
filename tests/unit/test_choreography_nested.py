@@ -23,8 +23,10 @@ from sagaz.choreography import (
     EventBus,
 )
 from sagaz.core.config import SagaConfig
-from sagaz.core.exceptions import SagaDefinitionError
-from sagaz.core.storage.backends.memory.saga import InMemorySagaStorage
+from sagaz.core.exceptions import SagaDefinitionError, SagaError
+from sagaz.core.nesting import NodeFailedError
+from sagaz.core.storage.saga_log import InMemorySagaLogStore
+from tests.unit._blueprint import ending
 
 pytestmark = pytest.mark.filterwarnings("ignore:.*completion_events.*:DeprecationWarning")
 
@@ -82,7 +84,7 @@ class Shop:
         self.log: list[str] = []
         self.bus = EventBus()
         self.engine = ChoreographyEngine(self.bus, default_max_retries=0)
-        self.tracker = ChoreographyTracker(self.bus, completion_events={"order.done"})
+        self.tracker = ChoreographyTracker(self.bus, choreography=ending({"order.done"}))
         self.orders = ChoreographedSaga(name="orders")
         log = self.log
 
@@ -179,8 +181,9 @@ def kind(**options: Any) -> Any:
     return lambda log: payment(log, **options)
 
 
-def stored(storage: InMemorySagaStorage, **options: Any) -> Any:
-    return lambda log: lambda: payment(log, **options)(config=SagaConfig(storage=storage))
+def stored(storage: InMemorySagaLogStore, **options: Any) -> Any:
+    """Payment sagas recorded on the saga log *storage*, as another process would read it."""
+    return lambda log: lambda: payment(log, **options)(config=SagaConfig(saga_log=storage))
 
 
 class TestScenarios:
@@ -230,18 +233,18 @@ class TestScenarios:
         assert "void" in shop.log  # the completed saga was undone, late
 
     async def test_j_a_redelivery_reads_the_stored_run_instead_of_running_it_again(self):
-        storage = InMemorySagaStorage()
+        storage = InMemorySagaLogStore()
         async with Shop(stored(storage)) as shop:
             await shop.orders.begin("order.created", correlation_id="t-1")
             (reserved,) = [e for e in shop.bus.published if e.event_type == "stock.reserved"]
             await shop.bus.publish(reserved)  # redelivered
         assert shop.log.count("authorize") == 1
-        assert len(await storage.list_sagas(saga_name="payment")) == 1
+        assert [t.flow for t in await storage.list_transactions()] == ["payment"]
 
 
 class TestRestart:
     async def test_a_participant_restarted_undoes_a_saga_it_ran_before(self):
-        storage = InMemorySagaStorage()
+        storage = InMemorySagaLogStore()
         async with Shop(stored(storage, pivot=False)) as first:
             await first.orders.begin("order.created", correlation_id="t-1")
         # Another process, the same storage, gets the transaction's compensation.
@@ -278,3 +281,50 @@ class TestDefinition:
         )
         assert participant.handles("x")
         assert participant.retry_policy("x")[0] == 0  # not retried unless asked
+
+
+class TestNodeErrors:
+    def event(self, event_id: str = "e-1") -> Event:
+        return Event(event_type="stock.reserved", data={"total": 10}, event_id=event_id)
+
+    async def test_a_factory_that_does_not_build_a_saga_is_refused_on_delivery(self):
+        participant = ChoreographedSaga(name="payments").on("stock.reserved", saga=lambda: 42)
+
+        with pytest.raises(SagaDefinitionError, match="returned int, not a Saga"):
+            await participant.handle(self.event())
+
+    async def test_a_failed_saga_off_the_engine_raises_without_reporting(self):
+        log: list[str] = []
+        participant = ChoreographedSaga(name="payments").on(
+            "stock.reserved", saga=payment(log, pivot=False, fail="receipt", broken_undo=True)
+        )
+
+        with pytest.raises(NodeFailedError):  # no bus to report the failure on
+            await participant.handle(self.event())
+
+    async def test_a_completed_saga_whose_undo_fails_raises(self):
+        log: list[str] = []
+        participant = ChoreographedSaga(name="payments").on(
+            "stock.reserved", saga=payment(log, pivot=False, broken_undo=True)
+        )
+        event = self.event()
+        await participant.handle(event)
+
+        with pytest.raises(SagaError, match="failed to compensate"):
+            await participant._compensators["stock.reserved"](event)
+
+    async def test_only_the_latest_runs_are_remembered(self, monkeypatch):
+        import sagaz.choreography._nesting as nesting
+
+        monkeypatch.setattr(nesting, "REMEMBERED", 1)
+        storage = InMemorySagaLogStore()
+        log: list[str] = []
+        participant = ChoreographedSaga(name="payments").on(
+            "stock.reserved", saga=stored(storage, pivot=False)(log)
+        )
+        first, second = self.event("e-1"), self.event("e-2")
+        await participant.handle(first)
+        await participant.handle(second)
+
+        await participant._compensators["stock.reserved"](first)  # forgotten: read back
+        assert log[-1] == "void"

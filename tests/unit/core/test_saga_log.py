@@ -30,6 +30,7 @@ from sagaz.core.storage.saga_log import (
     Transaction,
     create_saga_log_store,
 )
+from sagaz.core.storage.saga_log.redis import RedisSagaLogStore
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
 from sagaz.core.tenant import system_scope, tenant_scope
 
@@ -37,8 +38,27 @@ T0 = datetime(2026, 11, 18, 12, 0, tzinfo=UTC)
 MINUTE = timedelta(seconds=60)
 
 
-@pytest.fixture(params=["memory", "sqlite"])
+@pytest.fixture(params=["memory", "sqlite", "redis", "encrypted"])
 async def store(request, tmp_path):
+    if request.param == "encrypted":  # the contract holds through the encrypting wrapper
+        pytest.importorskip("cryptography")
+        import base64
+
+        from sagaz.core.tenant.encryption import EncryptedSagaLogStore, EnvKeyProvider
+
+        keys = {
+            f"SAGAZ_TENANT_KEY_{name}": base64.b64encode(name.encode().ljust(32, b"k")).decode()
+            for name in ("DEFAULT", "ACME", "GLOBEX", "T1", "T2")
+        }
+        yield EncryptedSagaLogStore(InMemorySagaLogStore(), EnvKeyProvider(keys))
+        return
+    if request.param == "redis":
+        import fakeredis
+
+        redis_store = RedisSagaLogStore(client=fakeredis.FakeAsyncRedis())
+        yield redis_store
+        await redis_store.close()
+        return
     if request.param == "memory":
         yield InMemorySagaLogStore()
         return
@@ -147,6 +167,56 @@ class TestContract:
         assert await store.claim_delivery("inventory", "e-1")
         assert not await store.claim_delivery("inventory", "e-1")
         assert await store.claim_delivery("payments", "e-1")
+
+    async def test_a_released_reservation_is_claimed_again(self, store):
+        """A consumer whose handler failed releases its reservation (#700)."""
+        assert await store.lease_delivery("inventory", "e-1", MINUTE)
+        await store.release_delivery("inventory", "e-1")
+        assert await store.lease_delivery("inventory", "e-1", MINUTE)
+        await store.finish_delivery("inventory", "e-1")
+        await store.release_delivery("inventory", "e-1")  # a finished delivery stays
+        assert not await store.lease_delivery("inventory", "e-1", MINUTE)
+
+    async def test_old_finished_deliveries_are_deleted_per_participant(self, store):
+        """Retention of a consumer's deliveries (#700): finished ones, in the tenant scope."""
+        await store.finish_delivery("inventory", "e-1")
+        assert await store.claim_delivery("inventory", "e-2")
+        await store.lease_delivery("inventory", "e-3", MINUTE)  # reserved: kept
+        await store.finish_delivery("payments", "e-1")
+        with tenant_scope("acme"):
+            await store.finish_delivery("inventory", "e-1")
+        assert await store.delete_deliveries("inventory", datetime.now(UTC) - MINUTE) == 0
+        assert await store.delete_deliveries("inventory", datetime.now(UTC) + MINUTE) == 2
+        assert await store.claim_delivery("inventory", "e-1")  # deleted: handled again
+        assert not await store.claim_delivery("inventory", "e-3")
+        assert not await store.claim_delivery("payments", "e-1")
+        with tenant_scope("acme"):
+            assert not await store.claim_delivery("inventory", "e-1")
+
+    async def test_old_finished_deliveries_of_every_participant_are_deleted(self, store):
+        """Retention of a participant state (#696): every participant of the tenant."""
+        await store.finish_delivery("inventory", "e-1")
+        await store.finish_delivery("payments", "e-2")
+        await store.lease_delivery("payments", "e-3", MINUTE)  # reserved: kept
+        with tenant_scope("acme"):
+            await store.finish_delivery("inventory", "e-1")
+        assert await store.delete_deliveries(None, datetime.now(UTC) - MINUTE) == 0
+        assert await store.delete_deliveries(None, datetime.now(UTC) + MINUTE) == 2
+        assert await store.claim_delivery("inventory", "e-1")  # deleted: handled again
+        assert await store.claim_delivery("payments", "e-2")
+        assert not await store.lease_delivery("payments", "e-3", MINUTE)
+        with tenant_scope("acme"):
+            assert not await store.claim_delivery("inventory", "e-1")
+
+    async def test_deleting_old_deliveries_keeps_a_prefix(self, store):
+        """A participant state keeps the claims that end a transaction's part once (#696)."""
+        for event_id in ("finish:t-1", "e-1", "finish-ed"):
+            await store.finish_delivery("inventory", event_id)
+        later = datetime.now(UTC) + MINUTE
+        assert await store.delete_deliveries("inventory", later, keep_prefix="finish:") == 2
+        assert await store.delete_deliveries(None, later, keep_prefix="finish:") == 0
+        assert not await store.claim_delivery("inventory", "finish:t-1")
+        assert await store.claim_delivery("inventory", "finish-ed")
 
     async def test_snapshots(self, store):
         assert await store.latest_snapshot("t-1") is None
@@ -304,8 +374,16 @@ class TestFactory:
             assert await store.participants() == []
 
 
-@pytest.mark.parametrize("url", ["redis://localhost:6379", "s3://bucket/log"])
-def test_only_memory_sqlite_and_postgresql_hold_a_saga_log(url):
-    """Redis keeps classic saga storage only: it is refused, not silently weaker (#641)."""
+@pytest.mark.parametrize("url", ["s3://bucket/log", "mongodb://h/db"])
+def test_a_backend_without_a_saga_log_is_refused(url):
+    """A URL no saga log store serves is refused, not silently weaker (#641)."""
     with pytest.raises(ValueError, match="Unsupported saga log URL"):
         create_saga_log_store(url)
+
+
+@pytest.mark.parametrize("url", ["redis://localhost:6379/0", "rediss://h:6380"])
+def test_redis_holds_a_saga_log(url):
+    """Redis keeps the unified log too, with the same contract (3.0 cutover)."""
+    found = create_saga_log_store(url)
+    assert isinstance(found, RedisSagaLogStore)
+    assert found.url == url

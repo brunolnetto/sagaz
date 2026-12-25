@@ -6,7 +6,7 @@ choreographed (participants react to events). Each cell is backed by a test
 issue. What each configuration guarantees once it runs (atomicity, delivery,
 deduplication, recovery, tenant isolation) is in [Execution guarantees](execution-guarantees.md).
 
-> **Audited**: 2026-12-23 | **Version**: v2.12.0 | **Revision**: `9f6c7ee05208b91d2d4668dda5af173c5080b81c`
+> **Audited**: 2026-12-25 | **Version**: v3.0.0 | **Revision**: `05e33f0b9ad57dd505048ea7f7631cb086ffed6d`
 
 The audit is a person's review of each cell against that revision of `develop`: the
 claim, the code and the cited test. A script can check that the cited tests exist and
@@ -41,9 +41,9 @@ Legend: ✅ supported · ⚠️ partial · ❌ missing · — does not apply to 
 | Waiting for a person before a pivot (`before_pivot=True`, `compensate_stopped`) | ✅ stop `tests/unit/core/test_recovery_before_pivot.py::TestStopping::test_with_it_the_handler_stops_the_saga_without_compensating`, compensate `tests/unit/core/test_recovery_before_pivot.py::TestCompensate::test_compensates_the_completed_steps` | ❌ a stop needs a completed pivot; `choreography.compensate` undoes a stopped transaction |
 | Outcome `partially_committed` (ended; [saga lifecycle](saga-lifecycle.md)) | ✅ recorded as `SagaPartiallyCommitted`, an ended log row, on memory, SQLite `tests/unit/core/test_pivot_lifecycle_transitions.py::TestRecordedTransitions::test_the_row_and_the_projection_reach_its_status` and PostgreSQL `tests/integration/test_pivot_lifecycle_upgrade_postgresql.py::TestTransitions::test_every_orchestrated_transition` | ✅ derived by the tracker, recorded as a `TransactionStatusChanged` entry `tests/unit/test_choreography_lifecycle_transitions.py::TestTransitions::test_the_facts_move_it_to_its_status` |
 | Outcome `forward_recovery` (open: waits for a person) | ✅ recorded as `SagaStoppedForRecovery`, with no `CompensationStarted`; the log row keeps its context and no end `tests/unit/core/test_pivot_lifecycle_recording.py::TestStoppedForRecovery::test_recorded_open_with_no_compensation_started` | ✅ derived by the tracker from the stop notice, before a completion `tests/unit/test_choreography_lifecycle_transitions.py::TestTransitions::test_the_facts_move_it_to_its_status`; the transaction's deadline is suspended `tests/unit/test_choreography_stop_notice.py::TestTheDeadline::test_a_stop_suspends_it` |
-| Resume or resolve a stopped saga (`resume_forward`, `pending_steps`, `resolve`, `continue_resumed`, `sagaz saga resume / resolve`) | ✅ the same run resumes `tests/unit/core/test_operator_recovery_api.py::TestResumeForward::test_runs_the_pending_steps_with_the_context_given`, or is resolved without running a step `tests/unit/core/test_operator_recovery_api.py::TestResolve::test_ends_the_saga_in_the_resolution`; one operator wins on the classic storage too `tests/unit/core/test_operator_recovery_api.py::TestOneOperatorWins::test_two_resumes_on_the_classic_storage`, and a claim whose holder died is taken over after its lease `tests/unit/core/test_operator_recovery_api.py::TestStaleClaim::test_a_dead_holders_claim_is_taken_over_after_its_lease`; CLI `tests/unit/cli/test_cli_saga_recovery.py::test_resolve`; a resumed run killed mid-way goes on in a new process `tests/unit/core/test_forward_resume_processes.py::TestCrashAfterTheDecision::test_before_the_first_step_a_restart_runs_each_pending_step_once` | ✅ the stopped participant runs its handler again `tests/unit/test_choreography_resume_resolve.py::TestResume::test_the_handler_runs_again_with_the_data_given`, or ends the transaction `tests/unit/test_choreography_resume_resolve.py::TestResolve::test_it_ends_the_transaction_without_running_anything`; one answer wins `tests/unit/test_choreography_resume_resolve.py::TestOneWins::test_concurrent_resumes_and_a_resolution`; operator API `tests/unit/test_choreography_operator_api.py::TestResume::test_it_returns_the_fact_and_the_transaction_completes`; CLI `tests/unit/cli/test_cli_choreography_recovery.py::TestResume::test_the_handler_runs_again` |
+| Resume or resolve a stopped saga (`resume_forward`, `pending_steps`, `resolve`, `continue_resumed`, `sagaz saga resume / resolve`) | ✅ the same run resumes `tests/unit/core/test_operator_recovery_api.py::TestResumeForward::test_runs_the_pending_steps_with_the_context_given`, or is resolved without running a step `tests/unit/core/test_operator_recovery_api.py::TestResolve::test_ends_the_saga_in_the_resolution`; of two operators one wins `tests/unit/core/test_operator_recovery_api.py::TestOneOperatorWins::test_a_resume_and_a_resolution_at_once`; CLI `tests/unit/cli/test_cli_saga_recovery.py::test_resolve`; a resumed run killed mid-way goes on in a new process `tests/unit/core/test_forward_resume_processes.py::TestCrashAfterTheDecision::test_before_the_first_step_a_restart_runs_each_pending_step_once` | ✅ the stopped participant runs its handler again `tests/unit/test_choreography_resume_resolve.py::TestResume::test_the_handler_runs_again_with_the_data_given`, or ends the transaction `tests/unit/test_choreography_resume_resolve.py::TestResolve::test_it_ends_the_transaction_without_running_anything`; one answer wins `tests/unit/test_choreography_resume_resolve.py::TestOneWins::test_concurrent_resumes_and_a_resolution`; operator API `tests/unit/test_choreography_operator_api.py::TestResume::test_it_returns_the_fact_and_the_transaction_completes`; CLI `tests/unit/cli/test_cli_choreography_recovery.py::TestResume::test_the_handler_runs_again` |
 | Failure contract | ✅ raises `SagaFailedError` `tests/unit/core/test_failure_contract.py::TestSagaFailedError::test_a_rolled_back_saga` | ⚠️ outcome only through the tracker `tests/unit/test_choreography_compensation.py::TestCompensation::test_a_failing_participant_triggers_compensation_of_the_others` |
-| State persistence | ✅ start, each level, outcome `tests/unit/core/test_saga_durability.py::TestProgressAndFailures::test_progress_is_saved_after_each_level` | ✅ participant state `tests/unit/test_choreography_state.py::TestAcrossProcesses::test_a_restarted_participant_compensates_earlier_actions` |
+| State persistence | ✅ every transition, in the saga log `tests/unit/core/test_unified_log_required_writes.py::TestDeclarativeUnified::test_a_failed_step_record_stops_and_compensates` | ✅ participant state `tests/unit/test_choreography_state.py::TestAcrossProcesses::test_a_restarted_participant_compensates_earlier_actions` |
 | A saga id runs once | ✅ `tests/unit/core/test_saga_durability.py::TestSagaIdRunsOnce::test_a_second_run_is_refused_before_any_step` | ✅ a given `correlation_id` `tests/unit/test_choreography_runs_once.py::test_a_second_begin_with_the_same_id_is_refused_before_publishing` |
 | Idempotency per step / delivery | ✅ `idempotency_key=` per step, across sagas `tests/unit/core/test_step_idempotency_keys.py::TestRunsOnce::test_a_second_saga_with_the_key_reuses_the_stored_result` | ✅ per `event_id` `tests/unit/test_choreography_compensation.py::TestIdempotency::test_redelivered_events_are_handled_once` |
 | Whole-transaction deadline | ✅ `run(deadline=)` `tests/unit/core/test_saga_deadline.py::TestExpiry::test_past_the_deadline_the_saga_is_cancelled_compensated_and_fails` | ✅ processing time `tests/unit/test_choreography_deadlines.py::TestExpiry::test_an_expired_deadline_compensates_once`; event time with allowed lateness ([#749]) `tests/unit/test_choreography_lateness.py::TestEventTime::test_on_time_completion_arriving_within_the_lateness_completes` |
@@ -60,12 +60,13 @@ Legend: ✅ supported · ⚠️ partial · ❌ missing · — does not apply to 
 
 | Feature | Orchestrated | Choreographed |
 |---|---|---|
-| Event sourcing | ✅ `tests/unit/core/test_event_sourcing.py::TestEventSourcedSaga::test_completed_run`; a saga that fails after a pivot is recorded with its own event ([#673]) `tests/unit/core/test_pivot_lifecycle_projection.py::TestRecordedRuns::test_partially_committed_is_ended_with_what_stays_done` | — its history is the tracker or the log |
+| Event sourcing | ✅ every saga, on the saga log `tests/unit/core/test_event_sourcing.py::TestRemovedInThree::test_every_saga_records_on_the_saga_log`; a saga that fails after a pivot is recorded with its own event ([#673]) `tests/unit/core/test_pivot_lifecycle_projection.py::TestRecordedRuns::test_partially_committed_is_ended_with_what_stays_done` | — its history is the tracker or the log |
 | Unified saga log | ✅ `tests/unit/core/test_unified_orchestration.py::TestDeclarative::test_completed` | ✅ `tests/unit/test_choreography_unified.py::TestFlows::test_a_completed_order` |
 | A failed log write stops the saga | ✅ compensates what ran `tests/unit/core/test_unified_log_required_writes.py::TestDeclarativeUnified::test_a_failed_step_record_stops_and_compensates` | ✅ the handler fails `tests/unit/test_choreography_unified.py::TestAtomicity::test_a_failed_write_records_neither_state_nor_event` |
+| Durable tracker statuses (a tracker service with a saga log of its own) | — the saga log is the record | ✅ `records_events=True`: the tracker records what it observes, the same statuses as in memory `tests/unit/test_choreography_tracker_own_log.py::TestParity::test_random_scenarios`, across a restart `tests/unit/test_choreography_tracker_own_log.py::TestRestart::test_a_new_tracker_on_the_same_file_goes_on`, each event once with two trackers `tests/unit/test_choreography_tracker_own_log.py::TestTwoTrackers::test_concurrent_trackers_write_each_event_once`, on PostgreSQL and Redis `tests/integration/test_choreography_tracker_own_log_backends.py` |
 | Log export (Fluss, Iceberg, CDC) | ✅ `tests/unit/test_fluss_export.py::TestExport::test_every_event_once` | ✅ `tests/unit/analytics/test_unified_analytics.py::TestUnifiedSource::test_one_summary_for_both_coordination_styles` |
-| Transactional outbox | ✅ unified layout: the events a `Publication` selects, atomic on the log `tests/unit/core/test_orchestration_publication.py::TestAtomicity::test_a_failed_write_commits_neither_the_transition_nor_its_message`; classic: the listener, not atomic | ✅ atomic on the log `tests/unit/test_choreography_unified.py::TestAtomicity::test_a_failed_write_records_neither_state_nor_event` |
-| Consumer inbox | ✅ the claim commits with the handler's writes `tests/unit/core/outbox/test_consumer_inbox_transactions.py::TestProcessInTransaction::test_a_failed_handler_leaves_no_claim_and_runs_again` | ✅ same `ConsumerInbox` (consumer side, either mode) `tests/unit/core/outbox/test_consumer_inbox_transactions.py::TestProcessInTransaction::test_a_committed_event_is_a_duplicate` |
+| Transactional outbox | ✅ unified layout: the events a `Publication` selects, atomic on the log `tests/unit/core/test_orchestration_publication.py::TestAtomicity::test_a_failed_write_commits_neither_the_transition_nor_its_message`; `OutboxSagaListener` is not atomic | ✅ atomic on the log `tests/unit/test_choreography_unified.py::TestAtomicity::test_a_failed_write_records_neither_state_nor_event` |
+| Consumer inbox | ✅ deduplicates in the saga log's `saga_delivery` (memory, SQLite, PostgreSQL, Redis) `tests/unit/core/outbox/test_consumer_inbox_transactions.py::TestProcessIdempotent::test_a_failed_handler_is_retried_on_redelivery`; on PostgreSQL the claim commits with the handler's writes `tests/unit/core/outbox/test_consumer_inbox_transactions.py::TestProcessInTransaction::test_a_failed_handler_leaves_no_claim_and_runs_again` | ✅ same `ConsumerInbox` (consumer side, either mode) `tests/unit/core/outbox/test_consumer_inbox_transactions.py::TestProcessInTransaction::test_a_committed_event_is_a_duplicate` |
 | Schema registry | ✅ outbox brokers `tests/unit/test_schema_registry.py::TestOutbox::test_a_broker_publishes_registry_encoded_envelopes` | ✅ Kafka, RabbitMQ and Redis Streams buses `tests/unit/test_bus_serializers.py::TestRedisStreams::test_with_a_serializer_one_field_holds_the_envelope` |
 | Tenancy: scope | ✅ `tests/unit/core/tenant/test_tenant_execution.py::TestSagaRunAsTenant::test_steps_run_in_the_tenant_scope_and_context_names_it` | ✅ checked against the registry `tests/unit/test_choreography_tenancy.py::TestDeliveries::test_an_unknown_tenant_is_refused_and_compensated` |
 | Tenancy: quotas, registry | ✅ `tests/unit/core/tenant/test_tenant_execution.py::TestQuotasDuringExecution::test_concurrent_sagas_beyond_the_quota_are_refused` | ✅ a delivery waits for a slot `tests/unit/test_choreography_tenancy.py::TestDeliveries::test_a_delivery_over_the_quota_waits_for_a_slot` |
@@ -73,62 +74,50 @@ Legend: ✅ supported · ⚠️ partial · ❌ missing · — does not apply to 
 | Listeners (logging, metrics, custom) | ✅ `tests/unit/test_small_dx_fixes.py::test_extra_listeners_join_the_configured_ones` | ✅ steps per participant, sagas once per transaction (tracker) `tests/unit/test_choreography_observability.py::TestTransactionListeners::test_a_rolled_back_transaction_fails_once_with_the_reported_reason` |
 | Prometheus metrics | ✅ `tests/unit/test_small_dx_fixes.py::test_two_prometheus_metrics_in_their_own_registries` | ✅ built in `tests/unit/test_choreography_compensation.py::TestCompensation::test_a_failing_participant_triggers_compensation_of_the_others`; arrival delay per hop ([#750]) `tests/unit/test_choreography_time_axes.py::TestArrivalDelayMetric::test_each_handled_delivery_observes_its_delay` |
 | OpenTelemetry tracing | ✅ `tests/unit/core/test_orchestrated_bug_fixes.py::TestTracingStatus::test_failed_compensation_is_traced` | ✅ one trace per transaction `tests/unit/test_choreography_observability.py::TestTracing::test_a_transaction_is_one_trace` |
-| Analytics pipeline | ✅ `tests/unit/analytics/test_storage_pipeline.py`; `partially_committed` and `forward_recovery` counted, the embedded summary equal to the Iceberg and Flink SQL ones `tests/unit/analytics/test_pivot_lifecycle_parity.py::TestAnUpgradedLog::test_every_engine_gives_the_same_summary` | ✅ `tests/unit/analytics/test_choreography_analytics.py::TestPipeline::test_summary_per_flow`; `partially_committed` counted `tests/unit/analytics/test_pivot_outcomes_analytics.py::TestEmbedded::test_the_choreography_summary_counts_a_partial_commit` |
+| Analytics pipeline | ✅ `tests/unit/analytics/test_log_pipeline.py`; `partially_committed` and `forward_recovery` counted, the embedded summary equal to the Iceberg and Flink SQL ones `tests/unit/analytics/test_pivot_lifecycle_parity.py::TestAnUpgradedLog::test_every_engine_gives_the_same_summary` | ✅ `tests/unit/analytics/test_choreography_analytics.py::TestPipeline::test_summary_per_flow`; `partially_committed` counted `tests/unit/analytics/test_pivot_outcomes_analytics.py::TestEmbedded::test_the_choreography_summary_counts_a_partial_commit` |
 | Mermaid diagram | ✅ `tests/unit/core/test_mermaid.py` | ✅ from declared `emits=` `tests/unit/test_choreography_diagram.py::TestTheGraph::test_events_flow_through_the_participants_that_handle_and_emit_them` |
 | Gradio monitor | ✅ `tests/unit/visualization/test_gradio_monitor.py` | ✅ causation graph `tests/unit/visualization/test_gradio_monitor.py` |
-| `sagaz saga show` | ✅ `tests/unit/test_small_dx_fixes.py::test_saga_show` | ⚠️ tracker records only `tests/unit/cli/test_cli_choreography.py::test_saga_show_reads_a_tracker_record` |
-| `sagaz saga list`, `sagaz choreography list` (by status, per tenant) | ✅ saga storage or unified log `tests/unit/cli/test_cli_saga_list.py::TestWaitingSagas::test_partially_committed_with_the_failed_step` | ✅ tracker records or unified log `tests/unit/cli/test_cli_choreography_list.py::test_partially_committed_with_the_failed_participant` |
+| `sagaz saga show` | ✅ `tests/unit/test_small_dx_fixes.py::test_saga_show` | — `sagaz choreography status` shows a transaction |
+| `sagaz saga list`, `sagaz choreography list` (by status, per tenant) | ✅ saga log `tests/unit/cli/test_cli_saga_list.py::TestWaitingSagas::test_partially_committed_with_the_failed_step` | ✅ unified log `tests/unit/cli/test_cli_choreography_list.py::test_partially_committed_with_the_failed_participant` |
 | `sagaz event-log` | ✅ `tests/unit/cli/test_cli_event_log.py::test_timeline` | ✅ `tests/unit/test_choreography_unified.py::test_event_log_reads_a_choreographed_transaction`; also `sagaz choreography status` |
 | Triggers and web framework helpers | ✅ `tests/unit/core/triggers/test_triggers.py` | — `@on_event` and `begin()` are its triggers |
-| Storage for its state | memory, SQLite, PostgreSQL, Redis `tests/unit/core/test_saga_durability.py` | memory, SQLite, PostgreSQL, unified log `tests/unit/test_choreography_state.py::TestFactory::test_urls` |
+| Storage for its state | the saga log: memory, SQLite, PostgreSQL, Redis `tests/unit/core/test_saga_durability.py` | memory, or the saga log (SQLite, PostgreSQL, Redis); 3.0 refuses the SQLite and PostgreSQL participant states `tests/unit/test_choreography_state.py::TestFactory::test_a_classic_state_url_points_at_the_saga_log` |
 
-## Classic engine (deprecated, removed in 3.0)
+## Saga log backends and the 3.0 migration
 
-Orchestration has one more implementation, `sagaz.core.saga.Saga` (`await add_step()`,
-`execute() -> SagaResult`). It came before `sagaz.Saga`. Nothing runs only on it any more:
-`sagaz.Saga` has what it had, so creating one emits a `DeprecationWarning` since 2.6.0
-(`tests/unit/core/test_classic_saga_deprecation.py::test_creating_a_classic_saga_warns_and_names_the_replacement`, [#544]),
-and 3.0 removes it with this section. [Migrating from the classic Saga](../releases/migrating-from-the-classic-saga.md)
-maps one to the other.
+3.0 keeps a saga's state only in the saga log ([ADR-041](../architecture/adr/adr-041-unified-saga-log.md));
+the classic layout is refused at configuration time
+`tests/unit/core/test_unified_orchestration.py::TestSettings::test_layouts`.
+`sagaz migrate unify` copies a 2.x database into the log; the
+[3.0 migration guide](../releases/migrating-to-3.0.md) is the runbook.
 
-- **`SagaOrchestrator`** runs both kinds: `tests/unit/test_orchestrator_runs_sagaz_saga.py::TestBothKinds::test_statistics_and_counts_cover_classic_and_sagaz_sagas`
-- **Compensation resume:** `sagaz.Saga` resumes and lists what is pending: `tests/unit/core/test_statechart_phase3.py::TestResume::test_pending_compensations_are_what_a_resume_would_undo`
-- **Snapshots and replay:** `SagaReplay` runs both kinds: `tests/unit/core/test_saga_snapshot_replay.py::TestSagaReplay::test_from_checkpoint_runs_a_sagaz_saga` (classic: `tests/unit/core/test_replay.py::TestSagaReplay::test_replay_from_checkpoint_success`, CLI `tests/unit/cli/test_replay_real_storage.py::test_replay_runs_the_saga_again_from_a_checkpoint`)
-
-**Missing or partial in the classic engine.** These stay as they are: the class is
-deprecated, and `sagaz.Saga` has each of them.
-
-- **State persistence**: ❌ writes no `SagaStorage`
-- **A saga id runs once**: ❌
-- **Definition checks**: ⚠️ at `execute()`, as a failed result `tests/unit/core/test_core.py::TestSagaEdgeCases::test_missing_dependencies`
-- **Versioning**: ❌
-- **Step hooks (`on_enter`, …)**: ❌
-- **Event sourcing**: ⚠️ constructor only, ignores `SagaConfig` `tests/unit/core/test_classic_saga_event_sourcing.py::TestSequential::test_completed`
-- **Unified saga log**: ⚠️ constructor only `tests/unit/core/test_unified_orchestration.py::TestClassic::test_sequential_with_retries_and_participant`
-- **Transactional outbox**: ❌
-- **Schema registry**: ❌
-- **Tenancy: scope**: ⚠️ through `SagaOrchestrator` `tests/unit/core/tenant/test_tenant_execution.py::TestOrchestrator::test_sagas_run_in_the_orchestrator_tenant`
-- **Tenancy: quotas, registry**: ⚠️ through `SagaOrchestrator`
-- **Multi-region steps**: ❌
-- **Listeners (logging, metrics, custom)**: ❌
-- **Prometheus metrics**: ⚠️ event-store counters only
-- **OpenTelemetry tracing**: ⚠️ manual decorators
-- **Analytics pipeline**: ⚠️ from the log only
-- **Gradio monitor**: ⚠️ from the log
-- **`sagaz saga show`**: ❌ nothing stored
-- **Triggers and web framework helpers**: ❌
-
-**Different defaults and signatures:**
-
-| Topic | `sagaz.Saga` | Classic engine |
+| Backend | Saga log (one contract) | `sagaz migrate unify` from it |
 |---|---|---|
-| Storage for its state | memory, SQLite, PostgreSQL, Redis `tests/unit/core/test_saga_durability.py` | snapshots: memory, filesystem, Redis, PostgreSQL, S3 |
-| Step timeout default | `SagaConfig.default_timeout` (60 s) | 30 s fixed |
-| No dependencies declared | steps run in parallel | steps run in sequence |
-| Compensation signature | `undo(ctx)` | `undo(result, ctx)` |
-| `compensation_errors` | dict | list |
-| Tenant entry point | `run(tenant=)` | `SagaOrchestrator(tenant=)` |
-| Metric prefixes | `sagaz_saga_*` | `sagaz_event_store_*` |
+| memory | ✅ `tests/unit/core/test_saga_log.py::TestContract::test_a_transaction_its_events_and_activities` (also SQLite, Redis on fakeredis, encrypted) | ✅ rows in memory, consumer inboxes per tenant `tests/unit/core/test_saga_log_migration.py::test_consumer_inbox_rows_keep_their_tenant` |
+| SQLite | ✅ same contract; a 2.6.0 log file opens and takes new rows `tests/unit/core/test_pivot_lifecycle_old_rows.py::TestASqliteFileFrom260::test_it_opens_reads_its_old_rows_and_takes_new_ones` | ✅ every 2.x table, then 3.0 reads and finishes the runs (drill) `tests/unit/core/test_cutover_drill.py::TestTheDrill::test_a_recovery_worker_compensates_the_run_a_2x_process_left`; in batches `tests/unit/core/test_saga_log_migration_batches.py::test_one_row_per_batch_copies_what_the_default_does` |
+| PostgreSQL | ✅ `tests/integration/test_saga_log_postgresql.py::test_concurrent_writers_never_share_a_sequence` (and the shared contract) | ✅ backup, an interrupted copy run again, 3.0 finishing the runs, restore and copy again `tests/integration/test_cutover_drill_postgresql.py::test_backup_unify_interrupted_finish_with_3_0_restore_and_unify_again` |
+| Redis | ✅ `tests/integration/test_saga_log_redis.py::test_one_of_two_racing_status_changes_wins` | ✅ classic Redis records `tests/integration/test_saga_log_redis.py::test_unify_copies_classic_redis_sagas_into_the_log` |
+
+| Migration property | Status |
+|---|---|
+| Running it again copies nothing twice | ✅ `tests/unit/core/test_saga_log_migration.py::test_unify_copies_every_old_table_once` |
+| A run that stopped part way is finished by running it again | ✅ `tests/unit/core/test_saga_log_migration_batches.py::test_a_run_that_stopped_part_way_is_finished_by_running_it_again` |
+| The check names what is missing; the command exits 1 | ✅ `tests/unit/core/test_saga_log_migration_batches.py::test_the_check_names_what_is_missing`, `tests/unit/core/test_saga_log_migration_batches.py::test_the_cli_exits_1_when_the_copy_is_incomplete` |
+| History reads after the copy (`saga show/list`, projections, tracker status) | ✅ `tests/unit/core/test_cutover_drill.py::TestTheDrill::test_3_0_reads_the_history` |
+| Runs a 2.x process left stopped or waiting are resumed, resolved or compensated by 3.0 | ✅ `tests/unit/core/test_cutover_drill.py::TestTheDrill::test_the_stopped_runs_are_resumed_and_resolved`, `tests/unit/core/test_cutover_drill.py::TestTheDrill::test_a_3_0_participant_compensates_what_a_2x_participant_did` |
+| Restoring the backup and copying again gives the same log | ✅ `tests/unit/core/test_cutover_drill.py::TestTheDrill::test_restore_the_backup_and_migrate_again` |
+| 2.x writes after the copy | ⚠️ a new saga is reported missing until `unify` runs again `tests/unit/core/test_cutover_drill.py::TestMixedVersions::test_a_saga_a_2x_process_starts_after_the_copy_is_missing_until_a_rerun`; a change to a copied saga is not carried over, and the check does not see it `tests/unit/core/test_cutover_drill.py::TestMixedVersions::test_a_2x_update_to_a_copied_saga_is_not_carried_over`. Stop the writers first |
+| Choreography stops waiting for a person (`choreography_stops`), suspended deadlines | ✅ open and answered stops and the suspended deadline are copied `tests/unit/core/test_unify_choreography.py::TestStops::test_open_and_answered_stops_and_the_suspended_deadline_are_copied`; 3.0 resumes the open stop and the deadline runs again `tests/unit/core/test_unify_choreography.py::TestStops::test_3_0_resumes_the_open_stop_and_the_deadline_runs_again`; on PostgreSQL `tests/integration/test_cutover_drill_postgresql.py::test_stops_are_copied_and_resumed_by_3_0_and_a_rerun_keeps_the_answer` |
+| Settled actions (`choreography_settled`) are not undone again | ✅ `tests/unit/core/test_unify_choreography.py::TestSettled::test_an_action_settled_under_2x_is_not_undone_again` |
+| Running it again after 3.0 wrote keeps what 3.0 wrote | ✅ a deadline 3.0 ended is not put back `tests/unit/core/test_unify_choreography.py::TestARerunAfter3Wrote::test_a_deadline_3_0_ended_is_not_put_back`; a stop and deadline 3.0 resumed are kept `tests/unit/core/test_unify_choreography.py::TestARerunAfter3Wrote::test_a_stop_and_its_deadline_3_0_resumed_are_kept`; on PostgreSQL `tests/integration/test_cutover_drill_postgresql.py::test_backup_unify_interrupted_finish_with_3_0_restore_and_unify_again` |
+
+## Classic engine (removed in 3.0)
+
+`sagaz.core.saga.Saga` (`await add_step()`, `execute() -> SagaResult`), the imperative
+engine that came before `sagaz.Saga`, was deprecated in 2.6.0 and is removed in 3.0, with
+`SagaOrchestrator.execute_saga` ([#544]). `sagaz.Saga` has everything it had:
+[Migrating from the classic Saga](../releases/migrating-from-the-classic-saga.md) maps one
+to the other (`tests/unit/core/test_one_public_saga.py::test_the_classic_saga_package_is_gone`).
 
 ## Intrinsic to a mode, or a gap
 
@@ -152,18 +141,16 @@ The bugs the first audit found (#549–#559) were fixed in v2.4.0.
 | Compensation signature | `undo(ctx)` | `undo(event)` | [#572] |
 | `compensation_errors` | dict | — | [#572] |
 | Status of an undone saga | `rolled_back` | `rolled_back` (`compensated` before 2.6.0, still read) | [#572] |
-| Tenant entry point | `run(tenant=)` | `begin(tenant=)` (the old names work until 3.0) | [#572] |
-| Metric prefixes | `sagaz_saga_*`, `sagaz_outbox_*`, `sagaz_inbox_*` (old names until 3.0) | `sagaz_choreography_*` | [#572] |
+| Tenant entry point | `run(tenant=)` | `begin(tenant=)` (the pre-2.6.0 names are removed in 3.0) | [#572] |
+| Metric prefixes | `sagaz_saga_*`, `sagaz_outbox_*`, `sagaz_inbox_*` (the pre-2.6.0 names are removed in 3.0) | `sagaz_choreography_*` | [#572] |
 
 ## Other axes
 
 The mode is one axis; these also change what a feature guarantees:
 
-- **Storage backend × store kind.** Redis has no event store, saga log or participant
-  state. A saga id runs once across processes only with a shared storage (the default
-  in-memory storage is per process).
-- **Storage layout** (classic tables or unified log). Outbox atomicity, `saga show` and
-  `event-log` behave differently.
+- **Storage backend.** Every backend keeps the same saga log contract (above). A saga id
+  runs once across processes only with a shared log (the default in-memory log is per
+  process).
 - **Broker × role** (outbox broker, choreography bus, region transport). Serializers and
   redelivery differ by broker.
 - **Delivery semantics** per publish path (at most once, at least once, atomic).

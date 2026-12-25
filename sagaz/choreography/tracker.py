@@ -6,8 +6,11 @@ them, a failure and the compensations reported. Because it only reads the event
 stream, it needs no cooperation from the participants and there is a single
 writer: run one tracker (for example next to ``sagaz choreography status``).
 
-With a saga storage, each transaction is saved as a saga record named
-``choreography`` in its tenant's scope, so any process can read it.
+Without a store the statuses are kept in memory. On the unified saga log
+(``saga_log=``, ADR-041) a status is a projection of the log, which any process reads
+(:func:`status_from_log`). The participants record on that log; on a log of its own
+(``records_events=True``, #630) the tracker records the events it observes there. 3.0 removed the saga records named ``choreography`` that a
+tracker with ``storage=`` wrote: ``sagaz migrate unify`` copies them onto the log.
 """
 
 from __future__ import annotations
@@ -19,6 +22,7 @@ from typing import TYPE_CHECKING
 from uuid import uuid4
 
 import sagaz.choreography._lateness as _lateness
+import sagaz.choreography._recording as _recording
 import sagaz.choreography._roles as _roles
 from sagaz.choreography._fold import LogFolds, stored_events
 from sagaz.choreography._fold import change as _change
@@ -40,47 +44,47 @@ from sagaz.choreography._transaction import (  # re-exported: their public home 
     _completed_view,
     _row_ended_at,
     _transition,
-    load_status,
     stalled_view,
     status_from_log,
 )
 from sagaz.choreography._transaction_hooks import Change
 from sagaz.choreography.events import AbstractEventBus, Event
-from sagaz.core.storage.saga_log._model import LogWrite
+from sagaz.core.storage.saga_log._model import LogWrite, Transaction
 from sagaz.core.tenant import tenant_scope
-from sagaz.core.types import SagaStatus
 
 if TYPE_CHECKING:
     from sagaz.choreography.protocol import Choreography
     from sagaz.choreography.registry import ManifestRegistry
     from sagaz.core.listeners import SagaListener
-    from sagaz.core.storage.interfaces import SagaStorage
     from sagaz.core.storage.saga_log import SagaLogStore
 
-from sagaz.choreography._status import (  # re-exported: their public home stays here
-    COMPENSATING,
-    COMPLETED,
-    EXECUTING,
-    FAILED,
-    FORWARD_RECOVERY,
-    PARTIALLY_COMMITTED,
-    RECORD_NAME,
-    ROLLED_BACK,
-)
+# Re-exported: their public home stays here.
+from sagaz.choreography._status import COMPENSATING as COMPENSATING
+from sagaz.choreography._status import COMPLETED as COMPLETED
 from sagaz.choreography._status import ENDED as ENDED
+from sagaz.choreography._status import EXECUTING as EXECUTING
+from sagaz.choreography._status import FAILED as FAILED
+from sagaz.choreography._status import FORWARD_RECOVERY as FORWARD_RECOVERY
 from sagaz.choreography._status import OLD_ROLLED_BACK as OLD_ROLLED_BACK
+from sagaz.choreography._status import PARTIALLY_COMMITTED as PARTIALLY_COMMITTED
+from sagaz.choreography._status import RECORD_NAME as RECORD_NAME
+from sagaz.choreography._status import ROLLED_BACK as ROLLED_BACK
 from sagaz.choreography._status import transaction_status as transaction_status
 from sagaz.choreography._transaction import STALLED as STALLED
+from sagaz.choreography.state import MIGRATION_GUIDE
 
-_SAGA_STATUS = {
-    EXECUTING: SagaStatus.EXECUTING,
-    COMPLETED: SagaStatus.COMPLETED,
-    COMPENSATING: SagaStatus.COMPENSATING,
-    ROLLED_BACK: SagaStatus.ROLLED_BACK,
-    PARTIALLY_COMMITTED: SagaStatus.PARTIALLY_COMMITTED,
-    FORWARD_RECOVERY: SagaStatus.FORWARD_RECOVERY,
-    FAILED: SagaStatus.FAILED,
-}
+
+def _reject_storage(storage: object) -> None:
+    """3.0 removed the tracker's saga records: a storage raises, naming ``saga_log=``."""
+    if storage is None:
+        return
+    msg = (
+        "ChoreographyTracker(storage=...): the tracker's saga records were removed in 3.0. "
+        "Pass the saga log to saga_log= instead (a SagaLogStore), or nothing to keep the "
+        "statuses in memory; `sagaz migrate unify` copies existing records onto the log "
+        f"(see {MIGRATION_GUIDE})"
+    )
+    raise ValueError(msg)
 
 
 class ChoreographyTracker:
@@ -91,10 +95,8 @@ class ChoreographyTracker:
     bus:
         The bus to observe (subscribes to ``"*"`` on :meth:`start`).
     storage:
-        Optional saga storage; without it the status is kept in memory.
-    completion_events:
-        Event types that complete a transaction successfully. Deprecated (#758, until
-        3.0, with a ``DeprecationWarning``): pass *choreography* instead.
+        Removed in 3.0: a storage raises ``ValueError``. Kept in second place so that the
+        2.x call ``ChoreographyTracker(bus, storage)`` says so.
     stall_after:
         Report an executing transaction as ``"stalled"`` when its last event is
         older than this (a ``timedelta`` or seconds). The tracker only reports
@@ -122,19 +124,25 @@ class ChoreographyTracker:
         never leaves memory without a store. See ``_retention`` (#739) for late events.
     choreography:
         The ``Choreography`` the transactions follow (#758): its completion events are the
-        tracker's, as they are its participants' engines'. A different
-        ``completion_events=`` is refused.
+        tracker's, as they are its participants' engines'. Without one, no event
+        completes a transaction (``completion_events=`` went in 3.0).
     registry / instance:
         A ``ManifestRegistry`` (#753): with *choreography*, the tracker publishes the
         edges it saw (``participant: handled -> emitted``, :attr:`edges`) every
         ``registry.heartbeat`` seconds, the observed view of the map. *instance* names it.
+    records_events:
+        ``True`` when *saga_log* is the tracker's own, one the participants do not write
+        to (each service with its own database, #630): the tracker writes there every
+        event it observes, and the row of each transaction, so its statuses survive a
+        restart and any process reads them. ``False`` (default): the participants record
+        on *saga_log* and the tracker only keeps each row's status. Either way it writes
+        no event of a transaction the participants record (``_recording``).
     """
 
     def __init__(
         self,
         bus: AbstractEventBus,
-        storage: SagaStorage | None = None,
-        completion_events: tuple[str, ...] | frozenset[str] = (),
+        storage: object = None,
         stall_after: timedelta | float | None = None,
         saga_log: SagaLogStore | None = None,
         listeners: Iterable[SagaListener] = (),
@@ -148,11 +156,16 @@ class ChoreographyTracker:
         choreography: Choreography | None = None,
         registry: ManifestRegistry | None = None,
         instance: str | None = None,
+        records_events: bool = False,
     ) -> None:
+        _reject_storage(storage)
+        if records_events and saga_log is None:
+            msg = "ChoreographyTracker(records_events=True) records on a saga log: pass saga_log="
+            raise ValueError(msg)
+        #: Whether it records the events it observes on its own saga log (#630).
+        self.records_events = records_events
         #: The blueprint whose completion events it uses (#758), or ``None``.
-        self.choreography, self._completion_events = _roles.completion_events(
-            choreography, completion_events, "ChoreographyTracker"
-        )
+        self.choreography, self._completion_events = _roles.completion_events(choreography)
         self._stall_after = _as_timedelta(stall_after)
         self._bus = bus
         self._listeners = Listeners(listeners, listener_timeout)  # checks it (#731)
@@ -167,7 +180,6 @@ class ChoreographyTracker:
         self._retention: Retention[tuple[str, str]] = Retention(retention_grace, max_transactions)
         # Per transaction: its fold of the log so far (#738).
         self._folds = LogFolds(_blank, self._retention.max_transactions)
-        self._storage = storage
         self._memory: dict[str, TransactionStatus] = {}
         self._locks: dict[str, asyncio.Lock] = {}
         self._start_claim = uuid4().hex  # this tracker's claim on announcing a start
@@ -193,6 +205,12 @@ class ChoreographyTracker:
 
         log = self._log
         assert log is not None
+        if self.records_events:  # its own log: the observed event is recorded first
+
+            async def fold_of(row: Transaction) -> TransactionStatus | None:
+                return await self._folds.status(log, row, self._completion_events)
+
+            await _recording.record(log, event, fold_of)
         current = await log.get_transaction(event.saga_id or "")
         if current is None:
             return None
@@ -233,7 +251,7 @@ class ChoreographyTracker:
                     if self._log is not None:
                         change = await self._observe_log(event)
                     else:
-                        change = await self._observe_stored(event)
+                        change = await self._observe_memory(event)
         finally:
             self._in_flight[key] -= 1
             if not self._in_flight[key]:  # nobody else waits: the lock is not needed
@@ -243,21 +261,22 @@ class ChoreographyTracker:
         if change is not None and self.listeners:
             await self._dispatch.submit(change)
 
-    async def _observe_stored(self, event: Event) -> Change | None:
+    async def _observe_memory(self, event: Event) -> Change | None:
         key = (event.tenant_id, event.saga_id or "")
-        ended = self._retention.ended_with(key) if self._storage is None else None
+        ended = self._retention.ended_with(key)
         if ended is not None:  # dropped from memory: it keeps the status it ended with
             _retention_late(key[1], ended)
             return None
-        stored = await self._stored(key[1])
-        status = stored or TransactionStatus(key[1], tenant_id=event.tenant_id)
-        before = status.status if stored is not None else None
+        held = self._memory.get(key[1])
+        status = held or TransactionStatus(key[1], tenant_id=event.tenant_id)
+        before = status.status if held is not None else None
         now = _lateness.utcnow()  # the tracker's clock
         status.apply(event, self._completion_events, now)
-        await self._save(status)
-        if self._storage is None:
-            self._retention.note((status.tenant_id, key[1]), status.status, now)
-        return _change(stored is None, before, status)
+        # Capped as a log fold is (#738).
+        status.events = stored_events(status.events, self._completion_events)
+        self._memory[status.correlation_id] = status
+        self._retention.note((status.tenant_id, key[1]), status.status, now)
+        return _change(held is None, before, status)
 
     def _evict(self) -> None:
         """Drop the ended transactions whose grace passed, or past the bound (#739)."""
@@ -279,29 +298,7 @@ class ChoreographyTracker:
         if self._log is not None:
             status = await status_from_log(self._log, correlation_id, self._completion_events)
             return stalled_view(status, self._stall_after)
-        if self._storage is None:
-            status = self._memory.get(correlation_id)
-        else:
-            status = await load_status(self._storage, correlation_id)
-        return stalled_view(status, self._stall_after)
-
-    async def _stored(self, correlation_id: str) -> TransactionStatus | None:
-        if self._storage is None:
-            return self._memory.get(correlation_id)
-        return await load_status(self._storage, correlation_id)
-
-    async def _save(self, status: TransactionStatus) -> None:
-        if self._storage is None:  # capped as a stored record is (#738)
-            status.events = stored_events(status.events, self._completion_events)
-            self._memory[status.correlation_id] = status
-            return
-        await self._storage.save_saga_state(
-            status.correlation_id,
-            RECORD_NAME,
-            _SAGA_STATUS[status.status],
-            [],
-            {**status.to_dict(), "events": stored_events(status.events, self._completion_events)},
-        )
+        return stalled_view(self._memory.get(correlation_id), self._stall_after)
 
 
 #: The activity that says which tracker announced a transaction's start (#855).

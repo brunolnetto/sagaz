@@ -57,22 +57,21 @@ class OrderSaga(Saga):
 @pytest.fixture
 async def stores(app_role_url):
     from sagaz.core.storage.backends.postgresql.outbox import PostgreSQLOutboxStorage
-    from sagaz.core.storage.backends.postgresql.saga import PostgreSQLSagaStorage
+    from sagaz.core.storage.saga_log.postgresql import PostgreSQLSagaLogStore
 
     outbox = PostgreSQLOutboxStorage(app_role_url, pool_min_size=1, pool_max_size=4)
     await outbox.initialize()
+    log = PostgreSQLSagaLogStore(app_role_url, pool_min_size=1, pool_max_size=4)
     try:
-        async with PostgreSQLSagaStorage(
-            app_role_url, pool_min_size=1, pool_max_size=4
-        ) as saga_storage:
-            yield saga_storage, outbox
+        yield log, outbox
     finally:
+        await log.close()
         await outbox.close()
 
 
-async def _run_both(saga_storage, outbox, broker):
+async def _run_both(log, outbox, broker):
     config = SagaConfig(
-        storage=saga_storage,
+        saga_log=log,
         outbox_storage=outbox,
         broker=broker,
         metrics=False,
@@ -100,11 +99,11 @@ async def test_two_tenants_running_the_same_saga_stay_isolated(stores, app_role_
     # The worker publishes every event here: no optimistic send from the saga's process,
     # which a connected broker would otherwise get (OUTBOX_OPTIMISTIC, #943).
     monkeypatch.setenv("OUTBOX_OPTIMISTIC", "false")
-    saga_storage, outbox = stores
+    log, outbox = stores
     broker = InMemoryBroker()
     await broker.connect()
 
-    acme_result, globex_result = await _run_both(saga_storage, outbox, broker)
+    acme_result, globex_result = await _run_both(log, outbox, broker)
 
     # The run itself: acme completed, globex failed and compensated.
     assert acme_result["tenant_id"] == "acme"
@@ -113,14 +112,14 @@ async def test_two_tenants_running_the_same_saga_stay_isolated(stores, app_role_
 
     # Saga state: same id, two independent sagas.
     with tenant_scope("acme"):
-        acme = await saga_storage.load_saga_state(SAGA_ID)
+        acme = await log.get_transaction(SAGA_ID)
     with tenant_scope("globex"):
-        globex = await saga_storage.load_saga_state(SAGA_ID)
-    assert (acme["status"], acme["context"]["amount"]) == ("completed", 10)
-    assert (globex["status"], globex["context"]["amount"]) == ("rolled_back", 99)
-    assert acme["context"]["tenant_id"] == "acme"
-    assert globex["context"]["tenant_id"] == "globex"
-    assert await saga_storage.load_saga_state(SAGA_ID) is None  # default tenant
+        globex = await log.get_transaction(SAGA_ID)
+    assert (acme.status, acme.context["amount"]) == ("completed", 10)
+    assert (globex.status, globex.context["amount"]) == ("rolled_back", 99)
+    assert acme.context["tenant_id"] == "acme"
+    assert globex.context["tenant_id"] == "globex"
+    assert await log.get_transaction(SAGA_ID) is None  # default tenant
 
     # Outbox events: each tenant sees only its own.
     events = {}
@@ -134,11 +133,12 @@ async def test_two_tenants_running_the_same_saga_stay_isolated(stores, app_role_
 
     # The database enforces it: raw SQL in a tenant session (row-level security).
     for tenant in TENANTS:
-        for table in ("sagas", "saga_steps", "saga_outbox"):
+        for table in ("saga_transaction", "saga_activity", "saga_outbox"):
             rows = await _raw_rows(app_role_url, tenant, f"SELECT DISTINCT tenant_id FROM {table}")
             assert rows in ([(tenant,)], []), (tenant, table, rows)
-        assert await _raw_rows(app_role_url, tenant, "SELECT saga_id FROM sagas") == [(SAGA_ID,)]
-    assert await _raw_rows(app_role_url, "", "SELECT saga_id FROM sagas") == []
+        found = await _raw_rows(app_role_url, tenant, "SELECT transaction_id FROM saga_transaction")
+        assert found == [(SAGA_ID,)]
+    assert await _raw_rows(app_role_url, "", "SELECT transaction_id FROM saga_transaction") == []
 
     # The worker publishes every tenant's events, each with its tenant.
     worker = OutboxWorker(outbox, broker, OutboxConfig(batch_size=100))

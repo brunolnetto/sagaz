@@ -31,7 +31,6 @@ class TestReplayConfig:
         assert config.enable_snapshots is False
         assert config.snapshot_strategy == SnapshotStrategy.ON_FAILURE
         assert config.retention_days == 30
-        assert config.compression is None
 
     def test_custom_config(self):
         config = ReplayConfig(
@@ -559,17 +558,12 @@ class TestSagaReplayExecutionPaths:
 
     @pytest.mark.asyncio
     async def test_sync_factory_success(self, storage, saga_id, snapshot):
-        """Lines 141-173: sync factory, execute_from_snapshot success."""
-        from sagaz.core.types import SagaResult, SagaStatus
+        """A sync factory: run_from_snapshot succeeds."""
 
         await storage.save_snapshot(snapshot)
 
         mock_saga = MagicMock()
-        mock_saga.saga_id = str(uuid4())
-        mock_saga.steps = ["step1"]  # truthy - skip build()
-        saga_result = MagicMock()
-        saga_result.success = True
-        mock_saga.execute_from_snapshot = AsyncMock(return_value=saga_result)
+        mock_saga.run_from_snapshot = AsyncMock(return_value={})
 
         def sync_factory(saga_name: str):
             return mock_saga
@@ -592,11 +586,7 @@ class TestSagaReplayExecutionPaths:
         await storage.save_snapshot(snapshot)
 
         mock_saga = MagicMock()
-        mock_saga.saga_id = str(uuid4())
-        mock_saga.steps = ["step1"]
-        saga_result = MagicMock()
-        saga_result.success = True
-        mock_saga.execute_from_snapshot = AsyncMock(return_value=saga_result)
+        mock_saga.run_from_snapshot = AsyncMock(return_value={})
 
         async def async_factory(saga_name: str):
             return mock_saga
@@ -611,42 +601,19 @@ class TestSagaReplayExecutionPaths:
         assert result.replay_status == ReplayStatus.SUCCESS
 
     @pytest.mark.asyncio
-    async def test_factory_with_no_steps_calls_build(self, storage, saga_id, snapshot):
-        """Lines 154-155: build() called if steps is empty/falsy."""
-        await storage.save_snapshot(snapshot)
-
-        mock_saga = MagicMock()
-        mock_saga.saga_id = str(uuid4())
-        mock_saga.steps = []  # falsy - triggers build()
-        mock_saga.build = AsyncMock()
-        saga_result = MagicMock()
-        saga_result.success = True
-        mock_saga.execute_from_snapshot = AsyncMock(return_value=saga_result)
-
-        def sync_factory(saga_name: str):
-            return mock_saga
-
-        replay = SagaReplay(
-            saga_id=saga_id,
-            snapshot_storage=storage,
-            saga_factory=sync_factory,
-        )
-        await replay.from_checkpoint(step_name="step1")
-
-        mock_saga.build.assert_awaited_once()
-
-    @pytest.mark.asyncio
     async def test_execute_failure_marks_result_failed(self, storage, saga_id, snapshot):
-        """Lines 167-168: execute_from_snapshot returns failure."""
+        """run_from_snapshot raises SagaFailedError: the replay failed."""
         await storage.save_snapshot(snapshot)
 
+        from sagaz.core.exceptions import SagaFailedError
+        from sagaz.core.types import SagaStatus
+
         mock_saga = MagicMock()
-        mock_saga.saga_id = str(uuid4())
-        mock_saga.steps = ["step1"]
-        saga_result = MagicMock()
-        saga_result.success = False
-        saga_result.error = Exception("saga step failed")
-        mock_saga.execute_from_snapshot = AsyncMock(return_value=saga_result)
+        mock_saga.run_from_snapshot = AsyncMock(
+            side_effect=SagaFailedError(
+                "r-1", "TestSaga", SagaStatus.ROLLED_BACK, "step1", RuntimeError("step failed")
+            )
+        )
 
         def sync_factory(saga_name: str):
             return mock_saga

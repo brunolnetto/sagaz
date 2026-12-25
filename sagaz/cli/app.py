@@ -81,7 +81,7 @@ else:
         from rich.table import Table
 
         console: Console | None = Console()
-    except ImportError:
+    except ImportError:  # pragma: no cover - optional package
         console = None
         Panel = None
 

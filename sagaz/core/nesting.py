@@ -150,13 +150,11 @@ async def run_node(
 
 async def stored_outcome(saga: Saga, saga_id: str) -> NodeOutcome:
     """The outcome of the run *saga_id* already stored: ended, or continued now."""
-    from sagaz.core.decorators._stored_run import load_record
-
-    storage = saga._config.storage if saga._config else None
-    run = None if storage is None else await load_record(storage, saga_id)
-    if run is None:
-        msg = f"node saga {saga_id} exists but its state cannot be read (SagaConfig.storage)"
-        raise SagaError(msg)
+    try:
+        run = await saga._resume_engine()._load_stored(saga_id)  # from its saga log
+    except ValueError as error:
+        msg = f"node saga {saga_id} exists but its state cannot be read: {error}"
+        raise SagaError(msg) from error
     pivots = {s.step_id for s in saga._steps if s.pivot}
     if run.status not in _ENDED:  # a process died mid-run: go on where it stopped
         try:

@@ -1,98 +1,32 @@
-"""Bronze-layer extraction from sagaz saga storage.
+"""Bronze-layer extraction from the unified saga log (ADR-041).
 
-Turns the records a saga storage backend exports (``export_all()``: one dict
-per saga with its ``steps``) into the raw saga and step records that
-:meth:`SagaAnalyticsPipeline.load_from_records` promotes to Silver. The storage
-is only read, never written.
+Turns the log's transactions and activities into the raw saga and step records that
+:meth:`SagaAnalyticsPipeline.load_from_records` promotes to Silver, and each
+choreographed transaction into the tracker-record shape the choreography tables are
+built from. The log is only read, never written.
+
+3.0 removed the 2.x saga storage source (``read_storage``): a saga storage holds no
+saga runs since 3.0. ``sagaz migrate unify`` copies 2.x records onto the log
+(docs/releases/migrating-to-3.0.md).
 """
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from enum import Enum
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
-from sagaz.choreography.tracker import RECORD_NAME as CHOREOGRAPHY_RECORD_NAME
 from sagaz.core.storage.saga_log import PIVOT_NOTICE, TRANSACTION_MARKER
-from sagaz.versioning.registry import VERSION_RECORD_SAGA_NAME
 
 if TYPE_CHECKING:
-    from sagaz.core.storage.interfaces import SagaStorage
     from sagaz.core.storage.saga_log import SagaLogStore
     from sagaz.core.storage.saga_log._model import Activity, Transaction
 
 
-def _value(raw: Any) -> Any:
-    return raw.value if isinstance(raw, Enum) else raw
-
-
-def _timestamp(raw: Any) -> datetime | None:
-    """Normalise datetimes and ISO strings to naive UTC (DuckDB ``TIMESTAMP``)."""
-    if raw is None or raw == "":
-        return None
-    parsed = raw if isinstance(raw, datetime) else datetime.fromisoformat(str(raw))
-    if parsed.tzinfo is not None:
-        parsed = parsed.astimezone(UTC).replace(tzinfo=None)
-    return parsed
-
-
-def _saga_source(storage: object) -> SagaStorage:
-    """Accept a saga storage or a ``StorageManager`` (which exposes ``.saga``)."""
-    if callable(getattr(storage, "export_all", None)):
-        return cast("SagaStorage", storage)  # duck-typed: it has export_all()
-    saga_storage = getattr(storage, "saga", None)
-    if callable(getattr(saga_storage, "export_all", None)):
-        return cast("SagaStorage", saga_storage)
-    msg = f"{type(storage).__name__} does not expose export_all(); pass a saga storage"
-    raise TypeError(msg)
-
-
-def _step_record(saga: dict[str, Any], step: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "saga_id": saga["saga_id"],
-        "saga_name": saga.get("saga_name"),
-        "step_name": step.get("name"),
-        "action": step.get("name"),
-        "outcome": _value(step.get("status")),
-        "duration_ms": step.get("duration_ms"),
-        "attempt": int(step.get("retry_count") or 0) + 1,
-        "executed_at": _timestamp(step.get("executed_at")),
-    }
-
-
-async def bronze_records_from_storage(
-    storage: object,
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Read every orchestrated saga (and its steps) from ``storage`` as Bronze records."""
-    sagas, steps, _choreography = await read_storage(storage)
-    return sagas, steps
-
-
-async def read_storage(
-    storage: object,
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
-    """One pass over ``storage``: orchestrated sagas, their steps, and the
-    choreographed transactions a ``ChoreographyTracker`` saved (#459)."""
-    saga_records: list[dict[str, Any]] = []
-    step_records: list[dict[str, Any]] = []
-    choreography: list[dict[str, Any]] = []
-    async for saga in _saga_source(storage).export_all():
-        if saga.get("saga_name") == VERSION_RECORD_SAGA_NAME:
-            continue  # saga-version registrations, not saga runs
-        if saga.get("saga_name") == CHOREOGRAPHY_RECORD_NAME:
-            choreography.append(saga)  # not a saga of steps
-            continue
-        saga_records.append(
-            {
-                "saga_id": saga["saga_id"],
-                "saga_name": saga.get("saga_name"),
-                "status": _value(saga.get("status")),
-                "created_at": _timestamp(saga.get("created_at")),
-                "updated_at": _timestamp(saga.get("updated_at")),
-            }
-        )
-        step_records.extend(_step_record(saga, step) for step in saga.get("steps") or [])
-    return saga_records, step_records, choreography
+def _timestamp(raw: datetime | None) -> datetime | None:
+    """Normalise a log time to naive UTC (DuckDB ``TIMESTAMP``)."""
+    if raw is None or raw.tzinfo is None:
+        return raw
+    return raw.astimezone(UTC).replace(tzinfo=None)
 
 
 #: Activity statuses outside the step vocabulary, mapped as the classic layout
@@ -100,17 +34,41 @@ async def read_storage(
 _ACTIVITY_OUTCOME = {"compensation_failed": "failed"}
 
 
-def _activity_record(transaction: Transaction, activity: Activity) -> dict[str, Any]:
+#: Activity statuses whose row no longer holds the action's duration: compensating a step
+#: rewrites its activity, and the duration stays on the ``StepExecuted`` event.
+_UNDONE = frozenset({"compensated", "compensation_failed"})
+
+
+def _activity_record(
+    transaction: Transaction, activity: Activity, durations: dict[str, float]
+) -> dict[str, Any]:
     return {
         "saga_id": transaction.transaction_id,
         "saga_name": transaction.flow,
         "step_name": activity.name,
         "action": activity.name,
         "outcome": _ACTIVITY_OUTCOME.get(activity.status, activity.status),
-        "duration_ms": activity.duration_ms,
+        "duration_ms": activity.duration_ms
+        if activity.duration_ms is not None or activity.status not in _UNDONE
+        else durations.get(activity.name),
         "attempt": activity.attempt,
         "executed_at": _timestamp(activity.ended_at or activity.started_at),
     }
+
+
+async def _step_records(log: SagaLogStore, transaction: Transaction) -> list[dict[str, Any]]:
+    """The transaction's steps; an undone step keeps the duration of its action, as a
+    2.x saga storage recorded it."""
+    activities = [
+        a for a in await log.activities(transaction.transaction_id) if a.name not in _NOT_STEPS
+    ]
+    durations: dict[str, float] = {}
+    if any(a.status in _UNDONE and a.duration_ms is None for a in activities):
+        for event in await log.events(transaction.transaction_id):
+            duration = event.payload.get("duration_ms")
+            if event.event_type == "StepExecuted" and duration is not None:
+                durations[str(event.payload.get("step_name"))] = float(duration)
+    return [_activity_record(transaction, a, durations) for a in activities]
 
 
 async def _choreography_record(
@@ -154,8 +112,8 @@ _NOT_STEPS = frozenset({TRANSACTION_MARKER, PIVOT_NOTICE})
 async def read_saga_log(
     log: SagaLogStore,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
-    """One pass over a unified saga log (ADR-041): the same three record lists as
-    :func:`read_storage`, for orchestrated and choreographed transactions alike."""
+    """One pass over a unified saga log (ADR-041), for orchestrated and choreographed
+    transactions alike: saga records, their step records, and choreography records."""
     from sagaz.core.tenant import system_scope, tenant_scope
 
     saga_records: list[dict[str, Any]] = []
@@ -179,9 +137,5 @@ async def read_saga_log(
                     "updated_at": _timestamp(transaction.ended_at or transaction.updated_at),
                 }
             )
-            step_records.extend(
-                _activity_record(transaction, a)
-                for a in await log.activities(transaction.transaction_id)
-                if a.name not in _NOT_STEPS
-            )
+            step_records.extend(await _step_records(log, transaction))
     return saga_records, step_records, choreography

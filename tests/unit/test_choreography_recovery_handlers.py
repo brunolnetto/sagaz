@@ -3,8 +3,8 @@
 A handler that fails after a completed pivot asks its recovery handler, and its participant
 carries out the answer in the same delivery: ``RETRY``, ``(RETRY_WITH_ALTERNATE, data)``,
 ``SKIP``, or a stop (``MANUAL_INTERVENTION`` and every unusable answer). Before a pivot the
-failure compensates, as it always did. Runs on the memory, SQLite and unified states
-(PostgreSQL: tests/integration/test_choreography_recovery_postgresql.py).
+failure compensates, as it always did. Runs on the memory state and the saga log (memory
+and SQLite; PostgreSQL: tests/integration/test_choreography_recovery_postgresql.py).
 """
 
 from __future__ import annotations
@@ -33,10 +33,11 @@ from sagaz.choreography import (
 )
 from sagaz.choreography._dispatch import CHOREOGRAPHY_EVENTS, LEASE_MARGIN, RetryDefaults
 from sagaz.choreography.state import InMemoryParticipantState, ParticipantState
-from sagaz.choreography.state.sqlite import SQLiteParticipantState
 from sagaz.core.exceptions import SagaDefinitionError
 from sagaz.core.listeners import SagaListener
 from sagaz.core.storage.saga_log import InMemorySagaLogStore
+from tests.unit._blueprint import ending
+from tests.unit._log_state import sqlite_log_state
 
 ALTERNATE = RecoveryAction.RETRY_WITH_ALTERNATE
 COMPLETIONS = ["order.shipped"]
@@ -128,14 +129,15 @@ class Run:
         self.seen: list[Event] = []
         self.engine = ChoreographyEngine(
             self.bus,
-            completion_events=completions,
             retry_backoff_base=0,
             default_max_retries=0,
             relay_interval=3600,
             **engine,
         )
         self.tracker = ChoreographyTracker(
-            self.bus, completion_events=completions, saga_log=engine.get("saga_log")
+            self.bus,
+            choreography=ending(completions) if completions else None,
+            saga_log=engine.get("saga_log"),
         )
         for participant in shop.participants:
             self.engine.register(participant)
@@ -167,12 +169,12 @@ class Run:
         return self.shop.shipping._state
 
 
-@pytest.fixture(params=["memory", "sqlite", "unified"])
+@pytest.fixture(params=["memory", "log-sqlite", "unified"])
 async def backend(request, tmp_path):
     if request.param == "memory":
         yield {"state": InMemoryParticipantState()}
-    elif request.param == "sqlite":
-        state = SQLiteParticipantState(str(tmp_path / "state.db"))
+    elif request.param == "log-sqlite":
+        state = sqlite_log_state(str(tmp_path / "state.db"))
         yield {"state": state}
         await state.close()
     else:
@@ -534,14 +536,9 @@ class Crash(BaseException):
     """The process dies: not an ``Exception``, so nothing handles it."""
 
 
-@pytest.fixture(params=["memory", "sqlite"])
-async def lease_state(request, tmp_path):
-    if request.param == "memory":
-        yield InMemoryParticipantState()
-        return
-    state = SQLiteParticipantState(str(tmp_path / "state.db"))
-    yield state
-    await state.close()
+@pytest.fixture
+async def lease_state():
+    return InMemoryParticipantState()  # the lease on the saga log: test_choreography_delivery_lease
 
 
 class TestRedelivery:

@@ -30,7 +30,7 @@ class Mode:
 
     Attributes:
         name: Label in reports.
-        tenancy: Run each worker's sagas as its tenant (``tenant_context=``);
+        tenancy: Run each worker's sagas as its tenant (``tenant=``);
             otherwise every saga runs in the default tenant.
         registry: Resolve tenant ids through a ``TenantRegistry`` instead of
             passing ``TenantContext`` objects.
@@ -195,11 +195,22 @@ def tenant_args(plan: Plan, mode: Mode) -> tuple[list[Any], TenantRegistry | Non
     return [context.tenant_id for context in contexts], registry
 
 
-async def run_once(storage: Any, plan: Plan, mode: Mode, round_: int, label: str) -> RunResult:
-    """Run every saga of ``plan`` in ``mode`` and time it; raise if any saga failed."""
+async def run_once(
+    storage: Any, plan: Plan, mode: Mode, round_: int, label: str, log: Any = None
+) -> RunResult:
+    """Run every saga of ``plan`` in ``mode`` and time it; raise if any saga failed.
+
+    The runs are recorded on the saga log *log* (3.0); without one, on the config's
+    in-memory log. *storage* keeps what else sagaz stores (run leases, tenants).
+    """
     tenants, registry = tenant_args(plan, mode)
     config = SagaConfig(
-        storage=storage, metrics=False, logging=False, tracing=False, tenant_registry=registry
+        storage=storage,
+        saga_log=log,
+        metrics=False,
+        logging=False,
+        tracing=False,
+        tenant_registry=registry,
     )
     latencies: list[float] = []
     first_ids: list[tuple[str | None, str]] = []
@@ -210,7 +221,7 @@ async def run_once(storage: Any, plan: Plan, mode: Mode, round_: int, label: str
             saga.step_sleep = plan.step_sleep_ms / 1000
             saga_id = f"{label}-{tenant_index}-{slot}-{i}"
             started = time.perf_counter()
-            await saga.run({"amount": 10}, saga_id, tenant_context=tenant)
+            await saga.run({"amount": 10}, saga_id, tenant=tenant)
             latencies.append(time.perf_counter() - started)
             if slot == 0 and i == 0:
                 first_ids.append((_tenant_id(tenant), saga_id))
@@ -232,7 +243,7 @@ async def run_once(storage: Any, plan: Plan, mode: Mode, round_: int, label: str
             f"{failures.count} persistence failures (last: {failures.last or '-'})"
         )
         raise RunFailedError(msg)
-    await verify_persisted(storage, first_ids[:5])
+    await verify_persisted(log or config.default_saga_log, first_ids[:5])
     return RunResult.from_latencies(mode.name, round_, latencies, wall)
 
 
@@ -242,14 +253,14 @@ def _tenant_id(tenant: Any) -> str | None:
     return tenant.tenant_id if isinstance(tenant, TenantContext) else str(tenant)
 
 
-async def verify_persisted(storage: Any, samples: list[tuple[str | None, str]]) -> None:
-    """Check sampled sagas are stored as completed in their tenant only."""
+async def verify_persisted(log: Any, samples: list[tuple[str | None, str]]) -> None:
+    """Check sampled sagas are recorded as completed in their tenant only."""
     for tenant_id, saga_id in samples:
         with tenant_scope(tenant_id or DEFAULT_TENANT):
-            state = await storage.load_saga_state(saga_id)
-        if not state or state["status"] != "completed":
+            transaction = await log.get_transaction(saga_id)
+        if transaction is None or transaction.status != "completed":
             msg = f"saga {saga_id} of tenant {tenant_id or DEFAULT_TENANT} not stored as completed"
             raise RunFailedError(msg)
-        if tenant_id is not None and await storage.load_saga_state(saga_id) is not None:
+        if tenant_id is not None and await log.get_transaction(saga_id) is not None:
             msg = f"saga {saga_id} of tenant {tenant_id} is visible to the default tenant"
             raise RunFailedError(msg)

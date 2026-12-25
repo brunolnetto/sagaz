@@ -19,6 +19,7 @@ kafka = pytest.importorskip("testcontainers.kafka")
 from sagaz.choreography import ChoreographyTracker, Event  # noqa: E402
 from sagaz.choreography.buses.kafka import KafkaEventBus, KafkaEventBusConfig  # noqa: E402
 from sagaz.core.listeners import SagaListener  # noqa: E402
+from tests.unit._blueprint import ending
 
 pytestmark = pytest.mark.integration
 
@@ -98,7 +99,7 @@ async def test_a_consumer_group_of_trackers_announces_each_transaction_once(redp
     seen: dict[int, list[Event]] = defaultdict(list)
     buses = [bus(bootstrap, "sagaz-trackers", f"tracker-{i}") for i in range(TRACKERS)]
     trackers = [
-        ChoreographyTracker(b, completion_events={DONE}, listeners=[listener]) for b in buses
+        ChoreographyTracker(b, choreography=ending({DONE}), listeners=[listener]) for b in buses
     ]
     producer = bus(bootstrap, "sagaz-producer", "producer")
     published: list[Event] = []

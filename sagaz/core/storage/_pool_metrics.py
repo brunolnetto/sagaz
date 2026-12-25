@@ -6,7 +6,7 @@ acquire waits. ``sagaz_db_pool_max{backend, pool}`` is the maximum size.
 
 A store calls :func:`track_pool` when it has created its pool, and :func:`untrack_pool`
 before it closes it. ``pool`` is the component that owns the pool (``saga``,
-``outbox``, ``snapshot``, ``event_store``, ``saga_log``, or ``shared`` for the pool a
+``outbox``, ``snapshot``, ``saga_log``, or ``shared`` for the pool a
 :class:`~sagaz.core.storage.manager.StorageManager` gives its saga and outbox stores),
 never a DSN. Pools with the same name (two saga stores in one process) are added up.
 
@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from prometheus_client.core import GaugeMetricFamily
 
 #: The ``pool`` label values (docs/reference/metrics.md, "Signals contract").
-POOLS = ("saga", "outbox", "snapshot", "event_store", "saga_log", "shared")
+POOLS = ("saga", "outbox", "snapshot", "saga_log", "shared")
 BACKEND = "postgresql"
 
 

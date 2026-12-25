@@ -24,7 +24,7 @@ from sagaz.core.storage.saga_log import InMemorySagaLogStore
 bus, log = EventBus(), InMemorySagaLogStore()
 
 # In one process: four trackers, each owning a quarter of the transactions.
-trackers = PartitionedTrackers(bus, 4, saga_log=log, completion_events={"order.shipped"})
+trackers = PartitionedTrackers(bus, 4, saga_log=log, choreography=checkout)
 await trackers.start()
 status = await trackers.status("order-42")  # asked of its owner
 await trackers.stop()
@@ -79,22 +79,23 @@ The guarantees, with several trackers:
 | The tracker's state | Several trackers |
 |---|---|
 | The unified saga log (`saga_log=`) | **Safe**, also across rebalances. The status is a projection of the log, and the tracker moves the transaction row with a compare-and-set, recording a `TransactionStatusChanged` entry: of two trackers that fold the same change, the one whose write succeeds tells its listeners, and the other, refused with a `ConcurrencyError` or finding the row already moved, tells nobody. So `on_saga_complete` and `on_saga_failed` are announced at most once across trackers, and so is `on_saga_start` (#855): the tracker that sees a transaction's first event claims its start on the log (an insert-if-absent of a reserved activity, `__sagaz_tracker` / `sagaz:saga_start`), and only the one whose claim is stored announces it, a first event redelivered to a new owner included |
-| A saga storage (`storage=`) | Safe with fixed owners. On Kafka, during a rebalance two trackers can read and write the same record at once, and the last write wins: an event's fold can be lost, and an end announced twice |
-| In memory (neither) | Fixed owners only. On Kafka, a moved partition's new owner knows nothing of its transactions: it folds them from the next event it receives, and announces their start again |
+| In memory (no `saga_log`) | Fixed owners only. On Kafka, a moved partition's new owner knows nothing of its transactions: it folds them from the next event it receives, and announces their start again |
 
 So on Kafka, keep the trackers' state in the unified saga log, or keep their number
 fixed while they run.
 
 ## Analytics
 
-With `sagaz[analytics]`, the analytics pipeline reads the tracker's records from the
-same saga storage and reports on choreographed transactions:
+With `sagaz[analytics]`, the analytics pipeline reads the choreographed transactions from
+the saga log and reports on them. 3.0 removed the 2.x source, the tracker's records in a
+saga storage: `sagaz migrate unify` copies them onto the log
+([migrating to 3.0](../releases/migrating-to-3.0.md)).
 
 ```python
 from sagaz.analytics import SagaAnalyticsPipeline, SagaQueries
 from sagaz.core.tenant import system_scope
 
-with SagaAnalyticsPipeline(saga_storage) as pipeline:
+with SagaAnalyticsPipeline(saga_log) as pipeline:
     with system_scope():                       # every tenant
         await pipeline.run()
     pipeline.query(SagaQueries.CHOREOGRAPHY_SUMMARY)       # per flow: outcomes, compensation rate, durations
@@ -107,8 +108,8 @@ with SagaAnalyticsPipeline(saga_storage) as pipeline:
 A transaction's **flow** is the type of its first business event, such as
 `order.created`. **Hop latency** is the time from an event to the event a participant
 published in response: handling plus bus delivery. **Arrival delay** is the time from
-an event's `created_at` to when the tracker (or the saga log) recorded it: delivery only,
-clock skew included ([time axes](../reference/time-axes.md#arrival-delay)). `sagaz monitor --storage-url ...`
+an event's `created_at` to when the saga log recorded it: delivery only,
+clock skew included ([time axes](../reference/time-axes.md#arrival-delay)). `sagaz monitor --saga-log-url ...`
 serves the same reports at `/api/v1/analytics/choreography*`.
 
 ## Metrics
@@ -156,7 +157,7 @@ from sagaz.core.listeners import LoggingSagaListener, MetricsSagaListener
 # What each participant on this engine does: its steps and compensations.
 engine = ChoreographyEngine(bus, listeners=[LoggingSagaListener()])
 # How each transaction ends: once per transaction, whatever the participants.
-tracker = ChoreographyTracker(bus, completion_events={"order.completed"},
+tracker = ChoreographyTracker(bus, choreography=checkout,
                               listeners=[MetricsSagaListener()])
 ```
 
@@ -183,7 +184,7 @@ slow work (an HTTP call, a write to another system) to a queue of your own.
 The tracker can take its listeners off the observation path itself (#740):
 
 ```python
-tracker = ChoreographyTracker(bus, completion_events={"order.completed"},
+tracker = ChoreographyTracker(bus, choreography=checkout,
                               listeners=[MetricsSagaListener()],
                               listener_dispatch="queued",    # default "inline"
                               listener_queue_size=1000,      # announcements pending

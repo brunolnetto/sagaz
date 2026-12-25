@@ -37,7 +37,6 @@ ALLOWED = {
     ("sagaz.core.listeners._metrics", "sagaz.observability.monitoring.metrics"): "metrics",
     # to_mermaid() renders with observability's Mermaid generator.
     ("sagaz.core.decorators._visualization", "sagaz.observability.visualization.mermaid"): "",
-    ("sagaz.core.saga._visualization", "sagaz.observability.visualization.mermaid"): "",
 }
 
 

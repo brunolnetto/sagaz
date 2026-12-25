@@ -1,9 +1,10 @@
 """Choreographed sagas in the analytics pipeline (#459, ADR-029, ADR-043).
 
-A :class:`~sagaz.choreography.ChoreographyTracker` with a saga storage saves
-each choreographed transaction as a saga record named ``choreography``, with
-its events, participants, failure and compensation reports in ``context``.
-This module turns those records into two Silver tables:
+A choreographed transaction is read as a tracker record: a record named
+``choreography``, with its events, participants, failure and compensation reports
+in ``context``. The unified saga log gives each transaction in that shape
+(:func:`sagaz.analytics.sources.read_saga_log`, from ``status_from_log``). This
+module turns them into Silver tables:
 
 - ``fact_choreography_event``: one row per event, with the hop latency from
   the event that caused it (``causation_id``) and its arrival delay;
@@ -16,11 +17,10 @@ The *flow* of a transaction is the type of its first business event, such as
 ``order.created``. It plays the role of the saga name in orchestration.
 
 The tables are in event time (``occurred_at`` is the event's ``created_at``). An event
-row also has its recording time, ``recorded_at`` (#750): when the tracker recorded the
-event, on its clock, or, for a transaction read from the unified saga log, when the log
-appended it (#747). ``arrival_delay_ms`` is ``recorded_at - occurred_at``: the delay from
-the publisher to that record, clock skew included, so it can be negative. Both are
-``NULL`` for events recorded before #750 (or, on the log, before #747).
+row also has its recording time, ``recorded_at`` (#750): when the saga log appended the
+event (#747). ``arrival_delay_ms`` is ``recorded_at - occurred_at``: the delay from the
+publisher to that record, clock skew included, so it can be negative. Both are ``NULL``
+for events the log recorded before #747.
 """
 
 from __future__ import annotations

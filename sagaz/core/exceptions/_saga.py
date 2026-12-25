@@ -99,7 +99,7 @@ class SagaAlreadyExistsError(SagaError):
         state = f" (status: {status})" if status else ""
         super().__init__(
             f"saga {saga_id!r} already exists{state}: a saga id runs once. "
-            "Use a new saga_id, or look the run up with storage.load_saga_state()."
+            "Use a new saga_id, or look the run up in the saga log (sagaz saga show)."
         )
 
 

@@ -210,9 +210,9 @@ happened and in which saga. When it fires:
    stopped:
 
    ```bash
-   sagaz saga list --status partially_committed --storage-url postgresql://...
+   sagaz saga list --status partially_committed --saga-log-url postgresql://...
    sagaz saga list --status forward_recovery --saga-log-url postgresql://...   # unified layout
-   sagaz choreography list --status partially_committed --storage-url postgresql://...
+   sagaz choreography list --status partially_committed --saga-log-url postgresql://...
    ```
 
    Each lists one tenant (`--tenant`, default `default`) or every tenant
@@ -247,11 +247,9 @@ the transaction's deadline is suspended: there is time to decide.
    failed, the error and the stop id.
 
    ```bash
-   sagaz choreography list --status forward_recovery --storage-url postgresql://...
-   sagaz choreography status <id> --storage-url postgresql://...
+   sagaz choreography list --status forward_recovery --saga-log-url postgresql://...
+   sagaz choreography status <id> --saga-log-url postgresql://...
    ```
-
-   With the unified log, give `--saga-log-url` instead.
 2. Answer, with `SAGAZ_BUS` and the `SAGAZ_BUS_*` variables of the choreography's bus:
 
    | What you found | Answer |
@@ -329,9 +327,9 @@ The same poll sets `sagaz_saga_needs_attention{saga_name, status}`, the sagas
 person](#sagas-that-need-a-person)). Each poll is one indexed query per gauge family in
 the system scope, so it covers every tenant. Several
 replicas running a monitor report the same values: the rules aggregate with `max`. The
-memory, SQLite and PostgreSQL saga storages support it; Redis does not. Choreographed
-transactions that a `ChoreographyTracker` keeps in a saga storage appear under the saga
-name `choreography`. See [Stalled sagas](../reference/metrics.md#stalled-sagas) for what
+memory, SQLite and PostgreSQL saga storages support it; Redis does not. Records a 2.x
+`ChoreographyTracker` kept in a saga storage appear under the saga name `choreography`;
+a 3.0 tracker keeps statuses on the saga log. See [Stalled sagas](../reference/metrics.md#stalled-sagas) for what
 is covered.
 
 `SagaNoActivity` uses `sagaz_saga_started_total{saga_name}`, which `MetricsSagaListener`
@@ -379,8 +377,8 @@ it.
 (`sagaz_db_pool_available == 0` for a minute): the next acquire waits, and sagas and the
 outbox slow down or time out.
 
-1. The `pool` label names the component (`saga`, `outbox`, `snapshot`, `event_store`,
-   `saga_log`, `shared`). `1 - sagaz_db_pool_available / sagaz_db_pool_max` plots its
+1. The `pool` label names the component (`saga`, `outbox`, `snapshot`, `saga_log`,
+   `shared`). `1 - sagaz_db_pool_available / sagaz_db_pool_max` plots its
    saturation.
 2. Look for slow queries or long transactions holding connections (`pg_stat_activity`).
 3. If the load is legitimate, raise the pool's maximum size, within the database's

@@ -30,15 +30,12 @@ execution defaults. How to set it up: [the configuration guide](../library/confi
 | `listener_dispatch` | `str` | `"inline"` | `"queued"` makes listener calls through a bounded queue, off the steps' path (#851) |
 | `listener_queue_size` | `int` | `1000` | Calls pending before a step waits for room (`"queued"`) |
 | `listener_drain_timeout` | `float \| None` | `10.0` | Seconds `drain_listeners(config, stop=True)` waits for the queue |
-| `recovery_claim_lease` | `float` | `60.0` | Seconds a claim on a resume or resolve decision holds on the classic storage before another request may take it over: see [One operator wins](saga-lifecycle.md#one-operator-wins) |
-| `tolerate_persistence_errors` | `bool` | `False` | `False`: a failure to save the saga state, or to record a transition on the unified saga log, raises `SagaPersistenceError` (the saga stops and compensates what ran). `True`: log it and go on |
+| `tolerate_persistence_errors` | `bool` | `False` | `False`: a failure to record a transition on the saga log raises `SagaPersistenceError` (the saga stops and compensates what ran). `True`: log it and go on |
 | `storage_manager` | `StorageManager` | `None` | Alternative to `storage` + `outbox_storage`: both are taken from the manager |
 | `tenant_registry` | `TenantRegistry` | `None` | Resolves the tenant ids given to `Saga.run(tenant_context=...)`: see [multi-tenancy](../library/orchestration/multi-tenancy.md) |
-| `storage_strategy` | `str` | `"snapshot"` | `"snapshot"` or `"event_sourced"` (records every state change in `event_store`), for sagas whose `Meta` does not set it: see [event sourcing](../library/state/event-sourcing.md) |
-| `event_store` | `SagaEventStore \| str` | `None` | The event store of `"event_sourced"` sagas, or its URL |
-| `snapshot_threshold` | `int` | `50` | Default `snapshot_threshold` of event-sourced sagas |
-| `storage_layout` | `str` | `"classic"` | `"classic"` (a table per concern; `"legacy"` is accepted) or `"unified"` (every saga on `saga_log`): see [unified saga log](../library/state/unified-saga-log.md) |
-| `saga_log` | `SagaLogStore \| str` | `None` | The unified saga log, or its URL |
+| `snapshot_threshold` | `int` | `50` | Events between the projection snapshots taken on the saga log |
+| `storage_layout` | `str` | `"unified"` | The only layout since 3.0.0; `"classic"` and `"legacy"` are refused: see [Migrating to 3.0](../releases/migrating-to-3.0.md) |
+| `saga_log` | `SagaLogStore \| str` | `None` | The saga log every saga records on, or its URL (`postgresql://`, `sqlite://<path>`, `redis://`). `None`: an in-memory log of this config (`default_saga_log`), lost on exit |
 | `participant` | `str` | `None` | The service name recorded on the unified saga log |
 | `publish` | `Publication` | `None` | Events queued with the log write |
 | `regions` | `MultiRegionCoordinator` | `None` | Runs steps declared with `region=` on that region's workers: see [multi-region](../library/orchestration/multi-region.md) |
@@ -95,7 +92,6 @@ setting. Set `failure_strategy="WAIT_ALL"` to keep that behaviour.
 | `SAGAZ_COMPENSATION_BACKOFF_BASE` | `0.5` | First wait between a compensation's attempts (seconds, >= 0) |
 | `SAGAZ_COMPENSATION_MAX_DELAY` | `30` | Longest wait between a compensation's attempts (seconds, >= 0) |
 | `SAGAZ_LISTENER_TIMEOUT` | `5` | Seconds an async listener call may take (> 0) |
-| `SAGAZ_RECOVERY_CLAIM_LEASE` | `60` | Seconds a recovery claim holds on the classic storage (> 0) |
 
 Booleans are `true`/`false`, `1`/`0`, `yes`/`no` or `on`/`off`. A value that cannot be
 read, such as `SAGAZ_METRICS=maybe` or `SAGAZ_DEFAULT_TIMEOUT=abc`, raises `ValueError`
@@ -146,9 +142,8 @@ configure(global_config)
 
 `DATABASE_URL` is the database holding the outbox table: the separate outbox database when
 you use one, the saga database otherwise. `pg_logical` CDC reads it too unless
-`SAGAZ_CDC_DSN` is set. `POSTGRES_URL`, which earlier `sagaz deploy` selfhost and hybrid
-files set, still works with a deprecation warning until 3.0; `DATABASE_URL` wins when both
-are set.
+`SAGAZ_CDC_DSN` is set. `POSTGRES_URL`, which `sagaz deploy` selfhost and hybrid files set
+before 2.7.0, is not read since 3.0.
 
 ### Broker
 
@@ -174,13 +169,12 @@ There is no Kafka topic setting: each event goes to the topic (Kafka) or routing
 | `OUTBOX_POLL_INTERVAL` | Seconds between polls | `1.0` | `0.5` |
 | `OUTBOX_MAX_RETRIES` | Publish attempts before an event is dead-lettered | `10` | `5` |
 | `OUTBOX_CLAIM_TIMEOUT` | Seconds before a claimed event is considered stuck | `300` | `120` |
-| `OUTBOX_ARCHIVE_DAYS` | Deprecated (#962), ignored: pass `older_than_days=` to `archive_sent_events()` | unset | |
 | `SAGAZ_CDC_SWEEP_INTERVAL` / `SAGAZ_CDC_SWEEP_MIN_AGE` | CDC mode sweep (seconds; interval `0` disables it) | `30` / `30` | `60` / `120` |
 | `OUTBOX_METRICS_INTERVAL` | Seconds between the health poll's reads of the backlog (outbox lag, DLQ age and depth); `0` disables it | `30` | `15` |
 
 The worker and `OutboxConfig.from_env()` read the same variables (#773). `BATCH_SIZE`,
-`POLL_INTERVAL` and `MAX_RETRIES`, the names the worker read before 2.6.1, still work
-with a deprecation warning until 3.0.
+`POLL_INTERVAL` and `MAX_RETRIES`, the names the worker read before 2.6.1, are not read
+since 3.0. To archive sent events, pass `older_than_days=` to `archive_sent_events()`.
 Booleans read true/false, 1/0, yes/no or on/off, as `SagaConfig.from_env()` does. A value
 that cannot be read raises `ValueError` naming the variable, before the worker starts
 (#806).
@@ -211,8 +205,8 @@ The worker process (`python -m sagaz.core.outbox.worker`) reads:
 while the worker runs and its broker is connected, 503 with the reason otherwise. The
 Kubernetes manifests and the Helm chart probe them.
 
-`SAGAZ_LOG_LEVEL`, `SAGAZ_LOG_JSON` (`true` for `json`) and `SAGAZ_METRICS_PORT`, which
-earlier `sagaz deploy` files set, still work with a deprecation warning until 3.0.
+`SAGAZ_LOG_LEVEL`, `SAGAZ_LOG_JSON` and `SAGAZ_METRICS_PORT`, which `sagaz deploy` files set
+before 2.7.0, are not read since 3.0: use `LOG_LEVEL`, `LOG_FORMAT=json` and `METRICS_PORT`.
 The worker does no tracing, so it reads no `OTEL_*` variable.
 
 ### Optimistic sending
@@ -331,7 +325,7 @@ config = RabbitMQBrokerConfig(
 
 ```python
 SagaConfig(storage_layout="unifed")
-# ValueError: SagaConfig.storage_layout must be one of ['classic', 'unified'], not 'unifed'
+# ValueError: SagaConfig.storage_layout must be 'unified', got 'unifed'
 OutboxConfig(batch_size=0)
 # ValueError: OutboxConfig.batch_size must be an integer > 0, not 0
 ```
@@ -343,7 +337,8 @@ OutboxConfig(batch_size=0)
 | `SagaConfig.default_max_retries` | an integer >= 0 |
 | `SagaConfig.failure_grace_period` | a number >= 0 |
 | `SagaConfig.retry_max_delay`, `compensation_backoff_base`, `compensation_max_delay` | a number >= 0, or `None` |
-| `SagaConfig.storage_layout` / `storage_strategy` | `classic`, `unified` / `snapshot`, `event_sourced` |
+| `SagaConfig.storage_layout` | `unified` (the 2.x values name [Migrating to 3.0](../releases/migrating-to-3.0.md)) |
+| `storage_strategy`, `event_store` (removed in 3.0) | refused, naming [Migrating to 3.0](../releases/migrating-to-3.0.md); `storage_strategy="snapshot"` only warns |
 | `SagaConfig.replay_config` | a `ReplayConfig`; enabling snapshots needs `snapshot_storage` |
 | `OutboxConfig.batch_size`, `poll_interval_seconds`, `claim_timeout_seconds` | > 0 |
 | `OutboxConfig.max_retries`, `cdc_sweep_min_age_seconds` | >= 0 |

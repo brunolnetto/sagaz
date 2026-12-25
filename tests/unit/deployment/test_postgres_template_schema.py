@@ -2,7 +2,7 @@
 
 The storage backends create their tables with ``CREATE TABLE IF NOT EXISTS``: a table a
 template created first is kept as it is, so a template's own version of ``saga_outbox``
-or ``consumer_inbox`` would make the backends fail on their first insert or claim.
+or ``saga_delivery`` would make the backends fail on their first insert or claim.
 
 The templates' SQL (``.sql`` files, and SQL inlined in shell scripts and manifests) is
 compared with the DDL sagaz runs. ``tests/integration/test_postgres_template_schema.py``
@@ -76,14 +76,12 @@ def created_tables(sql: str) -> dict[str, frozenset[str] | None]:
 
 def sagaz_tables() -> dict[str, frozenset[str] | None]:
     """The PostgreSQL tables sagaz creates, with their columns after its upgrades."""
-    from sagaz.choreography.state import _pg_stops, postgresql
     from sagaz.core.storage.backends.postgresql import (
         _outbox_schema,
         _saga_schema,
         _schema_version,
         _snapshot_schema,
     )
-    from sagaz.core.storage.event_store import postgresql as event_store
     from sagaz.core.storage.saga_log import _pg_schema
 
     ddl = "\n".join(
@@ -92,10 +90,7 @@ def sagaz_tables() -> dict[str, frozenset[str] | None]:
             _saga_schema.SAGA_TABLES_SQL,
             _snapshot_schema.SNAPSHOT_TABLES_SQL,
             _schema_version.VERSION_TABLE,
-            event_store.SCHEMA,
             _pg_schema.SCHEMA_SQL,
-            postgresql.SCHEMA,
-            _pg_stops.STOPS_SCHEMA,
         ]
     )
     tables = created_tables(ddl)
@@ -136,9 +131,10 @@ def conflicts(template_sql: str) -> list[str]:
 def test_the_parser_reads_sagaz_columns():
     tables = sagaz_tables()
     assert {"event_id", "tenant_id", "routing_key", "partition_key"} <= tables["saga_outbox"]
-    assert {"consumed_at", "tenant_id"} <= tables["consumer_inbox"]
+    assert {"consumed_at", "tenant_id", "claimed_until"} <= tables["saga_delivery"]
+    assert "consumer_inbox" not in sagaz_table_names()  # removed in 3.0 (#700)
     assert {"tenant_id", "saga_id", "configuration"} <= tables["sagas"]
-    assert {"saga_outbox", "saga_log_event", "choreography_actions"} <= sagaz_table_names()
+    assert {"saga_outbox", "saga_log_event", "saga_delivery"} <= sagaz_table_names()
 
 
 def test_a_template_outbox_of_its_own_is_a_conflict():

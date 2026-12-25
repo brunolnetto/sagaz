@@ -18,7 +18,8 @@ sys.modules["check_config_fields"] = check  # dataclasses look the module up
 spec.loader.exec_module(check)
 
 CONFIG = """
-from dataclasses import dataclass
+import dataclasses
+from dataclasses import InitVar, dataclass
 from typing import Any, Protocol
 
 
@@ -34,8 +35,10 @@ class BrokerConfig:
     only_validated: int = 0
     only_assigned: int = 0
     _state: int = 0
+    removed: InitVar[int | None] = None
+    removed_qualified: dataclasses.InitVar[int | None] = None
 
-    def __post_init__(self) -> None:
+    def __post_init__(self, removed: int | None, removed_qualified: int | None) -> None:
         assert self.only_validated >= 0
 
 
@@ -79,6 +82,8 @@ def scan(tmp_path_factory):
 def test_the_fields_of_the_config_classes(scan):
     assert set(scan.fields) == {"BrokerConfig", "EventLikeConfig"}
     assert "_state" not in scan.fields["BrokerConfig"]  # internal state, not a setting
+    assert "removed" not in scan.fields["BrokerConfig"]  # an InitVar: no field
+    assert "removed_qualified" not in scan.fields["BrokerConfig"]
 
 
 def test_a_read_through_another_known_type_does_not_count(scan):

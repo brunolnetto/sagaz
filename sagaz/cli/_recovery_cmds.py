@@ -20,6 +20,7 @@ with nothing recorded.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import importlib
 import inspect
 import json
@@ -71,15 +72,48 @@ async def _awaited(value: Awaitable[object]) -> object:
     return await value
 
 
-def _decide(run: Callable[[], Coroutine[Any, Any, T]]) -> T:
+def _decide(run: Callable[[], Coroutine[Any, Any, T]], saga: Saga | None = None) -> T:
     """Run an operator request; a refusal is an error message, not a traceback.
 
-    ``ConcurrencyError`` covers ``NotAwaitingRecoveryError``, its subclass.
+    ``ConcurrencyError`` covers ``NotAwaitingRecoveryError``, its subclass. The stores
+    of *saga*'s configuration are closed before the event loop ends: an SQLite store's
+    thread would otherwise report to a closed loop.
     """
+
+    async def request() -> T:
+        try:
+            return await run()
+        finally:
+            if saga is not None:
+                await _close_stores(saga)
+
     try:
-        return asyncio.run(run())
+        return asyncio.run(request())
     except (ConcurrencyError, ValueError, TypeError, TenantError) as error:
         raise click.ClickException(str(error)) from error
+
+
+_STORES = ("storage", "saga_log", "outbox_storage", "snapshot_storage")
+
+
+async def _close_stores(saga: Saga) -> None:
+    from sagaz.core.storage.event_store.recorder import event_sourcing_settings
+
+    config = saga._config
+    stores = [getattr(config, name, None) for name in _STORES]
+    settings = event_sourcing_settings(saga)  # the unified log a saga's Meta names
+    if settings:
+        stores += [settings[0], getattr(settings[0], "log", None)]
+    closed: set[int] = set()
+    for store in stores:
+        close = getattr(store, "close", None)
+        if store is None or id(store) in closed or not callable(close):
+            continue
+        closed.add(id(store))
+        with contextlib.suppress(Exception):  # the request is done: closing is best effort
+            result = close()
+            if inspect.isawaitable(result):
+                await result
 
 
 @click.command(name="pending")
@@ -90,7 +124,7 @@ def _decide(run: Callable[[], Coroutine[Any, Any, T]]) -> T:
 def pending_cmd(saga_id: str, saga_path: str, tenant: str, as_json: bool) -> None:
     """List the steps `sagaz saga resume` would run for SAGA_ID, in order."""
     saga = load_saga(saga_path)
-    steps = _decide(lambda: saga.pending_steps(saga_id, tenant=tenant))
+    steps = _decide(lambda: saga.pending_steps(saga_id, tenant=tenant), saga)
     click.echo(json.dumps(steps) if as_json else "\n".join(steps))
 
 
@@ -128,7 +162,8 @@ def resume_cmd(
         result = _decide(
             lambda: saga.resume_forward(
                 saga_id, skip=skip, context=context, resumed_by=by, note=note, tenant=tenant
-            )
+            ),
+            saga,
         )
     except SagaFailedError as error:
         status = getattr(error.status, "value", error.status)
@@ -167,12 +202,8 @@ def _context(context_json: str | None) -> dict[str, Any] | None:
 @_NOTE
 @click.option("--replayed-as", metavar="SAGA_ID", help="The replay that did the remaining work.")
 @click.option("--saga", "saga_path", metavar="MODULE:ATTR", help=_SAGA_HELP)
-@click.option("--storage-url", envvar="SAGAZ_STORAGE_URL", metavar="URL", help="Saga storage URL.")
 @click.option(
-    "--saga-log-url",
-    envvar="SAGAZ_SAGA_LOG_URL",
-    metavar="URL",
-    help="The unified saga log, for sagas with storage_layout='unified'.",
+    "--saga-log-url", envvar="SAGAZ_SAGA_LOG_URL", metavar="URL", help="The saga log it runs on."
 )
 @_TENANT
 def resolve_cmd(
@@ -182,7 +213,6 @@ def resolve_cmd(
     note: str,
     replayed_as: str | None,
     saga_path: str | None,
-    storage_url: str | None,
     saga_log_url: str | None,
     tenant: str,
 ) -> None:
@@ -195,37 +225,23 @@ def resolve_cmd(
     }
     if saga_path:
         saga = load_saga(saga_path)
-        _decide(lambda: saga.resolve(saga_id, tenant=tenant, **fields))
-    elif saga_log_url or storage_url:
-        _decide(lambda: _resolve_at(saga_id, storage_url, saga_log_url, tenant, fields))
+        _decide(lambda: saga.resolve(saga_id, tenant=tenant, **fields), saga)
+    elif saga_log_url:
+        _decide(lambda: _resolve_at(saga_id, saga_log_url, tenant, fields))
     else:
-        msg = "Give --saga, --storage-url (saga storage) or --saga-log-url (unified saga log)"
+        msg = "Give --saga or --saga-log-url"
         raise click.UsageError(msg)
     click.echo(f"saga {saga_id} resolved: {resolution}")
 
 
-async def _resolve_at(
-    saga_id: str,
-    storage_url: str | None,
-    saga_log_url: str | None,
-    tenant: str,
-    fields: dict[str, Any],
-) -> None:
+async def _resolve_at(saga_id: str, saga_log_url: str, tenant: str, fields: dict[str, Any]) -> None:
     from sagaz.core.decorators._resolve import resolve_stored
+    from sagaz.core.storage.saga_log import create_saga_log_store
+    from sagaz.core.storage.saga_log.event_store import SagaLogEventStore
 
-    if saga_log_url:
-        from sagaz.core.storage.saga_log import create_saga_log_store
-        from sagaz.core.storage.saga_log.event_store import SagaLogEventStore
-
-        async with create_saga_log_store(saga_log_url) as log:
-            with tenant_scope(tenant):
-                await resolve_stored(saga_id, event_store=SagaLogEventStore(log), **fields)
-        return
-    from sagaz.core.storage import create_storage_manager
-
-    async with create_storage_manager(url=storage_url) as manager:
+    async with create_saga_log_store(saga_log_url) as log:
         with tenant_scope(tenant):
-            await resolve_stored(saga_id, storage=manager.saga, **fields)
+            await resolve_stored(saga_id, event_store=SagaLogEventStore(log), **fields)
 
 
 @click.command(name="compensate")
@@ -238,6 +254,6 @@ def compensate_cmd(saga_id: str, saga_path: str, by: str, note: str, tenant: str
     """Compensate SAGA_ID, stopped in forward_recovery before any pivot completed."""
     saga = load_saga(saga_path)
     status = _decide(
-        lambda: saga.compensate_stopped(saga_id, ordered_by=by, note=note, tenant=tenant)
+        lambda: saga.compensate_stopped(saga_id, ordered_by=by, note=note, tenant=tenant), saga
     )
     click.echo(f"saga {saga_id} compensated: {getattr(status, 'value', status)}")

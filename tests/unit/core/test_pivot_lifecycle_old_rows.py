@@ -3,7 +3,7 @@
 docs/reference/saga-lifecycle.md, "Rows written before" and "Upgrading": old streams
 keep ``SagaRolledBack`` / ``rolled_back`` and ``SagaFailed`` / ``failed``, an old pivot
 notice keeps the kind ``business`` and reads as a notice by the read rule, the classic
-tracker's records keep their status, and ``migrate`` copies events as they are, which
+tracker's records are copied with their status, and ``migrate`` copies events as they are, which
 is the one parity exception. A SQLite log file in the 2.6.0 schema opens, reads its
 old rows and takes the new ones.
 """
@@ -11,17 +11,16 @@ old rows and takes the new ones.
 from __future__ import annotations
 
 import sqlite3
+from contextlib import closing
 
 import pytest
 
 from sagaz import RecoveryAction, SagaFailedError
-from sagaz.choreography.tracker import load_status, status_from_log
+from sagaz.choreography.tracker import status_from_log
 from sagaz.core.storage.backends.memory.saga import InMemorySagaStorage
-from sagaz.core.storage.backends.sqlite.saga import SQLiteSagaStorage
 from sagaz.core.storage.saga_log import EventKind, InMemorySagaLogStore, _model, migrate
 from sagaz.core.storage.saga_log.event_store import SagaLogEventStore
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
-from sagaz.core.tenant import tenant_scope
 from sagaz.projections import build_projection
 from tests.unit.core._pre_720_rows import (
     MIGRATED,
@@ -86,25 +85,6 @@ class TestOldPivotNotice:
 
 
 class TestOldTrackerRecords:
-    @pytest.fixture(params=["memory", "sqlite"])
-    async def storage(self, request, tmp_path):
-        if request.param == "memory":
-            yield InMemorySagaStorage()
-            return
-        async with SQLiteSagaStorage(str(tmp_path / "sagas.db")) as store:
-            yield store
-
-    @pytest.mark.parametrize(
-        ("before_260", "status"), [(True, "rolled_back"), (False, "partially_committed")]
-    )
-    async def test_a_tracker_record_reads_with_its_status(self, storage, before_260, status):
-        await save_tracker_record(storage, old_tracker_record("t-9", before_260=before_260))
-        with tenant_scope("default"):
-            loaded = await load_status(storage, "t-9")
-        assert loaded is not None
-        assert loaded.status == status
-        assert loaded.ended_at is not None  # derived from its events when not stored
-
     @pytest.mark.parametrize(
         ("before_260", "status"), [(True, "rolled_back"), (False, "partially_committed")]
     )
@@ -144,7 +124,8 @@ class TestTheMigrateException:
 class TestASqliteFileFrom260:
     async def test_it_opens_reads_its_old_rows_and_takes_new_ones(self, tmp_path, monkeypatch):
         path = await old_sqlite_file(tmp_path)
-        columns = [r[1] for r in sqlite3.connect(path).execute("PRAGMA table_info(saga_log_event)")]
+        with closing(sqlite3.connect(path)) as conn:
+            columns = [r[1] for r in conn.execute("PRAGMA table_info(saga_log_event)")]
         assert "recorded_at" not in columns
         log = SQLiteSagaLogStore(path)
         try:

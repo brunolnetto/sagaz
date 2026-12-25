@@ -7,14 +7,18 @@ automatic trail highlighting.
 """
 
 import asyncio
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 from sagaz import Saga, action, compensate
-from sagaz.core.storage.memory import InMemorySagaStorage
-from sagaz.core.types import SagaStatus, SagaStepStatus
+from sagaz.core.storage.saga_log import (
+    Activity,
+    Coordination,
+    InMemorySagaLogStore,
+    LogWrite,
+    Transaction,
+)
 
 # -----------------------------------------------------------------------------
 # 1. Define a Complex Saga (E-commerce Order)
@@ -83,16 +87,14 @@ class OrderSaga(Saga):
 
 
 # -----------------------------------------------------------------------------
-# 2. Helper to Simulate Execution Storage
+# 2. Helper to Simulate an Execution on the Saga Log
 # -----------------------------------------------------------------------------
 
 
-async def seed_storage_with_scenario(
-    storage: InMemorySagaStorage, saga_id: str, scenario: str
-) -> None:
+async def seed_log_with_scenario(log: InMemorySagaLogStore, saga_id: str, scenario: str) -> None:
     """
-    Manually seed the memory storage with a saga execution state.
-    This simulates fetching a real execution trace from DB.
+    Manually seed the saga log with a run's step activities.
+    This simulates reading a real execution trace from the saga log.
     """
 
     all_steps = [
@@ -106,76 +108,24 @@ async def seed_storage_with_scenario(
         "send_confirmation",
     ]
 
-    steps_data = []
-    saga_status = SagaStatus.PENDING
-
     if scenario == "success":
-        saga_status = SagaStatus.COMPLETED
-        for step_name in all_steps:
-            steps_data.append(
-                {
-                    "name": step_name,
-                    "status": SagaStepStatus.COMPLETED.value,
-                    "result": None,
-                    "error": None,
-                    "executed_at": datetime.now().isoformat(),
-                    "compensated_at": None,
-                    "retry_count": 0,
-                }
-            )
-
-    elif scenario == "failure":
-        # Fails at process_payment, compensates previous steps
-        saga_status = SagaStatus.ROLLED_BACK
-
-        # Steps that ran successfully before failure
-        completed = {
-            "validate_order",
-            "check_inventory",
-            "fraud_check",
-            "reserve_inventory",
-            "calculate_shipping",
-        }
-
-        # Steps that were compensated (reverse order of dependency)
+        statuses = dict.fromkeys(all_steps, "completed")
+    else:
+        # Fails at process_payment; the steps before it were compensated
         compensated = {"reserve_inventory", "fraud_check", "check_inventory", "validate_order"}
+        statuses = dict.fromkeys(compensated, "compensated")
+        statuses["calculate_shipping"] = "completed"
+        statuses["process_payment"] = "failed"
 
-        failed_step = "process_payment"
-
-        for step_name in all_steps:
-            status = "pending"  # default
-            compensated_at = None
-
-            if step_name in completed:
-                status = "completed"
-                if step_name in compensated:
-                    status = "compensated"
-                    compensated_at = datetime.now().isoformat()
-            elif step_name == failed_step:
-                status = "failed"
-
-            if status != "pending":
-                steps_data.append(
-                    {
-                        "name": step_name,
-                        "status": status,
-                        "result": None,
-                        "error": None,
-                        "executed_at": datetime.now().isoformat(),
-                        "compensated_at": compensated_at,
-                        "retry_count": 0,
-                    }
-                )
-
-    # Save directly to storage
-    await storage.save_saga_state(
-        saga_id=saga_id,
-        saga_name="order_processing",
-        status=saga_status,
-        steps=steps_data,
-        context={},
-        metadata={},
+    run = Transaction(
+        saga_id, "order_processing", Coordination.ORCHESTRATED, initiator="orchestrator"
     )
+    activities = [
+        Activity(saga_id, name, "orchestrator", name, statuses[name])
+        for name in all_steps
+        if name in statuses
+    ]
+    await log.write(LogWrite(transaction=run, activities=activities))
 
 
 # -----------------------------------------------------------------------------
@@ -185,7 +135,7 @@ async def seed_storage_with_scenario(
 
 async def main() -> None:
     saga = OrderSaga()
-    storage = InMemorySagaStorage()
+    log = InMemorySagaLogStore()
 
     # CASE 0: Overall Saga Structure (static diagram, no execution trail)
     diagram_overall = saga.to_mermaid()
@@ -195,18 +145,18 @@ async def main() -> None:
 
     # CASE 1: Successful Execution
     success_id = str(uuid4())
-    await seed_storage_with_scenario(storage, success_id, "success")
+    await seed_log_with_scenario(log, success_id, "success")
 
-    diagram_success = await saga.to_mermaid_with_execution(success_id, storage)
+    diagram_success = await saga.to_mermaid_with_execution(success_id, log)
 
     with Path("saga_success.mmd").open("w", encoding="utf-8") as f:
         f.write(f"```mermaid\n{diagram_success}\n```")
 
     # CASE 2: Failed Execution with Compensation
     fail_id = str(uuid4())
-    await seed_storage_with_scenario(storage, fail_id, "failure")
+    await seed_log_with_scenario(log, fail_id, "failure")
 
-    diagram_fail = await saga.to_mermaid_with_execution(fail_id, storage)
+    diagram_fail = await saga.to_mermaid_with_execution(fail_id, log)
 
     with Path("saga_failure.mmd").open("w", encoding="utf-8") as f:
         f.write(f"```mermaid\n{diagram_fail}\n```")

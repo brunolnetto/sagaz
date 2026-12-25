@@ -1,4 +1,4 @@
-"""``sagaz event-log`` against a SQLite event store (#57)."""
+"""``sagaz event-log`` against a SQLite saga log (#57)."""
 
 from __future__ import annotations
 
@@ -10,16 +10,16 @@ from click.testing import CliRunner
 
 from sagaz.cli.app import cli
 from sagaz.core.exceptions import SagaFailedError
-from sagaz.core.storage.event_store.sqlite import SQLiteEventStore
+from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
 from tests.unit.core.test_event_sourcing import make_saga
 
 
 @pytest.fixture
 def store_url(tmp_path):
-    path = tmp_path / "events.db"
+    path = tmp_path / "log.db"
 
     async def record() -> None:
-        async with SQLiteEventStore(str(path)) as store:
+        async with SQLiteSagaLogStore(str(path)) as store:
             await make_saga(store).run({"order_id": "o-1"}, saga_id="ok", tenant="acme")
             with pytest.raises(SagaFailedError):
                 await make_saga(store, fail_charge=True).run({"order_id": "o-2"}, saga_id="bad")
@@ -33,7 +33,7 @@ def invoke(*args):
 
 
 def test_timeline(store_url):
-    result = invoke("bad", "--event-store-url", store_url)
+    result = invoke("bad", "--saga-log-url", store_url)
     assert result.exit_code == 0, result.output
     lines = result.output.splitlines()
     assert lines[0] == "Saga bad (order, tenant default): rolled_back"
@@ -44,8 +44,8 @@ def test_timeline(store_url):
 
 
 def test_tenant_and_json(store_url):
-    assert invoke("ok", "--event-store-url", store_url).exit_code == 1  # other tenant
-    result = invoke("ok", "--event-store-url", store_url, "--tenant", "acme", "--json")
+    assert invoke("ok", "--saga-log-url", store_url).exit_code == 1  # other tenant
+    result = invoke("ok", "--saga-log-url", store_url, "--tenant", "acme", "--json")
     assert result.exit_code == 0, result.output
     document = json.loads(result.output)
     assert [e["sequence"] for e in document["events"]] == [1, 2, 3, 4]
@@ -53,11 +53,11 @@ def test_tenant_and_json(store_url):
 
 
 def test_unknown_saga(store_url):
-    result = invoke("missing", "--event-store-url", store_url)
+    result = invoke("missing", "--saga-log-url", store_url)
     assert result.exit_code == 1
     assert "No events for saga 'missing'" in result.output
 
 
-def test_store_url_from_env(store_url, monkeypatch):
-    monkeypatch.setenv("SAGAZ_EVENT_STORE_URL", store_url)
+def test_the_log_url_from_env(store_url, monkeypatch):
+    monkeypatch.setenv("SAGAZ_SAGA_LOG_URL", store_url)
     assert invoke("bad").exit_code == 0

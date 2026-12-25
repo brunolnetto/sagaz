@@ -1,8 +1,7 @@
 """The tracker's incremental fold on PostgreSQL (#738).
 
 Re-runs ``tests/unit/test_choreography_incremental_fold.py`` on the PostgreSQL unified
-saga log and the PostgreSQL saga storage. Every scenario uses its own correlation id,
-so the tests share one database.
+saga log. Every scenario uses its own correlation id, so the tests share one database.
 """
 
 from __future__ import annotations
@@ -11,13 +10,13 @@ from uuid import uuid4
 
 import pytest
 
-from tests.unit.test_choreography_incremental_fold import TestLogFold, TestStoredFold, fixed_clock
+from tests.unit.test_choreography_incremental_fold import TestLogFold, fixed_clock
 
 pytest.importorskip("asyncpg")
 
 pytestmark = [pytest.mark.integration, pytest.mark.xdist_group(name="postgres")]
 
-__all__ = ["TestLogFold", "TestStoredFold", "fixed_clock"]
+__all__ = ["TestLogFold", "fixed_clock"]
 
 
 @pytest.fixture(scope="module")
@@ -48,11 +47,3 @@ async def log(database_url):
     store = PostgreSQLSagaLogStore(database_url)
     yield store
     await store.close()
-
-
-@pytest.fixture
-async def storage(database_url):
-    from sagaz.core.storage.backends.postgresql.saga import PostgreSQLSagaStorage
-
-    async with PostgreSQLSagaStorage(database_url, pool_min_size=1, pool_max_size=2) as store:
-        yield store

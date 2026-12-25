@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-**Last Updated**: 2026-12-16
+**Last Updated**: 2026-12-25
 
 This directory contains Architecture Decision Records (ADRs) documenting significant technical decisions for Sagaz.
 
@@ -32,7 +32,7 @@ This directory contains Architecture Decision Records (ADRs) documenting signifi
 | [ADR-030](adr-030-dry-run-parallel-analysis.md) | Dry-Run Parallel Analysis | v1.3.0 | 2026-01 |
 | [ADR-031](adr-031-dry-run-simplification.md) | Dry-Run Simplification | v1.3.0 | 2026-01 |
 | [ADR-032](adr-032-cli-command-organization.md) | CLI Command Organization | v1.3.0 | 2026-01 |
-| [ADR-033](adr-033-event-sourcing-integration.md) | Event Sourcing Integration | v2.0.0 | 2026-11 |
+| [ADR-033](adr-033-event-sourcing-integration.md) | Event Sourcing Integration (its event store backends superseded by ADR-041 in v3.0.0) | v2.0.0, v3.0.0 | 2026-11 |
 | [ADR-034](adr-034-multi-region-coordination.md) | Multi-Region Coordination | v2.0.0 | 2026-11 |
 | [ADR-035](adr-035-saga-visualization-ui.md) | Saga Visualization UI (`sagaz monitor`) | v1.8.0 | 2026-11 |
 | [ADR-036](adr-036-lifecycle-hooks-observers.md) | Lifecycle Hooks & Observers | v1.3.0 | 2026-04 |
@@ -40,10 +40,11 @@ This directory contains Architecture Decision Records (ADRs) documenting signifi
 | [ADR-038](adr-038-dlq-observability.md) | DLQ Observability (error classification, replay validation) | v1.3.0 | 2026-04 |
 | [ADR-039](adr-039-gradio-ui-monitor.md) | Gradio Saga Asset Monitor | v2.3.0 | 2026-11 |
 | [ADR-040](adr-040-statechart-saga-lifecycle.md) | StateChart Saga Lifecycle (Phases 1 to 3) | v1.7.0, v2.3.0 | 2026-11 |
-| [ADR-041](adr-041-unified-saga-log.md) | Unified Saga Log | v2.1.0 | 2026-11 |
+| [ADR-041](adr-041-unified-saga-log.md) | Unified Saga Log (the only layout since v3.0.0) | v2.1.0, v3.0.0 | 2026-11 |
 | [ADR-042](adr-042-environment-variable-management.md) | Environment Variable Management (`.env`) | v1.1.1 | 2026-01 |
 | [ADR-043](adr-043-sqldim-analytics-pipeline.md) | sqldim Analytics Pipeline | v1.8.0 | 2026-11 |
 | [ADR-044](adr-044-choreography-blueprint-and-role-scripts.md) | Choreography blueprint and role scripts (the Choreographer) | v2.7.0 | 2026-12 |
+| [ADR-045](adr-045-choreography-forward-recovery.md) | Forward recovery in a choreography | v2.7.0 | 2026-12 |
 
 ADR-040 covers phase 1 (flat lifecycle, v1.7.0) and, in v2.3.0, phases 2 (step charts
 and compensation re-entry, [#190](https://github.com/brunolnetto/sagaz/issues/190)) and 3
@@ -53,9 +54,7 @@ and compensation re-entry, [#190](https://github.com/brunolnetto/sagaz/issues/19
 
 ## 📋 Proposed (Future Releases)
 
-| ADR | Title | Target | Date |
-|-----|-------|--------|------|
-| [ADR-045](adr-045-choreography-forward-recovery.md) | Forward recovery in a choreography | v2.7.0 | 2026-12 |
+None at the moment.
 
 ---
 

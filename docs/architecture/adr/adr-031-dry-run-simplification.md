@@ -5,6 +5,11 @@
 **Deciders:** Architecture Team  
 **Related:** [ADR-019](adr-019-dry-run-mode.md), [ADR-030](adr-030-dry-run-parallel-analysis.md)
 
+> **Update (2026-12):** the shipped commands take a saga of the current project by name,
+> not a file: `sagaz validate [-s SAGA] [-c CONTEXT]` and
+> `sagaz simulate [-s SAGA] [-c CONTEXT] [--show-parallel]` (all sagas when `-s` is left
+> out, `-i` to pick one).
+
 ## Context
 
 The dry-run feature was initially designed with four modes: `validate`, `simulate`, `estimate`, and `trace`. After implementation and usage analysis:

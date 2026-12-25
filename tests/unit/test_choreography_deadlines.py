@@ -18,9 +18,10 @@ from sagaz.choreography import (
 )
 from sagaz.choreography._deadlines import DEADLINE_EXCEEDED
 from sagaz.choreography.state import InMemoryParticipantState
-from sagaz.choreography.state.sqlite import SQLiteParticipantState
 from sagaz.choreography.tracker import STALLED, TransactionStatus, stalled_view
 from sagaz.core.tenant import tenant_scope
+from tests.unit._blueprint import ending
+from tests.unit._log_state import sqlite_log_state
 from tests.unit.test_choreography_compensation import Inventory, Orders, Stack
 
 LATER = timedelta(seconds=31)
@@ -35,10 +36,8 @@ class Stuck:
 
     def __init__(self, state=None, **engine_options) -> None:
         self.bus = EventBus()
-        self.engine = ChoreographyEngine(
-            self.bus, completion_events={"order.shipped"}, state=state, **engine_options
-        )
-        self.tracker = ChoreographyTracker(self.bus, completion_events={"order.shipped"})
+        self.engine = ChoreographyEngine(self.bus, state=state, **engine_options)
+        self.tracker = ChoreographyTracker(self.bus, choreography=ending({"order.shipped"}))
         self.orders, self.inventory = Orders(name="orders"), Inventory()
         for participant in (self.orders, self.inventory):
             self.engine.register(participant)
@@ -142,7 +141,7 @@ class TestExpiry:
 
 class TestReplicas:
     async def test_replicas_sharing_a_state_compensate_once(self, tmp_path):
-        state = SQLiteParticipantState(str(tmp_path / "state.db"))
+        state = sqlite_log_state(str(tmp_path / "state.db"))
         replicas = [Stuck(state=state), Stuck(state=state)]
         try:
             for replica in replicas:
@@ -158,7 +157,7 @@ class TestReplicas:
 
     @pytest.mark.parametrize("make_state", [InMemoryParticipantState, None])
     async def test_an_unfinished_claim_is_retried_after_the_lease(self, tmp_path, make_state):
-        state = make_state() if make_state else SQLiteParticipantState(str(tmp_path / "s.db"))
+        state = make_state() if make_state else sqlite_log_state(str(tmp_path / "s.db"))
         now = datetime.now(UTC)
         await state.set_deadline("orders", "t-1", now)
         lease = timedelta(seconds=60)
@@ -171,7 +170,7 @@ class TestReplicas:
 
     @pytest.mark.parametrize("make_state", [InMemoryParticipantState, None])
     async def test_deadlines_of_ended_transactions_are_ignored(self, tmp_path, make_state):
-        state = make_state() if make_state else SQLiteParticipantState(str(tmp_path / "s.db"))
+        state = make_state() if make_state else sqlite_log_state(str(tmp_path / "s.db"))
         now = datetime.now(UTC)
         await state.finish("orders", "t-1", compensated=False)
         await state.set_deadline("orders", "t-1", now)

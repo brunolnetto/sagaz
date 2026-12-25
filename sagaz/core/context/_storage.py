@@ -20,7 +20,7 @@ from sagaz.core.context._signing import resolve_key, seal, unseal
 # aioboto3 takes about a second to import: check it is installed, import it on use.
 try:
     HAS_AIOBOTO3 = importlib.util.find_spec("aioboto3") is not None
-except (ImportError, ValueError):
+except (ImportError, ValueError):  # pragma: no cover - optional package
     HAS_AIOBOTO3 = False
 
 
@@ -28,7 +28,7 @@ def _aioboto3() -> Any:
     """The aioboto3 module, or None when it is not installed."""
     try:
         import aioboto3
-    except ImportError:
+    except ImportError:  # pragma: no cover - optional package
         return None
     return aioboto3
 

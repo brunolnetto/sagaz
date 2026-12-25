@@ -30,10 +30,9 @@ from sagaz.core.events import (
     StepExecuted,
     StepFailed,
 )
-from sagaz.core.storage.event_store import InMemoryEventStore
-from sagaz.core.storage.event_store.sqlite import SQLiteEventStore
 from sagaz.core.storage.saga_log import InMemorySagaLogStore
 from sagaz.core.storage.saga_log.event_store import SagaLogEventStore
+from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
 from sagaz.projections import SagaSummaryProjection, build_projection, load_projection
 
 T0 = datetime(2026, 1, 1, tzinfo=UTC)
@@ -45,22 +44,22 @@ def at(seconds: int) -> datetime:
 
 @pytest.fixture(params=["memory", "sqlite"])
 async def store(request, tmp_path):
+    """The event store view on a saga log: what the ADR-033 projection reads (3.0)."""
     if request.param == "memory":
-        yield InMemoryEventStore()
+        yield SagaLogEventStore(InMemorySagaLogStore())
         return
-    async with SQLiteEventStore(str(tmp_path / "events.db")) as sqlite_store:
-        yield sqlite_store
+    async with SQLiteSagaLogStore(str(tmp_path / "log.db")) as log:
+        yield SagaLogEventStore(log)
 
 
 def order(store, answers=None, *, undo_pack_fails=False, threshold=50):
-    """reserve -> charge (pivot) -> pack -> ship, event-sourced into *store*."""
+    """reserve -> charge (pivot) -> pack -> ship, recorded on *store*'s saga log."""
 
     class Order(Saga):
         saga_name = "order"
 
         class Meta:
-            storage_strategy = "event_sourced"
-            event_store = store
+            saga_log = store.log
             snapshot_threshold = threshold
 
         @action("reserve")
@@ -104,9 +103,9 @@ def order(store, answers=None, *, undo_pack_fails=False, threshold=50):
     return Order(config=config)
 
 
-async def fail(saga, saga_id="o-1") -> SagaStatus:
+async def fail(saga, saga_id="o-1", *, allow_rerun=False) -> SagaStatus:
     with pytest.raises(SagaFailedError) as raised:
-        await saga.run({"order": 7}, saga_id=saga_id)
+        await saga.run({"order": 7}, saga_id=saga_id, allow_rerun=allow_rerun)
     return raised.value.status
 
 
@@ -150,7 +149,7 @@ class TestRecordedRuns:
 
     async def test_a_rerun_after_a_stop_starts_over(self, store):
         await fail(order(store, [RecoveryAction.MANUAL_INTERVENTION]))
-        await fail(order(store))  # the same saga id: the stream goes on
+        await fail(order(store), allow_rerun=True)  # the same saga id: the stream goes on
         state = await load_projection(store, "o-1")
         assert state.runs == 2
         assert state.status == "partially_committed"
@@ -333,12 +332,12 @@ class TestEventLogCli:
         from sagaz.cli.app import cli
 
         async def record():
-            async with SQLiteEventStore(str(tmp_path / "events.db")) as store:
-                await fail(order(store, [RecoveryAction.MANUAL_INTERVENTION]))
+            async with SQLiteSagaLogStore(str(tmp_path / "log.db")) as log:
+                await fail(order(SagaLogEventStore(log), [RecoveryAction.MANUAL_INTERVENTION]))
 
         asyncio.run(record())  # the command runs its own event loop
-        url = f"sqlite://{tmp_path / 'events.db'}"
-        result = CliRunner().invoke(cli, ["event-log", "o-1", "--event-store-url", url])
+        url = f"sqlite://{tmp_path / 'log.db'}"
+        result = CliRunner().invoke(cli, ["event-log", "o-1", "--saga-log-url", url])
         assert result.exit_code == 0, result.output
         assert "forward_recovery (stopped at ship, waiting for a person)" in result.output
         assert "SagaStoppedForRecovery" in result.output

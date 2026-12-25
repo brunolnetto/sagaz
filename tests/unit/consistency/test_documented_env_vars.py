@@ -135,7 +135,7 @@ DOC_COMPONENTS: dict[str, tuple[frozenset[str], str]] = {
         "the local lakehouse script's Iceberg catalog database (docs/operations/analytics.md)",
     ),
     "sagaz/deployment/resources/k8s/jobs/benchmark-job.yaml": (
-        frozenset({"NUM_EVENTS", "NUM_WORKERS"}),
+        frozenset({"NUM_EVENTS", "NUM_WORKERS", "BATCH_SIZE"}),
         "read by the benchmark script embedded in the Job (performance/benchmarking.md)",
     ),
 }

@@ -13,6 +13,7 @@ from sagaz.core.storage.saga_log import InMemorySagaLogStore
 from sagaz.core.storage.saga_log._model import ended_at
 from sagaz.core.storage.saga_log.event_store import SagaLogEventStore
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
+from tests.unit._blueprint import ending
 
 START = datetime(2026, 11, 25, 12, 0, 0, tzinfo=UTC)
 BACK = timedelta(milliseconds=548)  # the wall clock stepped back by this much
@@ -73,10 +74,10 @@ async def test_a_choreographed_transaction_completed_by_a_service_whose_clock_is
 
     log = InMemorySagaLogStore()
     bus = EventBus()
-    engine = ChoreographyEngine(bus, saga_log=log, completion_events={"order.completed"})
+    engine = ChoreographyEngine(bus, saga_log=log)
     orders = ChoreographedSaga(name="orders")
     engine.register(orders)
-    tracker = ChoreographyTracker(bus, saga_log=log, completion_events={"order.completed"})
+    tracker = ChoreographyTracker(bus, saga_log=log, choreography=ending({"order.completed"}))
     await engine.start()
     await tracker.start()
     try:

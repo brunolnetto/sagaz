@@ -28,9 +28,7 @@ Requirements:
 
 import logging
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
-
-from sagaz.observability._renamed import M, renamed
+from typing import TYPE_CHECKING, Any, TypeVar
 
 if TYPE_CHECKING:
     from prometheus_client import CollectorRegistry
@@ -58,10 +56,10 @@ else:
 
 logger = logging.getLogger(__name__)
 
+T = TypeVar("T")
+
 #: ``PrometheusMetrics``'s default metric name prefix since 2.6.0 (#572).
 DEFAULT_PREFIX = "sagaz_saga"
-#: The default prefix before 2.6.0, still emitted while ``SAGAZ_METRICS_OLD_NAMES`` is on.
-OLD_DEFAULT_PREFIX = "saga"
 
 
 class PrometheusMetrics:
@@ -101,8 +99,7 @@ class PrometheusMetrics:
 
         Args:
             prefix: Metric name prefix (default: ``"sagaz_saga"``; it was ``"saga"`` before
-                2.6.0). With the default prefix the metrics are also recorded under their
-                old ``saga_*`` names while ``SAGAZ_METRICS_OLD_NAMES`` is on (#572).
+                2.6.0, #572).
             registry: The ``prometheus_client`` registry to register the metrics in
                 (default: the global ``REGISTRY``). Give each instance its own
                 ``CollectorRegistry`` in tests, or use a distinct ``prefix``: two
@@ -124,13 +121,8 @@ class PrometheusMetrics:
 
             registry = REGISTRY
 
-        def metric(metric_class: Callable[..., M], suffix: str, *args: Any, **kwargs: Any) -> M:
-            name = f"{prefix}_{suffix}"
-            if prefix == DEFAULT_PREFIX:
-                return renamed(
-                    metric_class, name, f"{OLD_DEFAULT_PREFIX}_{suffix}", *args, **kwargs
-                )
-            return metric_class(name, *args, **kwargs)
+        def metric(metric_class: Callable[..., T], suffix: str, *args: Any, **kwargs: Any) -> T:
+            return metric_class(f"{prefix}_{suffix}", *args, **kwargs)
 
         # Total saga executions by status
         self._execution_total = metric(

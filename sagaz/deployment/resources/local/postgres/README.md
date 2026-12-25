@@ -90,14 +90,15 @@ in `/var/lib/postgresql/replica`.
 
 The template creates no sagaz table. The storage backends create theirs, with their own
 schema, when they first initialize (`sagas`, `saga_steps`, `saga_outbox`,
-`saga_outbox_archive`, `consumer_inbox`, and the unified saga log's tables): a table
+`saga_outbox_archive`, and the unified saga log's tables, `saga_delivery` among them): a table
 created beforehand with another schema would be kept as it is and break them.
 `init-primary.sh` creates the replication role, and `init-extensions.sql` enables
 `pg_stat_statements`; both run once, when the primary's data directory is created.
 
 The tables are not partitioned: their primary keys hold no time column, which
 PostgreSQL requires of a table partitioned by time. Keep them small with the storage's
-retention methods (`archive_sent_events`, `cleanup_inbox`, `cleanup_completed_sagas`),
+retention methods (`archive_sent_events`, `ConsumerInbox.cleanup_old_entries`,
+`cleanup_completed_sagas`),
 see the [PostgreSQL runbook](../../../../../docs/operations/runbooks/postgres.md).
 
 ---

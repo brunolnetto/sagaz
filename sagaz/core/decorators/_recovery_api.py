@@ -11,28 +11,25 @@ docs/reference/saga-lifecycle.md, "Forward recovery: resume and resolve":
   (``CompensationStarted`` with ``ordered_by``, #974).
 
 They wrap the engine of #716 (:mod:`._resume`) and :mod:`._resolve`. Each runs in the
-ambient tenant scope, or as ``tenant=``. One operator wins: the unified saga log's guard
-refuses the loser; on the classic saga storage the decision is claimed first
-(:mod:`._recovery_claim`). Either way the loser gets ``NotAwaitingRecoveryError`` and
-nothing of theirs is recorded or run.
+ambient tenant scope, or as ``tenant=``. One operator wins: the saga log's guard refuses
+the loser, who gets ``NotAwaitingRecoveryError``, and nothing of theirs is recorded or
+run.
 """
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
+from collections.abc import AsyncIterator, Iterable
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
 import sagaz.core.decorators._compensate_stopped as _ordered
-import sagaz.core.decorators._recovery_claim as _claim
 import sagaz.core.decorators._resolve as _resolve
 from sagaz.core.tenant import TenantContext, resolve_tenant, tenant_execution, tenant_scope
 from sagaz.core.types import SagaStatus
 
 if TYPE_CHECKING:
     from sagaz.core.events import SagaResolved
-    from sagaz.core.storage.event_store import SagaEventStore
-    from sagaz.core.storage.interfaces import SagaStorage
+    from sagaz.core.storage.saga_log.event_store import SagaLogEventStore
 
 
 class _DecoratorRecoveryApiMixin(_ordered._DecoratorCompensateStoppedMixin):
@@ -49,7 +46,6 @@ class _DecoratorRecoveryApiMixin(_ordered._DecoratorCompensateStoppedMixin):
             context_update: dict[str, Any] | None = None,
             resumed_by: str = "",
             note: str = "",
-            fence: Callable[[], Awaitable[None]] | None = None,
         ) -> dict[str, Any]: ...
 
         async def _pending_steps(self, saga_id: str) -> list[str]: ...
@@ -90,33 +86,17 @@ class _DecoratorRecoveryApiMixin(_ordered._DecoratorCompensateStoppedMixin):
             NotAwaitingRecoveryError: the saga is not in ``forward_recovery`` (a
                 ``partially_committed`` saga is ended), or another operator resumed or
                 resolved it first.
-            ConcurrencyError: on the unified log, another operator wrote between this
+            ConcurrencyError: another operator wrote between this
                 request's read and its write (the parent of ``NotAwaitingRecoveryError``).
             ValueError: a ``skip`` that is not allowed, a ``context`` that changes the
                 run's keys, or no stored state for the saga. Nothing is recorded.
             SagaFailedError: the resumed run failed or stopped again.
         """
         steps = [skip] if isinstance(skip, str) else list(skip)
-        async with self._recovery_scope(tenant, admit=True):
-            storage = self._claimed_storage()
-            if storage is None:  # the unified saga log's guard decides
-                return await self._resume_forward(
-                    saga_id, skip=steps, context_update=context, resumed_by=resumed_by, note=note
-                )
-            claim = await _claim.RecoveryClaim.acquire(
-                storage, saga_id, decision="resume", by=resumed_by, lease=self._claim_lease()
+        async with self._recovery_scope(tenant, admit=True):  # the log's guard decides
+            return await self._resume_forward(
+                saga_id, skip=steps, context_update=context, resumed_by=resumed_by, note=note
             )
-            try:
-                return await self._resume_forward(
-                    saga_id,
-                    skip=steps,
-                    context_update=context,
-                    resumed_by=resumed_by,
-                    note=note,
-                    fence=claim.fence,
-                )
-            finally:  # given back if the stop is still open, else the stale claims go
-                await claim.finish()
 
     async def continue_resumed(
         self, saga_id: str, *, tenant: TenantContext | str | None = None
@@ -179,17 +159,14 @@ class _DecoratorRecoveryApiMixin(_ordered._DecoratorCompensateStoppedMixin):
         """
         _resolve.check_resolution(resolution, replayed_as)
         async with self._recovery_scope(tenant, admit=False):
-            store, required = self._event_store()
+            store = self._event_store()
             return await _resolve.resolve_stored(
                 saga_id,
                 resolution=resolution,
                 resolved_by=resolved_by,
                 note=note,
                 replayed_as=replayed_as,
-                storage=self._config.storage if self._config else None,
                 event_store=store,
-                required=required,
-                claim_lease=self._claim_lease(),
             )
 
     async def compensate_stopped(
@@ -216,46 +193,19 @@ class _DecoratorRecoveryApiMixin(_ordered._DecoratorCompensateStoppedMixin):
                 ``ordered_by``, or no stored state for the saga. Nothing is recorded.
         """
         _ordered.check_ordered_by(ordered_by)
-        async with self._recovery_scope(tenant, admit=True):
-            storage = self._claimed_storage()
-            if storage is None:  # the unified saga log's guard decides
-                return await self._compensate_stopped(saga_id, ordered_by=ordered_by, note=note)
-            claim = await _claim.RecoveryClaim.acquire(
-                storage, saga_id, decision="compensate", by=ordered_by, lease=self._claim_lease()
-            )
-            try:
-                return await self._compensate_stopped(
-                    saga_id, ordered_by=ordered_by, note=note, fence=claim.fence
-                )
-            finally:
-                await claim.finish()
+        async with self._recovery_scope(tenant, admit=True):  # the log's guard decides
+            return await self._compensate_stopped(saga_id, ordered_by=ordered_by, note=note)
 
     # -- the stores and the scope ---------------------------------------------------------
 
-    def _event_store(self) -> tuple[SagaEventStore | None, bool]:
-        """The saga's event store (the unified log, or ADR-033), and whether it must record."""
-        from sagaz.core.storage.event_store.recorder import (
-            event_sourcing_settings,
-            recording_required,
-        )
+    def _event_store(self) -> SagaLogEventStore | None:
+        """The saga log the saga records on, through its event store view."""
+        from sagaz.core.storage.event_store.recorder import event_sourcing_settings
+        from sagaz.core.storage.saga_log.event_store import SagaLogEventStore
 
         settings = event_sourcing_settings(self)
-        if settings is None:
-            return None, False
-        return settings[0], recording_required(settings[0], self._config)
-
-    def _claimed_storage(self) -> SagaStorage | None:
-        """The classic storage a decision is claimed on: None when the unified log decides."""
-        store, _ = self._event_store()
-        if getattr(store, "authoritative", False) is True:
-            return None
-        storage: SagaStorage | None = self._config.storage if self._config else None
-        return storage
-
-    def _claim_lease(self) -> float | None:
-        """``SagaConfig.recovery_claim_lease``: how long a classic claim holds (#915)."""
-        lease = getattr(self._config, "recovery_claim_lease", None)
-        return None if lease is None else float(lease)
+        store = settings[0] if settings else None
+        return store if isinstance(store, SagaLogEventStore) else None
 
     @asynccontextmanager
     async def _recovery_scope(

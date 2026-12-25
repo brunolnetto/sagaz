@@ -34,13 +34,10 @@ def database_url(postgres_container):
     drop()
 
 
-@pytest.fixture(params=["state", "unified"])
-async def backend(request, database_url) -> AsyncIterator[dict[str, Any]]:
-    made, close = make_state(request.param, database_url)
-    if request.param == "state":
-        yield {"state": made}
-    else:
-        yield {"saga_log": made.log}  # type: ignore[attr-defined]
+@pytest.fixture
+async def backend(database_url) -> AsyncIterator[dict[str, Any]]:
+    made, close = make_state("unified", database_url)
+    yield {"saga_log": made.log}  # type: ignore[attr-defined]
     await close()
 
 

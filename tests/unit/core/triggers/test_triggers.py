@@ -36,13 +36,25 @@ def reset_registry():
 
 @pytest.fixture
 def memory_storage():
-    """Provide fresh memory storage for each test."""
+    """A fresh in-memory saga log for each test, the global config's (3.0)."""
     from sagaz.core.storage import InMemorySagaStorage
+    from sagaz.core.storage.saga_log import InMemorySagaLogStore
 
-    storage = InMemorySagaStorage()
-    config = SagaConfig(storage=storage)
-    configure(config)
-    return storage
+    log = InMemorySagaLogStore()
+    configure(SagaConfig(storage=InMemorySagaStorage(), saga_log=log))
+    return LogRecords(log)
+
+
+class LogRecords:
+    """Reads a run of the saga log as the classic record it replaced."""
+
+    def __init__(self, log) -> None:
+        self.log = log
+
+    async def load_saga_state(self, saga_id):
+        from tests.unit._stored import stored
+
+        return await stored(self.log, saga_id)
 
 
 # =============================================================================

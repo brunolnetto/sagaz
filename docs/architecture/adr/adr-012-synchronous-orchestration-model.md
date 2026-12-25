@@ -4,6 +4,17 @@
 
 **Accepted** - Implemented in v1.0
 
+> **Later (to 3.0.0, 2026-12):** several points below were revisited. Choreography
+> (alternative 2) was added next to orchestration in v1.10.0
+> ([ADR-029](adr-029-saga-choreography.md)); remote steps (alternative 3) came with
+> multi-region coordination in v2.0.0 (`region=` on a step,
+> [ADR-034](adr-034-multi-region-coordination.md)); and a saga's state is persisted: since
+> 3.0.0 every saga records on the unified saga log
+> ([ADR-041](adr-041-unified-saga-log.md)), and since 2.9.0 a `RecoveryWorker` finishes
+> the sagas whose process died. A run is started with `Saga.run(context)`, not
+> `execute()`. Orchestrated steps still run in the coordinator's process unless they name
+> a region.
+
 ## Context
 
 When implementing the saga pattern, there are two fundamental approaches:

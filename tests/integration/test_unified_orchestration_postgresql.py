@@ -1,6 +1,6 @@
 """Orchestrated sagas on the PostgreSQL unified saga log (ADR-041 phase 2, #465).
 
-Re-runs the unit scenarios (``TestDeclarative``, ``TestClassic``) against the
+Re-runs the unit scenarios (``TestDeclarative``) against the
 PostgreSQL store, in a database of its own.
 """
 
@@ -11,13 +11,13 @@ from uuid import uuid4
 import pytest
 
 from sagaz.core.storage.saga_log.postgresql import PostgreSQLSagaLogStore
-from tests.unit.core.test_unified_orchestration import TestClassic, TestDeclarative
+from tests.unit.core.test_unified_orchestration import TestDeclarative
 
 pytest.importorskip("asyncpg")
 
 pytestmark = [pytest.mark.integration, pytest.mark.xdist_group(name="postgres")]
 
-__all__ = ["TestClassic", "TestDeclarative"]
+__all__ = ["TestDeclarative"]
 
 
 @pytest.fixture(scope="module")

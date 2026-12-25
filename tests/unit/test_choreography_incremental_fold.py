@@ -1,7 +1,7 @@
 """The tracker folds each transaction incrementally (#738).
 
-On the unified log it reads only the entries after the last one it folded; on a saga
-storage it rewrites a record of bounded size. Either way the status is the one a full
+On the unified log it reads only the entries after the last one it folded; in memory it
+keeps a status of bounded size. Either way the status is the one a full
 fold gives: randomized scenarios (fixed seeds) with out-of-order causal arrivals,
 redeliveries, compensations and late pivot notices compare the two after every event,
 and compare both with the fold before #738, which sorted the whole history again for
@@ -22,13 +22,14 @@ from sagaz.choreography import tracker as tracker_module
 from sagaz.choreography._causal import CAUSE_PENDING, append, causal_order
 from sagaz.choreography._fold import STORED_EVENTS, LogFolds, fold_log
 from sagaz.choreography.events import COMPENSATE, COMPENSATED, PIVOTED, Event
-from sagaz.choreography.state.unified import to_log_event
-from sagaz.choreography.tracker import ChoreographyTracker, load_status, status_from_log
-from sagaz.core.storage import InMemorySagaStorage
+from sagaz.choreography.state.saga_log import to_log_event
+from sagaz.choreography.tracker import ChoreographyTracker, status_from_log
 from sagaz.core.storage.saga_log import InMemorySagaLogStore, LogWrite
 from sagaz.core.storage.saga_log._model import Coordination, Transaction
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
 from sagaz.core.tenant import tenant_scope
+from tests.unit._blueprint import ending
+from tests.unit._redis_log import redis_log
 
 T0 = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
 DONE = frozenset({"order.done"})
@@ -37,28 +38,19 @@ SOURCES = ("svc-a", "svc-b", "svc-c", "svc-d")
 SCENARIOS = {"memory": 150, "sqlite": 25, "postgresql": 15}
 
 
-# -- fixtures (the PostgreSQL module overrides ``log`` and ``storage``) --------------------
+# -- fixtures (the PostgreSQL module overrides ``log``) -------------------------------------
 
 
-@pytest.fixture(params=["memory", "sqlite"])
+@pytest.fixture(params=["memory", "sqlite", "redis"])
 async def log(request, tmp_path):
     if request.param == "memory":
         yield InMemorySagaLogStore()
         return
-    store = SQLiteSagaLogStore(str(tmp_path / "log.db"))
+    store = (
+        redis_log() if request.param == "redis" else SQLiteSagaLogStore(str(tmp_path / "log.db"))
+    )
     yield store
     await store.close()
-
-
-@pytest.fixture(params=["memory", "sqlite"])
-async def storage(request, tmp_path):
-    if request.param == "memory":
-        yield InMemorySagaStorage()
-        return
-    from sagaz.core.storage.backends.sqlite.saga import SQLiteSagaStorage
-
-    async with SQLiteSagaStorage(str(tmp_path / "tracker.db")) as store:
-        yield store
 
 
 @pytest.fixture
@@ -240,7 +232,7 @@ class TestLogFold:
         with tenant_scope("default"):
             for number in range(scenarios(log)):
                 cid = f"t-{number}-{uuid4().hex[:6]}"
-                tracker = ChoreographyTracker(EventBus(), completion_events=DONE, saga_log=log)
+                tracker = ChoreographyTracker(EventBus(), choreography=ending(DONE), saga_log=log)
                 events = scenario(rng, cid)
                 written: list[Event] = []
                 for index, batch in enumerate(batches(rng, arrival(rng, events))):
@@ -266,7 +258,7 @@ class TestLogFold:
             for i, p in enumerate(["svc-a", "svc-b"])
         ]
         pivot = make(PIVOTED, f"{cid}-pv", b.event_id, "svc-b", 1, cid, participant="svc-b")
-        tracker = ChoreographyTracker(EventBus(), completion_events=DONE, saga_log=log)
+        tracker = ChoreographyTracker(EventBus(), choreography=ending(DONE), saga_log=log)
         seen = []
         with tenant_scope("default"):
             for index, event in enumerate([a, b, order, *reports, pivot]):
@@ -294,7 +286,7 @@ class TestLogFold:
         for i in range(1, n):
             chain.append(make(f"step.{i}", f"{cid}-e{i}", chain[-1].event_id, "svc-b", i, cid))
         chain.append(make("order.done", f"{cid}-done", chain[-1].event_id, "svc-c", n, cid))
-        tracker = ChoreographyTracker(EventBus(), completion_events=DONE, saga_log=log)
+        tracker = ChoreographyTracker(EventBus(), choreography=ending(DONE), saga_log=log)
         with tenant_scope("default"):
             for index, event in enumerate(chain):
                 await write(log, cid, [event], first=index == 0)
@@ -312,14 +304,14 @@ class TestLogFold:
         rng = random.Random(7381)
         cid = f"t-{uuid4().hex[:8]}"
         events = scenario(rng, cid, size=12)
-        one = ChoreographyTracker(EventBus(), completion_events=DONE, saga_log=log)
-        two = ChoreographyTracker(EventBus(), completion_events=DONE, saga_log=log)
+        one = ChoreographyTracker(EventBus(), choreography=ending(DONE), saga_log=log)
+        two = ChoreographyTracker(EventBus(), choreography=ending(DONE), saga_log=log)
         with tenant_scope("default"):
             for index, event in enumerate(arrival(rng, events)):
                 await write(log, cid, [event], first=index == 0)
                 await (one if index % 2 else two).observe(event)
                 if index == len(events) // 2:
-                    one = ChoreographyTracker(EventBus(), completion_events=DONE, saga_log=log)
+                    one = ChoreographyTracker(EventBus(), choreography=ending(DONE), saga_log=log)
             for tracker in (one, two):  # each sees the other's lifecycle entries, skipped
                 await tracker.observe(events[0])  # a redelivery
             full, _ = await full_folds(log, cid, monkeypatch)
@@ -376,17 +368,17 @@ class TestLogFold:
         assert (status.status, status.event_count) == ("completed", 2)
 
 
-# -- on a saga storage ----------------------------------------------------------------------
+# -- in memory ------------------------------------------------------------------------------
 
 
-class TestStoredFold:
-    async def test_the_stored_status_equals_the_full_fold(self, storage, fixed_clock, monkeypatch):
+class TestMemoryFold:
+    async def test_the_status_in_memory_equals_the_full_fold(self, fixed_clock, monkeypatch):
         rng = random.Random(7382)
-        for number in range(scenarios(storage)):
+        for number in range(SCENARIOS["memory"]):
             cid = f"t-{number}-{uuid4().hex[:6]}"
             events = scenario(rng, cid)
             delivered = with_redeliveries(rng, arrival(rng, events))
-            tracker = ChoreographyTracker(EventBus(), storage=storage, completion_events=DONE)
+            tracker = ChoreographyTracker(EventBus(), choreography=ending(DONE))
             reference = TransactionStatus(cid)
             with monkeypatch.context() as patched:
                 patched.setattr("sagaz.choreography._fold.append", old_append)
@@ -394,52 +386,43 @@ class TestStoredFold:
                     reference.apply(event, DONE, T0)
             for event in delivered:
                 await tracker.observe(event)
-            stored = await load_status(storage, cid)
-            assert stored is not None
-            assert stored.to_dict() == reference.to_dict(), (number, delivered)
+            held = await tracker.status(cid)
+            assert held is not None
+            assert held.to_dict() == reference.to_dict(), (number, delivered)
 
-    async def test_a_record_stays_bounded_and_the_status_exact(self, storage, fixed_clock):
+    async def test_memory_stays_bounded_and_the_status_exact(self, fixed_clock):
         rng = random.Random(7383)
         cid = f"t-{uuid4().hex[:8]}"
         events = scenario(rng, cid, size=3 * STORED_EVENTS)
         delivered = list(events)  # in causal order, but for a few effects before their cause
         for i in rng.sample(range(1, len(events) - 1), 10):
             delivered[i], delivered[i + 1] = delivered[i + 1], delivered[i]
-        written: list[int] = []
-        save = storage.save_saga_state
-
-        async def counted(saga_id, saga_name, status, steps, context, *args, **kwargs):
-            written.append(len(context["events"]))
-            await save(saga_id, saga_name, status, steps, context, *args, **kwargs)
-
-        storage.save_saga_state = counted
-        tracker = ChoreographyTracker(EventBus(), storage=storage, completion_events=DONE)
-        memory = ChoreographyTracker(EventBus(), completion_events=DONE)  # keeps every event
+        tracker = ChoreographyTracker(EventBus(), choreography=ending(DONE))
+        whole = TransactionStatus(cid)  # keeps every event
+        sizes: list[int] = []
         for event in delivered:
             await tracker.observe(event)
-            await memory.observe(event)
-        stored = await load_status(storage, cid)
-        whole = await memory.status(cid)
-        assert stored is not None
-        assert whole is not None
-        assert max(written) <= STORED_EVENTS + 20  # it never grows with the events
-        assert written[-1] < len(events)
+            whole.apply(event, DONE, T0)
+            sizes.append(len(tracker._memory[cid].events))
+        held = await tracker.status(cid)
+        assert held is not None
+        assert max(sizes) <= STORED_EVENTS + 20  # it never grows with the events
+        assert sizes[-1] < len(events)
         same = ("status", "failure", "compensated_by", "participants", "pivots", "event_count")
-        assert {k: getattr(stored, k) for k in same} == {k: getattr(whole, k) for k in same}
-        assert (stored.started_at, stored.ended_at) == (whole.started_at, whole.ended_at)
-        assert stored.initiators() == whole.initiators()
-        assert stored.event_count == len(events)
-        assert not any(CAUSE_PENDING in e for e in stored.events)  # causes were dropped
-        kept = [e["event_id"] for e in stored.events]
+        assert {k: getattr(held, k) for k in same} == {k: getattr(whole, k) for k in same}
+        assert (held.started_at, held.ended_at) == (whole.started_at, whole.ended_at)
+        assert held.initiators() == whole.initiators()
+        assert held.event_count == len(events)
+        assert not any(CAUSE_PENDING in e for e in held.events)  # causes were dropped
+        kept = [e["event_id"] for e in held.events]
         assert kept == [e["event_id"] for e in whole.events if e["event_id"] in set(kept)]
         assert kept[-STORED_EVENTS:] == [e["event_id"] for e in whole.events][-STORED_EVENTS:]
 
-    async def test_a_record_stored_before_738_still_loads_and_folds_on(self, storage):
+    async def test_an_old_status_still_loads_and_folds_on(self):
         """Every event, in arrival order, no marks, no count, the pre-2.6.0 status name."""
-        cid = f"t-{uuid4().hex[:8]}"
         at = T0.isoformat()
         old = {
-            "correlation_id": cid,
+            "correlation_id": "t-old",
             "tenant_id": "default",
             "status": "compensated",
             "events": [
@@ -455,33 +438,12 @@ class TestStoredFold:
             "compensated_by": {"svc-a": {"participant": "svc-a"}},
             "completion_seen": False,
         }  # fmt: skip
-        from sagaz.core.types import SagaStatus
-
-        await storage.save_saga_state(cid, "choreography", SagaStatus.ROLLED_BACK, [], old)
-        status = await load_status(storage, cid)
-        assert status is not None
+        status = TransactionStatus.from_dict(old)
         assert (status.status, status.event_count) == ("rolled_back", 3)
         assert [e["event_id"] for e in status.events] == ["a", "x", "y"]
-        tracker = ChoreographyTracker(EventBus(), storage=storage, completion_events=DONE)
-        late = make("audit.noted", "z", "y", "svc-a", 5, cid)
-        await tracker.observe(late)
-        status = await load_status(storage, cid)
-        assert status is not None
+        status.apply(make("audit.noted", "z", "y", "svc-a", 5, "t-old"), DONE)
         assert (status.status, status.event_count) == ("rolled_back", 4)
         assert [e["event_id"] for e in status.events] == ["a", "x", "y", "z"]
-
-    async def test_a_restart_folds_on_from_the_record(self, storage, fixed_clock):
-        rng = random.Random(7384)
-        cid = f"t-{uuid4().hex[:8]}"
-        events = scenario(rng, cid, size=8)
-        delivered = arrival(rng, events)
-        memory = ChoreographyTracker(EventBus(), completion_events=DONE)
-        for index, event in enumerate(delivered):  # a new tracker every other event
-            if index % 2 == 0:
-                tracker = ChoreographyTracker(EventBus(), storage=storage, completion_events=DONE)
-            await tracker.observe(event)
-            await memory.observe(event)
-        assert await load_status(storage, cid) == await memory.status(cid)
 
 
 async def test_listeners_get_a_copy_of_the_status():
@@ -492,7 +454,7 @@ async def test_listeners_get_a_copy_of_the_status():
         async def on_saga_start(self, saga_name, saga_id, ctx):
             seen.append(ctx)
 
-    tracker = ChoreographyTracker(EventBus(), completion_events=DONE, listeners=[Listener()])
+    tracker = ChoreographyTracker(EventBus(), choreography=ending(DONE), listeners=[Listener()])
     a = make("order.placed", "a", None, "svc-a", 0, "t-1")
     change = tracker_module._change(True, None, TransactionStatus("t-1"))
     assert change is not None

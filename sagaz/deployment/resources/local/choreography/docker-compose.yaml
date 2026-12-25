@@ -1,5 +1,6 @@
-# Choreography: services react to each other's events on a shared Redis Streams
-# bus, and a tracker records each transaction's status. See README.md.
+# Choreography as microservices: four FastAPI services, each in its own container, react
+# to each other's events on a shared Redis Streams bus. Each keeps its saga log in a Redis
+# database of its own; they share nothing but the bus. See README.md.
 
 x-service: &service
   image: sagaz-choreography:local
@@ -8,13 +9,11 @@ x-service: &service
     args:
       SAGAZ_EXTRAS: redis
       SAGAZ_SOURCE: ${SAGAZ_SOURCE:-}
-  environment:
-    REDIS_URL: redis://redis:6379
   volumes:
-    - ./services.py:/app/services.py:ro
+    - ./services:/app:ro
   restart: unless-stopped
   healthcheck:
-    test: ["CMD", "test", "-f", "/tmp/ready"]
+    test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/health')"]
     interval: 2s
     timeout: 2s
     retries: 30
@@ -23,7 +22,7 @@ x-service: &service
       condition: service_healthy
 
 services:
-  # The event bus, and the store of the tracker.
+  # The event bus (database 0), and one database per service for its saga log.
   redis:
     image: redis:8-alpine
     container_name: sagaz-choreography-redis
@@ -35,14 +34,36 @@ services:
       timeout: 5s
       retries: 10
 
+  # The initiator: POST /orders begins a transaction.
+  orders:
+    <<: *service
+    command: ["uvicorn", "orders:app", "--app-dir", "/app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      REDIS_URL: redis://redis:6379
+      SAGA_LOG_URL: redis://redis:6379/1
+    ports:
+      - "8000:8000"
+
   inventory:
     <<: *service
-    command: ["python", "/app/services.py", "inventory"]
+    command: ["uvicorn", "inventory:app", "--app-dir", "/app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      REDIS_URL: redis://redis:6379
+      SAGA_LOG_URL: redis://redis:6379/2
 
   payments:
     <<: *service
-    command: ["python", "/app/services.py", "payments"]
+    command: ["uvicorn", "payments:app", "--app-dir", "/app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      REDIS_URL: redis://redis:6379
+      SAGA_LOG_URL: redis://redis:6379/3
 
+  # GET /transactions/{id}: each transaction's status, on the tracker's own saga log.
   tracker:
     <<: *service
-    command: ["python", "/app/services.py", "tracker"]
+    command: ["uvicorn", "tracker:app", "--app-dir", "/app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      REDIS_URL: redis://redis:6379
+      SAGA_LOG_URL: redis://redis:6379/4
+    ports:
+      - "8001:8000"

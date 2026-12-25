@@ -8,7 +8,7 @@ dashboard reads.
   [Observability](../operations/observability.md).
 - The alerts built on them, with their thresholds and runbooks:
   [Alerting](../operations/alerting.md).
-- The names before 2.6.0, still emitted while `SAGAZ_METRICS_OLD_NAMES` is on:
+- The names before 2.6.0, emitted alongside until 3.0 and removed there (#690):
   [Metric renames in 2.6](../releases/metrics-renames-2.6.md).
 
 All metrics require `prometheus-client` to be installed (`pip install prometheus-client`).
@@ -109,7 +109,8 @@ The CDC metrics are described in [Change data capture](../library/integrations/c
 | `sagaz_inbox_duplicates_total` | Counter | `consumer_name`, `event_type` | Duplicate events skipped |
 | `sagaz_inbox_processing_duration_seconds` | Histogram | `consumer_name`, `event_type` | Time to process an event |
 
-**Source:** `sagaz/core/outbox/consumer_inbox.py`
+**Source:** `sagaz/core/outbox/consumer_inbox.py`. Since 3.0 the processing time is a
+metric only: the 2.x `consumer_inbox.processing_duration_ms` column is gone with the table.
 
 ## Storage
 
@@ -118,8 +119,8 @@ The CDC metrics are described in [Change data capture](../library/integrations/c
 | `sagaz_storage_errors_total` | Counter | `store`, `backend`, `operation`, `kind` | Storage calls that raised to their caller after the backend's retries; a miss is not counted |
 | `sagaz_db_pool_available` | Gauge | `backend`, `pool` | Connections that can still be acquired from an asyncpg pool sagaz created (max size - in use); 0 means exhausted |
 | `sagaz_db_pool_max` | Gauge | `backend`, `pool` | Maximum size of that pool |
-| `sagaz_event_store_events_total` | Counter | `saga_name`, `event_type`, `outcome` | Saga events appended to the event store ([Event-sourced sagas](../library/state/event-sourcing.md#metrics)) |
-| `sagaz_event_store_snapshots_total` | Counter | `saga_name`, `outcome` | Snapshots of saga projections written to the event store |
+| `sagaz_event_store_events_total` | Counter | `saga_name`, `event_type`, `outcome` | Saga events appended to the saga log ([Event-sourced sagas](../library/state/event-sourcing.md#metrics)) |
+| `sagaz_event_store_snapshots_total` | Counter | `saga_name`, `outcome` | Snapshots of saga projections written to the saga log |
 
 Label values and semantics: [Storage errors and pools](#storage-errors-and-pools).
 
@@ -179,8 +180,8 @@ labels, semantics, where it is computed, and the alert that reads it
 | `sagaz_saga_stalled` | gauge | `saga_name`; `status` (`executing`, `compensating`) | Number of sagas in that status with no recorded progress for longer than `stall_after` (default 300 s), the same rule as the choreography tracker's `stalled` status. | From storage, on poll | none (dashboards) |
 | `sagaz_saga_needs_attention` | gauge | `saga_name`; `status` (`partially_committed`, `forward_recovery`) | Number of sagas in that status in the saga storage: they failed after a pivot and wait for a person ([Saga lifecycle](saga-lifecycle.md)). A series exists only while such a saga exists; a saga leaves it when its record leaves the storage. | From storage, on poll | none (dashboards; `SagaNeedsAttention` fires on `sagaz_saga_execution_total`) |
 | `sagaz_saga_started_total` | counter | `saga_name` | Sagas started: incremented once per run, when the saga starts executing (`MetricsSagaListener.on_saga_start`, the same call that increments `sagaz_saga_active_count`). See [Stalled sagas](#stalled-sagas) for resumed runs. | In process | `SagaNoActivity` |
-| `sagaz_storage_errors_total` | counter | `store` (`saga`, `outbox`, `snapshot`, `event_store`, `saga_log`); `backend` (`postgresql`, `sqlite`, `redis`, `memory`, `s3`, `filesystem`); `operation` (the storage method, e.g. `save`, `load`, `delete`, `list`, `update_step`, `claim`, `mark_sent`, `cleanup`); `kind` (`connection`, `timeout`, `serialization`, `transaction`, `concurrency`, `capacity`, `other`) | A storage call that raised to its caller, counted once per failed call after the backend's own retries. A miss (`NotFoundError`, or a `None` return) is not an error. | In process | `SagaStorageErrors` |
-| `sagaz_db_pool_available` | gauge | `backend` (`postgresql`); `pool` (`saga`, `outbox`, `snapshot`, `event_store`, `saga_log`, `shared`) | Connections that can still be acquired: maximum pool size minus connections in use, so 0 means the next acquire waits. | On scrape | `DatabasePoolExhausted` |
+| `sagaz_storage_errors_total` | counter | `store` (`saga`, `outbox`, `snapshot`, `saga_log`); `backend` (`postgresql`, `sqlite`, `redis`, `memory`, `s3`, `filesystem`); `operation` (the storage method, e.g. `save`, `load`, `delete`, `list`, `update_step`, `claim`, `mark_sent`, `cleanup`); `kind` (`connection`, `timeout`, `serialization`, `transaction`, `concurrency`, `capacity`, `other`) | A storage call that raised to its caller, counted once per failed call after the backend's own retries. A miss (`NotFoundError`, or a `None` return) is not an error. | In process | `SagaStorageErrors` |
+| `sagaz_db_pool_available` | gauge | `backend` (`postgresql`); `pool` (`saga`, `outbox`, `snapshot`, `saga_log`, `shared`) | Connections that can still be acquired: maximum pool size minus connections in use, so 0 means the next acquire waits. | On scrape | `DatabasePoolExhausted` |
 | `sagaz_db_pool_max` | gauge | as above | The pool's maximum size, to plot saturation (`1 - available / max`). | On scrape | none (dashboards) |
 | `sagaz_dlq_oldest_message_age_seconds` | gauge | none | Seconds since the oldest event still in the dead letter queue entered it (`dead_letter_at`, else `created_at`). 0 when the queue is empty. | From storage, on poll | `DLQStaleMessages` |
 | `sagaz_outbox_lag_seconds` | gauge | none | Seconds since the oldest `pending` outbox event was created. 0 when nothing is pending. Unlike `sagaz_cdc_lag_seconds`, it grows while nothing is processed. | From storage, on poll | `OutboxHighLag` |
@@ -237,7 +238,7 @@ kube-state-metrics, cAdvisor).
   each of its public `async` methods, inherited ones included, so a method added later
   is counted too. `operation` is the method name. `backend` comes from the backend's
   module name (`...backends.postgresql.saga` is `postgresql`); a store that only
-  delegates to another one (`SagaLogEventStore`, `UnifiedParticipantState`,
+  delegates to another one (`SagaLogEventStore`, `SagaLogParticipantState`,
   `EncryptedSagaStorage`) is not wrapped, and the store it delegates to counts the
   failure. A choreography participant's state counts as `store="saga"`: it is the
   choreographed saga's state.

@@ -138,7 +138,6 @@ class _EngineStepChartMixin:
         async def _record(self, event_type: Any, **fields: Any) -> None: ...
         async def _record_resumed_outcome(self, status: SagaStatus) -> None: ...
         async def _compensate(self) -> None: ...
-        async def _persist(self, status: SagaStatus, phase: str | None = None) -> None: ...
         def _elapsed_ms(self, since: float | None = None) -> float: ...
         def _raise_unrecorded(self) -> None: ...
 
@@ -198,16 +197,30 @@ class _EngineStepChartMixin:
         if self._chart is None:
             return
         try:
-            await self._persist(SagaStatus.EXECUTING, f"start of step {step_id}")
+            await self._record_step_start(step_id)
         except BaseException as error:
             self._ledger.finished(step_id, error)
             await self._chart_step(step_id, "fail")
             raise
 
     async def _chart_saved(self, step_id: str) -> None:
-        """The step completed: stored, so its parallel steps' crash still undoes it (#967)."""
-        if self._chart is not None:
-            await self._persist(SagaStatus.EXECUTING, f"end of step {step_id}")
+        """The step completed: ``StepExecuted`` stored it in the log already (#967)."""
+
+    async def _record_step_start(self, step_id: str) -> None:
+        """Store the step as ``executing`` in the saga log, before its action runs."""
+        recorder = getattr(self, "_recorder", None)
+        started = getattr(getattr(recorder, "store", None), "step_started", None)
+        if started is None:
+            return
+        try:
+            await started(self.saga._saga_id, step_id)
+        except Exception as error:
+            if getattr(self.saga._config, "tolerate_persistence_errors", False) is True:
+                logger.warning(f"Could not record the start of step {step_id}: {error}")
+                return
+            raise SagaPersistenceError(
+                self.saga._saga_id, f"start of step {step_id}", error
+            ) from error
 
     async def _chart_taint(self, step_ids: set[str]) -> None:
         states = self._chart_step_states()
@@ -262,22 +275,6 @@ class _EngineStepChartMixin:
             return SagaStatus.PARTIALLY_COMMITTED  # the pivot and its ancestors stay done
         return SagaStatus.ROLLED_BACK
 
-    def _configuration_to_store(self) -> list[str] | None:
-        """The chart configuration stored with the saga state (None without a chart)."""
-        return configuration_values(self._chart) if self._chart is not None else None
-
-    async def _checkpoint(self) -> None:
-        """After a compensated step: the configuration to resume the compensation from.
-
-        A failure to save it is logged, not raised: the compensation itself succeeded.
-        """
-        if self._chart is None:
-            return
-        try:
-            await self._persist(SagaStatus.COMPENSATING, "compensation checkpoint")
-        except SagaPersistenceError as e:
-            logger.error(str(e))
-
     # -- re-entry ----------------------------------------------------------------------
 
     async def resume_compensation(self, saga_id: str) -> SagaStatus:
@@ -295,7 +292,6 @@ class _EngineStepChartMixin:
         await self._chart_compensation_done()
         status = self._failure_status()
         await self._record_resumed_outcome(status)  # SagaPartiallyCommitted after a pivot (#720)
-        await self._persist(status)
         self._raise_unrecorded()  # a compensation the unified log missed (#688)
         return status
 
@@ -324,11 +320,7 @@ class _EngineStepChartMixin:
         if not self.saga.use_step_statechart:
             msg = "resume_compensation needs use_step_statechart=True"
             raise ValueError(msg)
-        storage = self.saga._config.storage if self.saga._config else None
-        if storage is None:
-            msg = "resume_compensation needs SagaConfig.storage"
-            raise ValueError(msg)
-        state = await storage.load_saga_state(saga_id)
+        state = await self._stored_chart(saga_id)
         if state is None:
             msg = f"no stored state for saga {saga_id}"
             raise ValueError(msg)
@@ -339,6 +331,12 @@ class _EngineStepChartMixin:
             msg = f"nothing to resume: saga {saga_id} already ended ({lifecycle})"
             raise ValueError(msg)
         return dict(state)
+
+    async def _stored_chart(self, saga_id: str) -> dict[str, Any] | None:
+        """The run's state and chart: from the saga log when the saga records there."""
+        from sagaz.core.decorators._resumable import stored_chart
+
+        return await stored_chart(self.saga, saga_id)
 
     async def _restore_chart(self, configuration: list[str]) -> None:
         """Bind the stored configuration (no callback runs) and the pivot bookkeeping."""

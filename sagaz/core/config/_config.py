@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field, fields
+from dataclasses import InitVar, dataclass, field, fields
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -14,16 +14,17 @@ if TYPE_CHECKING:
     from sagaz.core.storage.interfaces.outbox import OutboxStorage
 
 from sagaz.core.config._broker import BrokerConfigManager, EnvLike
+from sagaz.core.config._default_log import DefaultSagaLogMixin
 from sagaz.core.config._outbox_storage import outbox_listener, outbox_storage_from_file
 from sagaz.core.config._sources import section, settings_from_env, settings_from_file
 from sagaz.core.config._storage import StorageConfigManager
-from sagaz.core.config._validation import check
+from sagaz.core.config._validation import check, check_removed_settings
 
 logger = logging.getLogger("sagaz.core.config")
 
 
 @dataclass
-class SagaConfig:
+class SagaConfig(DefaultSagaLogMixin):
     """
     Unified configuration for the Saga framework.
 
@@ -65,20 +66,18 @@ class SagaConfig:
     tracing: bool | SagaListener = False
     logging: bool | SagaListener = True
 
-    # Multi-tenancy (ADR-020): resolves tenant ids given to Saga.run(tenant_context=...)
+    # Multi-tenancy (ADR-020): resolves tenant ids given to Saga.run(tenant=...)
     tenant_registry: Any | None = None  # TenantRegistry, avoiding circular import
 
-    # Event sourcing (ADR-033): defaults for sagas whose Meta does not set them.
-    # "event_sourced" records every state change in event_store (a
-    # SagaEventStore or a URL such as "postgresql://...").
-    storage_strategy: str = "snapshot"
-    event_store: Any | None = None  # SagaEventStore | str, avoiding circular import
+    # Events between two snapshots of a saga's projection on the saga log (ADR-033 view).
     snapshot_threshold: int = 50
+    # Removed in 3.0.0 (#700): accepted only to refuse them with the migration guide.
+    storage_strategy: InitVar[str | None] = None
+    event_store: InitVar[object] = None
 
-    # Unified saga log (ADR-041): "unified" records every saga on saga_log (a
-    # SagaLogStore or a URL), as participant (the service name). "classic" (the
-    # default) keeps a table per concern; its former name "legacy" is accepted (#578).
-    storage_layout: str = "classic"
+    # The saga log (ADR-041) every saga records on, as participant: a SagaLogStore or a
+    # URL; without one, default_saga_log. 3.0.0 refuses "classic" and "legacy" layouts.
+    storage_layout: str = "unified"
     saga_log: Any | None = None  # SagaLogStore | str
     participant: str | None = None
     publish: Any | None = None  # Publication: events queued with the log write (#702)
@@ -122,8 +121,6 @@ class SagaConfig:
     listener_queue_size: int = 1000
     listener_drain_timeout: float | None = 10.0
 
-    # Seconds a classic-storage claim on a resume/resolve holds until a takeover (#915).
-    recovery_claim_lease: float = 60.0
     # Seconds a running saga's lease holds unrenewed; RecoveryWorker resumes it after (#971).
     run_lease: float = 60.0
 
@@ -134,11 +131,11 @@ class SagaConfig:
     _listeners: list[SagaListener] = field(default_factory=list, repr=False)
     _derived_outbox_storage: Any = field(default=None, repr=False)
     _storage_manager: Any = field(default=None, repr=False)
+    _default_saga_log: Any = field(default=None, repr=False)
 
-    def __post_init__(self) -> None:
+    def __post_init__(self, storage_strategy: str | None, event_store: object) -> None:
         """Initialize storage and build listeners list."""
-        if self.storage_layout == "legacy":  # the classic layout's former name (#578)
-            self.storage_layout = "classic"
+        check_removed_settings("SagaConfig", storage_strategy, event_store)
         check(self)  # an invalid setting fails here, naming the field (#730)
         # Validate: cannot mix storage_manager with storage/outbox_storage
         if self.storage_manager is not None:
@@ -271,8 +268,7 @@ class SagaConfig:
             SAGAZ_TRACING (or SAGAZ_TRACING_ENABLED): Enable tracing (true/false)
             SAGAZ_LOGGING (or SAGAZ_LOGGING_ENABLED): Enable logging (true/false)
             SAGAZ_DEFAULT_TIMEOUT, SAGAZ_DEFAULT_MAX_RETRIES, SAGAZ_FAILURE_STRATEGY,
-            SAGAZ_FAILURE_GRACE_PERIOD, SAGAZ_LISTENER_TIMEOUT,
-            SAGAZ_RECOVERY_CLAIM_LEASE: Execution defaults
+            SAGAZ_FAILURE_GRACE_PERIOD, SAGAZ_LISTENER_TIMEOUT: Execution defaults
 
         A value that cannot be read (``SAGAZ_METRICS=maybe``) raises ``ValueError``
         naming the variable (#730).

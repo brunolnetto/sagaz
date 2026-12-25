@@ -11,12 +11,11 @@ sagaz/
 ├── __init__.py          # the public API: Saga, action, compensate, SagaConfig, ...
 ├── core/
 │   ├── decorators/      # the declarative sagaz.Saga and its execution engine
-│   ├── saga/            # the deprecated imperative Saga (sagaz.core.saga.Saga)
 │   ├── execution/       # execution graph, state charts, pivots, SagaOrchestrator
 │   ├── context/         # SagaContext
 │   ├── config/          # SagaConfig, configure()
 │   ├── env/             # .env and environment variables
-│   ├── types/           # SagaStatus, SagaStepStatus, SagaResult, ...
+│   ├── types/           # SagaStatus, SagaStepStatus, ParallelFailureStrategy
 │   ├── exceptions/      # the exception hierarchy
 │   ├── strategies/      # failure strategies of parallel steps
 │   ├── storage/         # saga storage, StorageManager, event store, saga log, transfer
@@ -82,12 +81,6 @@ On construction the saga collects its steps and builds a `SagaExecutionGraph` fr
 - **Event sourcing and snapshots.** The engine records lifecycle events and replay
   snapshots when the saga opts in.
 
-### `sagaz.core.saga`: the classic engine
-
-`sagaz.core.saga.Saga` (with `SagaStep`) is the imperative engine that came before
-`sagaz.Saga`. It is deprecated since 2.6.0 and removed in 3.0; see
-[Migrating from the classic Saga](../releases/migrating-from-the-classic-saga.md).
-
 ### `sagaz.core.execution`
 
 | Module | Responsibility |
@@ -108,7 +101,7 @@ The statuses and their transitions are in the
 | `sagaz.core.context` | `SagaContext`, the data shared by the steps; large values can be offloaded to external storage and streamed |
 | `sagaz.core.config` | `SagaConfig` and `configure()`: the storage, broker, saga log, outbox, publication and observability settings used by default |
 | `sagaz.core.env` | Loading `.env` files and substituting variables in configuration ([ADR-042](adr/adr-042-environment-variable-management.md)) |
-| `sagaz.core.types` | `SagaStatus`, `SagaStepStatus`, `ParallelFailureStrategy`, `SagaResult` |
+| `sagaz.core.types` | `SagaStatus`, `SagaStepStatus`, `ParallelFailureStrategy` |
 | `sagaz.core.exceptions` | `SagaFailedError`, `SagaAlreadyExistsError`, `SagaPersistenceError` and the rest |
 | `sagaz.core.listeners` | `SagaListener` and the logging, metrics, tracing and outbox listeners ([ADR-036](adr/adr-036-lifecycle-hooks-observers.md)). Listeners of both coordination styles are called through one helper that logs and skips a listener that raises or is too slow |
 | `sagaz.core.hooks` | Per-step hooks, such as publishing to the outbox when a step succeeds |
@@ -128,8 +121,8 @@ The statuses and their transitions are in the
 | `interfaces/` | `SagaStorage`, `OutboxStorage` and `SnapshotStorage`: the contracts every backend implements |
 | `backends/` | memory, SQLite, PostgreSQL and Redis saga and outbox storage; snapshot storage on PostgreSQL, Redis, S3 and the filesystem |
 | `manager.py`, `factory.py` | `StorageManager` (`create_storage_manager(url)`): one facade for saga and outbox storage, on one backend or two ([ADR-016](adr/adr-016-unified-storage-layer.md)); `create_storage()` for saga storage alone |
-| `event_store/` | `SagaEventStore` (memory, SQLite, PostgreSQL) and the recorder: an opt-in history of a saga's lifecycle events, with snapshots ([ADR-033](adr/adr-033-event-sourcing-integration.md)) |
-| `saga_log/` | The unified saga log, `SagaLogStore` on memory, SQLite and PostgreSQL ([ADR-041](adr/adr-041-unified-saga-log.md)); see below |
+| `event_store/` | The `SagaEventStore` interface, the projection and the recorder that appends a run's lifecycle events, with snapshots, to the saga log ([ADR-033](adr/adr-033-event-sourcing-integration.md)); the 2.x backends were removed in 3.0 |
+| `saga_log/` | The unified saga log, `SagaLogStore` on memory, SQLite, PostgreSQL and Redis ([ADR-041](adr/adr-041-unified-saga-log.md)); see below |
 | `transfer/` | `TransferService`: copying saga and outbox data between backends. `SagaStorageMigrator` (`sagaz.core.storage.migration`) wraps it for `sagaz migrate`. The former paths `sagaz.storage.transfer` and `sagaz.storage.migration` are deprecated, removed in 3.0 (#775) |
 | `core/` | Shared errors, serialization, health checks and connection management |
 
@@ -137,9 +130,9 @@ The statuses and their transitions are in the
 
 `SagaLogStore.write()` applies one `LogWrite` atomically: the transaction row and its
 version-checked status change, the activities (steps or handled events), the appended log
-events, and the outbox messages they produce. Orchestrated sagas with
-`storage_layout="unified"` write through an adapter (`saga_log/event_store.py`) that turns
-each lifecycle event into one `LogWrite`, so the event-sourcing view reads the same log.
+events, and the outbox messages they produce. Orchestrated sagas write through an adapter
+(`saga_log/event_store.py`) that turns each lifecycle event into one `LogWrite`, so the
+event-sourcing view reads the same log.
 Choreography participants with `saga_log=` write their actions, deliveries and deadlines
 to the same tables. The log also holds the export cursor that analytics and the Fluss
 export read from (`export.py`), and `migrate.py` copies the classic layout into it
@@ -196,7 +189,7 @@ message key. The table definitions are in
 | `sagaz.versioning` | Semantic saga versions, a version registry, context migration and version resolution ([ADR-018](adr/adr-018-saga-versioning.md)) |
 | `sagaz.projections` | `SagaSummaryProjection`: a saga's state rebuilt from its events, also stored as the event store's snapshot |
 | `sagaz.integrations` | FastAPI, Flask and Django helpers ([ADR-028](adr/adr-028-framework-integration.md)); CDC sources, PostgreSQL logical replication and Debezium ([ADR-011](adr/adr-011-cdc-support.md)); the schema registry ([ADR-014](adr/adr-014-schema-registry.md)); Fluss, Iceberg and Flink SQL export ([ADR-013](adr/adr-013-fluss-iceberg-analytics.md)) |
-| `sagaz.analytics` | `SagaAnalyticsPipeline`: Bronze, Silver and Gold tables in DuckDB, from the saga storage or the saga log ([ADR-043](adr/adr-043-sqldim-analytics-pipeline.md)) |
+| `sagaz.analytics` | `SagaAnalyticsPipeline`: Bronze, Silver and Gold tables in DuckDB, from the saga log ([ADR-043](adr/adr-043-sqldim-analytics-pipeline.md)) |
 | `sagaz.observability` | Prometheus metrics, tracing, structured logging and stall detection (`monitoring/`); Mermaid diagrams of sagas (`visualization/`) |
 | `sagaz.visualization` | The dashboard server with live events, and the Gradio monitor ([ADR-035](adr/adr-035-saga-visualization-ui.md), [ADR-039](adr/adr-039-gradio-ui-monitor.md)) |
 | `sagaz.cli` | The `sagaz` command: project scaffolding, local and cloud deployment, `saga`, `choreography`, `event-log`, `replay`, `dlq`, `migrate`, `tenant`, `region`, `schema`, `analytics`, `monitor` ([ADR-027](adr/adr-027-project-cli.md), [ADR-032](adr/adr-032-cli-command-organization.md)) |
@@ -224,7 +217,6 @@ graph LR
     Bus --> Participant
     Bus --> Tracker["ChoreographyTracker"]
     Log --> Analytics["analytics, export,<br/>monitor, CLI"]
-    Storage --> Analytics
 ```
 
 - **Configuration.** `configure(SagaConfig(...))` sets the default storage, saga log,

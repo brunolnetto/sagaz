@@ -38,7 +38,17 @@ async with create_saga_log_store("postgresql://...") as log:
 A `LogWrite` is applied atomically: insert the transaction (once), change its status
 if it is still at `expected_version` (`ConcurrencyError` otherwise), append the events,
 upsert the activities, then set or clear deadlines. Stores: `postgresql://`
-(reference), `sqlite://<path>` and `memory://`.
+(reference), `sqlite://<path>`, `redis://` (or `rediss://`) and `memory://`.
+
+On Redis the tables above are keys under one hash tag (`{sagaz:log}` by default): a
+transaction is a JSON value, its activities a hash, its events a list (the list length
+gives the next `sequence`), and the log in commit order a list that `read_committed`
+reads by position. A write watches the keys it reads and queues everything, its outbox
+messages included, in one `MULTI`; when another client changed a watched key, nothing is
+written and the write starts again, so concurrent writers never share a `sequence` and
+one of two racing status changes gets `ConcurrencyError`. Records keep the columns of
+the SQL tables, so `sagaz migrate unify --source redis://...` copies classic Redis sagas
+into a log on the same server.
 
 ## When a write fails
 
@@ -53,10 +63,6 @@ nor its status change.
 | `SagaCompleted` | `SagaPersistenceError`: every step ran, but the run does not report success, and no `on_saga_complete` listener is called |
 | An event of a failing run (`StepFailed`, `CompensationStarted`, `StepCompensated`, the outcome) | Logged, and added as a note to the error raised; the original failure stays the cause |
 
-The imperative `sagaz.core.saga.Saga` follows the same rules: `execute()` returns a
-failed `SagaResult` whose `error` is the `SagaPersistenceError`, and raises it for a
-failed `SagaCompleted`.
-
 Sagaz cannot undo a step's own effects through the log: an HTTP call or a write to
 another database is committed by the step, not by sagaz. What the rule guarantees is that
 sagaz never reports a durable success the log does not hold, and that the steps it ran
@@ -65,9 +71,7 @@ are compensated.
 `SagaConfig(tolerate_persistence_errors=True)` (or `Saga(tolerate_persistence_errors=True)`
 for the imperative engine) restores the earlier behavior: a failed write is logged and
 counted (`sagaz_event_store_events_total{outcome="error"}`) and the saga goes on, so the
-log may miss transitions of a saga that completed. An ADR-033 event store
-(`storage_strategy="event_sourced"`) is an optional history and keeps that behavior
-always.
+log may miss transitions of a saga that completed.
 
 ## Delivery and ordering
 

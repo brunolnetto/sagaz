@@ -7,6 +7,332 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-25
+
+Removals. The saga log (ADR-041) is the only record of a saga's state, for orchestrated
+and choreographed sagas, on memory, SQLite, PostgreSQL and Redis. The classic storage
+layout and everything that only served it are removed, and so is what 2.x deprecated.
+A 2.x database moves with `sagaz migrate unify` during a maintenance window:
+[Migrating to 3.0](migrating-to-3.0.md) is the runbook, with every code and CLI change.
+The choreography examples, tour and templates now run each participant as its own
+FastAPI service, with its own saga log, on a shared bus (`choreography_lifespan`, a
+tracker on a log of its own with `records_events=True`).
+
+**Before upgrading**
+
+- **Stop the 2.x writers, back up, run `sagaz migrate unify`, check its report**, then
+  start 3.0. A 3.0 process refuses `storage_layout="classic"`/`"legacy"`, a classic
+  participant state URL, a tracker or `ConsumerInbox` given a saga storage, and
+  `storage_strategy="event_sourced"`/`event_store=`, each with a message naming the guide.
+- **Set `saga_log`** (a store or a URL) in production: without it, sagas record on an
+  in-memory log that is lost on exit.
+- **`SagaConfig.storage` still matters** for auxiliary records (run leases, trigger slots,
+  step idempotency keys, tenants, webhook status, manifests, versions); it no longer
+  receives saga state. Replay keeps its snapshot storages.
+- **Old tables are never dropped by sagaz.** The guide shows what to delete once the
+  check passed and the backup is kept.
+
+### Changed
+
+- **The tour's choreography steps run as separate services** (#630). Each service of
+  [Your first choreography](../library/tour/choreography.md) and
+  [Pivots and diagrams](../library/tour/choreography-pivots-and-diagrams.md) is a FastAPI
+  app in its own process, with its own SQLite saga log, on a shared Redis Streams bus;
+  the tracker is a service of its own (statuses in memory), and a client drives each step
+  over HTTP. Each step's folder has a `docker-compose.yaml`; the tests start the same apps
+  with uvicorn against Redis. The diagram is drawn from the blueprint alone and stays a
+  plain script.
+- **Breaking (3.0): the unified saga log is the only layout** (#699; decisions 2 and 6
+  of the cutover). `storage_layout` defaults to `"unified"`; `"classic"` and `"legacy"`
+  raise a `ValueError` that points at `sagaz migrate unify` and the new
+  [Migrating to 3.0](migrating-to-3.0.md) guide. Without `saga_log`, a config records
+  on an in-memory log of its own (`SagaConfig.default_saga_log`). The saga storage no
+  longer receives saga state: it keeps run leases, trigger slots, step idempotency
+  keys, tenants and the other records it served. A saga id is taken in the log by one
+  atomic claim, so `SagaAlreadyExistsError` still guards a second run, also under
+  concurrency. Under the step chart, a step is recorded `executing` in the log before
+  its action runs (#967), and each step event carries its attempt.
+  `storage_strategy="event_sourced"` and `event_store=` are refused: the log records
+  every event, and the ADR-033 view reads it.
+- **Breaking (3.0): the CLI reads the saga log.** `sagaz saga show`, `sagaz saga list`
+  and `sagaz saga resolve` take `--saga-log-url` (`SAGAZ_SAGA_LOG_URL`) instead of
+  `--storage-url`; `sagaz event-log` takes `--saga-log-url` instead of
+  `--event-store-url` and `--layout`. The web monitor's reports read the log given
+  with `--saga-log-url`.
+- **Triggers** check a trigger's idempotency key against the saga log.
+- The multi-tenancy, event-sourcing and SQLite demonstrations, the storage tour page
+  and the tenancy benchmark record on the saga log.
+- **Coverage** (#1060): CI now reports what the unit and integration tests cover
+  together. A new job, `Coverage (unit + integration)`, combines the data of both and
+  fails below 98%. The coverage configuration now lives only in `pyproject.toml`:
+  `.coveragerc` disagreed with it on what to omit, and CI was reading it.
+  `sagaz/deployment/resources/` is omitted, because that code runs inside the template
+  containers.
+- **Docs:** the choreography examples of the guides run as microservices (#630). The
+  [order fulfilment](../library/examples/order-fulfilment.md) walkthrough and the
+  [waiting for a person](../library/waiting-for-a-person.md) recipe are now one FastAPI
+  app per service, each with its own saga log, sharing a Redis stream, run with
+  `docker compose`; a client drives them over HTTP. They replace the single-process
+  scripts `order_fulfilment.py` and `approval.py`. The approval service takes the
+  answer, or a webhook, at `POST /approvals/{reference}`. The tests start the same apps
+  as uvicorn processes on Redis, restarts included (integration tests).
+- **Webhooks:** the FastAPI, Flask and Django integrations share one idempotency check
+  (`missing_idempotency_key`) instead of three copies. Their 400 answer is unchanged.
+- **Docs:** the library guide pages (quickstart, tour, diagrams, messaging, integrations,
+  snapshot storage, pivots and forward recovery, local development) match 3.0: examples
+  record on the saga log, `to_mermaid_with_execution` reads the log, the recovery CLI
+  takes `--saga-log-url`, and the pages mention retry policies, queued listeners,
+  `RecoveryWorker` and the choreography recovery and signature fields where they apply.
+- **Docs:** the operations, performance, deployment, reference (errors, alerts, webhook
+  idempotency), concepts and contributing pages are checked against 3.0: the saga log in
+  place of saga state in `SagaConfig.storage`, removed names and settings, the shipped
+  manifests and dashboards, and the CI gates. Benchmark pages say which version measured
+  their numbers and what `sagaz benchmark --storage-url` measures in 3.0.
+- **Docs:** the architecture pages and ADRs checked against 3.0. The ADRs keep their
+  decisions; where the code moved on (the event store backends, `SagaResult`, the classic
+  engine, `completion_events=`, the classic participant states and tracker records,
+  `consumer_inbox`), each has a dated note linking to the current page, ADR-033 is marked
+  superseded by ADR-041 for its storage, and ADR-045 is listed as implemented (#630).
+- **Choreography templates as microservices:** `local/choreography/` and its Kafka,
+  RabbitMQ and Redpanda siblings run each service as a FastAPI app in its own container
+  (`services/`, `uvicorn <service>:app`), each with its own saga log: a Redis database
+  per service, or a PostgreSQL database per service (`databases.sh`). `orders` begins a
+  transaction on `POST /orders`; the tracker keeps statuses in memory and serves them on
+  `GET /transactions/{id}`, since a tracker on a saga log only reads what the
+  participants record on that log. Healthchecks call `GET /health`. The
+  `choreography_*` demonstrations place their orders and read the outcomes over HTTP
+  instead of running an initiator in their own process. `services.py` is gone.
+
+### Added
+
+- **A tracker with a saga log of its own** (#630):
+  `ChoreographyTracker(bus, saga_log=log, records_events=True)` records every event it
+  observes on *log*, and each transaction's row the first time, for participants that
+  run as services with saga logs of their own. Its statuses survive a restart, equal
+  those of an in-memory tracker for the same events, and `status_from_log` and
+  `sagaz choreography status`/`list --saga-log-url` read them. A redelivered event is
+  written once, two trackers on one log write each event once (the row's version), and
+  the tracker writes nothing of a transaction the participants record. The default
+  (`False`) is unchanged: on the participants' log the tracker writes only status changes.
+- **`choreography_lifespan`** (`sagaz.integrations.fastapi`): runs a choreography
+  service's engine (and its bus and tracker, when passed) for the life of a FastAPI app,
+  starting them in order and stopping them in reverse.
+
+- **Retention of choreography deliveries on the saga log** (#696):
+  `SagaLogParticipantState.prune(older_than, participant=None)` deletes the handled
+  deliveries finished before the cutoff, of one participant or of every participant of
+  the current tenant. Reserved deliveries and the claim that ends a participant's part
+  of a transaction once are kept, and so are transactions, activities and events (the
+  log's history). `SagaLogStore.delete_deliveries` takes `None` for every participant
+  and a `keep_prefix`, on every backend.
+- **Cutover drills and runbook for 3.0** (#701): a 2.x database (finished, running and
+  stopped orchestrated runs, choreographed transactions with tracker records and
+  participant state, consumer inboxes) is backed up, copied by `sagaz migrate unify`
+  (also after an interrupted copy), read and finished by 3.0 code (`saga show/list`,
+  projections, tracker status, `RecoveryWorker`, forward resume and resolve, deadline
+  compensation), then restored and copied again with the same result; on SQLite
+  (`tests/unit/core/test_cutover_drill.py`) and PostgreSQL
+  (`tests/integration/test_cutover_drill_postgresql.py`). Tests also pin what happens to
+  2.x writes made after the copy. [Migrating to 3.0](migrating-to-3.0.md) is now an
+  ordered runbook (backup, copy and check, switch, verify, rollback, dropping the old
+  tables per backend, known gaps); ADR-041 records phase 5 as shipped, and the feature
+  matrix has rows for the saga log per backend and for the migration.
+- **`EncryptedSagaLogStore`** wraps any saga log and encrypts each tenant's
+  transaction context, step results, event payloads and snapshots with the tenant's
+  key (the `EncryptedSagaStorage` key providers). Exports carry the ciphertext; outbox
+  messages stay plaintext. The log's contract tests run through it.
+- **Migrating to 3.0** (`docs/releases/migrating-to-3.0.md`): the code and CLI changes,
+  and the maintenance window that moves existing data with `sagaz migrate unify`.
+
+- **Recovery worker on the unified layout:** `RecoveryWorker` lists and checks the runs
+  of a saga class that records on the unified saga log in that log, and compensates its
+  sagas stopped past `max_wait` from the stop the log recorded. Before, it read only
+  `SagaConfig.storage`, which the unified layout does not write saga state to. Run
+  leases stay in `SagaConfig.storage`.
+- **`resume_compensation()` on the unified layout** rebuilds the step chart from the
+  saga log: the transaction's status, each step's activity, the run's context with its
+  step results, and the ancestors of a completed pivot marked tainted. It no longer
+  needs the run in `SagaConfig.storage`; a run the log does not hold is still read from
+  there.
+- **Redis saga log** (3.0 cutover, decision of 2026-12-23): `RedisSagaLogStore`, and
+  `create_saga_log_store("redis://...")` (or `rediss://`), keep the unified saga log on
+  Redis with the contract of the PostgreSQL and SQLite stores: the shared contract tests
+  now run on it too. A write watches the keys it reads and queues the transaction,
+  events, activities, deadlines and outbox messages in one `MULTI`, tried again when
+  another client won; every key shares one hash tag, so it works on a cluster. Durability
+  is the server's persistence setting: run it with AOF. `sagaz migrate unify --source
+  redis://...` now copies classic Redis sagas into a log on the same server.
+  `RedisOutboxStorage` gains `prepare_insert()` and `queue_insert(pipe, event)`, so
+  another write can carry its insert. Tests set `SAGAZ_TEST_REDIS_URL` to use a running
+  server instead of a container, and the unit tests use `fakeredis` (a new dev
+  dependency).
+
+### Removed
+
+- **Breaking (3.0):** analytics over a 2.x saga storage (#700, #630). The saga log is the
+  only source of `SagaAnalyticsPipeline`, for orchestrated and choreographed transactions
+  alike: a saga storage or a `StorageManager` given to it raises a `TypeError` that names
+  the saga log and the migration guide. `sagaz.analytics.sources.read_storage` and
+  `bronze_records_from_storage` are gone (`read_saga_log` reads the log). A compensated
+  step read from the log keeps the duration of its action, as the storage source gave it.
+  The web monitor's reports read only `--saga-log-url`; with only `--storage-url` they
+  answer `503`, saying why (`--storage-url` still feeds the choreography map). The Gradio
+  asset monitor lost its classic-storage mode: `sagaz monitor --ui gradio --storage-url`
+  without `--saga-log-url` is refused, and `launch(storage=...)` and
+  `AssetSource(storage=...)` raise a `ValueError` that names `saga_log=`. `sagaz migrate
+  unify` copies 2.x records onto the log.
+- **Breaking (3.0):** the choreography tracker's saga records (#700): the `sagas` rows
+  named `choreography` that `ChoreographyTracker(bus, storage=...)` saved. A tracker keeps
+  its statuses in memory, or on the saga log (`ChoreographyTracker(bus, saga_log=...)`),
+  where every process reads them. A storage given to the tracker, by keyword or in second
+  place as in 2.x, raises a `ValueError` that names `saga_log=` and the migration guide.
+  `load_status` is gone (`status_from_log` reads the log), and so is `--storage-url` on
+  `sagaz choreography status` and `list`, which read `--saga-log-url` only. The
+  choreography templates keep participants and trackers on one saga log (`SAGA_LOG_URL`:
+  Redis in `local/choreography/`, PostgreSQL in the others; `TRACKER_STORAGE_URL` is
+  gone), and their demonstrations read the statuses there. `sagaz migrate unify` still
+  copies the 2.x records.
+- **Breaking (3.0):** the `consumer_inbox` table and the inbox methods of
+  `PostgreSQLOutboxStorage` (`check_and_insert_inbox`, `update_inbox_duration`,
+  `cleanup_inbox`, `inbox_transaction`) (#700; decision 5 of the cutover).
+  `ConsumerInbox(log, consumer_name, lease=...)` takes a `SagaLogStore` and deduplicates
+  in the log's `saga_delivery`, with the consumer's name as the participant and no saga
+  transaction. Passing an outbox storage raises a `TypeError` that names the migration
+  guide. `process_idempotent` runs on every saga log (memory, SQLite, PostgreSQL,
+  Redis): the event is reserved for `lease` while the handler runs, released if it
+  raises and finished after it. `process_in_transaction` keeps its guarantee on
+  `PostgreSQLSagaLogStore`: the claim and the handler's writes commit in one
+  transaction. `cleanup_old_entries` deletes the consumer's finished deliveries; the
+  `processing_duration_ms` column is gone (the duration histogram stays). The saga log
+  stores gain `release_delivery` and `delete_deliveries`. `sagaz migrate unify` still
+  copies `consumer_inbox` rows into `saga_delivery`.
+- **Breaking (3.0):** the ADR-033 event store backends, `InMemoryEventStore`,
+  `SQLiteEventStore` and `PostgreSQLEventStore`, with `create_event_store` and their
+  `saga_events` and `saga_event_snapshots` tables (#700). Every saga records on the
+  saga log, and `SagaLogEventStore` reads it as an event stream. `SagaConfig` loses its
+  `storage_strategy` and `event_store` fields: `event_store`, or a `storage_strategy`
+  other than `"snapshot"`, on `SagaConfig` or a saga's `Meta`, raises a `ValueError`
+  naming the migration guide; `"snapshot"`, the 2.x default, emits a
+  `DeprecationWarning` and does nothing. The `event_store` value of the `pool` label
+  of `sagaz_db_pool_*` and of the `store` label of `sagaz_storage_errors_total` is no
+  longer emitted. `sagaz migrate unify` still copies the old tables into the log.
+
+- **Breaking (3.0):** the SQLite and PostgreSQL participant states,
+  `SQLiteParticipantState` and `PostgreSQLParticipantState`, with their `choreography_*`
+  tables (#700). A durable participant keeps its state on the saga log:
+  `ChoreographyEngine(bus, saga_log=...)`. `state="sqlite://..."` and
+  `state="postgresql://..."` raise a `ValueError` that names the migration guide; `state=`
+  still takes `memory://` or a `ParticipantState` object. `UnifiedParticipantState` is now
+  `SagaLogParticipantState`, in `sagaz.choreography.state.saga_log` (also exported from
+  `sagaz.choreography.state`). The choreography templates read `SAGA_LOG_URL`;
+  `STATE_URL` is gone.
+
+- **Breaking (3.0):** the classic orchestration path (#700). `resume_forward`, `resolve`,
+  `pending_compensations`, `resume_compensation` and `RecoveryWorker` read the saga log
+  only, and the engine writes no classic record or checkpoint. Gone with it: the classic
+  claim on a resume or resolve decision, with its lease, takeover and fence (#915), and
+  `SagaConfig.recovery_claim_lease` / `SAGAZ_RECOVERY_CLAIM_LEASE`.
+  `to_mermaid_with_execution(saga_id, log)` reads the saga log instead of a storage.
+  [Migrating to 3.0](migrating-to-3.0.md) lists the changes.
+
+- **Breaking (3.0):** `SagaResult`, from `sagaz` and `sagaz.core.types`: it was what the
+  classic engine's `execute()` returned. `Saga.run()` returns the final context and
+  raises `SagaFailedError`, whose `status` says how the saga ended. The public-name audit,
+  and the policy for later renames, are in `project/planning/public-names-3.0.md` (#692).
+- **Breaking (3.0):** `completion_events=` on `ChoreographyEngine`, `ChoreographyTracker`
+  and `PartitionedTrackers`, deprecated in 2.7.0. Declare the completion events in a
+  `Choreography` and pass `choreography=`. Without one, no event completes a transaction
+  (#758).
+- **Breaking (3.0):** the classic imperative engine, `sagaz.core.saga.Saga`, with `SagaStep`
+  (also gone from `sagaz` and `sagaz.core`) and `SagaOrchestrator.execute_saga`. It was
+  deprecated in 2.6.0. Use `sagaz.Saga` and `SagaOrchestrator.run(saga, context)`;
+  [Migrating from the classic Saga](migrating-from-the-classic-saga.md) maps one to the
+  other. `SagaReplay` replays `sagaz.Saga` only (#544).
+- **Breaking (3.0):** `tenant_context=` on `Saga.run()`, `tenant_id=` on
+  `SagaOrchestrator()` and on `ChoreographedSaga.begin()`, and `tenant_argument`. Use
+  `tenant=` (#694).
+- **Breaking (3.0):** the CLI spellings `--saga-log` (now `--saga-log-url`) and
+  `--store-url` (now `--event-store-url`), and `RenamedOption` (#691).
+- **Breaking (3.0):** the metric names from before 2.6.0 (`outbox_*`,
+  `consumer_inbox_*`, `saga_*`), the `SAGAZ_METRICS_OLD_NAMES` setting, and the
+  `compensated` status of `sagaz_flow_transactions`. Use the `sagaz_*` names and
+  `rolled_back` (#690).
+- **Breaking (3.0):** the `compensated` column of the flow summaries
+  (`SagaQueries.FLOW_SUMMARY`, `CHOREOGRAPHY_SUMMARY`, Flink SQL `flow-summary`, the
+  Iceberg flow summary). It repeated `rolled_back`. Records stored with the pre-2.6.0
+  `compensated` transaction status still read as `rolled_back` (#695).
+- **Breaking (3.0):** settings that 2.x deprecated and ignored: `ReplayConfig.compression`
+  (#955), `OutboxConfig.archive_after_days` and `OUTBOX_ARCHIVE_DAYS` (#962), and
+  `ComplianceConfig.retention_days` (#964). Passing one is a `TypeError`.
+- **Breaking (3.0):** the outbox worker no longer reads `POSTGRES_URL`,
+  `SAGAZ_LOG_LEVEL`, `SAGAZ_LOG_JSON`, `SAGAZ_METRICS_PORT`, `BATCH_SIZE`,
+  `POLL_INTERVAL` or `MAX_RETRIES`. Use `DATABASE_URL`, `LOG_LEVEL`, `LOG_FORMAT=json`,
+  `METRICS_PORT` and the `OUTBOX_*` names (#954, #962).
+- **Breaking (3.0):** a passphrase as `ComplianceConfig.encryption_key` is refused. To
+  read values 2.x encrypted with one, add `passphrase_key(<passphrase>)` after your own
+  key entry. `simple_encrypt` and `simple_decrypt`, the XOR obfuscation, are gone; values
+  they wrote before 2.7.0 still decrypt, with a warning (#947).
+- **Breaking (3.0):** `OUTBOX_EVENTS_BY_STATE` and `OUTBOX_REPLAY_LOOP_DETECTED` of
+  `sagaz.core.outbox.worker`, always `None` since #943.
+- **Breaking (3.0):** the `sagaz.storage.migration`, `sagaz.storage.transfer` and
+  `sagaz.storage.transfer.service` import paths. Import from
+  `sagaz.core.storage.migration` and `sagaz.core.storage.transfer` (#775).
+- Unused internal code: the path of `_StepExecutor` that ran a step without a saga (its
+  only caller always passes one), and `_transaction_hooks.announce`.
+
+### Fixed
+
+- **The Redis Streams choreography bus redelivers what a crashed consumer left pending**
+  (#630). It read only new entries (`XREADGROUP ... >`), so an entry whose consumer died
+  in a handler stayed pending and was never handled, against the at-least-once delivery
+  the docs promise. `RedisStreamsEventBus` now takes back the group's entries idle for
+  `claim_min_idle_ms` (default 10 minutes, above the default delivery lease), when it
+  starts and every `claim_interval_ms` (30 s), whoever read them, and keeps the entries
+  it is still handling claimed meanwhile. An entry delivered `max_deliveries` times (5)
+  is copied to `dead_letter_stream` when set, logged and acknowledged. The settings take
+  `SAGAZ_BUS_REDIS_*` environment variables; see
+  [Redelivery on Redis Streams](../library/choreography.md#redelivery-on-redis-streams).
+  Needs Redis 6.2 or later.
+- **The Redis saga log no longer refuses a write from a torn read** (#630). Its checks read
+  keys one at a time, so a writer that committed between two of them (the row read before
+  it, its event id after it) made a concurrent write fail with `Duplicate event_id`
+  instead of being tried again. A refusal is now confirmed against the watched keys first:
+  if one changed, the write is tried again on a fresh read, as the SQL stores behave.
+- **`sagaz migrate unify` copies choreography stops, settled actions and suspended
+  deadlines** (#701). Before, a 2.x stop waiting for a person (`choreography_stops`)
+  was lost, a deadline that stop suspended came back active and could compensate around
+  the person, and the `choreography_settled` records were dropped, so a 3.0 participant
+  could undo a 2.x action a second time. Open and answered stops become the
+  participant's `__stop__` and `__stop_answer__` activities (3.0 resumes or resolves an
+  open one), a deadline keeps its `suspended_at`, and each settled action is claimed
+  as undone (`undo:<event id>`); each ended part is claimed as finished too. The check
+  looks the stops up.
+- **`sagaz migrate unify` run again no longer overwrites what 3.0 wrote** (#701).
+  A rerun wrote the 2.x values of steps, actions and markers over the log's and put
+  back deadlines 3.0 had claimed and cleared. It now writes an activity only if the log
+  does not hold it, a deadline only if the participant has none and has not ended its
+  part, and claims stops and answers insert-if-absent. Rows the log holds with other
+  values are left as they are and listed under `Already in the log with other values,
+  left as they are`. A run cut short still finishes when run again.
+- **`sagaz migrate unify`** copied a 2.x participant's actions without their events, so
+  a 3.0 participant compensating a transaction begun before the cutover found nothing
+  to undo and still reported it compensated. Each copied action now keeps its event
+  (#701).
+- **`sagaz migrate unify`** copied sagaz's own records in the saga storage (tenants,
+  idempotency keys, manifests, webhook status; only versions were skipped) into the
+  log as orchestrated transactions. They stay in the saga storage, where 3.0 reads
+  them, and the check no longer looks for them (#701).
+- A `SagaLogParticipantState` given to `ChoreographyEngine(state=...)` published to its
+  log's outbox, which nothing relayed, so its events never reached the bus. The engine
+  now relays it, as with `saga_log=`.
+- `ChoreographyRelay.relay()` called while the background pass ran could return before
+  the messages that pass had claimed were on the bus. It now waits for that pass, and
+  the background pass skips its turn while a call runs.
+
+- **CLI:** `sagaz saga pending | resume | resolve | compensate` close the stores of the
+  saga they load before the command ends. Before, an SQLite store's thread reported to
+  an event loop that had already closed (#1062).
+
 ## [2.12.0] - 2026-12-23
 
 Choreography map, signing & nesting: what a choreography looks like across services and

@@ -2,8 +2,6 @@
 
 import click
 
-from sagaz.cli._url_option import RenamedOption
-
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1", "localhost"})
 _WILDCARD_HOSTS = frozenset({"0.0.0.0", "::"})  # nosec B104 - used to detect wildcard binds
 
@@ -27,7 +25,7 @@ def _url_host(host: str) -> str:
     show_default=True,
     help=(
         "Dashboard backend: web (live runs, ADR-035), grafana, or gradio (persisted "
-        "saga assets from --saga-log-url or --storage-url, ADR-039; needs sagaz[gradio])."
+        "saga assets from --saga-log-url, ADR-039; needs sagaz[gradio])."
     ),
 )
 @click.option(
@@ -63,20 +61,21 @@ def _url_host(host: str) -> str:
     default=None,
     metavar="URL",
     help=(
-        "Saga storage the /api/v1/analytics/* reports read from (read-only), e.g. "
-        "postgresql://... or sqlite:///sagas.db. Requires sagaz[analytics]. "
-        "Env: SAGAZ_STORAGE_URL."
+        "Saga storage the choreography map reads its manifests from (read-only), e.g. "
+        "postgresql://... or sqlite:///sagas.db. The analytics reports read only "
+        "--saga-log-url since 3.0. Env: SAGAZ_STORAGE_URL."
     ),
 )
 @click.option(
     "--saga-log-url",
-    "--saga-log",
     "saga_log",
-    cls=RenamedOption,
     envvar="SAGAZ_SAGA_LOG_URL",
     default=None,
     metavar="URL",
-    help="Unified saga log the gradio monitor reads (read-only). Env: SAGAZ_SAGA_LOG_URL.",
+    help=(
+        "Unified saga log the /api/v1/analytics/* reports and the gradio monitor read "
+        "(read-only). Env: SAGAZ_SAGA_LOG_URL."
+    ),
 )
 @click.option(
     "--unsafe-expose",
@@ -213,6 +212,7 @@ def monitor_cmd(
         port=port,
         event_token=token,
         analytics_storage_url=storage_url,
+        analytics_saga_log_url=saga_log,
         read_auth=read_auth,
         allow_unauthenticated_reads=insecure_no_read_auth,
     )
@@ -284,9 +284,14 @@ def _gradio_monitor(
     read_token: str | None = None,
     insecure_no_read_auth: bool = False,
 ) -> None:
-    """Serve the Gradio asset monitor (ADR-039) over a saga log or a saga storage."""
-    if not saga_log and not storage_url:
-        msg = "the gradio monitor reads --saga-log-url URL (or --storage-url URL)"
+    """Serve the Gradio asset monitor (ADR-039) over the saga log."""
+    if not saga_log:
+        msg = "the gradio monitor reads --saga-log-url URL (or SAGAZ_SAGA_LOG_URL)"
+        if storage_url:
+            msg += (
+                "; it no longer reads a saga storage (--storage-url), which holds no saga "
+                "runs since 3.0: see docs/releases/migrating-to-3.0.md"
+            )
         raise click.UsageError(msg)
     _require_safe_bind(host, unsafe_expose)
     _require_read_auth(host, read_token, insecure_no_read_auth)
@@ -297,14 +302,13 @@ def _gradio_monitor(
         raise click.ClickException(msg)
     from sagaz.visualization.gradio import launch
 
-    source = {"saga_log": saga_log} if saga_log else {"storage": storage_url}
     click.echo(f"Sagaz asset monitor: http://{_browser_host(host)}:{port}/")
     if read_token:
         click.echo("Read authentication is on: sign in with any username and the read token.")
     elif not _is_loopback(host):
         click.echo("WARNING: --insecure-no-read-auth: the asset monitor is unauthenticated.")
     launch(
-        **source,
+        saga_log=saga_log,
         host=host,
         port=port,
         open_browser=not no_browser,

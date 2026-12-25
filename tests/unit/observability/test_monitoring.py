@@ -13,7 +13,7 @@ from io import StringIO
 
 import pytest
 
-from sagaz.core.saga import Saga, SagaContext
+from sagaz.core.context import SagaContext
 from sagaz.core.types import SagaStatus
 from sagaz.observability.monitoring.logging import (
     SagaContextFilter,
@@ -217,30 +217,6 @@ class TestSagaLogger:
 
         # Clean up
         logger.clear_saga_context()
-
-    def test_saga_logger_saga_lifecycle(self):
-        """Test SagaLogger logs saga lifecycle events"""
-        logger = SagaLogger(name="lifecycle-test")
-
-        # Capture log output
-        stream = StringIO()
-        handler = logging.StreamHandler(stream)
-        handler.setFormatter(logging.Formatter("%(message)s"))
-        logger.logger.addHandler(handler)
-        logger.logger.setLevel(logging.INFO)
-
-        # Test saga started
-        logger.saga_started("saga-123", "TestSaga", 5, "corr-123")
-        log_output = stream.getvalue()
-        assert "Saga started: TestSaga" in log_output
-
-        # Test saga completed
-        stream.truncate(0)
-        stream.seek(0)
-        logger.saga_completed("saga-123", "TestSaga", SagaStatus.COMPLETED, 100.0, 5, 5)
-        log_output = stream.getvalue()
-        assert "Saga finished: TestSaga" in log_output
-        assert "completed" in log_output.lower()  # Status value is lowercase
 
     def test_saga_logger_step_lifecycle(self):
         """Test SagaLogger logs step lifecycle events"""
@@ -553,54 +529,6 @@ class TestSagaMetrics:
         assert result["by_saga_name"]["saga-1"]["count"] == 1
         assert result["by_saga_name"]["saga-2"]["count"] == 1
         assert result["by_saga_name"]["saga-3"]["count"] == 1
-
-
-class MockSaga(Saga):
-    """Mock saga for integration testing"""
-
-    def __init__(self, name: str, should_fail: bool = False):
-        super().__init__(name=name, version="1.0")
-        self.should_fail = should_fail
-
-    async def build(self):
-        await self.add_step(
-            name="mock_step",
-            action=self._mock_action,
-            timeout=5.0,
-        )
-
-    async def _mock_action(self, ctx: SagaContext):
-        if self.should_fail:
-            msg = "Mock failure"
-            raise ValueError(msg)
-        await asyncio.sleep(0.01)
-        return {"mock": "result"}
-
-
-class TestMonitoringIntegration:
-    """Test monitoring components work together"""
-
-    @pytest.mark.asyncio
-    async def test_saga_with_monitoring(self):
-        """Test saga execution with full monitoring"""
-        SagaLogger(name="integration-saga")
-        SagaTracer(service_name="integration-test")
-        metrics = SagaMetrics()
-
-        saga = MockSaga("monitored-saga")
-        await saga.build()
-
-        # Execute saga (monitoring should not interfere)
-        result = await saga.execute()
-
-        assert result.success is True
-
-        # Record metrics manually (in real implementation this would be automatic)
-        metrics.record_execution(saga.name, result.status, result.execution_time)
-
-        stats = metrics.get_metrics()
-        assert stats["total_executed"] == 1
-        assert stats["total_successful"] == 1
 
 
 class TestMonitoringMetricsBranches:

@@ -30,8 +30,9 @@ from sagaz.choreography import (
 from sagaz.choreography._holds import DEFAULT_HOLD
 from sagaz.choreography.relay import ChoreographyRelay
 from sagaz.choreography.state import InMemoryParticipantState
-from sagaz.choreography.state.unified import UnifiedParticipantState
+from sagaz.choreography.state.saga_log import SagaLogParticipantState
 from sagaz.core.storage.saga_log import InMemorySagaLogStore
+from tests.unit._blueprint import blueprint
 from tests.unit.test_choreography_compensation import Inventory, Orders
 from tests.unit.test_choreography_lateness import (
     SHIPPED,
@@ -69,10 +70,11 @@ class Participant:
         self.clock = clock
         self.bus = EventBus()
         self.state = InMemoryParticipantState()
-        self.engine = ChoreographyEngine(
-            self.bus, completion_events={SHIPPED}, state=self.state, **options
-        )
         self.store = Store()
+        protocol = blueprint([self.store], SHIPPED)
+        self.engine = ChoreographyEngine(
+            self.bus, choreography=protocol, state=self.state, **options
+        )
         self.engine.register(self.store)
 
     async def __aenter__(self) -> Participant:
@@ -144,7 +146,7 @@ class TestEnvelope:
 
     async def test_the_unified_log_publishes_it(self, clock):
         log = InMemorySagaLogStore()
-        state = UnifiedParticipantState(log)
+        state = SagaLogParticipantState(log)
         sent = event("order.created", 1)
         await state.publish("orders", sent, EventBus().publish)
         bus = EventBus()
@@ -243,8 +245,9 @@ class TestOwnerReplicas:
         """Each replica judges a late event; the claim lets one of them compensate."""
         state = InMemoryParticipantState()  # shared by the replicas
         buses = [InFlight(), InFlight()]
-        engines = [ChoreographyEngine(b, completion_events={SHIPPED}, state=state) for b in buses]
         owners = [Owner(), Owner()]
+        protocol = blueprint(owners[:1], SHIPPED, entries={"orders": {"order.created"}})
+        engines = [ChoreographyEngine(b, choreography=protocol, state=state) for b in buses]
         for engine, owner in zip(engines, owners, strict=True):
             engine.register(owner)
             await engine.start()
@@ -341,8 +344,8 @@ class TestHandlersOfCompletions:
                 self.notified.append(event.event_id)
 
         bus = EventBus()
-        engine = ChoreographyEngine(bus, completion_events={SHIPPED})
         notifier = Notifier()
+        engine = ChoreographyEngine(bus, choreography=blueprint([notifier], SHIPPED))
         engine.register(notifier)
         await engine.start()
         try:

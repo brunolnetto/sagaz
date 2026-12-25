@@ -6,6 +6,8 @@ import asyncio
 import os
 import subprocess
 import sys
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 import pytest
@@ -15,6 +17,8 @@ from sagaz.core.recovery_worker import COMPENSATED, SKIPPED, Recovered, Recovery
 from sagaz.core.storage.backends.memory import InMemorySagaStorage
 from sagaz.core.storage.backends.sqlite.saga import SQLiteSagaStorage
 from sagaz.core.storage.interfaces._trigger_slots import TriggerSlots
+from sagaz.core.storage.saga_log import Coordination, InMemorySagaLogStore, LogWrite, Transaction
+from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
 from sagaz.core.types import SagaStatus
 from tests.unit.core import _crashing_saga
 from tests.unit.core._crashing_saga import LEASE, Order
@@ -35,25 +39,34 @@ def crash(path: str, mode: str, saga_id: str = "o-1") -> list[str]:
 
 @pytest.fixture
 def db(tmp_path, monkeypatch) -> str:
+    """The SQLite saga storage (run leases) path; the saga log is beside it."""
     path = str(tmp_path / "sagas.db")
     monkeypatch.setenv("CRASH_LOG", path + ".log")
+    monkeypatch.setenv("SAGA_LOG", f"sqlite://{path}.saga-log")
     return path
 
 
-async def status_of(storage, saga_id: str) -> str:
-    return (await storage.load_saga_state(saga_id))["status"]
+@asynccontextmanager
+async def stores(db: str) -> AsyncIterator[tuple[SQLiteSagaStorage, SQLiteSagaLogStore]]:
+    """The leases and the saga log a process of the crashed saga's deployment opens."""
+    async with SQLiteSagaStorage(db) as storage, SQLiteSagaLogStore(db + ".saga-log") as log:
+        yield storage, log
+
+
+async def status_of(log, saga_id: str) -> str:
+    return (await log.get_transaction(saga_id)).status
 
 
 @pytest.mark.parametrize("mode", ["compensating", "executing"])
 async def test_a_saga_whose_process_died_is_finished(db, mode):
     assert crash(db, mode)[-1] == ("release" if mode == "compensating" else "charge")
-    async with SQLiteSagaStorage(db) as storage:
-        worker = RecoveryWorker([Order], config=_crashing_saga.config(storage))
+    async with stores(db) as (storage, log):
+        worker = RecoveryWorker([Order], config=_crashing_saga.config(storage, log))
         assert await worker.run_once() == []  # its lease has not expired yet
         await asyncio.sleep(LEASE + 0.2)
         done = await worker.run_once()
         assert done == [Recovered("o-1", "crashing-order", COMPENSATED, "rolled_back")]
-        assert await status_of(storage, "o-1") == "rolled_back"
+        assert await status_of(log, "o-1") == "rolled_back"
         assert await worker.run_once() == []  # nothing left
     ran = Path(db + ".log").read_text().split()
     assert ran[-1] == "release"  # compensated again, or for the first time
@@ -62,9 +75,9 @@ async def test_a_saga_whose_process_died_is_finished(db, mode):
 async def test_two_workers_resume_it_once(db):
     crash(db, "compensating")
     await asyncio.sleep(LEASE + 0.2)
-    async with SQLiteSagaStorage(db) as one, SQLiteSagaStorage(db) as two:
+    async with stores(db) as one, stores(db) as two:
         workers = [
-            RecoveryWorker([Order], config=_crashing_saga.config(store)) for store in (one, two)
+            RecoveryWorker([Order], config=_crashing_saga.config(*pair)) for pair in (one, two)
         ]
         results = await asyncio.gather(*(w.run_once() for w in workers))
     assert sorted(len(r) for r in results) == [0, 1]
@@ -73,19 +86,22 @@ async def test_two_workers_resume_it_once(db):
 async def test_a_saga_another_worker_finished_after_the_listing_is_left(db):
     crash(db, "compensating")
     await asyncio.sleep(LEASE + 0.2)
-    async with SQLiteSagaStorage(db) as one, SQLiteSagaStorage(db) as two:
+    async with stores(db) as one, stores(db) as two:
         first, second = (
-            RecoveryWorker([Order], config=_crashing_saga.config(store)) for store in (one, two)
+            RecoveryWorker([Order], config=_crashing_saga.config(*pair)) for pair in (one, two)
         )
-        (listed,) = await second._candidates(two)  # read before the first worker ends it
+        ((runs, names),) = second._sources()
+        (listed,) = await second._candidates(runs, names)  # read before the first ends it
         assert len(await first.run_once()) == 1
-        assert await second._take(two, listed) is None
+        assert await second._take(two[0], runs, listed) is None
     assert Path(db + ".log").read_text().split().count("release") == 2  # not a third time
 
 
 async def test_a_slow_saga_that_is_alive_is_never_taken():
-    storage = InMemorySagaStorage()
-    config = SagaConfig(storage=storage, use_step_statechart=True, run_lease=0.3)
+    log = InMemorySagaLogStore()
+    config = SagaConfig(
+        storage=InMemorySagaStorage(), saga_log=log, use_step_statechart=True, run_lease=0.3
+    )
     inside, go = asyncio.Event(), asyncio.Event()
 
     class Slow(Saga):
@@ -104,13 +120,13 @@ async def test_a_slow_saga_that_is_alive_is_never_taken():
         assert await worker.run_once() == []
     go.set()
     await running
-    assert await status_of(storage, "s-1") == "completed"
+    assert await status_of(log, "s-1") == "completed"
 
 
 async def test_sagas_waiting_for_a_person_or_of_other_classes_are_left_alone(db):
     crash(db, "compensating")
     await asyncio.sleep(LEASE + 0.2)
-    async with SQLiteSagaStorage(db) as storage:
+    async with stores(db) as (storage, log):
 
         class Other(Saga):
             saga_name = "other"
@@ -118,11 +134,11 @@ async def test_sagas_waiting_for_a_person_or_of_other_classes_are_left_alone(db)
             @action("x")
             async def x(self, ctx): ...
 
-        config = _crashing_saga.config(storage)
+        config = _crashing_saga.config(storage, log)
         assert await RecoveryWorker([Other], config=config).run_once() == []
-        await storage.save_saga_state(
-            "waiting", "crashing-order", SagaStatus.FORWARD_RECOVERY, [], {}
-        )
+        waiting = Transaction("waiting", "crashing-order", Coordination.ORCHESTRATED,
+                              initiator="orchestrator", status="forward_recovery")  # fmt: skip
+        await log.write(LogWrite(transaction=waiting))
         done = await RecoveryWorker([Order], config=config).run_once()
         assert [r.saga_id for r in done] == ["o-1"]  # not the saga waiting for a person
 
@@ -130,8 +146,10 @@ async def test_sagas_waiting_for_a_person_or_of_other_classes_are_left_alone(db)
 async def test_without_the_step_chart_it_is_reported_not_resumed(db):
     crash(db, "compensating")
     await asyncio.sleep(LEASE + 0.2)
-    async with SQLiteSagaStorage(db) as storage:
-        config = SagaConfig(storage=storage, use_step_statechart=False, run_lease=LEASE)
+    async with stores(db) as (storage, log):
+        config = SagaConfig(
+            storage=storage, saga_log=log, use_step_statechart=False, run_lease=LEASE
+        )
 
         class Plain(Order):
             use_step_statechart = False
@@ -147,9 +165,11 @@ class _NoLeases(InMemorySagaStorage):
 
 
 async def test_a_storage_without_leases_is_left_alone():
-    storage = _NoLeases()
-    await storage.save_saga_state("o-9", "crashing-order", SagaStatus.EXECUTING, [], {})
-    config = SagaConfig(storage=storage, use_step_statechart=True)
+    log = InMemorySagaLogStore()
+    running = Transaction("o-9", "crashing-order", Coordination.ORCHESTRATED,
+                          initiator="orchestrator")  # fmt: skip
+    await log.write(LogWrite(transaction=running))
+    config = SagaConfig(storage=_NoLeases(), saga_log=log, use_step_statechart=True)
     assert await RecoveryWorker([Order], config=config).run_once() == []
 
 
@@ -179,8 +199,8 @@ async def test_compensations_stay_idempotent(db):
     """The worker compensates again what a dead compensation may have done: say so."""
     assert crash(db, "compensating").count("release") == 1
     await asyncio.sleep(LEASE + 0.2)
-    async with SQLiteSagaStorage(db) as storage:
-        await RecoveryWorker([Order], config=_crashing_saga.config(storage)).run_once()
+    async with stores(db) as (storage, log):
+        await RecoveryWorker([Order], config=_crashing_saga.config(storage, log)).run_once()
     assert Path(db + ".log").read_text().split().count("release") == 2
 
 

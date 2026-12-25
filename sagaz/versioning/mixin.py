@@ -47,7 +47,7 @@ class SagaVersionedMixin:
     ) -> dict[str, Any]:
         """Validate the context against the active version's schema, then run.
 
-        ``options`` (``tenant_context``, ``allow_rerun``) go to ``Saga.run`` unchanged (#554).
+        ``options`` (``tenant``, ``allow_rerun``) go to ``Saga.run`` unchanged (#554).
         """
         validate_context(self.active_saga_version(), initial_context)
         parent: Any = super()

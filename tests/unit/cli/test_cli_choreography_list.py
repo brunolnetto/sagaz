@@ -1,8 +1,8 @@
 """``sagaz choreography list --status``: transactions that wait for a person (#674).
 
 A real choreography fails after its pivot (``tests/unit/test_choreography_pivot.py``) and
-ends ``partially_committed``, recorded by a tracker in a SQLite saga storage or on a
-SQLite unified saga log. Another tenant's transaction is written beside it.
+ends ``partially_committed``, recorded on a SQLite saga log. Another tenant's transaction
+is written beside it.
 """
 
 from __future__ import annotations
@@ -15,35 +15,13 @@ import pytest
 from click.testing import CliRunner
 
 from sagaz import RecoveryAction
-from sagaz.choreography import ChoreographyTracker, TransactionStatus
 from sagaz.cli.app import cli
-from sagaz.core.storage.backends.sqlite.saga import SQLiteSagaStorage
 from sagaz.core.storage.saga_log import Coordination, LogWrite, Transaction
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
 from sagaz.core.tenant import tenant_scope
-from sagaz.core.types import SagaStatus
-from tests.unit.test_choreography_pivot import COMPLETIONS, Run, Shop
+from tests.unit.test_choreography_pivot import Run, Shop
 from tests.unit.test_choreography_recovery_handlers import Run as StoppingRun
 from tests.unit.test_choreography_recovery_handlers import Shop as StoppingShop
-
-
-async def _in_storage(path: str) -> None:
-    async with SQLiteSagaStorage(path) as storage:
-        run = Run(Shop(fails="ship"))
-        run.tracker = ChoreographyTracker(run.bus, completion_events=COMPLETIONS, storage=storage)
-        assert await run.go() == "partially_committed"
-        other = TransactionStatus(
-            "t-acme",
-            tenant_id="acme",
-            status="partially_committed",
-            failure={"participant": "billing", "failed_event_type": "x", "reason": "boom"},
-        )
-        with tenant_scope("acme"):  # as the tracker saves it in that tenant
-            await storage.save_saga_state(
-                "t-acme", "choreography", SagaStatus.PARTIALLY_COMMITTED, [], other.to_dict()
-            )
-        # An orchestrated saga in the same status is not a choreographed transaction.
-        await storage.save_saga_state("s-1", "order", SagaStatus.PARTIALLY_COMMITTED, [], {})
 
 
 async def _on_the_log(path: str) -> None:
@@ -71,13 +49,6 @@ def _stopping_shop() -> StoppingShop:
     return StoppingShop([RecoveryAction.MANUAL_INTERVENTION], failures=99)
 
 
-async def _stopped_in_storage(path: str) -> None:
-    async with SQLiteSagaStorage(path) as storage:
-        run = StoppingRun(_stopping_shop())
-        run.tracker = ChoreographyTracker(run.bus, completion_events=COMPLETIONS, storage=storage)
-        assert await run.go() == "forward_recovery"
-
-
 async def _stopped_on_the_log(path: str) -> None:
     log = SQLiteSagaLogStore(path)
     try:
@@ -89,23 +60,18 @@ async def _stopped_on_the_log(path: str) -> None:
 @pytest.fixture(scope="module")
 def files(tmp_path_factory) -> dict[str, list[str]]:
     folder = tmp_path_factory.mktemp("choreography")
-    sagas, log = folder / "sagas.db", folder / "log.db"
-    asyncio.run(_in_storage(str(sagas)))
+    log, stopped = folder / "log.db", folder / "stopped-log.db"
     asyncio.run(_on_the_log(str(log)))
-    stopped = folder / "stopped.db", folder / "stopped-log.db"
-    asyncio.run(_stopped_in_storage(str(stopped[0])))
-    asyncio.run(_stopped_on_the_log(str(stopped[1])))
+    asyncio.run(_stopped_on_the_log(str(stopped)))
     return {
-        "stopped-tracker": ["--storage-url", f"sqlite:///{stopped[0]}"],
-        "stopped-unified": ["--saga-log-url", f"sqlite://{stopped[1]}"],
-        "tracker": ["--storage-url", f"sqlite:///{sagas}"],
+        "stopped": ["--saga-log-url", f"sqlite://{stopped}"],
         "unified": ["--saga-log-url", f"sqlite://{log}"],
     }
 
 
-@pytest.fixture(params=["tracker", "unified"])
-def source(request, files) -> list[str]:
-    return files[request.param]
+@pytest.fixture
+def source(files) -> list[str]:
+    return files["unified"]
 
 
 def choreography_list(source: list[str], *args: str) -> str:
@@ -175,9 +141,8 @@ def test_empty(source):
     assert listed(source, "--status", "failed") == []
 
 
-@pytest.mark.parametrize("kind", ["stopped-tracker", "stopped-unified"])
-def test_forward_recovery_with_the_open_stop(files, kind):
-    source = files[kind]
+def test_forward_recovery_with_the_open_stop(files):
+    source = files["stopped"]
     (row,) = listed(source, "--status", "forward_recovery")
     assert row["correlation_id"] == "t-1"
     assert row["failed_participant"] == "shipping"
@@ -198,7 +163,16 @@ def test_a_source_is_required():
         cli, ["choreography", "list", "--status", "failed"]
     )
     assert result.exit_code == 2
-    assert "--storage-url" in result.output
+    assert "--saga-log-url" in result.output
+
+
+def test_the_storage_url_is_gone(source):
+    """3.0 removed the tracker's saga records, and ``--storage-url`` with them."""
+    result = CliRunner().invoke(
+        cli, ["choreography", "list", *source, "--status", "failed", "--storage-url", "x"]
+    )
+    assert result.exit_code == 2
+    assert "No such option: --storage-url" in result.output
 
 
 def test_an_invalid_tenant_is_refused(source):

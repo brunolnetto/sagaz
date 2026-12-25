@@ -51,7 +51,7 @@ existed, reads as `None`.
   `recorded_at` in each `LogEvent`. The Fluss table, and so its Iceberg tier, the Flink
   SQL reports and the Iceberg metrics, does not have the column yet: adding it to a table
   created by an earlier release needs a schema migration. The DuckDB analytics tables are
-  built from the tracker's records; see [Arrival delay](#arrival-delay) for the recording
+  built from the log's choreographed transactions; see [Arrival delay](#arrival-delay) for the recording
   time they keep.
 
 ## Order is causal
@@ -246,7 +246,7 @@ For an event that arrives after the transaction ended (completed or rolled back)
 - **The tombstone.** Each participant remembers how its part of each transaction ended,
   compensated or completed. The memory state keeps the last `max_tracked_transactions`
   (10,000); SQLite and PostgreSQL keep it in `choreography_transactions`, and the unified
-  saga log in the participant's `__transaction__` marker activity, until pruned. These
+  saga log in the participant's `__transaction__` marker activity, which `prune()` keeps. These
   records exist since #448, so stores written by earlier releases need no migration, and
   restarted replicas sharing the store refuse the same events. A compensated transaction
   stays compensated.
@@ -315,8 +315,7 @@ The delay is available wherever both times are known. No stored format changes f
   unified saga log, when the log appended it. A status stored before #750 has none, and
   still loads.
 - The analytics table `fact_choreography_event` has `recorded_at` and
-  `arrival_delay_ms`, the delay from the publisher to the tracker's (or the log's)
-  record; `NULL` for events recorded before. A DuckDB file created by an earlier release
+  `arrival_delay_ms`, the delay from the publisher to the log's record; `NULL` for events recorded before. A DuckDB file created by an earlier release
   gets the columns when the pipeline opens it. The report
   `SagaQueries.CHOREOGRAPHY_ARRIVAL_DELAY` (`/api/v1/analytics/choreography-arrivals`)
   gives p50, p95 and p99 per participant and event type, and how many were `skewed`.

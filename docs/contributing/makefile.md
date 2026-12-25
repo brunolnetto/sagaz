@@ -36,7 +36,9 @@ make check    # the CI gates, then the fast tests
 | `make coverage FORMAT=xml` | `coverage.xml` |
 | `make coverage FORMAT=json` | `coverage.json` (read by `make quality-gate`) and `coverage.xml` |
 
-CI fails below 95% coverage (`--cov-fail-under=95`).
+CI fails below 95% coverage from the unit tests (`--cov-fail-under=95`), and below 98%
+from the unit and integration tests together (the `Coverage (unit + integration)` job).
+`make coverage` runs the fast tests only, so it reports the first figure.
 
 ## Code quality
 
@@ -50,7 +52,7 @@ These run the same commands as the CI gates.
 | `make format-check` | `ruff format --check` (changes nothing) |
 | `make typecheck` | `mypy sagaz/ --ignore-missing-imports` (an unused `# type: ignore` is an error), then `scripts/check_typing_budget.py`: the counts of bare `Any`, missing annotations and `# type: ignore` must match the budget in `pyproject.toml`, which can only go down |
 | `make quality-gate` | `codebase-stats`: CC ≤ 10 per function, modules ≤ 400 lines, MI ≥ 20. When `coverage.json` exists, it also reports coverage, lists the files to cover first, and requires 95% |
-| `make security` | `bandit -ll` (medium severity and up; informational in CI) |
+| `make security` | `bandit -ll` (medium severity and up; the `Security Checks` job fails on a finding) |
 | `make complexity` | radon metrics, informational: `MODE=summary` (C and worse), `full`, `json`, `mi`, `raw` |
 
 ## Combined checks

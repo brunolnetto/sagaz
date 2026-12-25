@@ -6,8 +6,8 @@ import time
 
 import pytest
 
+from sagaz.core.storage.saga_log import Coordination, LogWrite, Transaction
 from sagaz.core.tenant import tenant_scope
-from sagaz.core.types import SagaStatus
 from sagaz.demonstrations.integrations.multi_tenancy import main as demo
 
 needs_encryption = pytest.mark.skipif(
@@ -39,12 +39,12 @@ class TestMultiTenancyDemo:
         deployment = await _executed()
         assert await demo.verify(deployment) == []
         with tenant_scope("acme"):
-            acme = await deployment.storage.load_saga_state(demo.ORDER_ID)
-        assert acme["context"]["card"] == demo.CARD  # the application sees plaintext
+            acme = await deployment.log.get_transaction(demo.ORDER_ID)
+        assert acme.context["card"] == demo.CARD  # the application sees plaintext
 
     async def test_without_encryption_the_rest_still_holds(self, capsys, monkeypatch):
         deployment = await _executed(encryption=False)
-        assert deployment.storage is deployment.plain
+        assert deployment.log is deployment.plain
         assert await demo.verify(deployment) == []
 
         monkeypatch.setattr(demo, "ENCRYPTION", False)
@@ -64,9 +64,9 @@ class TestMultiTenancyDemo:
     @needs_encryption
     async def test_verify_flags_every_violation(self):
         deployment = demo.setup()  # nothing executed: every expectation fails
-        await deployment.plain.save_saga_state(
-            demo.ORDER_ID, "order", SagaStatus.COMPLETED, [], {"card": demo.CARD}
-        )  # visible to the default tenant, in plaintext
+        leaked = Transaction(demo.ORDER_ID, "order", Coordination.ORCHESTRATED, initiator="x",
+                             status="completed", context={"card": demo.CARD})  # fmt: skip
+        await deployment.plain.write(LogWrite(transaction=leaked))  # the default tenant's, plain
 
         problems = await demo.verify(deployment)
 

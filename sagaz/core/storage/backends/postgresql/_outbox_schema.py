@@ -1,6 +1,10 @@
 """
-DDL for the PostgreSQL outbox tables (``saga_outbox``, its archive and the
-consumer inbox), applied idempotently by ``PostgreSQLOutboxStorage.initialize``.
+DDL for the PostgreSQL outbox tables (``saga_outbox`` and its archive), applied
+idempotently by ``PostgreSQLOutboxStorage.initialize``.
+
+The ``consumer_inbox`` table of 2.x is no longer created (3.0, #700): consumers
+deduplicate in the saga log's ``saga_delivery``, and ``sagaz migrate unify`` copies
+the old rows there. An existing table is left alone.
 
 The tenant column and row-level security (ADR-020) are added last, so existing
 rows are migrated to the default tenant.
@@ -60,21 +64,6 @@ CREATE TABLE IF NOT EXISTS saga_outbox_archive (
     LIKE saga_outbox INCLUDING ALL
 );
 
--- Consumer inbox table for idempotent processing
-CREATE TABLE IF NOT EXISTS consumer_inbox (
-    event_id            UUID PRIMARY KEY,
-    consumer_name       VARCHAR(255) NOT NULL,
-    source_topic        VARCHAR(255) NOT NULL,
-    event_type          VARCHAR(255) NOT NULL,
-    payload             JSONB NOT NULL,
-    consumed_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    processing_duration_ms INTEGER
-);
-
--- Index for cleanup queries
-CREATE INDEX IF NOT EXISTS idx_consumer_inbox_cleanup
-    ON consumer_inbox (consumer_name, consumed_at);
-
 ALTER TABLE saga_outbox ADD COLUMN IF NOT EXISTS dead_letter_at TIMESTAMPTZ;
 ALTER TABLE saga_outbox ADD COLUMN IF NOT EXISTS dead_letter_reason TEXT;
 ALTER TABLE saga_outbox ADD COLUMN IF NOT EXISTS error_type VARCHAR(255);
@@ -92,25 +81,4 @@ CREATE INDEX IF NOT EXISTS idx_outbox_dead_letter
     WHERE status = 'dead_letter';
 """
 
-#: An event is processed once per tenant and consumer (#686). The inbox key was the
-#: event id alone: a second consumer of an event, or another tenant's event with the
-#: same id (hidden by RLS), was taken for a duplicate and skipped. Runs after the
-#: tenancy DDL, which adds ``tenant_id``.
-INBOX_KEY_SCHEMA = """
-DO $$
-DECLARE
-    pk record;
-BEGIN
-    SELECT conname, array_length(conkey, 1) AS width INTO pk
-    FROM pg_constraint
-    WHERE conrelid = 'consumer_inbox'::regclass AND contype = 'p';
-    IF pk.width IS DISTINCT FROM 3 THEN
-        IF pk.conname IS NOT NULL THEN
-            EXECUTE format('ALTER TABLE consumer_inbox DROP CONSTRAINT %I', pk.conname);
-        END IF;
-        ALTER TABLE consumer_inbox ADD PRIMARY KEY (tenant_id, consumer_name, event_id);
-    END IF;
-END $$;
-"""
-
-OUTBOX_SCHEMA = _BASE_SCHEMA + OUTBOX_TENANCY_SCHEMA + INBOX_KEY_SCHEMA
+OUTBOX_SCHEMA = _BASE_SCHEMA + OUTBOX_TENANCY_SCHEMA

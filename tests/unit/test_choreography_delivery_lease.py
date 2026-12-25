@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import sqlite3
 from collections.abc import Awaitable, Callable
+from contextlib import closing
 from datetime import timedelta
 from uuid import uuid4
 
@@ -25,11 +26,12 @@ from sagaz.choreography import (
 )
 from sagaz.choreography._dispatch import LEASE_MARGIN, UNBOUNDED_LEASE, RetryDefaults
 from sagaz.choreography.state import InMemoryParticipantState, ParticipantState
-from sagaz.choreography.state.sqlite import SQLiteParticipantState
-from sagaz.choreography.state.unified import UnifiedParticipantState
+from sagaz.choreography.state.saga_log import SagaLogParticipantState
 from sagaz.core.storage.saga_log import InMemorySagaLogStore, SagaLogStore
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
 from sagaz.core.tenant import tenant_scope
+from tests.unit._log_state import sqlite_log_state
+from tests.unit._redis_log import redis_log
 
 SHORT = timedelta(milliseconds=30)
 LONG = timedelta(minutes=5)
@@ -39,19 +41,15 @@ async def expire() -> None:
     await asyncio.sleep(SHORT.total_seconds() * 2)
 
 
-@pytest.fixture(params=["memory", "sqlite", "unified-memory", "unified-sqlite"])
+@pytest.fixture(params=["memory", "unified-memory", "unified-sqlite", "unified-redis"])
 async def state(request, tmp_path):
     kind = request.param
     if kind == "memory":
         yield InMemoryParticipantState()
         return
-    if kind == "sqlite":
-        sqlite_state = SQLiteParticipantState(str(tmp_path / "state.db"))
-        yield sqlite_state
-        await sqlite_state.close()
-        return
-    log = InMemorySagaLogStore() if kind == "unified-memory" else SQLiteSagaLogStore()
-    yield UnifiedParticipantState(log)
+    logs = {"unified-memory": InMemorySagaLogStore, "unified-redis": redis_log}
+    log = logs.get(kind, SQLiteSagaLogStore)()
+    yield SagaLogParticipantState(log)
     await log.close()
 
 
@@ -109,7 +107,7 @@ class OldLog(InMemorySagaLogStore):
     finish_delivery = SagaLogStore.finish_delivery
 
 
-@pytest.mark.parametrize("old", [OldState, lambda: UnifiedParticipantState(OldLog())])
+@pytest.mark.parametrize("old", [OldState, lambda: SagaLogParticipantState(OldLog())])
 async def test_stores_without_leases_deliver_at_most_once(old):
     store = old()
     assert await store.claim_delivery("inventory", "e-1", SHORT)
@@ -121,30 +119,9 @@ async def test_stores_without_leases_deliver_at_most_once(old):
 # -- rows written before #561 mean "done" --------------------------------------------
 
 
-async def test_old_sqlite_participant_rows_still_block_a_redelivery(tmp_path):
-    path = str(tmp_path / "old.db")
-    with sqlite3.connect(path) as conn:
-        conn.execute(
-            "CREATE TABLE choreography_deliveries (tenant_id TEXT NOT NULL,"
-            " participant TEXT NOT NULL, event_id TEXT NOT NULL, handled_at TEXT NOT NULL,"
-            " PRIMARY KEY (tenant_id, participant, event_id))"
-        )
-        conn.execute(
-            "INSERT INTO choreography_deliveries VALUES"
-            " ('default', 'inventory', 'e-1', '2000-01-01T00:00:00+00:00')"
-        )
-    store = SQLiteParticipantState(path)
-    try:
-        assert not await store.claim_delivery("inventory", "e-1", SHORT)
-        assert await store.claim_delivery("inventory", "e-2", SHORT)
-        assert await store.prune(timedelta(days=1)) == 1  # old rows still prune by handled_at
-    finally:
-        await store.close()
-
-
 async def test_old_sqlite_saga_log_rows_still_block_a_redelivery(tmp_path):
     path = str(tmp_path / "old-log.db")
-    with sqlite3.connect(path) as conn:
+    with closing(sqlite3.connect(path)) as conn, conn:
         conn.execute(
             "CREATE TABLE saga_delivery (tenant_id TEXT NOT NULL, participant TEXT NOT NULL,"
             " event_id TEXT NOT NULL, consumed_at TEXT NOT NULL,"
@@ -156,7 +133,7 @@ async def test_old_sqlite_saga_log_rows_still_block_a_redelivery(tmp_path):
         )
     log = SQLiteSagaLogStore(path)
     try:
-        state = UnifiedParticipantState(log)
+        state = SagaLogParticipantState(log)
         assert not await state.claim_delivery("inventory", "e-1", SHORT)
         assert await state.claim_delivery("inventory", "e-2", SHORT)
     finally:
@@ -295,22 +272,13 @@ def pg_database(postgres_container):
 def _pg_store(kind: str, url: str) -> tuple[ParticipantState, Callable[[], Awaitable[None]]]:
     """The participant state, and how to close it."""
     pytest.importorskip("asyncpg")
-    if kind == "postgresql":
-        from sagaz.choreography.state.postgresql import PostgreSQLParticipantState
-
-        store = PostgreSQLParticipantState(url)
-        return store, store.close
     from sagaz.core.storage.saga_log.postgresql import PostgreSQLSagaLogStore
 
     log = PostgreSQLSagaLogStore(url)
-    return UnifiedParticipantState(log), log.close
+    return SagaLogParticipantState(log), log.close
 
 
 _OLD_PG_TABLES = {
-    "postgresql": "CREATE TABLE choreography_deliveries (tenant_id TEXT NOT NULL DEFAULT"
-    " 'default', participant TEXT NOT NULL, event_id TEXT NOT NULL, handled_at TIMESTAMPTZ"
-    " NOT NULL, PRIMARY KEY (tenant_id, participant, event_id));"
-    " INSERT INTO choreography_deliveries VALUES ('default', 'inventory', 'e-1', NOW());",
     "unified-postgresql": "CREATE TABLE saga_delivery (tenant_id TEXT NOT NULL DEFAULT"
     " 'default', participant TEXT NOT NULL, event_id TEXT NOT NULL, consumed_at TIMESTAMPTZ"
     " NOT NULL, PRIMARY KEY (tenant_id, participant, event_id));"
@@ -321,13 +289,13 @@ _OLD_PG_TABLES = {
 @pytest.mark.integration
 @pytest.mark.xdist_group(name="postgres")
 class TestPostgreSQLLease(LeaseContract):
-    @pytest.fixture(params=["postgresql", "unified-postgresql"])
+    @pytest.fixture(params=["unified-postgresql"])
     async def state(self, request, pg_database):
         store, close = _pg_store(request.param, pg_database())
         yield store
         await close()
 
-    @pytest.mark.parametrize("kind", ["postgresql", "unified-postgresql"])
+    @pytest.mark.parametrize("kind", ["unified-postgresql"])
     async def test_old_rows_still_block_a_redelivery(self, kind, pg_database):
         store, close = _pg_store(kind, pg_database(_OLD_PG_TABLES[kind]))
         try:
@@ -336,7 +304,7 @@ class TestPostgreSQLLease(LeaseContract):
         finally:
             await close()
 
-    @pytest.mark.parametrize("kind", ["postgresql", "unified-postgresql"])
+    @pytest.mark.parametrize("kind", ["unified-postgresql"])
     async def test_concurrent_claims_take_one_reservation(self, kind, pg_database):
         store, close = _pg_store(kind, pg_database())
         try:
