@@ -31,7 +31,7 @@ DEPRECATED = ",".join(
 
 
 def test_there_are_examples():
-    assert len(EXAMPLES) >= 13
+    assert len(EXAMPLES) >= 11  # the choreography steps are services: test_tour_services.py
 
 
 @pytest.mark.parametrize("example", EXAMPLES, ids=lambda path: path.stem)

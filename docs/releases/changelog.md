@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The tour's choreography steps run as separate services** (#630). Each service of
+  [Your first choreography](../library/tour/choreography.md) and
+  [Pivots and diagrams](../library/tour/choreography-pivots-and-diagrams.md) is a FastAPI
+  app in its own process, with its own SQLite saga log, on a shared Redis Streams bus;
+  the tracker is a service of its own (statuses in memory), and a client drives each step
+  over HTTP. Each step's folder has a `docker-compose.yaml`; the tests start the same apps
+  with uvicorn against Redis. The diagram is drawn from the blueprint alone and stays a
+  plain script.
 - **Breaking (3.0): the unified saga log is the only layout** (#699; decisions 2 and 6
   of the cutover). `storage_layout` defaults to `"unified"`; `"classic"` and `"legacy"`
   raise a `ValueError` that points at `sagaz migrate unify` and the new
