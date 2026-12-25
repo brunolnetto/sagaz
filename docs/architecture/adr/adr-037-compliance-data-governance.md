@@ -4,6 +4,17 @@
 
 **Accepted** — ✅ **FULLY IMPLEMENTED** (v2.1.0)
 
+> **Update (2.7.0 to 3.0.0, 2026-12):** the XOR obfuscation this ADR calls `_simple_encrypt`
+> was replaced in 2.7.0 by AES-256-GCM (#947): `ComplianceConfig.encryption_key` takes
+> `"<key-id>:<base64 32-byte key>"` entries, the first encrypts and every one decrypts,
+> and it needs `sagaz[encryption]`. Since 3.0.0 a passphrase as the key is refused
+> (`passphrase_key(...)` reads values 2.x encrypted with one), `simple_encrypt` and
+> `simple_decrypt` are gone, and `ComplianceConfig.retention_days`, which was ignored, is
+> a `TypeError` (#964): retention belongs to the snapshot storage and `ReplayConfig`.
+> Snapshot storages can also encrypt whole snapshots at rest
+> (`SnapshotEncryption`, 2.7.0). The module is the package `sagaz/core/compliance/`.
+> Current guide: [Context encryption](../../library/state/saga-replay.md#context-encryption).
+
 ## Context
 
 Sagaz persists saga execution state — including step inputs, outputs, and

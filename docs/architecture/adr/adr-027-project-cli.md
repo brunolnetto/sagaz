@@ -9,6 +9,12 @@
 **Prerequisites**: None (but synergizes with ADR-019 Dry Run)  
 **Enables**: Standardized project structure, CI/CD validation, multi-saga orchestration  
 
+> **Update (2026-12):** the `sagaz project` group sketched below was not built as such:
+> the project commands are top-level, `sagaz init`, `sagaz check`, `sagaz list`,
+> `sagaz validate` and `sagaz simulate` (see [ADR-031](adr-031-dry-run-simplification.md)).
+> `project run`, `project docs`, `project graph` and the `--select` / `--exclude`
+> selectors do not exist; `sagaz visualize` draws a saga's diagram.
+
 ---
 
 ## Context and Problem Statement
