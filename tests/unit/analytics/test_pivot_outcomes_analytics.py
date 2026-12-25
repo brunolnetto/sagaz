@@ -1,6 +1,6 @@
 """The two pivot outcomes in the reports, embedded and lakehouse alike (#722).
 
-The contract is docs/reference/saga-lifecycle.md, "Reports": every flow summary counts
+The contract is docs/reference/lifecycle-reports.md: every flow summary counts
 ``partially_committed`` and ``forward_recovery`` under the same names, the compensation
 rate leaves ``forward_recovery`` out, and reports leave the pivot notice out of the
 business events and of the steps.
@@ -50,7 +50,7 @@ from tests.unit.test_choreography_pivot import Run, Shop  # noqa: E402
 from tests.unit.test_choreography_unified import shop  # noqa: E402
 from tests.unit.test_iceberg_metrics import exported  # noqa: E402
 
-#: The status columns of every flow summary, in order (saga-lifecycle.md, "Status columns").
+#: The status columns of every flow summary, in order (lifecycle-reports.md, "Status columns").
 STATUS_COLUMNS = [
     "transactions",
     "completed",

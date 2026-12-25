@@ -51,8 +51,6 @@ except SagaFailedError as failure:
 | `FORWARD_RECOVERY` | The saga stopped after a pivot without undoing anything, and waits for a person |
 | `FAILED` | A compensation failed too |
 
-Before 2.6.0, a saga that failed after a pivot reported `ROLLED_BACK`.
-
 ## Recovering forward
 
 Give the step a handler that decides what to do instead of rolling back. It gets the saga
@@ -84,9 +82,9 @@ class OrderSaga(Saga):
   a pivot that completed. A step that fails before the pivot, or in a branch that does not
   follow it, rolls back as usual, unless the handler is declared `before_pivot=True`
   ([below](#waiting-for-a-person-before-a-pivot)).
-- **When recovery cannot go on:** retries that run out, a handler that raises, one that
-  takes longer than its `timeout_seconds` (default 30), and an answer that is not a
-  `RecoveryAction` all stop the saga in `FORWARD_RECOVERY`. sagaz does not undo a saga whose
+- **When recovery cannot go on**, the saga stops in `FORWARD_RECOVERY`: retries run out,
+  the handler raises or takes longer than its `timeout_seconds` (default 30), or it
+  returns something that is not a `RecoveryAction`. sagaz does not undo a saga whose
   handler was written to move it forward.
 - **A stopped saga:** the saga log records it with the status `forward_recovery`, and
   `failure.failed_step` names the step. Nothing continues it on its own: a person resumes
@@ -95,7 +93,7 @@ class OrderSaga(Saga):
 
 ## Resuming or resolving a stopped saga
 
-Once the cause is fixed, a person decides, through the saga (#717, #835):
+Once the cause is fixed, a person decides, through the saga:
 
 ```python
 saga = OrderSaga(config=config)  # the same class and saga log as the run
@@ -137,14 +135,14 @@ sagaz saga resolve order-43 --resolution completed --by bob --saga-log-url postg
 
 `pending`, `resume` and `compensate` load the saga from `--saga`, whose configuration
 gives the saga log; `resolve` runs no step, so `--saga-log-url` (or `SAGAZ_SAGA_LOG_URL`)
-is enough. The [saga lifecycle](../../reference/saga-lifecycle.md#forward-recovery-resume-and-resolve)
-reference defines what each records on the log.
+is enough. The [forward recovery reference](../../reference/forward-recovery.md) defines
+what each decision records and runs.
 
 ## Waiting for a person before a pivot
 
 Sometimes a step fails on an input a person can fix, such as a wrong postal code, and
 undoing everything to start again is worse than waiting. `before_pivot=True` lets the
-handler stop such a saga before any pivot completed (#974):
+handler stop such a saga before any pivot completed:
 
 ```python
 class OrderSaga(Saga):
@@ -235,9 +233,8 @@ suspended, and a person resumes or resolves it with `ChoreographyEngine.resume()
 
 ## What the statuses mean elsewhere
 
-- **The saga log's status**, `SagaFailedError.status`, listeners (`on_saga_failed`) and
-  `SagaOrchestrator.get_statistics()` report the four statuses above.
-- **The saga log** records the two statuses with events of their own: `SagaPartiallyCommitted` ends a partially committed saga, and
-  `SagaStoppedForRecovery` leaves one waiting in `forward_recovery`. The
-  [saga lifecycle reference](../../reference/saga-lifecycle.md) defines the events, the
-  transitions and how reports count both statuses.
+The saga log, `SagaFailedError.status`, listeners (`on_saga_failed`) and
+`SagaOrchestrator.get_statistics()` report the four statuses above. The
+[saga lifecycle reference](../../reference/saga-lifecycle.md) defines their events and
+transitions, and [Lifecycle statuses in reports](../../reference/lifecycle-reports.md)
+how reports count them.

@@ -42,15 +42,14 @@ existed, reads as `None`.
   includes `recorded_at` only when it is set, so a published envelope is unchanged and
   the schema registry envelope has no such field.
 - **A participant's delivery record** (`saga_delivery`) keeps its recording time in
-  `consumed_at`: when that participant recorded the delivery (and, after it was handled,
-  when it finished); the participant state stores of the classic layout call it
-  `handled_at`. The columns keep their names.
+  `consumed_at`. It is when that participant recorded the delivery and, once the
+  delivery was handled, when it finished.
 - **Exports.** The PostgreSQL and SQLite exporter reads and the CDC reader carry
-  `recorded_at` in each `LogEvent`. The Fluss table, and so its Iceberg tier, the Flink
-  SQL reports and the Iceberg metrics, does not have the column yet: adding it to a table
-  created by an earlier release needs a schema migration. The DuckDB analytics tables are
-  built from the log's choreographed transactions; see [Arrival delay](#arrival-delay) for the recording
-  time they keep.
+  `recorded_at` in each `LogEvent`. The Fluss table does not have the column yet, and so
+  neither do its Iceberg tier, the Flink SQL reports and the Iceberg metrics. Adding it
+  to an existing table needs a schema migration. The DuckDB analytics tables are built
+  from the log's choreographed transactions; [Arrival delay](#arrival-delay) lists the
+  recording time they keep.
 
 ## Order is causal
 
@@ -114,10 +113,10 @@ By default a deadline is measured in **processing time**. The engine of the part
 that called `begin(deadline=...)` measures it on its own clock, from the moment it
 recorded the transaction.
 
-A deadline measured in **event time** starts from the first event's `created_at`; the
-engine compensates when the deadline plus the **allowed lateness** has passed on its clock
-and no completion with an event time before the deadline has arrived (see
-[Watermarks and allowed lateness](../concepts/time-and-ordering.md#watermarks-and-allowed-lateness)).
+A deadline measured in **event time** starts from the first event's `created_at`. The
+engine compensates when the deadline plus the **allowed lateness** has passed on its
+clock, unless a completion with an event time before the deadline has arrived. See
+[Watermarks and allowed lateness](../concepts/time-and-ordering.md#watermarks-and-allowed-lateness).
 
 ### Configuring it
 
@@ -191,18 +190,22 @@ For an event that is late for an event-time deadline:
   participant compensated, it would never be undone. Not running it is what the
   compensation tombstone does for an event that arrives after the compensation.
 - **The compensation request** (`choreography.compensate`) names the late event as its
-  cause (`causation_id`) and carries `reason="late event"`, `deadline` (in event time),
-  `deadline_axis: "event"`, `late_event_id`, `late_event_type`, `event_time` (the event's
-  `created_at`) and `recorded_at` (when the owner recorded it, on its clock).
+  cause (`causation_id`). It carries:
+  - `reason="late event"`, `deadline` (in event time) and `deadline_axis: "event"`;
+  - `late_event_id` and `late_event_type`;
+  - `event_time`, the event's `created_at`;
+  - `recorded_at`, when the owner recorded it, on its clock.
 - **Once.** The owner claims the deadline before publishing, as the watcher does. A late
   event that finds the deadline already claimed (it is expiring, or another late event
   came first) is not acted on and asks for nothing more. Other participants never
   publish a compensation for it.
-- **Order of checks.** The delivery's claim (a duplicate is never late), the compensation
-  tombstone (an undone transaction refuses the event as `after_compensation`, without
-  claiming the deadline again), lateness, then the completion tombstone: a late
-  completion does not complete the transaction, so a business event after it is judged
-  late, not `after_completion`.
+- **Order of checks:**
+  1. the delivery's claim: a duplicate is never late;
+  2. the compensation tombstone: an undone transaction refuses the event as
+     `after_compensation`, without claiming the deadline again;
+  3. lateness;
+  4. the completion tombstone. A late completion does not complete the transaction, so
+     a business event after it is judged late, not `after_completion`.
 - **Counted and logged.** `sagaz_choreography_events_total{outcome="late"}`, and
   `sagaz_choreography_deadlines_expired_total` when it asked for compensation. The labels
   stay low-cardinality; the two times go to the warning log line and to the request.
@@ -265,10 +268,10 @@ For an event that arrives after the transaction ended (completed or rolled back)
   `kept`. Its tombstone becomes compensated, and later business events are counted
   `after_compensation`. A pivot changes nothing here: it keeps actions done, and none
   are left to keep.
-- **Fan-out on the in-process bus.** The `EventBus` delivers depth first: if one
-  participant publishes the completion event while handling an event that other
-  participants have not received yet, they receive it after the completion, and do not
-  act on it. Publish the completion event once every branch is done.
+- **Fan-out on the in-process bus.** The `EventBus` delivers depth first. A participant
+  may publish the completion event while handling an event that others have not received
+  yet. They then receive that event after the completion, and do not act on it. Publish
+  the completion event once every branch is done.
 - **Custom states.** A `ParticipantState` that does not implement `ended()` knows
   compensations only: its participants keep acting on events after a completion.
 
@@ -294,11 +297,11 @@ choreography metrics:
   observation and the request's `recorded_at` agree.
 - **Once per delivery** the participant acts on or refuses, after its claim. A duplicate
   that the claim refuses (deduplicated by `event_id`, counted as `outcome="duplicate"`)
-  is not observed again. A delivery is observed when its outcome is known, so a handler
-  that crashes the process is observed only when the redelivery is handled, with the
-  redelivery's recording time: the delay then includes the time lost to the crash. As
-  with the outcome counter, a crash between the observation and the end of the delivery
-  can count it twice.
+  is not observed again.
+- **When the outcome is known.** A handler that crashes the process is observed only when
+  the redelivery is handled, with the redelivery's recording time. The delay then
+  includes the time lost to the crash. As with the outcome counter, a crash between the
+  observation and the end of the delivery can count it twice.
 - **Not observed:** control events (`choreography.compensate`,
   `choreography.pivoted`), and events the participant receives but does not handle
   (a completion event it only uses to forget the transaction).
@@ -313,19 +316,17 @@ choreography metrics:
 The delay is available wherever both times are known. No stored format changes for it:
 
 - `Event.arrival_delay` and `LogEvent.arrival_delay`: `recorded_at − created_at` (or
-  `occurred_at`), a `timedelta`, negative under skew; `None` until a store recorded it
-  (an event being published, an entry stored before #747).
+  `occurred_at`), a `timedelta`, negative under skew. It is `None` until a store recorded
+  the event, and for older entries ([Compatibility](#compatibility)).
 - The tracker's events (`TransactionStatus.events`) have a `recorded_at`: when the
-  tracker recorded the event, on its clock (`_lateness.utcnow`); for a tracker on the
-  unified saga log, when the log appended it. A status stored before #750 has none, and
-  still loads.
+  tracker recorded the event, on its clock (`_lateness.utcnow`). For a tracker on the
+  unified saga log, it is when the log appended the event.
 - The analytics table `fact_choreography_event` has `recorded_at` and
-  `arrival_delay_ms`, the delay from the publisher to the log's record; `NULL` for events recorded before. A DuckDB file created by an earlier release
-  gets the columns when the pipeline opens it. The report
+  `arrival_delay_ms`, the delay from the publisher to the log's record. The report
   `SagaQueries.CHOREOGRAPHY_ARRIVAL_DELAY` (`/api/v1/analytics/choreography-arrivals`)
   gives p50, p95 and p99 per participant and event type, and how many were `skewed`.
-- A participant's delivery record (`consumed_at`, `handled_at`) has the participant's
-  recording time, but not the event time: the delay is in the metric, not in that table.
+- A participant's delivery record (`consumed_at`) has the participant's recording time,
+  but not the event time: the delay is in the metric, not in that table.
 
 ## Clock skew
 
@@ -362,40 +363,35 @@ ignored. The clock-skew risk of event time applies too.
 
 ## Compatibility
 
-- Stores written before #747 have no `recorded_at`. Opening one adds the column
-  (`ADD COLUMN IF NOT EXISTS` on PostgreSQL, the same on SQLite) without rewriting old
-  rows: they are not backfilled from `occurred_at`, which is the other axis, so reading
-  them gives `None`. Events copied by `unify()` from the old layout are recorded when the
-  copy appends them.
-- Envelopes without `recorded_at` stay valid. Publishers do not set it.
-- Deadlines default to processing time. Event-time deadlines and allowed lateness are
-  opt-in: per participant (`deadline_policy`), per engine or per transaction (#818).
-- The envelope's `deadline` (#817) is left out when there is none, so events without an
+- **Entries written before 2.6.1** have no `recorded_at`. Opening such a store adds the
+  column without rewriting old rows: `ADD COLUMN IF NOT EXISTS` on PostgreSQL, the same
+  on SQLite. Old rows are not backfilled from `occurred_at`, which is the other axis, so
+  reading them gives `None`. `unify()` records the events it copies from the old layout
+  when it appends them.
+- **Envelopes without `recorded_at`** stay valid. Publishers do not set it.
+- **The envelope's `deadline`** is left out when there is none, so events without an
   event-time deadline have the envelope they had. An envelope without it reads as an
-  event without a deadline; keys added to it later are ignored. A participant on a
-  release before #817 ignores the field, and drops it from the events it emits: the
-  owner then judges those from its state. The schema registry's choreography envelope
-  gets an optional `deadline` field (a map of strings, `null` by default), compatible
-  both ways; serializers that do not auto-register need the new envelope registered.
-  Redis Streams without a serializer adds a `deadline` stream field when there is one.
-- The deadline tables (`choreography_deadlines`, `saga_deadline`) get a nullable
-  `event_due_at` column when a store opens them (`ADD COLUMN IF NOT EXISTS` on
-  PostgreSQL, a checked `ADD COLUMN` on SQLite). A deadline stored before reads as
-  processing time. `unify()` copies the column when the old table has it.
-- The completion tombstone (#816) needs no storage change: it reads how each
-  participant's part of a transaction ended, which `choreography_transactions` and the
-  log's `__transaction__` marker have kept since #448 and ADR-041. Refusing events after
-  a completion is the new default; `ChoreographyEngine(act_after_completion=True)` keeps
-  the old behaviour.
-- The tracker's event dicts get a `recorded_at` (#750); a status stored before has none,
-  and the analytics columns it feeds are `NULL`. `fact_choreography_event` gets
-  `recorded_at` and `arrival_delay_ms` (`ADD COLUMN IF NOT EXISTS`).
-- The tracker's status does not change: it was already independent of arrival order. Only
-  the reported event order and `ended_at` move to causal terms (#748).
-- A tracker status stored before #748 still loads: its events, saved in arrival order,
-  are ordered again when read, `started_at` is derived from them, and so is `ended_at`
-  for an undone transaction. A completed one stored then has no `ended_at`; analytics
-  falls back to the latest event time for it, as before.
+  event without a deadline, and keys added to it later are ignored.
+- **Participants before 2.6.1** ignore the `deadline` field and drop it from the events
+  they emit. The owner then judges those events from its state.
+- **The schema registry's choreography envelope** has an optional `deadline` field, a map
+  of strings, `null` by default, compatible both ways. Serializers that do not
+  auto-register need the new envelope registered. Redis Streams without a serializer
+  adds a `deadline` stream field when there is one.
+- **Deadlines stored before 2.6.1** have no `event_due_at`. Opening the store adds the
+  nullable column: `ADD COLUMN IF NOT EXISTS` on PostgreSQL, a checked `ADD COLUMN` on
+  SQLite. Such a deadline reads as processing time. `unify()` copies the column when the
+  old table has it.
+- **Events after a completion.** Participants before 2.6.1 acted on them.
+  `ChoreographyEngine(act_after_completion=True)` does the same.
+- **Tracker statuses stored before 2.6.1** have no `recorded_at` in their event dicts, and
+  the analytics columns they feed are `NULL`. They still load. Their events, saved in
+  arrival order, are ordered again when read. `started_at` is derived from them, and so
+  is `ended_at` for an undone transaction. A completed one stored then has no
+  `ended_at`; analytics falls back to the latest event time for it.
+- **DuckDB files** created before 2.6.1 get `recorded_at` and `arrival_delay_ms` on
+  `fact_choreography_event` when the pipeline opens them (`ADD COLUMN IF NOT EXISTS`).
+  Events recorded before have `NULL` there.
 
 ## References
 
