@@ -4,7 +4,7 @@ Each step of the tour's choreography pages is a folder under ``docs/library/tour
 one FastAPI app per service, a ``docker-compose.yaml`` that runs them for readers, and a
 ``client.py`` that drives them over HTTP, next to ``client.out``, what it prints. The
 integration tests start the same apps with uvicorn against the test Redis (see
-``_services.py``); the others check that each folder, its compose file and its pages
+``tests/fastapi_services.py``); the others check that each folder, its compose file and its pages
 agree. To record an output again, run the step with Docker and save what the client prints::
 
     docker compose run --rm client > client.out
@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from tests.unit.docs._services import Services
+from tests.fastapi_services import Services
 
 ROOT = Path(__file__).resolve().parents[3]
 TOUR = ROOT / "docs/library/tour/code"
