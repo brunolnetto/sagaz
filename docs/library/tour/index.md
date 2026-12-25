@@ -1,8 +1,10 @@
 # Tour
 
-What sagaz does, one feature per page. Every page has one small script: copy it, run it
-with `python <file>.py`, and you get the output shown under it. The scripts need nothing
-but `pip install sagaz`: no database, no broker.
+What sagaz does, one feature per page. The orchestrated pages have one small script
+each: copy it, run it with `python <file>.py`, and you get the output shown under it.
+They need nothing but `pip install sagaz`: no database, no broker. The choreography
+pages run separate services instead; see
+[how the choreography steps run](#how-the-choreography-steps-run).
 
 A **saga** is a business transaction made of steps, where each step knows how to undo
 itself. If a step fails, the steps already done are undone, in reverse order. sagaz
@@ -38,3 +40,28 @@ compares them.
 
 When you want a complete scenario instead of one feature, go to the
 [examples](../examples/index.md).
+
+## How the choreography steps run
+
+A choreography is made of services that do not know each other, so the tour runs it
+that way: each service is a FastAPI app in its own process, with its own saga log (a
+SQLite file of its own), and the services talk only through events on a Redis stream.
+Each step is a folder under `docs/library/tour/code/`, with one module per service, a
+`client.py` that drives the step over HTTP and prints what the page shows, and a
+`docker-compose.yaml` with Redis and the services. From the step's folder:
+
+```bash
+docker compose run --rm client   # builds the image, starts Redis and the services
+docker compose logs              # what each service printed
+docker compose down
+```
+
+Each step has its own compose file rather than one for the whole tour: a step's
+services share a protocol (`checkout.py`) that the other steps change, and a folder you
+can copy alone is easier to read. Without Docker, `pip install "sagaz[redis,sqlite]"
+fastapi uvicorn httpx`, start Redis, run each service with `uvicorn <service>:app --port
+<port>` from the step's folder (orders on 8000, the tracker on 8001, the others on any
+free port) and then `python client.py`.
+
+The diagram of a choreography is drawn from its blueprint alone, so that step stays a
+plain script.

@@ -8,7 +8,8 @@ writer: run one tracker (for example next to ``sagaz choreography status``).
 
 Without a store the statuses are kept in memory. On the unified saga log
 (``saga_log=``, ADR-041) a status is a projection of the log, which any process reads
-(:func:`status_from_log`). 3.0 removed the saga records named ``choreography`` that a
+(:func:`status_from_log`). The participants record on that log; on a log of its own
+(``records_events=True``, #630) the tracker records the events it observes there. 3.0 removed the saga records named ``choreography`` that a
 tracker with ``storage=`` wrote: ``sagaz migrate unify`` copies them onto the log.
 """
 
@@ -21,6 +22,7 @@ from typing import TYPE_CHECKING
 from uuid import uuid4
 
 import sagaz.choreography._lateness as _lateness
+import sagaz.choreography._recording as _recording
 import sagaz.choreography._roles as _roles
 from sagaz.choreography._fold import LogFolds, stored_events
 from sagaz.choreography._fold import change as _change
@@ -47,7 +49,7 @@ from sagaz.choreography._transaction import (  # re-exported: their public home 
 )
 from sagaz.choreography._transaction_hooks import Change
 from sagaz.choreography.events import AbstractEventBus, Event
-from sagaz.core.storage.saga_log._model import LogWrite
+from sagaz.core.storage.saga_log._model import LogWrite, Transaction
 from sagaz.core.tenant import tenant_scope
 
 if TYPE_CHECKING:
@@ -128,6 +130,13 @@ class ChoreographyTracker:
         A ``ManifestRegistry`` (#753): with *choreography*, the tracker publishes the
         edges it saw (``participant: handled -> emitted``, :attr:`edges`) every
         ``registry.heartbeat`` seconds, the observed view of the map. *instance* names it.
+    records_events:
+        ``True`` when *saga_log* is the tracker's own, one the participants do not write
+        to (each service with its own database, #630): the tracker writes there every
+        event it observes, and the row of each transaction, so its statuses survive a
+        restart and any process reads them. ``False`` (default): the participants record
+        on *saga_log* and the tracker only keeps each row's status. Either way it writes
+        no event of a transaction the participants record (``_recording``).
     """
 
     def __init__(
@@ -147,8 +156,14 @@ class ChoreographyTracker:
         choreography: Choreography | None = None,
         registry: ManifestRegistry | None = None,
         instance: str | None = None,
+        records_events: bool = False,
     ) -> None:
         _reject_storage(storage)
+        if records_events and saga_log is None:
+            msg = "ChoreographyTracker(records_events=True) records on a saga log: pass saga_log="
+            raise ValueError(msg)
+        #: Whether it records the events it observes on its own saga log (#630).
+        self.records_events = records_events
         #: The blueprint whose completion events it uses (#758), or ``None``.
         self.choreography, self._completion_events = _roles.completion_events(choreography)
         self._stall_after = _as_timedelta(stall_after)
@@ -190,6 +205,12 @@ class ChoreographyTracker:
 
         log = self._log
         assert log is not None
+        if self.records_events:  # its own log: the observed event is recorded first
+
+            async def fold_of(row: Transaction) -> TransactionStatus | None:
+                return await self._folds.status(log, row, self._completion_events)
+
+            await _recording.record(log, event, fold_of)
         current = await log.get_transaction(event.saga_id or "")
         if current is None:
             return None

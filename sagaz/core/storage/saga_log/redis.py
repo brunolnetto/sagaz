@@ -20,6 +20,7 @@ from sagaz.core.storage.saga_log import _redis_write as w
 from sagaz.core.storage.saga_log._base import SagaLogStore
 from sagaz.core.storage.saga_log._model import (
     Activity,
+    ConcurrencyError,
     ExportBatch,
     ExportedEvent,
     LogEvent,
@@ -42,6 +43,18 @@ def _matching(t: Transaction, *wanted: str | None) -> tuple[str | None, ...]:
     return tuple(
         None if want is None else value for want, value in zip(wanted, actual, strict=True)
     )
+
+
+async def _unchanged(pipe: rk.Pipe) -> None:
+    """Raise ``WatchError`` if a key the write watched changed since it was read.
+
+    The checks read keys one at a time: a concurrent writer can commit between two
+    reads (the row read before it, its event id after it), so a refusal may come from
+    a view that never existed. An empty ``MULTI``/``EXEC`` fails if a watched key
+    changed: the write is then tried again on a fresh read, as one that lost a race.
+    """
+    pipe.multi()
+    await pipe.execute()
 
 
 class RedisSagaLogStore(RedisClaimsMixin, SagaLogStore):
@@ -127,7 +140,11 @@ class RedisSagaLogStore(RedisClaimsMixin, SagaLogStore):
         if names:  # a write that only clears deadlines reads nothing
             await pipe.watch(*names)
         state = await w.read_state(pipe, keys, tenant, batch)
-        await w.check(pipe, keys, state, batch)
+        try:
+            await w.check(pipe, keys, state, batch)
+        except (ValueError, ConcurrencyError):
+            await _unchanged(pipe)  # a refusal read from a torn view is tried again
+            raise
         pipe.multi()
         w.queue_transaction(pipe, keys, tenant, state, batch)
         stored = w.queue_events(pipe, keys, tenant, state, batch)
