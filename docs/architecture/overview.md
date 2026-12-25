@@ -1,16 +1,16 @@
-# Architecture Overview
+# Architecture overview
 
-This page describes how the sagaz library is built: the two coordination styles, the two
-storage layouts, the packages that implement them and the processes a deployment runs.
-What each configuration guarantees is in
-[Execution guarantees](../reference/execution-guarantees.md); this page links there
-instead of restating it.
+This page describes how the Sagaz library is built: the two coordination styles, the
+saga log they share, the packages that implement them and the processes a deployment
+runs. What each configuration guarantees is in
+[Execution guarantees](../reference/execution-guarantees.md).
 
 ## System context
 
-Sagaz is a library. It runs inside your services; the only extra processes are the ones
-that move events (the outbox worker or relay) and the optional tools that read the stores
-(tracker, monitor, analytics export).
+Sagaz is a library that runs inside your services. It adds only two kinds of process:
+
+- the ones that move events: the outbox worker or the relay;
+- optional tools that read the stores: the tracker, the monitor and the analytics export.
 
 ```mermaid
 graph TB
@@ -20,8 +20,8 @@ graph TB
     end
 
     subgraph Stores["State and history"]
-        SagaStore["Saga storage<br/>(classic layout)"]
-        SagaLog["Unified saga log<br/>(unified layout)"]
+        SagaStore["Saga storage<br/>(run leases, idempotency keys)"]
+        SagaLog["Unified saga log"]
         Outbox["Outbox table"]
     end
 
@@ -48,7 +48,6 @@ graph TB
     Worker --> Bus
     Bus --> Part
     Bus --> Tracker
-    SagaStore --> Monitor
     SagaLog --> Monitor
     SagaLog --> Analytics
 ```
@@ -57,31 +56,27 @@ graph TB
 
 - **Orchestration** (`sagaz.Saga`, [ADR-015](adr/adr-015-unified-saga-api.md)). One
   process runs the saga. Steps are direct, in-process calls, not messages
-  ([ADR-012](adr/adr-012-synchronous-orchestration-model.md)); the engine orders them by
-  their dependencies, runs independent steps in parallel, and on failure compensates the
-  completed steps in reverse dependency order. A step can be routed to a worker in another
-  region ([ADR-034](adr/adr-034-multi-region-coordination.md)); the coordinator still
-  waits for its reply.
+  ([ADR-012](adr/adr-012-synchronous-orchestration-model.md)). The engine orders the
+  steps by their dependencies and runs independent steps in parallel. On failure, it
+  compensates the completed steps in reverse dependency order. A step can be routed to a
+  worker in another region ([ADR-034](adr/adr-034-multi-region-coordination.md)); the
+  coordinator still waits for its reply.
 - **Choreography** (`sagaz.choreography`, [ADR-029](adr/adr-029-saga-choreography.md)).
-  There is no coordinator. Each participant handles events from a bus and emits its own;
-  a failure publishes `choreography.compensate`, and every participant undoes its own
+  There is no coordinator. Each participant handles events from a bus and emits its own.
+  A failure publishes `choreography.compensate`, and every participant undoes its own
   actions in that transaction. A shared blueprint (`Choreography`,
   [ADR-044](adr/adr-044-choreography-blueprint-and-role-scripts.md)) can declare the
   protocol every participant must follow. A tracker derives each transaction's status
   from the events it observes.
 
-The older imperative engine, `sagaz.core.saga.Saga`, was removed in 3.0: see
-[Migrating from the classic Saga](../releases/migrating-from-the-classic-saga.md).
+## One record: the saga log
 
-## One storage layout: the saga log
-
-Since 3.0 every saga records in the unified saga log
-([ADR-041](adr/adr-041-unified-saga-log.md)): memory, SQLite, PostgreSQL or Redis.
-Orchestrated sagas and choreography participants write the same log, and an event and its
-outbox message are written in one `LogWrite`; the outbox worker relays them to a broker
-or a bus. The 2.x classic layout (a saga storage, an optional event store and participant
-state stores) is refused; `sagaz migrate unify` copies a 2.x database into the log
-([Migrating to 3.0](../releases/migrating-to-3.0.md)).
+Every saga records in the unified saga log
+([ADR-041](adr/adr-041-unified-saga-log.md)), on memory, SQLite, PostgreSQL or Redis.
+Orchestrated sagas and choreography participants write the same log. An event and its
+outbox message are written in one `LogWrite`, and the outbox worker relays the message to
+a broker or a bus. The saga storage (`SagaConfig.storage`) keeps no saga state: it holds
+run leases and step idempotency keys only.
 
 The supported combinations, which record is authoritative in each, and what commits
 atomically are tabled in
@@ -123,13 +118,15 @@ configuration needs, and the templates that run them, are in
 
 ### Transactional boundaries, at-least-once delivery
 
-- An event and the state that produced it are written in one database transaction only
-  where the code does so: the unified saga log's `LogWrite`, or your own insert into the
-  outbox on the connection of your business transaction. In the classic layout,
-  `OutboxSagaListener` writes separately.
-- The worker claims outbox rows with `FOR UPDATE SKIP LOCKED` (PostgreSQL), so workers do
-  not publish the same row at the same time. Publication is at least once.
-- The consumer inbox deduplicates on the consumer side; with `process_in_transaction`
+- An event and the state that produced it share one database transaction only where the
+  code writes them together:
+  - the saga log's `LogWrite`;
+  - your own insert into the outbox, on the connection of your business transaction.
+
+  `OutboxSagaListener` writes its events separately from the saga's state.
+- The worker claims outbox rows with `FOR UPDATE SKIP LOCKED` on PostgreSQL, so two
+  workers do not publish the same row at the same time. Publication is at least once.
+- The consumer inbox deduplicates on the consumer side. With `process_in_transaction`,
   its claim commits with the handler's database writes.
 - Effects outside the database need their own idempotency. See
   [Execution guarantees](../reference/execution-guarantees.md#delivery-and-deduplication).
@@ -151,8 +148,7 @@ configuration needs, and the templates that run them, are in
 ### Observability
 
 - Prometheus metrics, structured logging and OpenTelemetry tracing.
-- The saga log and the stores are readable by the CLI, the monitor and the analytics
-  pipeline.
+- The CLI, the monitor and the analytics pipeline read the saga log.
 
 ## Change data capture
 
@@ -180,7 +176,7 @@ Measured throughput and lag of polling and CDC are in
 - [Components](components.md) - The packages and how they interact
 - [Data flow](dataflow.md) - How a run, an event and a compensation flow through the system
 - [Foundational decisions](decisions.md) - Why we made these choices
-- [Unified Saga API (ADR-015)](adr/adr-015-unified-saga-api.md) - Single class for declarative and imperative modes
+- [Unified Saga API (ADR-015)](adr/adr-015-unified-saga-api.md) - One class for declarative and imperative sagas
 - [Synchronous Orchestration (ADR-012)](adr/adr-012-synchronous-orchestration-model.md) - Why steps are direct calls, not messages
 - [Unified Saga Log (ADR-041)](adr/adr-041-unified-saga-log.md) - One record for both coordination styles
 - [Roadmap](../releases/roadmap.md) - Planned features

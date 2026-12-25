@@ -1,6 +1,6 @@
 """Forward resume: continue a saga stopped for forward recovery, in the same run (#716).
 
-The model is docs/reference/saga-lifecycle.md, "Forward recovery: resume and resolve".
+The model is docs/reference/forward-recovery.md.
 The engine rebuilds the run from its stored state (:mod:`._stored_run`) and the step
 configuration, records ``SagaResumed`` and the classic record back to ``executing``
 before any step runs, then runs the pending steps as a run does:

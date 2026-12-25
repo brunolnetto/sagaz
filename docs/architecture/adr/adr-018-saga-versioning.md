@@ -63,15 +63,6 @@ class OrderSaga(Saga):
 | Rollback v2 to v1 | Can't handle v2 sagas in database |
 | Blue-green deployment | Two versions running simultaneously |
 
-### Production Pain Points (2024-2025)
-
-Real incidents:
-
-1. **E-commerce Platform** - Adding fraud check step broke 1,200 in-flight orders during deployment
-2. **Healthcare** - Context schema change caused 6-hour outage, couldn't roll back
-3. **FinTech** - Blue-green deployment with different saga versions caused data corruption
-4. **IoT Platform** - Removing deprecated step made old sagas unrecoverable
-
 ## Decision
 
 Implement **Saga Versioning & Schema Evolution** with semantic versioning and migration strategies.
@@ -353,177 +344,6 @@ print(f"Migrated {migrated_count} sagas")
 
 **Duration:** Minutes (migration + deploy)
 
-## Use Cases
-
-### Use Case 1: Adding New Required Step
-
-**Scenario:** Add fraud detection step to payment saga.
-
-**v1 → v2 Migration:**
-```python
-# v1 (old)
-class PaymentSaga(Saga):
-    version = "1.0.0"
-    
-    @action("charge")
-    async def charge(self, ctx):
-        return await payment.charge(ctx["amount"])
-
-# v2 (new)
-class PaymentSaga(Saga):
-    version = "2.0.0"  # MAJOR bump
-    
-    @action("validate_fraud")
-    async def validate_fraud(self, ctx):
-        return await fraud.check(ctx["user_id"])
-    
-    @action("charge", depends_on=["validate_fraud"])
-    async def charge(self, ctx):
-        return await payment.charge(ctx["amount"])
-    
-    @classmethod
-    def migrate_from_v1(cls, v1_context):
-        # For migrated v1 sagas, fraud check already passed implicitly
-        return {
-            **v1_context,
-            "fraud_validated": True,  # Skip for old sagas
-            "fraud_score": 0
-        }
-```
-
-### Use Case 2: Context Schema Change
-
-**Scenario:** Add `customer_tier` field to enable tiered pricing.
-
-**Migration:**
-```python
-# v1 → v2 context migration
-def migrate_v1_to_v2(ctx: dict) -> dict:
-    # Infer tier from existing data
-    order_count = ctx.get("order_count", 0)
-    tier = "platinum" if order_count > 100 else "standard"
-    
-    return {
-        **ctx,
-        "customer_tier": tier,
-        "tier_inferred": True  # Mark as inferred
-    }
-
-# Register migration
-migration_engine.register_migration(
-    saga_name="order-processing",
-    from_version="1.0.0",
-    to_version="2.0.0",
-    migrate_fn=migrate_v1_to_v2
-)
-```
-
-### Use Case 3: Removing Deprecated Step
-
-**Scenario:** Remove old notification service step.
-
-**v2 → v3 Migration:**
-```python
-# v2 (with deprecated step)
-class OrderSaga(Saga):
-    version = "2.0.0"
-    
-    @action("notify_old_service")  # DEPRECATED
-    @deprecated(since="2.0.0", remove_in="3.0.0")
-    async def notify_old(self, ctx):
-        return {}  # No-op, but preserved for v2 sagas
-    
-    @action("notify_new_service")
-    async def notify_new(self, ctx):
-        return await new_notification.send(ctx)
-
-# v3 (removed old step)
-class OrderSaga(Saga):
-    version = "3.0.0"  # MAJOR bump
-    
-    @action("notify_new_service")
-    async def notify_new(self, ctx):
-        return await new_notification.send(ctx)
-    
-    # No migration needed - step removal is backward compatible
-    # v2 sagas skip missing step
-```
-
-### Use Case 4: Blue-Green Deployment
-
-**Scenario:** Deploy new saga version with zero downtime.
-
-**Solution:**
-```bash
-# 1. Deploy v2 alongside v1
-kubectl apply -f saga-v2-deployment.yml
-
-# 2. Traffic split (50/50)
-kubectl annotate deployment saga-v1 traffic-weight=50
-kubectl annotate deployment saga-v2 traffic-weight=50
-
-# 3. Monitor metrics
-# - Error rate
-# - Saga completion rate
-# - Compensation rate
-
-# 4. Full cutover to v2
-kubectl annotate deployment saga-v2 traffic-weight=100
-
-# 5. Wait for v1 sagas to drain
-watch 'kubectl get pods -l version=v1'
-
-# 6. Remove v1
-kubectl delete deployment saga-v1
-```
-
-## Implementation Phases
-
-### Phase 1: Version Infrastructure (v2.1.0)
-
-- [ ] Create `saga_versions` table
-- [ ] Create `saga_instances` table
-- [ ] Implement `SagaVersionResolver`
-- [ ] Add version attribute to Saga class
-
-**Duration:** 1 week
-
-### Phase 2: Migration Engine (v2.1.0)
-
-- [ ] Implement `MigrationEngine`
-- [ ] Add migration registration API
-- [ ] Implement multi-hop migration path finding
-- [ ] Add dry-run migration mode
-
-**Duration:** 1 week
-
-### Phase 3: Backward Compatibility (v2.2.0)
-
-- [ ] Add `backward_compatible_with` attribute
-- [ ] Implement compatibility checking
-- [ ] Add graceful degradation for missing steps
-- [ ] Handle optional vs required fields
-
-**Duration:** 1 week
-
-### Phase 4: Deployment Tooling (v2.2.0)
-
-- [ ] CLI: `sagaz migrate --from 1.0.0 --to 2.0.0`
-- [ ] CLI: `sagaz version list`
-- [ ] CLI: `sagaz version deprecate 1.0.0`
-- [ ] Kubernetes integration examples
-
-**Duration:** 3 days
-
-### Phase 5: Monitoring & Safety (v2.3.0)
-
-- [ ] Version distribution dashboard
-- [ ] Migration monitoring
-- [ ] Rollback procedures
-- [ ] Canary deployment support
-
-**Duration:** 1 week
-
 ## Alternatives Considered
 
 ### Alternative 1: No Versioning (Always Latest)
@@ -645,26 +465,10 @@ class OrderSaga(Saga):
 
 ## References
 
-### Industry Patterns
-
-- **Temporal.io** - Workflow versioning with deterministic execution
-- **Stripe API** - Version headers for API compatibility
-- **Kubernetes** - API versioning (v1, v1beta1)
-- **Protobuf** - Schema evolution with field numbers
-
 ### Standards
 
 - [Semantic Versioning 2.0.0](https://semver.org/)
 - [API Versioning Best Practices](https://www.baeldung.com/rest-versioning)
-
-### Research
-
-- [Schema Evolution in Event Sourcing](https://arkwright.github.io/event-sourcing.html)
-- [Database Schema Migration Patterns](https://www.martinfowler.com/articles/evodb.html)
-
-## Decision Makers
-
-- @brunolnetto (Maintainer)
 
 ## Implementation notes (v1.9.0)
 

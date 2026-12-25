@@ -15,16 +15,23 @@ projection. Phase 4 (#467): analytics reads the log (`SagaAnalyticsPipeline(saga
 
 **Phase 5 shipped in v3.0.0** (#696): the saga log is the only record of a saga's
 state, on every backend (memory, SQLite, PostgreSQL, and Redis, new in 3.0.0).
-`storage_layout="classic"` and `"legacy"` are refused (#699). Removed (#700): saga state
-in the saga storage (`sagas`, `saga_steps` no longer receive runs), the tracker's
-`choreography` records, the ADR-033 event store backends and their tables
-(`saga_events`, `saga_event_snapshots`; the ADR-033 view reads the log), the SQLite and
-PostgreSQL participant states (`choreography_*` tables) and `consumer_inbox` (consumers
-deduplicate in `saga_delivery`). Kept: `SagaConfig.storage` for the records that are not
-a saga's state (run leases, trigger slots, step idempotency keys, tenants, versions,
-manifests, webhook status), the replay snapshot storages (ADR-024: memory, filesystem,
-PostgreSQL, Redis, S3), and the outbox tables. `sagaz migrate unify` stays the upgrade
-path through 3.x; it never changes or drops the old tables. The cutover was validated by
+`storage_layout="classic"` and `"legacy"` are refused (#699). Removed (#700):
+
+- saga state in the saga storage (`sagas`, `saga_steps` no longer receive runs);
+- the tracker's `choreography` records;
+- the ADR-033 event store backends and their tables (`saga_events`,
+  `saga_event_snapshots`); the ADR-033 view reads the log;
+- the SQLite and PostgreSQL participant states (`choreography_*` tables);
+- `consumer_inbox`: consumers deduplicate in `saga_delivery`.
+
+Kept:
+
+- `SagaConfig.storage`, for the records that are not a saga's state: run leases, trigger
+  slots, step idempotency keys, tenants, versions, manifests and webhook status;
+- the replay snapshot storages (ADR-024: memory, filesystem, PostgreSQL, Redis, S3);
+- the outbox tables.
+
+`sagaz migrate unify` stays the upgrade path through 3.x; it never changes or drops the old tables. The cutover was validated by
 drills on SQLite and PostgreSQL (#701); the runbook is
 [Migrating to 3.0](../../releases/migrating-to-3.0.md).
 
@@ -54,9 +61,9 @@ The consequences:
 - **Duplicate concepts:** two inboxes, two places for per-transaction memory, and
   three snapshot tables.
 
-The literature on sagas (Garcia-Molina & Salem; McCaffrey's "distributed sagas")
-places the unity of a saga in a durable **saga log**, not in a process. Orchestration
-and choreography differ in who decides the next step, not in what must be recorded.
+The literature on sagas places the unity of a saga in a durable **saga log**, not in a
+process. Orchestration and choreography differ in who decides the next step, not in what
+must be recorded ([Orchestration and choreography](../../concepts/orchestration-and-choreography.md#the-established-idea)).
 
 ## Decision
 
@@ -115,9 +122,9 @@ layer all become **projections** of these tables. They are no longer stored as J
    ADR-013 tiers the log to Iceberg.
 5. **A required write fails closed (#688).** The log is the record, not an optional
    history: a coordinator or participant that cannot record a transition does not go
-   on as if it had. An orchestrated saga stops (no step after a failed `SagaStarted`
-   or `StepExecuted`, compensation of the steps that ran) and never reports a success
-   whose `SagaCompleted` was not written; a choreography handler's failed write
+   on as if it had. An orchestrated saga stops: no step runs after a failed `SagaStarted`
+   or `StepExecuted`, and the steps that ran are compensated. It never reports a success
+   whose `SagaCompleted` was not written. A choreography handler's failed write
    propagates to its dispatcher. `tolerate_persistence_errors=True` is the explicit
    opt-out. An ADR-033 event store stays best effort.
 

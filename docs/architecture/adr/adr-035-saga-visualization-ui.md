@@ -57,17 +57,6 @@ Saga definitions are expressed as Python code. The existing `sagaz visualize` co
 | Historical run comparison | ❌ Not available |
 | Aggregate success/failure heatmap | ❌ Not available |
 
-### Target Users
-
-| Persona | Need |
-|---------|------|
-| **Developer** | Debug a failing saga; see exactly where and why it failed |
-| **Operator** | Monitor saga health; get alerted on compensation spikes |
-| **Product Manager** | Understand business process throughput and SLA compliance |
-| **Compliance Officer** | Audit trail with timeline view per saga run |
-
----
-
 ## Decision
 
 Implement a **Saga Visualization UI** as a lightweight web dashboard served by the `sagaz` CLI. It provides both static (class-level) and dynamic (runtime) saga visualization using the existing Mermaid backend for diagrams and a minimal JavaScript frontend for interactivity.
@@ -168,37 +157,6 @@ def saga_runtime_diagram(run: SagaRun) -> str:
 
 ---
 
-## Implementation Phases
-
-### Phase 1: Backend API (1.5 weeks)
-- `sagaz/visualization/server.py` — FastAPI app with `/api/sagas`, `/api/sagas/{id}`, `/api/sagas/{id}/diagram` endpoints
-- Unit tests for all API endpoints (mock storage)
-- Integration test: start server, query list, verify response schema
-
-### Phase 2: Mermaid & Static Export Enhancements (0.5 weeks)
-- `saga_runtime_diagram()` in `sagaz/visualization/diagram.py` — colour-coded state
-- `sagaz saga inspect <id> --export mermaid/svg/png` CLI flag (PNG via headless Mermaid renderer)
-- Tests for colour annotation logic
-
-### Phase 3: Interactive Web Dashboard (2 weeks)
-- `index.html` + `dashboard.js` + `style.css` in `sagaz/visualization/static/`
-- Dashboard, Saga List, and Saga Detail views
-- Mermaid diagram rendered client-side
-- `sagaz monitor` command serves the static files + API
-
-### Phase 4: Live Execution Monitoring (1 week)
-- SSE endpoint `/api/sagas/{id}/events`
-- Dashboard subscribes to SSE; updates step colours in real-time without page reload
-- Live Monitor view for active saga runs
-- Integration test: saga runs while SSE client is connected; verify all events received
-
-### Phase 5: Integration with Observability Stack (0.5 weeks)
-- Grafana data source plugin configuration for the Sagaz API (optional JSON data source)
-- Link from Grafana alert → Sagaz UI saga detail view via `external_url`
-- `docs/monitoring/visualization-ui.md` setup guide
-
----
-
 ## Consequences
 
 ### Positive
@@ -218,20 +176,6 @@ def saga_runtime_diagram(run: SagaRun) -> str:
 - Connection limit configurable via `--max-sse-connections`
 
 ---
-
-## Acceptance Criteria
-
-- [ ] `sagaz/visualization/server.py` with REST API and SSE endpoint
-- [ ] `sagaz monitor` CLI command: starts server and opens browser
-- [ ] `saga_runtime_diagram()` colour-codes steps by status
-- [ ] Self-contained `index.html` dashboard with Dashboard, List, and Detail views
-- [ ] Live Monitor view updates via SSE (no polling)
-- [ ] Step Explorer shows input/output/error per step
-- [ ] `sagaz[monitor]` extra installs `fastapi` and `sse-starlette`
-- [ ] Unit tests for API endpoints (mock storage)
-- [ ] Integration test: SSE stream delivers all events for a running saga
-- [ ] 90%+ coverage for `sagaz/visualization/`
-- [ ] `docs/monitoring/visualization-ui.md` user guide
 
 ## Rejected Alternatives
 

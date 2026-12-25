@@ -40,14 +40,6 @@ Sagaz currently provides examples in 9 categories:
 4. **Physical/Irreversible Actions**: Limited examples of truly irreversible operations
 5. **Regulatory Compliance**: Few examples show compliance-driven pivots
 
-### Opportunity
-
-Expanding examples will:
-- Demonstrate pivot feature value across industries
-- Provide copy-paste patterns for production adoption
-- Validate the pivot/forward-recovery design
-- Build community through recognizable industry scenarios
-
 ## Decision
 
 Implement **24 new industry examples** across **12 categories**, each demonstrating:
@@ -983,14 +975,6 @@ examples/
 ### Neutral
 - **Learning Curve**: Users must find relevant example for their domain
 - **Framework Changes**: Examples must update when API changes
-
-## Success Metrics
-
-1. **Example Coverage**: 100% of 24 planned examples implemented
-2. **Test Coverage**: Each example has unit tests passing
-3. **Documentation**: Each example has README.md with clear explanation
-4. **Pivot Demonstration**: At least 20/24 examples demonstrate pivot feature
-5. **Community Adoption**: Tracking example-based issues/PRs
 
 ## References
 

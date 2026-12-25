@@ -22,7 +22,7 @@ harmless: an event written twice is the same row.
 | Column | |
 |--------|-|
 | `tenant_id`, `transaction_id`, `sequence` | The event's key in the log. |
-| `event_id`, `event_type`, `kind` | The kind is `lifecycle`, `business`, `compensate`, `compensated`, `pivot` (a choreography's pivot notice) or `recovery` (a choreography's forward recovery events). Rows written by older versions may record a pivot notice or a recovery event as `business`: see [the saga lifecycle](../reference/saga-lifecycle.md#the-pivot-notice). |
+| `event_id`, `event_type`, `kind` | The kind is `lifecycle`, `business`, `compensate`, `compensated`, `pivot` (a choreography's pivot notice) or `recovery` (a choreography's forward recovery events). Rows written by older versions may record a pivot notice or a recovery event as `business`: see [the saga lifecycle](../reference/lifecycle-reports.md#the-pivot-notice). |
 | `coordination`, `flow` | Copied from the transaction: `orchestrated` or `choreographed`, and the saga name or first event type. |
 | `source`, `causation_id`, `payload` | `payload` is JSON. |
 | `occurred_at`, `occurred_at_ms` | `occurred_at_ms` is epoch milliseconds, for Flink SQL. |
@@ -150,7 +150,7 @@ scripts/lakehouse/lakehouse.sh sql     # then: SET 'execution.runtime-mode' = 'b
 
 | Report | |
 |--------|-|
-| `flow-summary` | Per coordination style and flow: transactions, completed, rolled back (`rolled_back`), `partially_committed`, `forward_recovery`, failed and in flight; the compensation rate; p50 and p95 durations. Same semantics as the embedded `SagaQueries.FLOW_SUMMARY` ([status columns](../reference/saga-lifecycle.md#status-columns)). |
+| `flow-summary` | Per coordination style and flow: transactions, completed, rolled back (`rolled_back`), `partially_committed`, `forward_recovery`, failed and in flight; the compensation rate; p50 and p95 durations. Same semantics as the embedded `SagaQueries.FLOW_SUMMARY` ([status columns](../reference/lifecycle-reports.md#status-columns)). |
 | `throughput` | Per minute, coordination style and flow: transactions, events and compensations requested. |
 
 On the same log, `flow-summary` in Flink and in the embedded DuckDB pipeline

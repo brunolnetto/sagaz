@@ -1,6 +1,6 @@
 """The operator API of a saga stopped for forward recovery (#717, #835).
 
-docs/reference/saga-lifecycle.md, "Forward recovery: resume and resolve":
+docs/reference/forward-recovery.md:
 ``Saga.resume_forward``, ``Saga.pending_steps`` and ``Saga.resolve``, on the saga log, in
 memory and on SQLite. The engine under them is
 covered by ``test_forward_resume_engine.py``, whose saga and layouts these tests reuse.

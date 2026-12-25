@@ -888,28 +888,6 @@ Update existing Grafana dashboards to include:
 
 ---
 
-## Implementation Phases (Updated for Unified Worker)
-
-| Phase | Scope | Effort |
-|-------|-------|--------|
-| 1. Design & ADR | This document | ✅ Done |
-| 2. Schema prep | Publication, replication slot | 2 hours |
-| 3. Debezium config | Connector JSON, K8s deployment | 4 hours |
-| 4. Extend OutboxWorker | Add CDC mode + WorkerMode enum | 6 hours |
-| 5. CDC consumer factory | Create CDC consumer from config | 4 hours |
-| 6. Testing | Integration tests, benchmarks | 8 hours |
-| 7. Documentation | Migration guide, runbooks | 4 hours |
-
-**Total estimate**: ~28 hours (3-4 days)
-
-**Key changes from original plan:**
-- ✅ No separate `CDCOutboxWorker` class - extend existing worker
-- ✅ Single codebase with mode toggle
-- ✅ Same deployment tooling, just change env vars
-- ✅ Easier testing (same test harness for both modes)
-
----
-
 ## Decision
 
 **Deferred** - To be implemented when:
@@ -1044,7 +1022,6 @@ export OUTBOX_CONSUMER_GROUP=sagaz-outbox-workers
 export BROKER_TYPE=kafka
 export KAFKA_BOOTSTRAP_SERVERS=localhost:9092
 ```
-
 
 ---
 
