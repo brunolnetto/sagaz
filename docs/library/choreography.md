@@ -888,7 +888,7 @@ tracker = ChoreographyTracker(bus, choreography=checkout,
 
 | The tracker | What leaves memory | An event of a transaction that left |
 |---|---|---|
-| On the unified saga log | The transaction's fold of the log (#738) | Folded again from the log: the same status, the same announcements |
+| On the unified saga log (the participants', or its own with `records_events=True`) | The transaction's fold of the log (#738) | Folded again from the log (recorded first on its own log): the same status, the same announcements |
 | In memory | The whole status: `status()` returns `None` | Not folded. Logged as a warning; the transaction keeps the status it ended with and is never announced again |
 
 Without a store, the tracker remembers how each of the last 100 000 transactions it
@@ -911,6 +911,46 @@ the saga log (`--saga-log-url`), one tenant (`--tenant`) or every tenant (`--all
 
 Scaling the tracker across processes is in
 [Running choreography](../operations/choreography.md#scaling-the-tracker).
+
+### A tracker with a saga log of its own
+
+When the participants run as separate services, each with its saga log in its own
+database, no log holds a whole transaction. The tracker is then a service of its own
+on the shared bus, and it records what it observes on a saga log of its own
+(`records_events=True`, #630):
+
+```python
+log = create_saga_log_store("postgresql://.../tracker")  # written by the tracker only
+tracker = ChoreographyTracker(bus, saga_log=log, records_events=True, choreography=checkout)
+await tracker.start()
+```
+
+For each event it observes, the tracker writes, in one write, the transaction row the
+first time (`flow` is the type of the first event it saw, `initiator` that event's
+source, `context` is `{"recorded_by": "choreography_tracker"}`), and the event itself,
+the same log entry a participant writes. A redelivered event is written once (the log
+holds it already). Then it records the status as on the participants' log. So the
+statuses survive a restart, and `status_from_log` and `sagaz choreography status`/`list
+--saga-log-url` read them from any process. The statuses are those an in-memory
+tracker gives for the same events: the same fold. An event that arrives after its
+transaction left the tracker's memory is recorded and folded, as on the participants'
+log (the table below).
+
+The option says which case the tracker is in; nothing guesses it from the log:
+
+- Without it (the default), the participants record on the log and the tracker writes
+  only status changes. A transaction they did not record is not reported: given a log
+  of its own without the option, the tracker reports nothing.
+- With it, the tracker records only the transactions whose row it wrote (the `context`
+  above). A transaction whose row a participant wrote, or whose events a participant
+  logged, is left to them, so the option on a log the participants share writes no
+  event twice. It would only record transactions that no participant records there.
+
+Run one tracker per log. Two trackers on one log still write each event once: every
+write of an event also moves the row's version, so of two writes based on the same
+row one fails (`ConcurrencyError`, nothing applied), and that tracker reads the row
+again and finds the event there. The participants keep their own logs for their state
+and outbox ([Durable participant state](#durable-participant-state-the-saga-log)).
 
 ## Diagram
 
