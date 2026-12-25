@@ -40,6 +40,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`choreography_lifespan`** (`sagaz.integrations.fastapi`): runs a choreography
+  service's engine (and its bus and tracker, when passed) for the life of a FastAPI app,
+  starting them in order and stopping them in reverse.
+
 - **Retention of choreography deliveries on the saga log** (#696):
   `SagaLogParticipantState.prune(older_than, participant=None)` deletes the handled
   deliveries finished before the cutoff, of one participant or of every participant of
