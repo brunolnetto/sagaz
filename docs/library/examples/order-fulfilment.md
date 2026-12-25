@@ -41,9 +41,6 @@ docker compose run --rm client  # places the three orders
 `http://localhost:8005/transactions/o-2` the whole status of an order.
 `docker compose down -v` removes the containers and the saga logs.
 
-Until sagaz 3.0 is on PyPI, build the image from a commit of the repository:
-`SAGAZ_SOURCE=https://github.com/brunolnetto/sagaz/archive/<commit>.tar.gz docker compose up -d --wait`.
-
 ## What to look at
 
 **Each service is a FastAPI app that knows only its own events.** `inventory.py` handles

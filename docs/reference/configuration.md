@@ -161,7 +161,7 @@ OutboxConfig(batch_size=0)
 | `KafkaBrokerConfig.linger_ms` | an integer >= 0 |
 | `RabbitMQBrokerConfig.prefetch_count`, `heartbeat` | an integer >= 0 (0: no limit, no heartbeat) |
 | `RedisBrokerConfig.max_stream_length`, `block_timeout_ms` | an integer > 0 |
-| `ReplayConfig.retention_days` / `max_snapshots_per_saga` / `compression` | an integer > 0 / an integer > 0 or `None` / `None`, `zstd`, `gzip` (deprecated) |
+| `ReplayConfig.retention_days` / `max_snapshots_per_saga` | an integer > 0 / an integer > 0 or `None` |
 | `RedisBrokerConfig.ssl_cert_reqs` | `required`, `optional`, `none` |
 | `list_sagas(limit=, offset=)` | integers >= 0 |
 
