@@ -162,6 +162,7 @@ def action(row: dict[str, Any]) -> Activity:
         str(body.get("event_type")),
         status="completed",
         triggered_by=row["event_id"],
+        result=body,  # the event: a 3.0 participant compensates from it (#701)
         started_at=when(body.get("created_at")),
     )
 

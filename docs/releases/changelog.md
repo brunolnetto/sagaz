@@ -40,6 +40,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Cutover drills and runbook for 3.0** (#701): a 2.x database (finished, running and
+  stopped orchestrated runs, choreographed transactions with tracker records and
+  participant state, consumer inboxes) is backed up, copied by `sagaz migrate unify`
+  (also after an interrupted copy), read and finished by 3.0 code (`saga show/list`,
+  projections, tracker status, `RecoveryWorker`, forward resume and resolve, deadline
+  compensation), then restored and copied again with the same result; on SQLite
+  (`tests/unit/core/test_cutover_drill.py`) and PostgreSQL
+  (`tests/integration/test_cutover_drill_postgresql.py`). Tests also pin what happens to
+  2.x writes made after the copy. [Migrating to 3.0](migrating-to-3.0.md) is now an
+  ordered runbook (backup, copy and check, switch, verify, rollback, dropping the old
+  tables per backend, known gaps); ADR-041 records phase 5 as shipped, and the feature
+  matrix has rows for the saga log per backend and for the migration.
 - **`EncryptedSagaLogStore`** wraps any saga log and encrypts each tenant's
   transaction context, step results, event payloads and snapshots with the tenant's
   key (the `EncryptedSagaStorage` key providers). Exports carry the ciphertext; outbox
@@ -185,6 +197,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`sagaz migrate unify`** copied a 2.x participant's actions without their events, so
+  a 3.0 participant compensating a transaction begun before the cutover found nothing
+  to undo and still reported it compensated. Each copied action now keeps its event
+  (#701).
+- **`sagaz migrate unify`** copied sagaz's own records in the saga storage (tenants,
+  idempotency keys, manifests, webhook status; only versions were skipped) into the
+  log as orchestrated transactions. They stay in the saga storage, where 3.0 reads
+  them, and the check no longer looks for them (#701).
 - A `SagaLogParticipantState` given to `ChoreographyEngine(state=...)` published to its
   log's outbox, which nothing relayed, so its events never reached the bus. The engine
   now relays it, as with `saga_log=`.
