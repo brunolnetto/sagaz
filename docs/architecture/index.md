@@ -4,7 +4,7 @@ How Sagaz is built and why. This section holds:
 
 | Page | What it covers |
 |------|----------------|
-| [Overview](overview.md) | The coordination styles, the storage layouts, the package map and the deployment |
+| [Overview](overview.md) | The coordination styles, the saga log, the package map and the deployment |
 | [Components](components.md) | What each package of `sagaz/` is responsible for, and how they interact |
 | [Data flow](dataflow.md) | How a saga run, an outbox event and a choreographed transaction flow through the system |
 | [Foundational decisions](decisions.md) | The decisions Sagaz was built on (ADR-001 to ADR-010) and their rationale |

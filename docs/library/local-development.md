@@ -21,9 +21,11 @@ With `--local` it continues with the local environment questions and writes
 | Question | Choices (default first) |
 |----------|-------------------------|
 | Saga (OLTP) storage | PostgreSQL, in-memory, SQLite |
+| High availability (PostgreSQL only) | off; on adds replicas and PgBouncer |
 | Message broker | Redis, Kafka, RabbitMQ |
 | Outbox storage | same as the saga storage, or separate |
 | Metrics / tracing / logs | Prometheus + Grafana, Jaeger, Loki + Promtail (each on by default; adds `monitoring/`) |
+| Benchmarks | off |
 | In-memory mode | runs without external storage |
 
 A configuration summary is printed before the files are written. Without `--local`, only

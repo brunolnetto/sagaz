@@ -22,8 +22,10 @@ What to notice:
   gets the result the first one stored. A key whose step did not finish (a crash, a
   cancellation) stays held, in doubt: the step fails with `StepInDoubtError` until you
   check the effect and free the key.
-- **Both need a storage shared by your processes** to protect you in production. In this
-  script the default in-memory storage is enough. See [Storage](storage.md).
+- **Both need stores shared by your processes** to protect you in production: the saga
+  id is checked in the saga log (`SagaConfig(saga_log=...)`), the step key in
+  `SagaConfig.storage`. In this script the in-memory defaults are enough. See
+  [Storage](storage.md).
 
 ## Next
 

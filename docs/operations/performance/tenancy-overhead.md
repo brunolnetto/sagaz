@@ -16,6 +16,14 @@ backends running sagas as many tenants adds no storage work. The tenancy machine
 2.6–4.4 µs of client CPU per saga, 0.02–0.41% of a saga's time on the measured
 backends.
 
+**Version.** Every figure on this page was measured on the 1.9.0 development line
+(November 2026, commit `498c8d6` and #405), when a saga's state went to the saga
+storage's `sagas` and `saga_steps` tables. Since 3.0 a saga records on the
+[unified saga log](../../library/state/unified-saga-log.md) and the harness runs its sagas
+there, so the statement counts, the row-level security ablation and the `set_config`
+analysis below describe the classic storage, not 3.0. They have not been measured again;
+rerun the harness for 3.0 figures.
+
 The tables below were measured before #405, when every PostgreSQL saga, single-tenant
 included, sent 13 statements, so multi-tenant and single-tenant sagas did the same
 storage work. The end-to-end medians are within the run-to-run noise of this shared
@@ -28,12 +36,14 @@ The harness lives in [`benchmarks/tenancy/`](https://github.com/brunolnetto/saga
 (outside the `sagaz` package: it needs real databases, and it is not shipped).
 
 - **Workload**: a declarative saga with four steps (`reserve` → `charge` → `ship` →
-  `notify`; the first two with compensations), its state persisted at start and end
-  through `SagaConfig(storage=...)`, with metrics and logging listeners off. Steps do no
+  `notify`; the first two with compensations), recorded on the backend's saga log
+  (`SagaConfig(saga_log=...)`; the in-memory backend uses the config's own log), with
+  metrics and logging listeners off. The measured runs persisted the state at start and
+  end through `SagaConfig(storage=...)`, as 2.x did. Steps do no
   simulated work by default (`--step-sleep-ms 0`): sleeping would add the same fixed
   wait to both modes and hide the overhead, so this is the worst case for the ratio.
 - **Modes**, on the same storage, with the same number of sagas:
-  - `baseline`: every saga in the default tenant (`Saga.run(ctx)`, no `tenant_context`);
+  - `baseline`: every saga in the default tenant (`Saga.run(ctx)`, no `tenant=`);
   - `multi`: T tenants × S concurrent sagas, each run with
     `tenant=TenantContext(...)` and quotas set to exactly the load
     (`max_concurrent_sagas=S`, plus step-duration and retry caps), so quota checks run
@@ -62,7 +72,9 @@ The harness lives in [`benchmarks/tenancy/`](https://github.com/brunolnetto/saga
   *both* modes as that role. The ablation modes (`--postgres-ablations`) turn row-level
   security off on the saga tables (`*-rls-off`), and additionally skip the `set_config`
   sagaz runs on every acquired connection (`baseline-no-tenant-sql`, which is close to
-  pre-tenancy sagaz: tenant column and filters remain).
+  pre-tenancy sagaz: tenant column and filters remain). The ablations still toggle
+  row-level security on `sagas` and `saga_steps`, which receive no saga state in 3.0, so
+  on 3.0 they no longer isolate a cost of the saga writes.
 
 ## Machine
 

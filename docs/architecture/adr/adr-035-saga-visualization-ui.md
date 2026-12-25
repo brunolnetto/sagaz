@@ -4,6 +4,16 @@
 
 **Implemented** | Date: 2026-04-07 | Released: v1.8.0 (`sagaz monitor`, [#58](https://github.com/brunolnetto/sagaz/issues/58))
 
+> **Update (2026-12):** the phase list below is the plan as written on 2026-04-07 and was
+> not ticked when `sagaz monitor` shipped in v1.8.0: the dashboard, its HTTP and SSE API
+> and the Mermaid export exist, and are described in the current guide,
+> [Saga Visualization UI](../../operations/visualization-ui.md). Since 3.0.0 the
+> analytics reports read only the unified saga log given with `--saga-log-url`;
+> `--storage-url` feeds the choreography map only. Of the commands named under "Current
+> capabilities", `sagaz saga inspect` is not in the current CLI (`sagaz saga show` and
+> `sagaz saga list` read a run from the saga log), and `sagaz status` checks the health of
+> the services, not a saga's steps.
+
 **Implementation Status:**
 - ⚪ Phase 1: Backend API for Visualization Data (Not Started)
 - ⚪ Phase 2: Mermaid & Static Export Enhancements (Not Started)

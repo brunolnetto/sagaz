@@ -3,6 +3,9 @@
 ## Overview
 
 The Multi-Sink Fan-out pattern routes saga events to several destinations. It is **natively supported** in Sagaz through several `SagaListener`s on one saga. Sagaz calls them **one after another**, in list order, for each hook (`sagaz/core/listeners/_notify.py`): a slow sink delays the sinks after it and the saga step that triggered the hook.
+With `SagaConfig(listener_dispatch="queued")` the calls go through a bounded queue
+instead, still in order, and the step does not wait for them (see
+[custom listeners](../configuration.md#custom-listeners)).
 
 ## Architecture
 
@@ -243,7 +246,8 @@ def on_step_success(self, saga_name, step_name, ctx, result):
 Each async listener call is cancelled, logged and skipped after
 `SagaConfig.listener_timeout` seconds (5 by default; `None` waits as long as it takes).
 Because listeners run one after another, a hook can hold up a step for up to the timeout
-times the number of slow listeners:
+times the number of slow listeners, unless `listener_dispatch="queued"` takes the calls
+off the steps' path:
 
 ```python
 from sagaz import SagaConfig, configure

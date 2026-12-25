@@ -89,6 +89,9 @@ Use **polling workers** for simplicity.
 - Sub-100ms latency required
 - Team has Kafka/Debezium expertise
 
+> **Later:** CDC was added in v1.9.0 next to the polling worker, which stays the default
+> ([ADR-011](adr/adr-011-cdc-support.md)).
+
 ---
 
 ## ADR-004: Consumer Inbox for Idempotency
@@ -112,6 +115,12 @@ Implement **Consumer Inbox Pattern**:
 ❌ **Cons:**
 - Requires database on consumer side
 - Slight performance overhead
+
+> **3.0.0 (2026-12):** the `consumer_inbox` table and the inbox methods of
+> `PostgreSQLOutboxStorage` were removed (#700). `ConsumerInbox(saga_log, consumer_name)`
+> records the event ids in the saga log's `saga_delivery`, on every log backend (memory,
+> SQLite, PostgreSQL, Redis). `process_in_transaction` keeps the claim in the handler's
+> transaction on `PostgreSQLSagaLogStore`. See [Consumer inbox](../library/messaging/consumer-inbox.md).
 
 ---
 

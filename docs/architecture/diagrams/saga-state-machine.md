@@ -78,7 +78,7 @@ compensated. A `SKIPPED` step is one a person skipped when resuming a saga stopp
 forward recovery: it does not run, has no result and is not compensated. In
 `SagaStepStateMachine` a failed compensation ends in `failed`; the step chart names that
 state `compensation_failed`. With `use_step_statechart=True` each step is a region of the saga's chart and
-its state is persisted with the saga; see [Step charts](../../library/orchestration/step-statechart.md).
+its state is recorded on the [saga log](../../reference/saga-log.md); see [Step charts](../../library/orchestration/step-statechart.md).
 
 ## Compensation Flow
 

@@ -4,6 +4,15 @@
 
 **Accepted** - ✅ **FULLY IMPLEMENTED** (v1.2.0)
 
+> **3.0.0 (2026-12):** the storage layer this ADR unified now lives in
+> `sagaz.core.storage` (`create_storage`, `sagaz.core.storage.backends`,
+> `sagaz.core.storage.transfer`); the `sagaz.storage.*` and `sagaz.outbox.*` import paths
+> below are gone. Since 3.0.0 a saga's state is recorded only on the unified saga log
+> ([ADR-041](adr-041-unified-saga-log.md)): the saga storage keeps the records that are not
+> a saga's state (run leases, trigger slots, step idempotency keys, tenants, versions,
+> manifests, webhook status), and the outbox storage is unchanged. See
+> [Migrating to 3.0](../../releases/migrating-to-3.0.md).
+
 ### Implementation Progress
 
 | Phase | Status | Completed |

@@ -62,8 +62,11 @@ if "payment_id" in result:
 ### 3. When a Saga Fails
 
 A step that raises is retried (`max_retries`, default 3, with exponential backoff),
-each attempt under its `timeout_seconds`. When it still fails, the completed steps are
-compensated in reverse order, and `run()` raises one exception, `SagaFailedError`:
+each attempt under its `timeout_seconds`. A `PermanentError`, or an error with
+`retryable = False`, is not retried; `@action(retry=RetryPolicy(...))` sets a step's own
+policy ([retries, timeouts and deadlines](tour/retries-timeouts-deadlines.md)). When the
+step still fails, the completed steps are compensated in reverse order, and `run()`
+raises one exception, `SagaFailedError`:
 
 ```python
 from sagaz import SagaFailedError, SagaStatus
@@ -82,6 +85,32 @@ except SagaFailedError as e:
 `run()` may also raise before any step runs (`SagaAlreadyExistsError`,
 `SagaDefinitionError`, `SagaPersistenceError`, `ValueError`): the [errors
 reference](../reference/errors.md) lists every exception and what it carries.
+
+### 4. Keep the Saga's State
+
+Each run records its steps, context and outcome on the
+[saga log](state/unified-saga-log.md). Without `saga_log`, that log is in memory and is
+lost when the process exits. To keep it, give the config a store:
+
+```python
+from sagaz import SagaConfig
+from sagaz.core.storage.saga_log import create_saga_log_store
+
+# sqlite://<path>, postgresql://... or redis://...
+async with create_saga_log_store("sqlite://sagaz.db") as log:
+    config = SagaConfig(saga_log=log)
+    await OrderSaga(config=config).run({"order_id": "ORD-123", "amount": 99.99}, saga_id="ORD-123")
+```
+
+A saga id runs once: running `ORD-123` again raises `SagaAlreadyExistsError`. Look the
+run up from the command line:
+
+```bash
+sagaz saga show ORD-123 --saga-log-url sqlite://sagaz.db
+```
+
+`configure(SagaConfig(saga_log=...))` sets the config of every saga. A run whose process
+died is finished by a [`RecoveryWorker`](orchestration/step-statechart.md#recovery-worker).
 
 ---
 
