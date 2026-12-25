@@ -213,7 +213,7 @@ def test_docker_compose_accepts_the_preset(compose):
 TOPOLOGIES = {
     "outbox": {"postgres", "redis", "outbox-worker"},
     "cdc": {"postgres", "kafka", "connect", "register-connector", "outbox-worker"},
-    "choreography": {"redis", "inventory", "payments", "tracker"},
+    "choreography": {"redis", "orders", "inventory", "payments", "tracker"},
     "multi_region": {"redis", "worker-eu-west-1", "worker-ap-south-1"},
     "observability": {"prometheus", "alertmanager", "loki", "promtail", "jaeger", "grafana"},
 }
