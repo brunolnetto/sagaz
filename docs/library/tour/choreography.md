@@ -145,10 +145,10 @@ What to notice:
   process, releases its reservation. Payments logs the failure; inventory prints
   `inventory: releasing book`.
 - **The tracker is a service of its own,** with `GET /transactions/{correlation_id}`.
-  It keeps the statuses in memory: a restart forgets them. A tracker given a saga log
-  derives each status from that log's entries, so it reports only what is recorded on
-  it; here every participant records on its own log, and a tracker on a log of its own
-  would find nothing there.
+  The participants record on their own logs, so the tracker keeps one of its own with
+  `records_events=True`: it records every event it observes there and derives each
+  status from it, so a restart keeps the statuses (see
+  [A tracker with a saga log of its own](../choreography.md#a-tracker-with-a-saga-log-of-its-own)).
 - **`compensated_by`** has a report from every participant: what each one undid
   (`undone`) and what it kept.
 - **Handlers are retried by default** (3 times), like orchestrated steps. Payments sets
