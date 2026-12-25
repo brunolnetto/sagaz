@@ -217,8 +217,10 @@ For each error type, document:
 
 ## Recovery Commands
 
-The `sagaz dlq` command group provides full DLQ management once a
-project's storage backend is configured.
+The `sagaz dlq` command group reads the outbox storage named by the first of
+`SAGAZ_OUTBOX_URL`, `OUTBOX_URL`, `SAGAZ_STORAGE_URL` and `DATABASE_URL` that is set
+(`postgresql://`, `sqlite://<path>` or `redis://`). With none set it opens an empty
+in-memory outbox.
 
 ### List DLQ events
 

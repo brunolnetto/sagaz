@@ -92,7 +92,7 @@ async with pool.acquire() as conn, conn.transaction():
 
     # 2. The outbox event, on the same connection
     event = OutboxEvent(
-        saga_id=saga.saga_id,
+        saga_id=order_id,
         event_type="OrderCreated",
         aggregate_type="order",
         aggregate_id=order_id,
@@ -323,14 +323,14 @@ data:
 ## Example: Complete Flow
 
 ```python
-from sagaz import Saga
-from sagaz.core.outbox import OutboxEvent, OptimisticPublisher
-from sagaz.core.storage import PostgreSQLSagaStorage
+import asyncpg
+
+from sagaz import SagaConfig
+from sagaz.core.outbox import KafkaBroker, OptimisticPublisher, OutboxEvent
 from sagaz.core.storage.backends.postgresql import PostgreSQLOutboxStorage
-from sagaz.core.outbox import KafkaBroker
 
 # Setup
-saga_storage = PostgreSQLSagaStorage("postgresql://localhost/db")
+config = SagaConfig(saga_log="postgresql://localhost/db")  # where sagas record
 outbox_storage = PostgreSQLOutboxStorage("postgresql://localhost/db")
 pool = await asyncpg.create_pool("postgresql://localhost/db")  # your application's pool
 broker = KafkaBroker(bootstrap_servers="localhost:9092")
@@ -338,38 +338,30 @@ publisher = OptimisticPublisher(outbox_storage, broker, enabled=True)
 
 # Execute saga and publish event
 async def process_order(order_id: str, amount: float):
-    # 1. Execute saga
-    saga = OrderSaga()
-    result = await saga.execute(order_id=order_id, amount=amount)
-    
+    # 1. Run the saga; it raises SagaFailedError if it does not complete
+    await OrderSaga(config=config).run(
+        {"order_id": order_id, "amount": amount}, saga_id=order_id
+    )
+
     # 2. Transaction: the order row + the outbox event, on one connection.
-    # (A saga's own state is saved by the saga; for state and event in one
-    # transaction, use the unified saga log.)
+    # (The saga's own state is on the saga log; to publish its lifecycle events in
+    # the same transaction as that state, use a Publication on the log.)
     async with pool.acquire() as conn, conn.transaction():
-        await conn.execute("UPDATE orders SET status = $1 WHERE id = $2", saga.status, order_id)
+        await conn.execute("UPDATE orders SET status = 'placed' WHERE id = $1", order_id)
 
         event = OutboxEvent(
-            saga_id=saga.saga_id,
+            saga_id=order_id,
             event_type="OrderCreated",
             aggregate_type="order",
             aggregate_id=order_id,
-            payload={
-                "order_id": order_id,
-                "amount": amount,
-                "saga_id": saga.saga_id,
-                "status": saga.status
-            }
+            payload={"order_id": order_id, "amount": amount},
         )
         await outbox_storage.insert(event, connection=conn)
 
     # 3. Optimistic publish (after commit)
     success = await publisher.publish_after_commit(event)
-    
-    return {
-        "saga_id": saga.saga_id,
-        "order_id": order_id,
-        "published_immediately": success
-    }
+
+    return {"order_id": order_id, "published_immediately": success}
 ```
 
 ## Summary

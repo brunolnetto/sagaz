@@ -21,8 +21,10 @@ choreography event's `data`. Sagaz wraps it in the envelope it publishes.
   `tenant_id`, `causation_id`, `source`, and the optional (nullable) `trace_context`
   (the W3C trace context of the publishing span), `lineage` (the `[event_id,
   participant]` hops the event descends from), `deadline` (the transaction's event-time
-  deadline) and `choreography` (the publisher's protocol stamp, `<name>@<version>`). The
-  engine's own events have schemas already: see [Control events](#control-events).
+  deadline), `choreography` (the publisher's protocol stamp, `<name>@<version>`) and
+  `signature` (set by an engine with `signing=`: see
+  [Signed events](../choreography.md#signed-events)). The engine's own events have
+  schemas already: see [Control events](#control-events).
 
 ```python
 ORDER_CREATED = {
@@ -138,9 +140,15 @@ strict for your business event types only.
 | `choreography.compensated` | a participant has run its compensations | `participant`; optional lists `undone`, `failed`, `kept`; optional boolean `late` (true on the second report of an action that completed after its participant compensated) |
 | `choreography.pivoted` | a pivot handler completed | `participant`; optional `pivot_event_type`, `pivot_event_id` |
 | `choreography.participant` | an engine with `service=` starts | optional `engine`, `service`, list `names` |
+| `choreography.stopped` | a participant stops for a person ([forward recovery](../choreography.md#forward-recovery-after-a-pivot)) | `participant`; optional `stop_id`, `failed_event_type`, `failed_event_id`, `error_type`, `error_message`, `reason`, integer `attempts`, list of records `pivots` |
+| `choreography.resume` | a person asks to resume a stop ([answering a stop](../choreography.md#answering-a-stop)) | optional `participant`, `stop_id`, `resumed_by`, `note`, object `data_update`, boolean `skip`, list of objects `emit` |
+| `choreography.resolve` | a person asks to end a stopped transaction | `resolution`; optional `resolved_by`, `note`, `replayed_as` |
+| `choreography.resumed` | the stopped participant resumes | `participant`; optional `stop_id`, `request_id`, `failed_event_type`, `resumed_by`, `note`, object `data_update`, boolean `skipped`, number `suspended_seconds` |
+| `choreography.resolved` | the stopped participant carries out a resolution | `participant`; optional `stop_id`, `request_id`, `resolution`, `resolved_by`, `note`, `replayed_as` |
+| `choreography.recovery_refused` | the participant refuses a request (the stop was answered, or the transaction compensated) | `participant`; optional `stop_id`, `request_id`, `reason` |
 
-The fields are strings or lists of strings (timestamps in ISO 8601), except `late`, a
-boolean that is true or absent. Both the Avro
+The fields are strings (timestamps in ISO 8601) or lists of strings unless the table
+names another type. Both the Avro
 and the JSON Schema form are generated from one table,
 `sagaz.integrations._control_schemas.CONTROL_FIELDS`; `control_payload_schema(event_type,
 format)` returns either one.
@@ -152,7 +160,8 @@ format)` returns either one.
   register them ahead with the CLI, which needs no payload file for a control event:
   `sagaz schema register choreography.compensate --envelope choreography`.
 - **Compatibility:** BACKWARD, the same rule as the envelope (ADR-014). Only `participant`
-  (and nothing for `choreography.participant`) is required. Every other field is optional
+  is required (`resolution` for `choreography.resolve`, nothing for
+  `choreography.participant` and `choreography.resume`). Every other field is optional
   with a default, null or an empty list, so a later sagaz adds fields as optional and the
   registry accepts the new version. Avro decodes an absent optional field as null; the
   serializer leaves those out of a control event's `data`, so it reads back as it was sent.

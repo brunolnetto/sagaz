@@ -22,8 +22,10 @@ What to notice:
   [Choreography on the log](../state/unified-saga-log.md#choreography-on-the-log).
 - **`begin()` starts a transaction.** Every event that follows carries its correlation id.
 - **The participants do not know each other.** `Inventory` never mentions `Shipping`.
-- **The bus here is in memory.** In production each service has its own engine on a
-  shared Kafka, RabbitMQ or Redis Streams bus; the participants do not change.
+- **The bus and the state here are in memory.** In production each service has its own
+  engine on a shared Kafka, RabbitMQ or Redis Streams bus, and keeps its participants'
+  state on a saga log (`ChoreographyEngine(bus, saga_log="postgresql://...")`); the
+  participants do not change.
 
 ## When a participant fails
 
@@ -45,7 +47,9 @@ What to notice:
 - **`@compensate("order.created")`** undoes the action taken on that event.
 - **The second order:** the charge fails, and `inventory` releases its reservation.
 - **A `ChoreographyTracker` watches every event** and tells the status of a transaction,
-  the one thing no single participant can know.
+  the one thing no single participant can know. Here it keeps the statuses in memory;
+  with `ChoreographyTracker(bus, saga_log=...)` it reads them from the saga log the
+  participants write, so every process sees them.
 - **Handlers are retried by default** (3 times), like orchestrated steps. The example
   sets `max_retries=0` to fail at once.
 

@@ -37,6 +37,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   containers.
 - **Webhooks:** the FastAPI, Flask and Django integrations share one idempotency check
   (`missing_idempotency_key`) instead of three copies. Their 400 answer is unchanged.
+- **Docs:** the library guide pages (quickstart, tour, diagrams, messaging, integrations,
+  snapshot storage, pivots and forward recovery, local development) match 3.0: examples
+  record on the saga log, `to_mermaid_with_execution` reads the log, the recovery CLI
+  takes `--saga-log-url`, and the pages mention retry policies, queued listeners,
+  `RecoveryWorker` and the choreography recovery and signature fields where they apply.
 
 ### Added
 
