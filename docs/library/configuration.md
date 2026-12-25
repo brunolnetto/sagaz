@@ -1,115 +1,87 @@
-# Configuration Guide
+# Configuration
 
-Sagaz provides a unified configuration system through `SagaConfig` that centralizes 
-settings for storage, message brokers, and observability.
+This guide shows how to set up `SagaConfig`: where sagas record their state, which
+storage and broker they use, and which listeners run. Every option, its type and its
+default is in the [configuration reference](../reference/configuration.md#sagaconfig-options).
 
-## Quick Start
+## Configure every saga at once
+
+Build a `SagaConfig` and pass it to `configure()`. Every saga then uses it:
 
 ```python
 from sagaz import SagaConfig, Saga, configure, action
 
-# Create configuration
 config = SagaConfig(
+    saga_log="postgresql://localhost/db",
     storage=PostgreSQLSagaStorage("postgresql://localhost/db"),
     broker=KafkaBroker(bootstrap_servers="localhost:9092"),
     metrics=True,
     tracing=True,
     logging=True,
 )
-
-# Apply globally
 configure(config)
 
-# All sagas automatically inherit this config
-class OrderSaga(Saga):
+
+class OrderSaga(Saga):  # uses config
     saga_name = "order-processing"
-    
+
     @action("create_order")
     async def create_order(self, ctx):
         return {"order_id": "ORD-123"}
 ```
 
----
+`saga_log` is where each saga's state, events and outbox are recorded. Without it, sagas
+record on an in-memory log that is lost when the process exits. The
+[unified saga log](state/unified-saga-log.md) guide explains the choices.
 
-## Configuration Options
+## Choose the storage
 
-Every `SagaConfig` option, its type and default is listed in the
-[configuration reference](../reference/configuration.md#sagaconfig-options).
+`storage` keeps everything that is not a saga's state: run leases, trigger slots, step
+idempotency keys, tenants, webhook status, manifests and versions.
 
-### Parallel failure strategies
-
-When one of several steps running at the same time fails, `failure_strategy` decides what
-happens to the others before the saga compensates (`WAIT_ALL`, `FAIL_FAST` or
-`FAIL_FAST_WITH_GRACE`, the default):
-
-```python
-configure(SagaConfig(failure_strategy="WAIT_ALL"))
-```
-
-See [parallel failure strategies](../reference/configuration.md#parallel-failure-strategies)
-for what each strategy does, and why a cancelled step is not compensated.
-
----
-
-## Storage Backends
-
-### PostgreSQL (Recommended for Production)
+PostgreSQL is the choice for production:
 
 ```python
 from sagaz.core.storage import PostgreSQLSagaStorage
 
-config = SagaConfig(
-    storage=PostgreSQLSagaStorage("postgresql://user:pass@localhost/db")
-)
+config = SagaConfig(storage=PostgreSQLSagaStorage("postgresql://user:pass@localhost/db"))
 ```
 
-### Redis
+Redis works too:
 
 ```python
 from sagaz.core.storage import RedisSagaStorage
 
-config = SagaConfig(
-    storage=RedisSagaStorage("redis://localhost:6379/0")
-)
+config = SagaConfig(storage=RedisSagaStorage("redis://localhost:6379/0"))
 ```
 
-### In-Memory (Testing Only)
+The default is in memory, for tests:
 
 ```python
 from sagaz.core.storage import InMemorySagaStorage
 
-config = SagaConfig(
-    storage=InMemorySagaStorage()  # This is the default
-)
+config = SagaConfig(storage=InMemorySagaStorage())
 ```
 
----
+## Choose a broker
 
-## Message Brokers
-
-### Kafka
+Set `broker` to publish the outbox's events. Kafka:
 
 ```python
 from sagaz.core.outbox import KafkaBroker
 
-config = SagaConfig(
-    storage=storage,
-    broker=KafkaBroker(bootstrap_servers="localhost:9092"),
-)
+config = SagaConfig(storage=storage, broker=KafkaBroker(bootstrap_servers="localhost:9092"))
 ```
 
-### RabbitMQ
+RabbitMQ:
 
 ```python
 from sagaz.core.outbox import RabbitMQBroker
 
-config = SagaConfig(
-    storage=storage,
-    broker=RabbitMQBroker(url="amqp://guest:guest@localhost/"),
-)
+config = SagaConfig(storage=storage, broker=RabbitMQBroker(url="amqp://guest:guest@localhost/"))
 ```
 
-### Redis Streams
+Redis Streams:
 
 ```python
 from sagaz.core.outbox.brokers.redis import RedisBroker, RedisBrokerConfig
@@ -120,128 +92,124 @@ config = SagaConfig(
 )
 ```
 
-For TLS, set `ssl=True` (or use a `rediss://` URL); `ssl_cert_reqs` (`required`, the
-default, `optional` or `none`) says whether the server certificate is verified.
+For Redis over TLS, set `ssl=True` or use a `rediss://` URL. `ssl_cert_reqs` says
+whether the server certificate is verified: `required` (the default), `optional` or
+`none`.
 
----
+### Where the outbox is kept
 
-## Outbox Storage Derivation
-
-When you set a `broker` but don't explicitly set `outbox_storage`, Sagaz will 
-automatically derive the outbox storage from your saga storage:
+When you set `broker` without `outbox_storage`, Sagaz derives the outbox storage from
+`storage`. A PostgreSQL storage gives a `PostgreSQLOutboxStorage` on the same database:
 
 ```python
-# Saga storage is PostgreSQL
 config = SagaConfig(
     storage=PostgreSQLSagaStorage("postgresql://localhost/db"),
     broker=KafkaBroker(...),
-    # outbox_storage auto-derived as PostgreSQLOutboxStorage on the same database
+    # outbox_storage: PostgreSQLOutboxStorage on the same database
 )
 ```
 
-### Why This Matters
+The queued events then survive restarts. They are not atomic with the saga's state,
+though. The derived storage opens its own connection pool, and the outbox listener
+inserts each event after the state is recorded. A crash between the two loses the event.
+To queue events in the same transaction as the state, set `publish=` to a `Publication`:
+see [the unified saga log](state/unified-saga-log.md) and
+[what commits atomically](../reference/execution-guarantees.md#what-commits-atomically).
 
-Deriving the outbox storage from a PostgreSQL saga storage puts the outbox table in the
-**same database** as the saga state, so queued events survive restarts. It does **not**
-make them atomic with the saga's state: the derived `PostgreSQLOutboxStorage` opens its own
-connection pool, and in the classic layout `OutboxSagaListener` inserts the event after the
-state write, so a crash between the two loses the event. To queue lifecycle events in the
-same transaction as the transition, use the unified layout with a `Publication`; see
-[the unified saga log](state/unified-saga-log.md) and
-[execution guarantees](../reference/execution-guarantees.md#what-commits-atomically).
-
-### Warnings
-
-If you use in-memory or Redis saga storage with a broker, you'll see a warning:
+An in-memory or Redis storage gives an in-memory outbox, and Sagaz warns:
 
 ```
-WARNING - Broker configured without explicit outbox_storage. 
-Using InMemoryOutboxStorage - events will NOT survive restarts. 
+WARNING - Broker configured without explicit outbox_storage.
+Using InMemoryOutboxStorage - events will NOT survive restarts.
 For production, set outbox_storage explicitly.
 ```
 
----
+## Run the other steps of a parallel level {#parallel-failure-strategies}
 
-## Environment Variables
+`failure_strategy` decides what happens to steps still running when a parallel step
+fails, before the saga compensates. The choices are `WAIT_ALL`, `FAIL_FAST` and
+`FAIL_FAST_WITH_GRACE` (the default):
 
-For 12-factor applications, use `SagaConfig.from_env()`:
+```python
+configure(SagaConfig(failure_strategy="WAIT_ALL"))
+```
+
+[Parallel failure strategies](../reference/configuration.md#parallel-failure-strategies)
+says what each one does, and why a cancelled step is not compensated.
+
+## Read the configuration from the environment
+
+`SagaConfig.from_env()` builds the configuration from environment variables:
 
 ```python
 config = SagaConfig.from_env()
 configure(config)
 ```
 
-The variables it reads, and the URL schemes of `SAGAZ_STORAGE_URL` and `SAGAZ_BROKER_URL`,
-are listed in the [configuration reference](../reference/configuration.md#sagaconfig-environment-variables).
+The reference lists [the variables it reads](../reference/configuration.md#sagaconfig-environment-variables)
+and the URL schemes of `SAGAZ_STORAGE_URL` and `SAGAZ_BROKER_URL`.
 
----
+## Change a configuration
 
-## Immutable Updates
-
-`SagaConfig` supports immutable updates for runtime changes:
+`SagaConfig` is immutable. `with_storage()` and `with_broker()` return a new one:
 
 ```python
-# Create a new config with different storage
 new_config = config.with_storage(new_storage)
-
-# Create a new config with different broker
 new_config = config.with_broker(new_broker, outbox_storage=new_outbox)
 ```
 
----
+## Give one saga its own configuration
 
-## Per-Saga Configuration
-
-You can override global config for specific sagas:
+Pass `config=` to override the global configuration for one saga:
 
 ```python
-# Global config
 configure(SagaConfig(metrics=True, logging=True))
 
-# This saga uses a different config
 special_config = SagaConfig(metrics=False, logging=True)
-
 saga = SpecialSaga(config=special_config)
 ```
 
----
+An explicit `config=` wins over a class's `listeners` attribute, which wins over
+`configure()`, which wins over the defaults. See the
+[configuration hierarchy](../reference/configuration.md#configuration-hierarchy).
 
-## Custom Listeners
+## Use your own listeners {#custom-listeners}
 
-You can pass custom listener instances instead of booleans:
+Pass listener instances instead of booleans:
 
 ```python
 from sagaz import LoggingSagaListener, MetricsSagaListener
 
 config = SagaConfig(
     logging=LoggingSagaListener(level=logging.DEBUG),
-    metrics=MetricsSagaListener(prefix="my_app_"),
+    metrics=MetricsSagaListener(),
     tracing=False,
 )
 ```
 
-Listeners run on the hot path: each step waits for them. A listener that raises is
-logged and ignored, and an async listener call that takes longer than
-`listener_timeout` seconds (default 5) is cancelled, logged and skipped, so a slow
-listener cannot hold up the saga. Keep listeners quick and hand slow work (an HTTP
-call, a write to another system) to a queue of your own. `listener_timeout=None` waits
-as long as each call takes. A synchronous listener cannot be interrupted.
-Choreography applies the same bound (`ChoreographyEngine(listener_timeout=...)`).
+Listeners run on the steps' path: each step waits for them. Keep them quick, and hand
+slow work such as an HTTP call to a queue of your own. Sagaz protects the saga from a
+listener that misbehaves:
 
-`SagaConfig(listener_dispatch="queued")` takes listener calls off the steps' path
-(#851): each call is queued, with its arguments taken then, and one worker makes them in
-order, so a slow listener does not delay a step. When more than `listener_queue_size`
-calls are pending (default 1000), a step waits for room instead of losing one.
-`await drain_listeners(config)` (from `sagaz.core.listeners`) waits until they are made;
-`drain_listeners(config, stop=True)` gives them `listener_drain_timeout` seconds (default
-10), then logs and counts what it discards. A `ChoreographyEngine(listener_dispatch=
-"queued")` does the same for participants' step and compensation hooks, and drains in
-`stop()`, as the tracker's `listener_dispatch` does since 2.8.0. Inline stays the default.
+- A listener that raises is logged and ignored.
+- An async listener call that takes longer than `listener_timeout` seconds (default 5)
+  is cancelled, logged and skipped. `listener_timeout=None` waits as long as it takes.
+- A synchronous listener cannot be interrupted.
 
----
+`ChoreographyEngine(listener_timeout=...)` applies the same bound to choreography.
 
-## Configuration Hierarchy
+### Take listeners off the steps' path
 
-An explicit `config=`, a class-level `listeners` attribute, the global `configure()` and
-the defaults apply in that order: see the
-[configuration hierarchy](../reference/configuration.md#configuration-hierarchy).
+`SagaConfig(listener_dispatch="queued")` queues each listener call with its arguments.
+One worker makes the calls in order, so a slow listener does not delay a step:
+
+- When more than `listener_queue_size` calls are pending (default 1000), a step waits
+  for room. No call is lost.
+- `await drain_listeners(config)` (from `sagaz.core.listeners`) waits until every call
+  is made.
+- `drain_listeners(config, stop=True)` waits `listener_drain_timeout` seconds
+  (default 10), then logs and counts the calls it discards.
+
+`ChoreographyEngine(listener_dispatch="queued")` does the same for participants' step
+and compensation hooks, and drains in `stop()`. So does the tracker's
+`listener_dispatch`. Inline dispatch is the default.

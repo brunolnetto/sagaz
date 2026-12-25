@@ -1,122 +1,75 @@
-# Snapshot Storage
+# Snapshot storage
 
-## Overview
+This guide shows how to choose and set up the storage of [replay](saga-replay.md)
+snapshots, set with `SagaConfig(snapshot_storage=...)`. The storage also keeps the
+replay log: each replay's checkpoint, override and outcome.
 
-Sagaz provides multiple storage backends for saga snapshots and replay logs. Choose the backend that best fits your deployment architecture and requirements.
+Replay snapshots are kept apart from the [saga log](unified-saga-log.md), which records
+the run itself. The saga log's own snapshots, set with `snapshot_threshold`, are a
+different thing, kept in the log.
 
-These are the [replay](saga-replay.md) snapshots, set with `SagaConfig(snapshot_storage=...)`.
-They are kept apart from the [saga log](unified-saga-log.md), which records the run
-itself: in 3.0 replay keeps these storages and their tables (`saga_snapshots`,
-`saga_replay_log`). The event-stream snapshots of the saga log (`snapshot_threshold`)
-are a different thing, kept in the log.
+## Choose a backend
 
-## Choosing a Backend
+| | In memory | Filesystem | Redis | PostgreSQL | S3 |
+|---|---|---|---|---|---|
+| Durability | None | Local disk | High | Very high | Very high |
+| Scale | One process | One node | High | Good | Unlimited |
+| Transactions (ACID) | No | No | No | Yes | No |
+| Compression | No | gzip, opt-in | zstd | No | zstd |
+| Encryption | With keys | With keys | With keys | With keys | With keys, plus SSE-S3 |
+| Expiry | No | Manual | Native TTL | Manual | Lifecycle rules |
+| Human-readable | No | JSON files | No | No | No |
+| For production | No | No | Small to medium scale | Yes | Yes |
 
-| Criteria | InMemory | Filesystem | Redis | PostgreSQL | S3 |
-|----------|----------|------------|-------|------------|-----|
-| **Setup Complexity** | ⭐ Easy | ⭐ Easy | ⭐⭐ Moderate | ⭐⭐⭐ Complex | ⭐⭐⭐ Complex |
-| **Performance** | ⭐⭐⭐⭐⭐ | ⭐⭐ | ⭐⭐⭐⭐ | ⭐⭐⭐ | ⭐⭐ |
-| **Durability** | ❌ None | ⚠️ Local disk | ⭐⭐⭐ High | ⭐⭐⭐⭐⭐ Very High | ⭐⭐⭐⭐⭐ Very High |
-| **Scalability** | ⭐ Limited | ⭐ Single node | ⭐⭐⭐⭐ High | ⭐⭐⭐ Good | ⭐⭐⭐⭐⭐ Unlimited |
-| **Cost** | Free | Free | Low | Medium | Low-Medium |
-| **ACID** | ❌ No | ❌ No | ❌ No | ✅ Yes | ❌ No |
-| **Compression** | ❌ No | ✅ gzip (opt-in) | ✅ Yes | ❌ No | ✅ Yes |
-| **Encryption** | ✅ With keys | ✅ With keys | ✅ With keys | ✅ With keys | ✅ With keys, plus SSE-S3 |
-| **TTL** | ❌ No | ⚠️ Manual | ✅ Native | ⚠️ Manual | ⚠️ Lifecycle |
-| **Human readable** | ❌ No | ✅ JSON files | ❌ No | ❌ No | ❌ No |
-| **Production ready** | ❌ No | ❌ No | ⚠️ Maybe | ✅ Yes | ✅ Yes |
+Use:
 
-**Recommendations:**
+- **in memory** for tests, or **the filesystem** when you want to read the snapshots on
+  disk;
+- **Redis** in production at small to medium scale;
+- **PostgreSQL** for compliance and audit;
+- **S3** at large scale and for archives.
 
-1. **Development/Testing:** InMemorySnapshotStorage, or FilesystemSnapshotStorage when you want to inspect snapshots on disk
-2. **Production (small-medium scale):** RedisSnapshotStorage
-3. **Compliance/Audit:** PostgreSQLSnapshotStorage
-4. **Large-scale/Archive:** S3SnapshotStorage
-
-**Hybrid Approach:**
-Use Redis for recent snapshots (hot data) and S3 for archival (cold data):
+All backends have the same interface, so moving from one to another changes only how
+you build the storage. Use each one as an async context manager, so it closes its
+connections:
 
 ```python
-# Hot data: Redis, which expires each snapshot after 7 days
-redis_storage = RedisSnapshotStorage(default_ttl=604800)
-
-# Cold data: S3 (archive)
-s3_storage = S3SnapshotStorage(
-    bucket_name="snapshots-archive",
-    storage_class="GLACIER",
-    prefix="archive/snapshots/"
-)
-
-# Sagas write to Redis: SagaConfig(snapshot_storage=redis_storage, ...).
-# A scheduled job copies the snapshots to S3 before Redis expires them
-# (saga_uuid: the snapshot storage's UUID for the saga):
-for snapshot in await redis_storage.list_snapshots(saga_uuid):
-    await s3_storage.save_snapshot(snapshot)
+async with storage:
+    await storage.save_snapshot(snapshot)
 ```
 
-The snapshot is copied, not moved: S3 keeps it after Redis expires it. Objects in the
-`GLACIER` class must be restored before they can be read, so a replay from the archive
-needs that restore first.
+The figures below for latency and compression are rough orders of magnitude, not the
+result of a sagaz benchmark.
 
----
+## Keep snapshots in memory
 
-## Available Backends
-
-### 1. InMemorySnapshotStorage
-
-**Use Case:** Development, testing, and single-instance deployments
-
-**Features:**
-- No external dependencies
-- Fast in-memory operations
-- Automatic cleanup on restart
-
-**Example:**
 ```python
 from sagaz.core.storage.backends.memory_snapshot import InMemorySnapshotStorage
 
 storage = InMemorySnapshotStorage()
-await storage.save_snapshot(snapshot)
 ```
 
-**Limitations:**
-- Data lost on restart
-- Not suitable for distributed systems
-- Limited by available RAM
+It needs nothing else and is the fastest. Snapshots live in the process: they are lost
+on restart, other processes cannot see them, and RAM limits how many you keep. The
+`sagaz replay` CLI cannot read them.
 
----
+## Keep snapshots in files
 
-### 2. FilesystemSnapshotStorage
-
-**Use Case:** Local development, testing, debugging and research
-
-`FilesystemSnapshotStorage` stores snapshots as JSON files in an organized directory structure.
-
-⚠️ **Not recommended for production** - Use S3, PostgreSQL, or Redis for production deployments.
-
-**Features:**
-- Human-readable JSON - easy to inspect and debug
-- Snapshots grouped by saga_id
-- Optional gzip compression for disk space savings
-- No external dependencies - only requires filesystem access
-- Built-in disk usage statistics
-
-#### Quick Start
-
-##### Basic Usage
+`FilesystemSnapshotStorage` writes each snapshot as a JSON file. Use it for local
+development, tests, debugging and research, not in production: it runs on one node,
+with no replication, and is slower than memory or a database.
 
 ```python
 from sagaz import ReplayConfig, Saga, SagaConfig, SnapshotStrategy, action, compensate
 from sagaz.core.storage.backends.filesystem_snapshot import FilesystemSnapshotStorage
 
-# Create storage instance
 storage = FilesystemSnapshotStorage(
-    base_path="./dev-snapshots",     # Local directory
-    enable_compression=False,         # Disable for readability
-    pretty_json=True                  # Format JSON nicely
+    base_path="./dev-snapshots",
+    enable_compression=False,
+    pretty_json=True,
 )
 
-# Use in saga
+
 class PaymentSaga(Saga):
     saga_name = "payment"
 
@@ -126,7 +79,7 @@ class PaymentSaga(Saga):
     @compensate("authorize_payment")
     async def cancel_authorization(self, ctx): ...
 
-# Execute with snapshots
+
 saga = PaymentSaga(
     config=SagaConfig(
         replay_config=ReplayConfig(
@@ -136,106 +89,50 @@ saga = PaymentSaga(
         snapshot_storage=storage,
     )
 )
-
 context = await saga.run({"amount": 100.0, "currency": "USD"})
 ```
 
-##### Live Example
+| Argument | Default | Effect |
+|-----------|---------|-------------|
+| `base_path` | `"./saga-snapshots"` | Root directory |
+| `enable_compression` | `False` | gzip each file (`.json.gz`), typically 60–80% smaller |
+| `pretty_json` | `True` | Indent the JSON by 2 |
 
-See a complete, runnable example in [examples/monitoring_and_observability/filesystem_snapshot_demo.py](https://github.com/brunolnetto/sagaz/blob/main/examples/monitoring_and_observability/filesystem_snapshot_demo.py).
-
-Run it with:
-
-```bash
-python examples/monitoring_and_observability/filesystem_snapshot_demo.py
-```
-
-This demonstrates:
-- Creating filesystem snapshot storage
-- Creating and saving snapshots
-- Retrieving snapshots
-- Checking storage statistics
-- Inspecting snapshot files
-
-##### Directory Structure
+The files are laid out by saga:
 
 ```
 dev-snapshots/
 ├── snapshots/
 │   ├── {saga_id_1}/
 │   │   ├── {snapshot_id_1}.json
-│   │   ├── {snapshot_id_2}.json
-│   │   └── ...
-│   ├── {saga_id_2}/
-│   │   └── ...
-│   └── ...
+│   │   └── {snapshot_id_2}.json
+│   └── {saga_id_2}/
 ├── indexes/
-│   ├── {saga_id_1}.json  # List of snapshots with timestamps
-│   └── ...
+│   └── {saga_id_1}.json  # the saga's snapshots, with timestamps
 └── replays/
-    ├── {replay_id_1}.json
-    └── ...
+    └── {replay_id_1}.json
 ```
 
-#### Configuration Options
+Read a snapshot with any JSON tool:
+`cat dev-snapshots/snapshots/{saga_id}/{snapshot_id}.json | jq '.'`.
+
+`get_storage_info()` reports the counts and the size on disk:
 
 ```python
-storage = FilesystemSnapshotStorage(
-    base_path="./saga-snapshots",    # Where to store files
-    enable_compression=False,         # Use gzip compression
-    pretty_json=True                  # Indent JSON for readability
-)
+info = storage.get_storage_info()
+# {'storage_type': 'filesystem', 'base_path': '/path/to/snapshots',
+#  'compression_enabled': False, 'total_sagas': 5, 'total_snapshots': 23,
+#  'total_replays': 3, 'total_size_bytes': 145892, 'total_size_mb': 0.14}
 ```
 
-| Parameter | Default | Description |
-|-----------|---------|-------------|
-| `base_path` | `"./saga-snapshots"` | Root directory for storage |
-| `enable_compression` | `False` | Enable gzip compression (.json.gz) |
-| `pretty_json` | `True` | Pretty-print JSON (indent=2) |
-
-#### Use Cases
-
-##### 1. Local Development
-
-Perfect for testing without infrastructure:
+Delete snapshots when you no longer need them:
 
 ```python
-# Quick setup for development
-storage = FilesystemSnapshotStorage(
-    base_path="./dev-snapshots",
-    enable_compression=False,  # Keep readable
-    pretty_json=True
-)
-
-# All sagas in development use it
-saga = MySaga(
-    config=SagaConfig(
-        replay_config=ReplayConfig(
-            enable_snapshots=True,
-            snapshot_strategy=SnapshotStrategy.ON_FAILURE
-        ),
-        snapshot_storage=storage,
-    )
-)
+deleted = await storage.cleanup_saga(saga_id)          # every snapshot of one saga
+expired = await storage.delete_expired_snapshots()     # those past retention_until
 ```
 
-##### 2. Research & Analysis
-
-Inspect snapshots as JSON files:
-
-```python
-storage = FilesystemSnapshotStorage(base_path="./research-data")
-
-# Save snapshots
-await storage.save_snapshot(snapshot)
-
-# Later, manually inspect:
-# cat research-data/snapshots/{saga_id}/{snapshot_id}.json | jq '.'
-```
-
-##### 3. Testing
-
-Use in test fixtures:
+In tests, point it at a temporary directory:
 
 ```python
 import tempfile
@@ -244,251 +141,30 @@ import pytest
 @pytest.fixture
 async def snapshot_storage():
     with tempfile.TemporaryDirectory() as tmp_dir:
-        storage = FilesystemSnapshotStorage(base_path=tmp_dir)
-        yield storage
-        # Auto-cleanup on exit
+        yield FilesystemSnapshotStorage(base_path=tmp_dir)
 ```
 
-##### 4. Debugging
+The directory must be writable. If disk space runs short, turn on compression or delete
+expired snapshots regularly.
 
-Enable full snapshots for debugging:
+A runnable example is
+[filesystem_snapshot_demo.py](https://github.com/brunolnetto/sagaz/blob/develop/examples/monitoring_and_observability/filesystem_snapshot_demo.py):
+`python examples/monitoring_and_observability/filesystem_snapshot_demo.py`.
 
-```python
-# Debug mode - snapshot everything
-debug_storage = FilesystemSnapshotStorage(
-    base_path="./debug-snapshots",
-    enable_compression=False,  # Keep readable
-    pretty_json=True
-)
+## Keep snapshots in Redis
 
-saga = ProblematicSaga(
-    config=SagaConfig(
-        replay_config=ReplayConfig(
-            enable_snapshots=True,
-            snapshot_strategy=SnapshotStrategy.BEFORE_EACH_STEP,  # Every step
-            retention_days=7  # Clean up after debugging
-        ),
-        snapshot_storage=debug_storage,
-    )
-)
-```
+Redis expires snapshots by itself, compresses them with zstd and indexes them in sorted
+sets. It works on a cluster. Install `redis` and `zstandard`:
 
-#### Advanced Features
-
-##### Storage Statistics
-
-Monitor disk usage:
-
-```python
-storage = FilesystemSnapshotStorage(base_path="./snapshots")
-
-# Get statistics
-info = storage.get_storage_info()
-print(info)
-# {
-#     'storage_type': 'filesystem',
-#     'base_path': '/path/to/snapshots',
-#     'compression_enabled': False,
-#     'total_sagas': 5,
-#     'total_snapshots': 23,
-#     'total_replays': 3,
-#     'total_size_bytes': 145892,
-#     'total_size_mb': 0.14
-# }
-```
-
-##### Cleanup Operations
-
-```python
-# Clean up all snapshots for a saga
-deleted = await storage.cleanup_saga(saga_id)
-print(f"Deleted {deleted} snapshots")
-
-# Clean up expired snapshots (retention_until passed)
-expired = await storage.delete_expired_snapshots()
-print(f"Deleted {expired} expired snapshots")
-```
-
-##### With Compression
-
-Save disk space with gzip:
-
-```python
-# Enable compression
-storage = FilesystemSnapshotStorage(
-    base_path="./compressed-snapshots",
-    enable_compression=True  # Creates .json.gz files
-)
-
-# Savings: typically 60-80% for JSON data
-```
-
-##### Context Manager
-
-Proper resource cleanup:
-
-```python
-async with FilesystemSnapshotStorage(base_path="./snapshots") as storage:
-    await storage.save_snapshot(snapshot)
-    snapshots = await storage.list_snapshots(saga_id)
-# Auto-cleanup
-```
-
-#### Limitations
-
-⚠️ **Not for production use:**
-- Single-node only (no distribution)
-- Slower than in-memory or database solutions
-- Manual scaling required
-- No built-in replication
-- Limited query performance
-
-✅ **Perfect for:**
-- Local development
-- Research and data exploration
-- Testing and debugging
-- Prototyping
-- Learning and experimentation
-
-#### Migration Path
-
-When moving to production, switch to S3:
-
-```python
-# Development
-from sagaz.core.storage.backends.filesystem_snapshot import FilesystemSnapshotStorage
-
-dev_storage = FilesystemSnapshotStorage(base_path="./dev-snapshots")
-
-# Production
-from sagaz.core.storage.backends.s3 import S3SnapshotStorage
-
-prod_storage = S3SnapshotStorage(
-    bucket_name="company-saga-snapshots",
-    region_name="us-east-1",
-    enable_compression=True,
-    enable_encryption=True
-)
-
-# Same interface - no code changes needed!
-```
-
-#### Example: Full Workflow
-
-```python
-from uuid import UUID
-
-from sagaz import Saga, action, compensate
-from sagaz.core.storage.backends.filesystem_snapshot import FilesystemSnapshotStorage
-from sagaz import SagaConfig, ReplayConfig, SnapshotStrategy
-
-# Setup storage
-storage = FilesystemSnapshotStorage(
-    base_path="./research-snapshots",
-    enable_compression=False,
-    pretty_json=True
-)
-
-# Define saga
-class ResearchSaga(Saga):
-    saga_name = "research"
-
-    @action("step1")
-    async def process_data(self, ctx):
-        return {"processed": True}
-
-    @compensate("step1")
-    async def rollback_processing(self, ctx):
-        pass
-
-# Execute with full snapshots
-saga = ResearchSaga(
-    config=SagaConfig(
-        replay_config=ReplayConfig(
-            enable_snapshots=True,
-            snapshot_strategy=SnapshotStrategy.BEFORE_EACH_STEP,
-            retention_days=30,
-        ),
-        snapshot_storage=storage,
-    )
-)
-
-context = await saga.run({"experiment_id": "exp-001"})
-
-# Analyze snapshots
-info = storage.get_storage_info()
-print(f"Captured {info['total_snapshots']} snapshots")
-print(f"Storage size: {info['total_size_mb']} MB")
-
-# List snapshots
-snapshots = await storage.list_snapshots(UUID(context["saga_id"]))  # a generated id is a UUID
-for snapshot in snapshots:
-    print(f"Step: {snapshot.step_name}, Status: {snapshot.status}")
-```
-
-#### Troubleshooting
-
-##### Permission Errors
-
-```python
-# Ensure directory is writable
-import os
-os.makedirs("./snapshots", exist_ok=True)
-os.chmod("./snapshots", 0o755)
-```
-
-##### Disk Space Issues
-
-```python
-# Enable compression
-storage = FilesystemSnapshotStorage(
-    base_path="./snapshots",
-    enable_compression=True  # 60-80% savings
-)
-
-# Or clean up regularly
-await storage.delete_expired_snapshots()
-```
-
-##### Performance Concerns
-
-```python
-# For better performance, use InMemory for tests
-from sagaz.core.storage.backends.memory_snapshot import InMemorySnapshotStorage
-
-test_storage = InMemorySnapshotStorage()  # Much faster
-
-# Or upgrade to Redis/PostgreSQL for production
-```
-
----
-
-### 3. RedisSnapshotStorage
-
-**Use Case:** Distributed systems, caching, TTL-based expiration
-
-**Features:**
-- Distributed snapshot storage
-- Automatic TTL expiration
-- Built-in compression (zstd)
-- Sorted set indexing for fast queries
-- Clustering support
-
-**Requirements:**
-```bash
-pip install redis zstandard
-```
-
-**Example:**
 ```python
 from sagaz.core.storage.backends.redis import RedisSnapshotStorage
 
 storage = RedisSnapshotStorage(
     redis_url="redis://localhost:6379",
     key_prefix="saga:snapshot:",
-    default_ttl=2592000,  # 30 days
+    default_ttl=2592000,       # 30 days
     enable_compression=True,
-    compression_level=3  # 1-22, higher = better compression
+    compression_level=3,
 )
 
 async with storage:
@@ -496,38 +172,41 @@ async with storage:
     latest = await storage.get_latest_snapshot(saga_id)
 ```
 
-**Configuration:**
-- `redis_url`: Redis connection string
-- `key_prefix`: Namespace prefix for keys (default: "snapshot:")
-- `default_ttl`: Default TTL in seconds (optional)
-- `enable_compression`: Enable zstd compression (default: True)
-- `compression_level`: Compression level 1-22 (default: 3)
+| Argument | Default | Effect |
+|---|---|---|
+| `redis_url` | `"redis://localhost:6379"` | The server. Use `rediss://` for TLS, and put the password in the URL |
+| `key_prefix` | `"snapshot:"` | Prefix of every key |
+| `default_ttl` | `None` | Seconds before Redis expires a snapshot |
+| `enable_compression` | `True` | Compress with zstd |
+| `compression_level` | `3` | zstd level, 1 to 22 |
 
-**Performance:**
-- Snapshot save: ~5-10ms
-- Snapshot retrieval: ~3-5ms
-- Compression ratio: ~70% (10KB → 3KB)
+A save takes about 5–10 ms and a read 3–5 ms. Level 3 shrinks a 10 KB snapshot to about
+3 KB. A missing `redis` package raises `MissingDependencyError`, whose `package` names
+what to install.
 
----
+## Keep snapshots in PostgreSQL
 
-### 4. PostgreSQLSnapshotStorage
+PostgreSQL gives transactions, SQL queries and the database's backups. Install
+`asyncpg`:
 
-**Use Case:** ACID compliance, complex queries, audit requirements
+```python
+from sagaz.core.storage.backends.postgresql import PostgreSQLSnapshotStorage
 
-**Features:**
-- ACID-compliant transactions
-- Full SQL querying capabilities
-- Referential integrity
-- Advanced indexing
-- Backup/restore support
+storage = PostgreSQLSnapshotStorage(
+    connection_string="postgresql://user:pass@localhost:5432/sagaz?sslmode=require",
+    pool_min_size=5,
+    pool_max_size=20,
+)
 
-**Requirements:**
-```bash
-pip install asyncpg
+async with storage:
+    await storage.save_snapshot(snapshot)
+    snapshots = await storage.list_snapshots(saga_id, limit=100)
 ```
 
-**Schema:**
-The storage backend automatically creates the required tables:
+`pool_min_size` and `pool_max_size` size the connection pool (defaults 5 and 20). A save
+takes about 20–50 ms, a read 10–30 ms, and a batch of 100 snapshots 100–500 ms.
+
+The storage creates its two tables on first use:
 
 ```sql
 CREATE TABLE saga_snapshots (
@@ -557,53 +236,20 @@ CREATE TABLE saga_replay_log (
 );
 ```
 
-**Example:**
+To create them by hand, run `PostgreSQLSnapshotStorage.CREATE_TABLES_SQL`:
+
 ```python
-from sagaz.core.storage.backends.postgresql import PostgreSQLSnapshotStorage
-
-storage = PostgreSQLSnapshotStorage(
-    connection_string="postgresql://user:pass@localhost:5432/sagaz",
-    pool_min_size=5,
-    pool_max_size=20
-)
-
-async with storage:
-    await storage.save_snapshot(snapshot)
-    
-    # Complex queries possible via SQL
-    snapshots = await storage.list_snapshots(saga_id, limit=100)
+pool = await storage._get_pool()
+async with pool.acquire() as conn:
+    await conn.execute(PostgreSQLSnapshotStorage.CREATE_TABLES_SQL)
 ```
 
-**Configuration:**
-- `connection_string`: PostgreSQL connection URL
-- `pool_min_size`: Minimum connection pool size (default: 5)
-- `pool_max_size`: Maximum connection pool size (default: 20)
+## Keep snapshots in S3
 
-**Performance:**
-- Snapshot save: ~20-50ms (with indexes)
-- Snapshot retrieval: ~10-30ms
-- Batch operations: ~100-500ms (100 snapshots)
+S3 scales without limit, compresses with zstd, encrypts on the server (SSE-S3) and
+offers lifecycle rules, cross-region replication and storage classes. Install `aioboto3`
+and `zstandard`:
 
----
-
-### 5. S3SnapshotStorage
-
-**Use Case:** Large-scale storage, archival, multi-region deployments
-
-**Features:**
-- Unlimited scalability
-- Built-in compression (zstd)
-- Server-side encryption (SSE-S3)
-- Lifecycle policies
-- Cross-region replication
-- Storage classes (STANDARD, STANDARD_IA, GLACIER)
-
-**Requirements:**
-```bash
-pip install aioboto3 zstandard
-```
-
-**Example:**
 ```python
 from sagaz.core.storage.backends.s3 import S3SnapshotStorage
 
@@ -613,7 +259,7 @@ storage = S3SnapshotStorage(
     prefix="production/snapshots/",
     enable_compression=True,
     enable_encryption=True,
-    storage_class="STANDARD_IA"  # For infrequent access
+    storage_class="STANDARD_IA",
 )
 
 async with storage:
@@ -621,89 +267,65 @@ async with storage:
     snapshot = await storage.get_snapshot(snapshot_id)
 ```
 
-**Configuration:**
-- `bucket_name`: S3 bucket name (required)
-- `region_name`: AWS region (default: "us-east-1")
-- `prefix`: Object key prefix (default: "snapshots/")
-- `enable_compression`: Enable zstd compression (default: True)
-- `compression_level`: Compression level 1-22 (default: 3)
-- `enable_encryption`: Server-side encryption, SSE-S3, with AWS's keys (default: True)
-- `storage_class`: S3 storage class (default: "STANDARD")
-- `encryption`: Client-side encryption with your keys, as every backend takes it: see
-  [Encryption at rest](#encryption-at-rest)
+| Argument | Default | Effect |
+|---|---|---|
+| `bucket_name` | required | The bucket |
+| `region_name` | `"us-east-1"` | The AWS region |
+| `prefix` | `"snapshots/"` | Prefix of every object key |
+| `enable_compression` | `True` | Compress with zstd |
+| `compression_level` | `3` | zstd level, 1 to 22 |
+| `enable_encryption` | `True` | Server-side encryption (SSE-S3), with AWS's keys |
+| `storage_class` | `"STANDARD"` | `STANDARD`, `STANDARD_IA` (infrequent access), `GLACIER` or `GLACIER_DEEP_ARCHIVE` |
+| `encryption` | from the environment | Client-side encryption with your keys: see [Encryption at rest](#encryption-at-rest) |
 
-**Storage Classes:**
-- `STANDARD`: General purpose, low latency
-- `STANDARD_IA`: Infrequent access, lower cost
-- `GLACIER`: Archive, very low cost, retrieval delay
-- `GLACIER_DEEP_ARCHIVE`: Long-term archive, lowest cost
+A save takes about 100–300 ms and a read 50–150 ms, depending on the storage class.
+Objects in a `GLACIER` class must be restored before they can be read.
 
-**Performance:**
-- Snapshot save: ~100-300ms (with compression)
-- Snapshot retrieval: ~50-150ms (depends on storage class)
-- Compression ratio: ~70% (10KB → 3KB)
+The credentials need `s3:PutObject`, `s3:GetObject`, `s3:DeleteObject` and
+`s3:ListBucket`. To cut costs, move old snapshots to cheaper classes with a lifecycle
+rule:
 
-**Cost Optimization:**
-Use S3 lifecycle policies to transition old snapshots:
 ```json
 {
   "Rules": [{
     "Id": "ArchiveOldSnapshots",
     "Status": "Enabled",
     "Transitions": [
-      {
-        "Days": 90,
-        "StorageClass": "STANDARD_IA"
-      },
-      {
-        "Days": 365,
-        "StorageClass": "GLACIER"
-      }
+      {"Days": 90, "StorageClass": "STANDARD_IA"},
+      {"Days": 365, "StorageClass": "GLACIER"}
     ]
   }]
 }
 ```
 
----
+## Choose a compression level
 
-## Compression
+Redis and S3 compress with zstd. A higher level compresses more and saves more slowly:
 
-Redis and S3 backends support zstd compression to reduce storage costs and network bandwidth.
-The filesystem backend uses optional gzip compression instead (`enable_compression=True`, `.json.gz` files).
+| Level | 10 KB snapshot becomes | Speed |
+|---|---|---|
+| 1 | about 5 KB | about 2× faster save and load |
+| 3 (default) | about 3 KB | balanced |
+| 10 | about 2.5 KB | about 10% slower save |
+| 22 | about 2 KB | about 50% slower save |
 
-**Compression Levels:**
-- Level 1: Fastest, ~50% compression ratio
-- Level 3: Balanced (default), ~70% compression ratio
-- Level 10: Better compression, ~75% compression ratio
-- Level 22: Maximum compression, ~80% compression ratio
-
-**Benchmark (10KB snapshot):**
-```
-No compression:     10,240 bytes
-zstd level 1:        5,120 bytes  (2x faster save/load)
-zstd level 3:        3,072 bytes  (balanced)
-zstd level 10:       2,560 bytes  (10% slower save)
-zstd level 22:       2,048 bytes  (50% slower save)
-```
-
-**Recommendation:** Use level 3 for most cases, level 10 for high-volume storage.
-
----
+Level 3 suits most cases, and level 10 high-volume storage. The filesystem backend uses
+gzip instead. An encrypted context does not compress, so compression gains little on
+it.
 
 ## Encryption at rest
 
-Every snapshot storage encrypts at rest when it has keys (#947): the snapshot's `context`
-and the replay log's `context_override` are stored as AES-256-GCM ciphertext. The
-encryption happens in `SnapshotStorage` itself, the same for every backend. It needs the
-`encryption` extra:
+Every snapshot storage encrypts at rest when it has keys. The snapshot's `context` and
+the replay log's `context_override` are stored as AES-256-GCM ciphertext. The encryption
+happens in `SnapshotStorage` itself, the same for every backend. Install the extra:
 
 ```bash
 pip install 'sagaz[encryption]'
 ```
 
-Give the storage its keys with `encryption=`, or set `SAGAZ_SNAPSHOT_ENCRYPTION_KEYS`
-(read when `encryption=` is not given: that is how the `sagaz replay` CLI and workers get
-them):
+Give the storage its keys with `encryption=`. Without it, the storage reads
+`SAGAZ_SNAPSHOT_ENCRYPTION_KEYS`: that is how the `sagaz replay` CLI and workers get
+them.
 
 ```python
 import os
@@ -720,21 +342,27 @@ storage = FilesystemSnapshotStorage(base_path="./snapshots", encryption=encrypti
 export SAGAZ_SNAPSHOT_ENCRYPTION_KEYS="2026-12:$(head -c 32 /dev/urandom | base64)"
 ```
 
+Keep the keys in a secret store, not next to the snapshots.
+
 **Keys and rotation.** `SnapshotEncryption({"2026-12": new_key, "2026-06": old_key})`
-takes 32-byte keys (raw bytes or base64 text). The first key encrypts new snapshots;
-every key decrypts, by the key id stored with each ciphertext. To rotate, put the new key
-first and keep the old one until the snapshots it encrypted have expired.
+takes 32-byte keys, as raw bytes or base64 text. The first key encrypts new snapshots.
+Every key decrypts, chosen by the key id stored with each ciphertext. To rotate, put the
+new key first. Keep the old one until the snapshots it encrypted have expired.
 
-**What is encrypted.** The context (the JSON of it, compressed with zlib, then
-encrypted) and the replay context override. The snapshot and saga ids, the saga and step
-names, the status, the completed step names and the timestamps stay in the clear: the
-backends index and query them. The snapshot and saga ids are authenticated with the
-ciphertext, so a context copied into another snapshot does not decrypt. Encrypted data
-does not compress, so the backends' own compression (`enable_compression`) gains little
-on an encrypted context.
+**What is encrypted.** The context is serialised to JSON, compressed with zlib, then
+encrypted. The replay context override is encrypted too. These stay in the clear,
+because the backends index and query them:
 
-**Reading.** Reads return the decrypted snapshot. Snapshots written before encryption was
-turned on, in plaintext, still read. Otherwise a read raises:
+- the snapshot and saga ids;
+- the saga and step names;
+- the status and the completed step names;
+- the timestamps.
+
+The snapshot and saga ids are authenticated with the ciphertext, so a context copied
+into another snapshot does not decrypt.
+
+**Reading.** Reads return the decrypted snapshot. Plaintext snapshots, written before
+encryption was turned on, still read. Otherwise a read raises:
 
 | Error | When |
 |-------|------|
@@ -743,40 +371,54 @@ turned on, in plaintext, still read. Otherwise a read raises:
 | `MissingDependencyError` | Keys are configured and `cryptography` is not installed |
 | `ValueError` | A key is not 32 bytes, or not valid base64 |
 
-Both errors are in `sagaz.core.replay`; `SnapshotKeyMissingError` is a
+Both snapshot errors are in `sagaz.core.replay`. `SnapshotKeyMissingError` is a
 `SnapshotDecryptionError`. Deleting a snapshot needs no key.
 
----
-
-## Migration Between Backends
+## Copy snapshots to another backend
 
 The storage transfer service (`sagaz.core.storage.transfer`) moves saga and outbox data,
-not snapshots. Copy snapshots with the snapshot storage API, one saga at a time
-(`saga_id`: the snapshot storage's UUID for the saga):
+not snapshots. Copy snapshots with the snapshot storage API, one saga at a time.
+`saga_id` is the snapshot storage's UUID for the saga:
 
 ```python
 from sagaz.core.storage.backends.redis import RedisSnapshotStorage
 from sagaz.core.storage.backends.s3 import S3SnapshotStorage
 
-# Source
 redis_storage = RedisSnapshotStorage()
-
-# Target
 s3_storage = S3SnapshotStorage(bucket_name="snapshots-archive")
 
 async with redis_storage, s3_storage:
-    # Migrate all snapshots for a saga
-    snapshots = await redis_storage.list_snapshots(saga_id)
-    for snapshot in snapshots:
+    for snapshot in await redis_storage.list_snapshots(saga_id):
         await s3_storage.save_snapshot(snapshot)
 ```
 
----
+The snapshot is copied, not moved.
 
-## Monitoring & Metrics
+### Keep recent snapshots in Redis and archive them in S3
+
+Sagas write to Redis, which expires each snapshot. A scheduled job copies the snapshots
+to S3 before Redis expires them:
+
+```python
+redis_storage = RedisSnapshotStorage(default_ttl=604800)  # 7 days
+s3_storage = S3SnapshotStorage(
+    bucket_name="snapshots-archive",
+    storage_class="GLACIER",
+    prefix="archive/snapshots/",
+)
+
+# Sagas use SagaConfig(snapshot_storage=redis_storage, ...). The scheduled job:
+for snapshot in await redis_storage.list_snapshots(saga_uuid):
+    await s3_storage.save_snapshot(snapshot)
+```
+
+S3 keeps each snapshot after Redis expires it. A replay from the `GLACIER` archive needs
+the objects restored first.
+
+## Watch the storage
 
 Snapshot storages have no health check and expose no metrics of their own. Inspect them
-with backend-specific calls:
+with calls of each backend:
 
 ```python
 # Filesystem: counts and size on disk
@@ -790,98 +432,19 @@ if isinstance(storage, RedisSnapshotStorage):
     print(f"Redis memory used: {info['used_memory_human']}")
 ```
 
----
+Set `ReplayConfig(retention_days=...)` so snapshots do not grow without bound, and run
+`delete_expired_snapshots()` on the backends that do not expire them by themselves.
 
-## Best Practices
+## Secure the backends
 
-1. **Always use context managers** for proper connection cleanup:
-   ```python
-   async with storage:
-       await storage.save_snapshot(snapshot)
-   ```
+- **All:** encrypt snapshots at rest, as above.
+- **Redis:** use TLS (`rediss://`), require a password, and keep the server in a
+  private network.
+- **PostgreSQL:** use SSL (`sslmode=require`), and consider transparent data encryption
+  and row-level security for tenants.
+- **S3:** use SSE-S3 or SSE-KMS, restrict access with bucket policies, and turn on
+  versioning for an audit trail. Configure CORS only if a web UI reads the bucket.
 
-2. **Set retention policies** to avoid unbounded growth:
-   ```python
-   config = ReplayConfig(retention_days=2555)  # 7 years for HIPAA
-   ```
-
-3. **Enable compression** for Redis and S3 to reduce costs:
-   ```python
-   storage = S3SnapshotStorage(bucket_name="snapshots", enable_compression=True)
-   ```
-
-4. **Use connection pooling** for PostgreSQL:
-   ```python
-   storage = PostgreSQLSnapshotStorage(
-       "postgresql://user:pass@localhost/db",
-       pool_min_size=10,
-       pool_max_size=50
-   )
-   ```
-
-5. **Monitor storage size** and implement cleanup:
-   ```python
-   deleted = await storage.delete_expired_snapshots()
-   print(f"Cleaned up {deleted} expired snapshots")
-   ```
-
----
-
-## Troubleshooting
-
-### Redis Connection Issues
-```python
-from sagaz.core.exceptions import MissingDependencyError
-
-try:
-    storage = RedisSnapshotStorage()
-except MissingDependencyError as e:
-    print(f"Install dependencies: pip install {e.package}")
-```
-
-### PostgreSQL Schema Issues
-```python
-# The schema is created on first use; to create the tables by hand:
-pool = await storage._get_pool()
-async with pool.acquire() as conn:
-    await conn.execute(PostgreSQLSnapshotStorage.CREATE_TABLES_SQL)
-```
-
-### S3 Permissions
-Ensure your AWS credentials have these permissions:
-- `s3:PutObject`
-- `s3:GetObject`
-- `s3:DeleteObject`
-- `s3:ListBucket`
-
----
-
-## Security Considerations
-
-### All backends
-- Encrypt snapshots at rest: see [Encryption at rest](#encryption-at-rest)
-- Keep the keys in a secret store, not next to the snapshots
-
-### Redis
-- Use TLS: `redis_url="rediss://..."`
-- Enable authentication: Include password in URL
-- Network isolation: Deploy in private subnet
-
-### PostgreSQL
-- Use SSL: `sslmode=require` in connection string
-- Enable TDE (Transparent Data Encryption)
-- Row-level security for multi-tenancy
-
-### S3
-- Enable SSE-S3 or SSE-KMS encryption
-- Use bucket policies to restrict access
-- Enable versioning for audit trail
-- Configure CORS if accessing from web UI
-
----
-
-## See Also
-
-- [ADR-024: Saga Replay & Time-Travel](../../architecture/adr/adr-024-saga-replay.md)
-- [Snapshot Storage Interface](https://github.com/brunolnetto/sagaz/blob/main/sagaz/core/storage/interfaces/snapshot.py)
-- [Replay CLI Commands](https://github.com/brunolnetto/sagaz/blob/main/sagaz/cli/replay.py)
+The interface is
+[`sagaz/core/storage/interfaces/snapshot.py`](https://github.com/brunolnetto/sagaz/blob/develop/sagaz/core/storage/interfaces/snapshot.py).
+[ADR-024](../../architecture/adr/adr-024-saga-replay.md) explains the design.
