@@ -36,7 +36,6 @@ PACKAGE = "sagaz"
 
 #: ``Class.field`` nothing reads, with the reason.
 UNREAD = {
-    "SagaConfig.saga_log": "read by name: setting('saga_log') in storage/event_store/recorder.py",
     "SagaConfig.participant": "read by name: setting('participant') in event_store/recorder.py",
     # ConnectionConfig configures the abstract ConnectionManager, an extension point:
     # the subclass that opens the connection or pool reads these; sagaz ships none.

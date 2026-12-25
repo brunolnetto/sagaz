@@ -951,8 +951,8 @@ it stopped.
   default, and `--offset`), as a table or, with `--json`, as a JSON list.
 
 The waiting gauge of #674 is `sagaz_saga_needs_attention{saga_name, status}`: how many
-sagas of a name are `partially_committed` or `forward_recovery` in the saga storage,
-set by `SagaStallMonitor` from one indexed count per poll
+orchestrated sagas of a name are `partially_committed` or `forward_recovery` on the saga
+log, set by `SagaStallMonitor` at each poll
 ([Sagas that wait for a person](metrics.md#sagas-that-wait-for-a-person)).
 
 ## Who implements what

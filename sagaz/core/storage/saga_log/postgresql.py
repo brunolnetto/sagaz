@@ -31,6 +31,7 @@ from sagaz.core.storage.saga_log._pg_deadline import PostgreSQLDeadlineMixin, wr
 from sagaz.core.storage.saga_log._pg_delivery import PostgreSQLDeliveryMixin
 from sagaz.core.storage.saga_log._pg_export import PostgreSQLExportMixin
 from sagaz.core.storage.saga_log._pg_schema import SCHEMA_SQL
+from sagaz.core.storage.saga_log._sql_summary import PostgreSQLSummaryMixin
 from sagaz.core.storage.saga_log._suspension import claimed
 
 if TYPE_CHECKING:
@@ -95,7 +96,11 @@ _INSERT_EVENT = (
 
 
 class PostgreSQLSagaLogStore(
-    PostgreSQLDeadlineMixin, PostgreSQLDeliveryMixin, PostgreSQLExportMixin, SagaLogStore
+    PostgreSQLDeadlineMixin,
+    PostgreSQLDeliveryMixin,
+    PostgreSQLExportMixin,
+    PostgreSQLSummaryMixin,
+    SagaLogStore,
 ):
     def __init__(
         self,

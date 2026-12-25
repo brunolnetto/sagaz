@@ -20,9 +20,9 @@ Quick Start:
     >>> start_metrics_server(port=8000)
     >>> metrics = PrometheusMetrics()
 
-    # Stalled-saga gauges, polled from saga storage (inside a running event loop)
+    # Stalled-saga gauges, polled from the saga log (inside a running event loop)
     >>> from sagaz.observability.monitoring import SagaStallMonitor
-    >>> SagaStallMonitor(storage).start()
+    >>> SagaStallMonitor(saga_log).start()
 """
 
 from .logging import SagaJsonFormatter, SagaLogger, saga_logger, setup_saga_logging

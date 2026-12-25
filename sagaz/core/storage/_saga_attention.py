@@ -2,10 +2,11 @@
 
 A saga that fails after a pivot ends ``partially_committed`` or stops in
 ``forward_recovery``; nothing moves it on its own (docs/reference/saga-lifecycle.md).
-The saga storage backends that can count them with one aggregate query (memory, SQLite,
-PostgreSQL) implement ``saga_attention_summary``; :class:`SagaStallMonitor
-<sagaz.observability.monitoring.saga_stall.SagaStallMonitor>` turns the rows into the
-``sagaz_saga_needs_attention`` gauge (docs/reference/metrics.md, "Sagas that wait for a person").
+Every saga log implements ``saga_attention_summary`` (``sagaz.core.storage.saga_log._summary``),
+and so do the memory, SQLite and PostgreSQL saga storages, for records left by 2.x.
+:class:`SagaStallMonitor <sagaz.observability.monitoring.saga_stall.SagaStallMonitor>`
+reads the saga log's rows into the ``sagaz_saga_needs_attention`` gauge
+(docs/reference/metrics.md, "Sagas that wait for a person").
 
 The summary covers the current scope; call it in ``system_scope()`` to span every
 tenant. sagaz's own records (reserved saga names) are left out. Records a 2.x

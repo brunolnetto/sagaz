@@ -1,10 +1,10 @@
 """How long active sagas have gone without progress, per saga name (#734).
 
-The saga storage backends that can answer it with one aggregate query (memory, SQLite,
-PostgreSQL) implement ``saga_idle_summary``; :class:`SagaStallMonitor
-<sagaz.observability.monitoring.saga_stall.SagaStallMonitor>` turns the rows into the
-``sagaz_saga_max_idle_seconds`` and ``sagaz_saga_stalled`` gauges
-(docs/reference/metrics.md, "Stalled sagas").
+Every saga log implements ``saga_idle_summary`` (``sagaz.core.storage.saga_log._summary``),
+and so do the memory, SQLite and PostgreSQL saga storages, for records left by 2.x.
+:class:`SagaStallMonitor <sagaz.observability.monitoring.saga_stall.SagaStallMonitor>`
+reads the saga log's rows into the ``sagaz_saga_max_idle_seconds`` and
+``sagaz_saga_stalled`` gauges (docs/reference/metrics.md, "Stalled sagas").
 
 Progress is a saga's ``updated_at``: every saved state and step update moves it. The
 summary covers the current scope; call it in ``system_scope()`` to span every tenant.
@@ -43,7 +43,7 @@ class SagaIdleRow:
 
 @runtime_checkable
 class SagaIdleSource(Protocol):
-    """A saga storage that can summarize its active sagas' idle time."""
+    """A saga log (or 2.x saga storage) that can summarize its active sagas' idle time."""
 
     async def saga_idle_summary(self, stall_after: float) -> list[SagaIdleRow]:
         """One row per (saga name, active status) that has at least one saga."""

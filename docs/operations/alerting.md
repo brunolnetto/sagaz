@@ -231,7 +231,7 @@ happened and in which saga. When it fires:
 
 The alert fires on what happened in the last 15 minutes. How many still wait is the
 gauge `sagaz_saga_needs_attention{saga_name, status}`, which a `SagaStallMonitor` sets
-from the saga storage ([Stalled sagas](#stalled-sagas)), for a dashboard or a rule of
+from the saga log ([Stalled sagas](#stalled-sagas)), for a dashboard or a rule of
 your own:
 
 ```promql
@@ -300,37 +300,38 @@ step's p95 duration and `SagaHighLatency` on a saga's
 
 ### Stalled sagas
 
-A saga left `executing` or `compensating` by a crashed process stays in storage, and no
-process's `sagaz_saga_active_count` counts it any more. `SagaStallMonitor` reads the
-saga storage every 30 seconds and sets two gauges per saga name and status:
+A saga left `executing` or `compensating` by a crashed process stays on the saga log, and
+no process's `sagaz_saga_active_count` counts it any more. `SagaStallMonitor` reads the
+saga log every 30 seconds and sets two gauges per saga name and status:
 
 | Metric | Value |
 |---|---|
-| `sagaz_saga_max_idle_seconds` | Seconds since the least recently updated saga progressed (its `updated_at`) |
+| `sagaz_saga_max_idle_seconds` | Seconds since the least recently updated saga progressed (its last status change or step) |
 | `sagaz_saga_stalled` | Sagas with no progress for longer than `stall_after` (default 300 s) |
 
 `SagaStuckExecution` (`alertmanager-rules.yml`, over 5 minutes) and `SagaStuckInRunning`
 (`k8s/monitoring/alerts/postgres-alerts.yaml`, over an hour) fire on the first one.
-Nothing sets the gauges until you start a monitor, in a process that owns the saga
-storage and serves the metrics:
+Nothing sets the gauges until you start a monitor, in a process that can read the saga
+log and serves the metrics:
 
 ```python
 from sagaz.observability.monitoring import SagaStallMonitor, start_metrics_server
 
 start_metrics_server(port=8000)
-async with SagaStallMonitor(storage, stall_after=300):   # or monitor.start() / await monitor.stop()
+# saga_log: the SagaLogStore the sagas record on (SagaConfig.saga_log), or its URL
+async with SagaStallMonitor(saga_log, stall_after=300):   # or monitor.start() / await monitor.stop()
     await serve_forever()
 ```
 
 The same poll sets `sagaz_saga_needs_attention{saga_name, status}`, the sagas
 `partially_committed` or in `forward_recovery` ([Sagas that need a
-person](#sagas-that-need-a-person)). Each poll is one indexed query per gauge family in
-the system scope, so it covers every tenant. Several
-replicas running a monitor report the same values: the rules aggregate with `max`. The
-memory, SQLite and PostgreSQL saga storages support it; Redis does not. Records a 2.x
-`ChoreographyTracker` kept in a saga storage appear under the saga name `choreography`;
-a 3.0 tracker keeps statuses on the saga log. See [Stalled sagas](../reference/metrics.md#stalled-sagas) for what
-is covered.
+person](#sagas-that-need-a-person)). Each poll runs in the system scope, so it covers
+every tenant. Several
+replicas running a monitor report the same values: the rules aggregate with `max`. Every
+saga log backend supports it. The gauges count orchestrated sagas; a choreography's
+stalled transactions are reported by its tracker (`stall_after`). A saga storage
+(`SagaConfig.storage`) is refused: since 3.0 it holds no saga state. See [Stalled
+sagas](../reference/metrics.md#stalled-sagas) for what is covered.
 
 `SagaNoActivity` uses `sagaz_saga_started_total{saga_name}`, which `MetricsSagaListener`
 (with a `PrometheusMetrics` backend) increments once per saga run, when it starts.

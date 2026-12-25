@@ -19,8 +19,11 @@ from sagaz.core.storage.saga_log._model import (
     SnapshotKind,
     Transaction,
 )
+from sagaz.core.storage.saga_log._summary import attention_summary, idle_summary
 
 if TYPE_CHECKING:
+    from sagaz.core.storage._saga_attention import SagaAttentionRow
+    from sagaz.core.storage._saga_idle import SagaIdleRow
     from sagaz.core.storage.interfaces import OutboxStorage
 
 
@@ -181,6 +184,23 @@ class SagaLogStore(InstrumentedStorage, ABC, store="saga_log"):
 
     @abstractmethod
     async def participants(self) -> list[Participant]: ...
+
+    # -- monitoring (SagaStallMonitor, #630) -----------------------------------------
+
+    async def saga_idle_summary(self, stall_after: float) -> list[SagaIdleRow]:
+        """Idle time of the orchestrated transactions ``executing``/``compensating``.
+
+        One row per (flow, status); idle is the time since the transaction's last
+        write (``_summary``). The current scope; every tenant in the system scope.
+        """
+        return await idle_summary(self, stall_after)
+
+    async def saga_attention_summary(self) -> list[SagaAttentionRow]:
+        """The orchestrated transactions ``partially_committed``/``forward_recovery``.
+
+        One row per (flow, status). The current scope; every tenant in the system scope.
+        """
+        return await attention_summary(self)
 
     # -- lifecycle -----------------------------------------------------------------
 

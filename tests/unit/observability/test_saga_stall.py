@@ -1,7 +1,7 @@
 """Stalled-saga gauges and the started counter (#734).
 
 ``sagaz_saga_max_idle_seconds`` and ``sagaz_saga_stalled`` are set by
-``SagaStallMonitor`` from storage; ``sagaz_saga_started_total`` by
+``SagaStallMonitor`` from the saga log (#630); ``sagaz_saga_started_total`` by
 ``PrometheusMetrics.saga_started`` through ``MetricsSagaListener.on_saga_start``.
 """
 
@@ -19,7 +19,12 @@ from prometheus_client import REGISTRY, CollectorRegistry
 from sagaz.core.listeners import MetricsSagaListener
 from sagaz.core.storage._saga_idle import SagaIdleRow
 from sagaz.core.storage.backends.memory.saga import InMemorySagaStorage
-from sagaz.core.storage.saga_log import InMemorySagaLogStore
+from sagaz.core.storage.saga_log import (
+    Coordination,
+    InMemorySagaLogStore,
+    LogWrite,
+    Transaction,
+)
 from sagaz.core.tenant import is_system_scope, tenant_scope
 from sagaz.core.types import SagaStatus
 from sagaz.observability.monitoring import SagaStallMonitor
@@ -96,20 +101,29 @@ class TestMonitor:
         assert "database down" in caplog.text
         assert gauge(IDLE, "stall_test_order", "executing") is None
 
-    async def test_it_reads_a_real_storage(self):
-        storage = InMemorySagaStorage()
+    async def test_it_reads_a_real_saga_log(self):
+        log = InMemorySagaLogStore()
+        old = datetime.now(UTC) - timedelta(seconds=900)
+        t = Transaction("s-1", "stall_test_real", Coordination.ORCHESTRATED, updated_at=old)
         with tenant_scope("acme"):
-            await storage.save_saga_state("s-1", "stall_test_real", SagaStatus.EXECUTING, [], {})
-        old = (datetime.now(UTC) - timedelta(seconds=900)).isoformat()
-        storage._partitions["acme"]["s-1"]["updated_at"] = old
-        monitor = SagaStallMonitor(storage)
+            await log.write(LogWrite(transaction=t))
+        monitor = SagaStallMonitor(log)
         await monitor.poll()  # across tenants: acme's saga is seen from no tenant scope
         assert gauge(IDLE, "stall_test_real", "executing") == pytest.approx(900, abs=10)
         assert gauge(STALLED, "stall_test_real", "executing") == 1
         await monitor.stop()
 
-    def test_a_storage_that_cannot_answer_is_refused(self):
-        with pytest.raises(TypeError, match="saga_idle_summary"):
+    async def test_it_opens_a_saga_log_url_and_closes_it(self):
+        monitor = SagaStallMonitor("memory://")
+        assert await monitor.poll() == []
+        await monitor.stop()
+
+    def test_a_saga_storage_is_refused_naming_the_saga_log(self):
+        with pytest.raises(TypeError, match=r"saga log.*SagaConfig\.saga_log"):
+            SagaStallMonitor(InMemorySagaStorage())
+
+    def test_an_object_that_cannot_answer_is_refused(self):
+        with pytest.raises(TypeError, match="saga_log"):
             SagaStallMonitor(object())
 
     @pytest.mark.parametrize(("option", "value"), [("interval", 0), ("stall_after", -1)])
