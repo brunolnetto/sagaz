@@ -1,22 +1,23 @@
 # Saga log reference
 
-Tables, write semantics and delivery rules of the unified saga log
+The tables, write semantics and delivery rules of the unified saga log
 ([ADR-041](../architecture/adr/adr-041-unified-saga-log.md)). How to record sagas on it,
 publish through it and run choreography on it is in [Unified saga log](../library/state/unified-saga-log.md).
 
 ## Tables
 
-| Table | One row per | Replaces |
-|---|---|---|
-| `saga_transaction` | distributed transaction: `coordination` is `orchestrated` or `choreographed`, plus its `flow`, `status`, `initiator`, and `version` for optimistic concurrency | `sagas`, the tracker's `choreography` records |
-| `saga_activity` | unit of work of one participant: a step, or a handled event with a compensation. `__transaction__` rows mark a participant's end of a transaction, and the compensation tombstone | `saga_steps`, `choreography_actions`, `choreography_transactions` |
-| `saga_log_event` | log entry, **append-only**, numbered per transaction (`sequence`), with `kind`, `source`, `causation_id`, `payload`, its event time `occurred_at` (the publisher's) and its recording time `recorded_at` (when the log appended it; see [time axes](time-axes.md)) | `saga_events`, the events inside tracker records |
-| `saga_snapshot` | projection or replay snapshot | `saga_event_snapshots`, `saga_snapshots` |
-| `saga_participant` | service, with the database role it writes as | — |
-| `saga_delivery` | event consumed by a participant | `choreography_deliveries`, `consumer_inbox` |
-| `saga_deadline` | time limit owned by a participant, with its lease; `event_due_at` for an event-time deadline (#749) | `choreography_deadlines` |
+| Table | One row per |
+|---|---|
+| `saga_transaction` | distributed transaction: `coordination` is `orchestrated` or `choreographed`, plus its `flow`, `status`, `initiator`, and `version` for optimistic concurrency |
+| `saga_activity` | unit of work of one participant: a step, or a handled event with a compensation. `__transaction__` rows mark a participant's end of a transaction, and the compensation tombstone |
+| `saga_log_event` | log entry, **append-only**, numbered per transaction (`sequence`). It has `kind`, `source`, `causation_id` and `payload`, its event time `occurred_at` (the publisher's) and its recording time `recorded_at`, when the log appended it ([time axes](time-axes.md)) |
+| `saga_snapshot` | projection or replay snapshot |
+| `saga_participant` | service, with the database role it writes as |
+| `saga_delivery` | event consumed by a participant |
+| `saga_deadline` | time limit owned by a participant, with its lease; `event_due_at` for an event-time deadline |
 
-Every table is tenant-scoped (ADR-020). `saga_outbox` gains `log_event_id`.
+Every table is tenant-scoped (ADR-020). The outbox table, `saga_outbox`, has a
+`log_event_id` column.
 
 ## The store
 
@@ -35,26 +36,36 @@ async with create_saga_log_store("postgresql://...") as log:
     events = await log.events("t-1")                # in sequence order
 ```
 
-A `LogWrite` is applied atomically: insert the transaction (once), change its status
-if it is still at `expected_version` (`ConcurrencyError` otherwise), append the events,
-upsert the activities, then set or clear deadlines. Stores: `postgresql://`
-(reference), `sqlite://<path>`, `redis://` (or `rediss://`) and `memory://`.
+A `LogWrite` is applied atomically, in this order:
 
-On Redis the tables above are keys under one hash tag (`{sagaz:log}` by default): a
-transaction is a JSON value, its activities a hash, its events a list (the list length
-gives the next `sequence`), and the log in commit order a list that `read_committed`
-reads by position. A write watches the keys it reads and queues everything, its outbox
-messages included, in one `MULTI`; when another client changed a watched key, nothing is
-written and the write starts again, so concurrent writers never share a `sequence` and
-one of two racing status changes gets `ConcurrencyError`. Records keep the columns of
-the SQL tables, so `sagaz migrate unify --source redis://...` copies classic Redis sagas
-into a log on the same server.
+1. insert the transaction, once;
+2. change its status if it is still at `expected_version`, or raise `ConcurrencyError`;
+3. append the events;
+4. upsert the activities;
+5. set or clear deadlines.
+
+The stores are `postgresql://` (the reference), `sqlite://<path>`, `redis://` (or
+`rediss://`) and `memory://`.
+
+### Redis
+
+On Redis the tables above are keys under one hash tag, `{sagaz:log}` by default:
+
+- a transaction is a JSON value;
+- its activities are a hash;
+- its events are a list, whose length gives the next `sequence`;
+- the log in commit order is a list that `read_committed` reads by position.
+
+Records keep the columns of the SQL tables. A write watches the keys it reads, and queues
+everything in one `MULTI`, its outbox messages included. When another client changed a
+watched key, nothing is written and the write starts again. So concurrent writers never
+share a `sequence`, and one of two racing status changes gets `ConcurrencyError`.
 
 ## When a write fails
 
-The log is the saga's record, so a transition it could not record stops the run
-(#688). The write is atomic: a failed one commits neither its event, nor its activity,
-nor its status change.
+The log is the saga's record, so a transition it could not record stops the run. The
+write is atomic: a failed one commits neither its event, nor its activity, nor its status
+change.
 
 | The write that fails | What happens |
 |---|---|
@@ -63,15 +74,14 @@ nor its status change.
 | `SagaCompleted` | `SagaPersistenceError`: every step ran, but the run does not report success, and no `on_saga_complete` listener is called |
 | An event of a failing run (`StepFailed`, `CompensationStarted`, `StepCompensated`, the outcome) | Logged, and added as a note to the error raised; the original failure stays the cause |
 
-Sagaz cannot undo a step's own effects through the log: an HTTP call or a write to
-another database is committed by the step, not by sagaz. What the rule guarantees is that
-sagaz never reports a durable success the log does not hold, and that the steps it ran
-are compensated.
+Sagaz cannot undo a step's own effects through the log: the step, not sagaz, commits
+an HTTP call or a write to another database. The rule guarantees two things: sagaz never
+reports a durable success the log does not hold, and it compensates the steps it ran.
 
-`SagaConfig(tolerate_persistence_errors=True)` (or `Saga(tolerate_persistence_errors=True)`
-for the imperative engine) restores the earlier behavior: a failed write is logged and
-counted (`sagaz_event_store_events_total{outcome="error"}`) and the saga goes on, so the
-log may miss transitions of a saga that completed.
+`SagaConfig(tolerate_persistence_errors=True)` turns the rule off;
+`Saga(tolerate_persistence_errors=True)` does the same for the imperative engine. A failed
+write is then logged and counted (`sagaz_event_store_events_total{outcome="error"}`), and
+the saga goes on. The log may then miss transitions of a saga that completed.
 
 ## Delivery and ordering
 
@@ -91,7 +101,26 @@ Messages queued by a `Publication` (see [Publishing events through the outbox](.
 
 Events a handler `emit()`s on the log (see [Choreography on the log](../library/state/unified-saga-log.md#choreography-on-the-log)):
 
-- **Delivery:** at least once. A message whose publication fails, for example
-  because the bus is down, is retried on the next relay poll, up to `max_retries`
-  times (100 by default), and then goes to the outbox dead letter. Participants
-  deduplicate by `event_id`. The relay can also run from CDC (ADR-011).
+- **Delivery:** at least once. A message whose publication fails, for example because
+  the bus is down, is retried on the next relay poll. After `max_retries` attempts (100
+  by default) it goes to the outbox dead letter. Participants deduplicate by `event_id`.
+  The relay can also run from CDC (ADR-011).
+
+## Compatibility
+
+`sagaz migrate unify` copies a 2.x database into the log
+([Migrating to 3.0](../releases/migrating-to-3.0.md)). The log's tables replace these 2.x
+tables:
+
+| Saga log table | 2.x tables |
+|---|---|
+| `saga_transaction` | `sagas`, the tracker's `choreography` records |
+| `saga_activity` | `saga_steps`, `choreography_actions`, `choreography_transactions` |
+| `saga_log_event` | `saga_events`, the events inside tracker records |
+| `saga_snapshot` | `saga_event_snapshots`, `saga_snapshots` |
+| `saga_delivery` | `choreography_deliveries`, `consumer_inbox` |
+| `saga_deadline` | `choreography_deadlines` |
+
+On Redis, records keep the columns of the SQL tables, so
+`sagaz migrate unify --source redis://...` copies classic Redis sagas into a log on the
+same server.

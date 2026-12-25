@@ -18,6 +18,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `docs/reference/choreography-options.md`, with a "Compatibility" section for events and
   states of older releases. The old URL still opens the guide's overview, which links to
   each task page.
+- **Documentation:** the metrics, configuration, saga log, webhook idempotency, execution
+  guarantees and feature matrix references are rewritten to the writing rules. Version
+  history moves to a "Compatibility" section at the end of a page or to this changelog,
+  and the outbox tuning examples become two tables that link to the benchmarking guide. The metrics reference now says that
+  `SagaStallMonitor` reads only saga records a 2.x deployment left in a saga storage, and
+  no longer claims that nothing records `SagaResolved`.
 
 ## [3.0.0] - 2026-12-25
 
