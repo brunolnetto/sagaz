@@ -102,9 +102,9 @@ Redis stream, and it reads them when it starts again.
 **Each service runs its engine for the life of its app.** `choreography_lifespan(engine,
 bus=events)` starts the bus and the engine with the FastAPI app, and stops them after it
 ([A participant as a FastAPI service](choreography.md#a-participant-as-a-fastapi-service)).
-The tracker keeps the statuses in memory: a tracker given a saga log reads the statuses
-of the transactions recorded on that log, and here each participant records on a log of
-its own. Do not restart it in the middle of the scenario.
+Each participant records on a log of its own, so the tracker keeps one too and records
+there every event it observes (`records_events=True`): a restarted tracker still knows
+every order ([A tracker with a saga log of its own](choreography.md#a-tracker-with-a-saga-log-of-its-own)).
 
 ## A webhook
 

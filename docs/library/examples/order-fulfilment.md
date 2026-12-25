@@ -87,10 +87,10 @@ its own database.
 
 **Someone watches the whole.** No participant sees a whole transaction; the `tracker`
 service does. It gives each order's status (`GET /transactions/{order_id}`), and its
-listener counts the outcomes (`GET /outcomes`): one of each. It keeps the statuses in
-memory: a tracker given a saga log reads the statuses of the transactions recorded on
-that log, and here each participant records on a log of its own. A restarted tracker
-knows only the orders it sees from then on.
+listener counts the outcomes (`GET /outcomes`): one of each. Each participant
+records on a log of its own, so the tracker keeps one too and records there every event
+it observes (`records_events=True`): a restarted tracker still knows every order. Its
+listener's counts are in memory, to keep the example short.
 
 **`partially_committed` needs a person.** The customer of `o-3` paid and got nothing.
 sagaz reports it; your process decides what happens next

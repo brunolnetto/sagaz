@@ -34,7 +34,7 @@ DEPRECATED = ",".join(
 
 
 def test_there_are_examples():
-    assert len(EXAMPLES) >= 12
+    assert len(EXAMPLES) >= 8  # services: test_tour_services.py, test_service_examples.py
 
 
 @pytest.mark.parametrize("example", EXAMPLES, ids=lambda path: path.stem)

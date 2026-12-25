@@ -65,6 +65,8 @@ services:
   tracker:
     <<: *service
     command: ["uvicorn", "tracker:app", "--host", "0.0.0.0", "--port", "8000"]
+    environment: {<<: *env, SAGA_LOG_URL: "sqlite:///data/tracker.db"}
+    volumes: [".:/app:ro", "tracker:/data"]
     ports: ["8004:8000"]
 
   client:
@@ -86,3 +88,4 @@ volumes:
   orders:
   approvals:
   shipping:
+  tracker:
