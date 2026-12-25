@@ -49,6 +49,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **A tracker with a saga log of its own** (#630):
+  `ChoreographyTracker(bus, saga_log=log, records_events=True)` records every event it
+  observes on *log*, and each transaction's row the first time, for participants that
+  run as services with saga logs of their own. Its statuses survive a restart, equal
+  those of an in-memory tracker for the same events, and `status_from_log` and
+  `sagaz choreography status`/`list --saga-log-url` read them. A redelivered event is
+  written once, two trackers on one log write each event once (the row's version), and
+  the tracker writes nothing of a transaction the participants record. The default
+  (`False`) is unchanged: on the participants' log the tracker writes only status changes.
 - **`choreography_lifespan`** (`sagaz.integrations.fastapi`): runs a choreography
   service's engine (and its bus and tracker, when passed) for the life of a FastAPI app,
   starting them in order and stopping them in reverse.
@@ -217,6 +226,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The Redis saga log no longer refuses a write from a torn read** (#630). Its checks read
+  keys one at a time, so a writer that committed between two of them (the row read before
+  it, its event id after it) made a concurrent write fail with `Duplicate event_id`
+  instead of being tried again. A refusal is now confirmed against the watched keys first:
+  if one changed, the write is tried again on a fresh read, as the SQL stores behave.
 - **`sagaz migrate unify` copies choreography stops, settled actions and suspended
   deadlines** (#701). Before, a 2.x stop waiting for a person (`choreography_stops`)
   was lost, a deadline that stop suspended came back active and could compensate around
