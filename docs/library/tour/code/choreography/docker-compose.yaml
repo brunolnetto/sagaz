@@ -1,0 +1,68 @@
+# Your first choreography:
+# Redis (the bus) and one container per service, each with its own saga log.
+#
+#   docker compose run --rm client   # starts everything, then drives it over HTTP
+#   docker compose logs orders inventory shipping
+#   docker compose down
+#
+# SAGAZ_SOURCE=<pip requirement> installs that build of sagaz (see ../Dockerfile).
+
+x-service: &service
+  image: sagaz-tour:local
+  build:
+    context: ..
+    args:
+      SAGAZ_SOURCE: ${SAGAZ_SOURCE:-}
+  environment:
+    REDIS_URL: redis://redis:6379
+  volumes:
+    - .:/app:ro
+  healthcheck:
+    test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://localhost:8000/openapi.json')"]
+    interval: 2s
+    timeout: 2s
+    retries: 30
+  depends_on:
+    redis:
+      condition: service_healthy
+
+services:
+  # The bus: one Redis stream that every service reads with its own consumer group.
+  redis:
+    image: redis:8-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  orders:
+    <<: *service
+    command: ["uvicorn", "orders:app", "--app-dir", "/app", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "8000:8000"
+
+  inventory:
+    <<: *service
+    command: ["uvicorn", "inventory:app", "--app-dir", "/app", "--host", "0.0.0.0", "--port", "8000"]
+
+  shipping:
+    <<: *service
+    command: ["uvicorn", "shipping:app", "--app-dir", "/app", "--host", "0.0.0.0", "--port", "8000"]
+
+  # Not a service: the script that drives this step, run with `docker compose run`.
+  client:
+    <<: *service
+    profiles: ["client"]
+    command: ["python", "/app/client.py"]
+    environment:
+      ORDERS_URL: http://orders:8000
+    healthcheck:
+      disable: true
+    depends_on:
+      orders:
+        condition: service_healthy
+      inventory:
+        condition: service_healthy
+      shipping:
+        condition: service_healthy

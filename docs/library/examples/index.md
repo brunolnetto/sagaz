@@ -10,7 +10,7 @@ Two scenarios explained step by step, with the full source on the page.
 
 | Walkthrough | Coordination | What it shows together |
 |---|---|---|
-| [Order fulfilment](order-fulfilment.md) | Choreography, four services | Events between services, compensation, a pivot, durable state, a tracker and a listener |
+| [Order fulfilment](order-fulfilment.md) | Choreography, four FastAPI services and a tracker | Events between services on Redis Streams, compensation, a pivot, a saga log per service, a tracker and a listener |
 | [Cross-border wire transfer](wire-transfer.md) | Orchestrated saga, six steps | A chain of dependent steps, compensations, and a point of no return in the middle |
 
 ## Shipped examples

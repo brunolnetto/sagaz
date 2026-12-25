@@ -83,6 +83,44 @@ class TestConflicts:
         assert lost
 
 
+class TestTornReads:
+    """The checks read keys one at a time: a write that commits between two of them is a
+    race lost, tried again, not a refusal (#630: two trackers recording one event)."""
+
+    async def test_a_duplicate_seen_after_a_stale_row_is_a_lost_race(self):
+        from sagaz.core.storage.saga_log import ConcurrencyError, StatusChange
+
+        server = fakeredis.FakeServer()
+        store = RedisSagaLogStore(client=fakeredis.FakeAsyncRedis(server=server))
+        other = RedisSagaLogStore(client=fakeredis.FakeAsyncRedis(server=server))
+        first = event(event_id="e-1")
+
+        def batch() -> LogWrite:
+            keep = StatusChange("t-1", "executing", 1)
+            return LogWrite(transaction=tx(), status=keep, events=[first])
+
+        real = w.read_state
+        raced = []
+
+        async def read_then_lose(*args):
+            state = await real(*args)  # no row yet
+            if not raced:  # the other writer commits the row and the event now
+                raced.append(1)
+                await other.write(batch())
+            return state
+
+        try:
+            with (
+                patch.object(w, "read_state", read_then_lose),
+                pytest.raises(ConcurrencyError),
+            ):
+                await store.write(batch())
+            assert [e.event_id for e in await store.events("t-1")] == ["e-1"]
+        finally:
+            await store.close()
+            await other.close()
+
+
 class TestReads:
     async def test_a_duplicate_of_a_stored_event_id_is_refused(self, store):
         await store.write(LogWrite(events=[event(event_id="e-1")]))

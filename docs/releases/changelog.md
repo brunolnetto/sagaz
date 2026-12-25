@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The tour's choreography steps run as separate services** (#630). Each service of
+  [Your first choreography](../library/tour/choreography.md) and
+  [Pivots and diagrams](../library/tour/choreography-pivots-and-diagrams.md) is a FastAPI
+  app in its own process, with its own SQLite saga log, on a shared Redis Streams bus;
+  the tracker is a service of its own (statuses in memory), and a client drives each step
+  over HTTP. Each step's folder has a `docker-compose.yaml`; the tests start the same apps
+  with uvicorn against Redis. The diagram is drawn from the blueprint alone and stays a
+  plain script.
 - **Breaking (3.0): the unified saga log is the only layout** (#699; decisions 2 and 6
   of the cutover). `storage_layout` defaults to `"unified"`; `"classic"` and `"legacy"`
   raise a `ValueError` that points at `sagaz migrate unify` and the new
@@ -35,6 +43,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `.coveragerc` disagreed with it on what to omit, and CI was reading it.
   `sagaz/deployment/resources/` is omitted, because that code runs inside the template
   containers.
+- **Docs:** the choreography examples of the guides run as microservices (#630). The
+  [order fulfilment](../library/examples/order-fulfilment.md) walkthrough and the
+  [waiting for a person](../library/waiting-for-a-person.md) recipe are now one FastAPI
+  app per service, each with its own saga log, sharing a Redis stream, run with
+  `docker compose`; a client drives them over HTTP. They replace the single-process
+  scripts `order_fulfilment.py` and `approval.py`. The approval service takes the
+  answer, or a webhook, at `POST /approvals/{reference}`. The tests start the same apps
+  as uvicorn processes on Redis, restarts included (integration tests).
 - **Webhooks:** the FastAPI, Flask and Django integrations share one idempotency check
   (`missing_idempotency_key`) instead of three copies. Their 400 answer is unchanged.
 - **Docs:** the operations, performance, deployment, reference (errors, alerts, webhook
@@ -42,8 +58,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   place of saga state in `SagaConfig.storage`, removed names and settings, the shipped
   manifests and dashboards, and the CI gates. Benchmark pages say which version measured
   their numbers and what `sagaz benchmark --storage-url` measures in 3.0.
+- **Choreography templates as microservices:** `local/choreography/` and its Kafka,
+  RabbitMQ and Redpanda siblings run each service as a FastAPI app in its own container
+  (`services/`, `uvicorn <service>:app`), each with its own saga log: a Redis database
+  per service, or a PostgreSQL database per service (`databases.sh`). `orders` begins a
+  transaction on `POST /orders`; the tracker keeps statuses in memory and serves them on
+  `GET /transactions/{id}`, since a tracker on a saga log only reads what the
+  participants record on that log. Healthchecks call `GET /health`. The
+  `choreography_*` demonstrations place their orders and read the outcomes over HTTP
+  instead of running an initiator in their own process. `services.py` is gone.
 
 ### Added
+
+- **A tracker with a saga log of its own** (#630):
+  `ChoreographyTracker(bus, saga_log=log, records_events=True)` records every event it
+  observes on *log*, and each transaction's row the first time, for participants that
+  run as services with saga logs of their own. Its statuses survive a restart, equal
+  those of an in-memory tracker for the same events, and `status_from_log` and
+  `sagaz choreography status`/`list --saga-log-url` read them. A redelivered event is
+  written once, two trackers on one log write each event once (the row's version), and
+  the tracker writes nothing of a transaction the participants record. The default
+  (`False`) is unchanged: on the participants' log the tracker writes only status changes.
+- **`choreography_lifespan`** (`sagaz.integrations.fastapi`): runs a choreography
+  service's engine (and its bus and tracker, when passed) for the life of a FastAPI app,
+  starting them in order and stopping them in reverse.
 
 - **Retention of choreography deliveries on the saga log** (#696):
   `SagaLogParticipantState.prune(older_than, participant=None)` deletes the handled
@@ -209,6 +247,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The Redis saga log no longer refuses a write from a torn read** (#630). Its checks read
+  keys one at a time, so a writer that committed between two of them (the row read before
+  it, its event id after it) made a concurrent write fail with `Duplicate event_id`
+  instead of being tried again. A refusal is now confirmed against the watched keys first:
+  if one changed, the write is tried again on a fresh read, as the SQL stores behave.
 - **`sagaz migrate unify` copies choreography stops, settled actions and suspended
   deadlines** (#701). Before, a 2.x stop waiting for a person (`choreography_stops`)
   was lost, a deadline that stop suspended came back active and could compensate around
