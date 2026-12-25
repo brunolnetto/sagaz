@@ -14,6 +14,9 @@ and choreographed sagas, on memory, SQLite, PostgreSQL and Redis. The classic st
 layout and everything that only served it are removed, and so is what 2.x deprecated.
 A 2.x database moves with `sagaz migrate unify` during a maintenance window:
 [Migrating to 3.0](migrating-to-3.0.md) is the runbook, with every code and CLI change.
+The choreography examples, tour and templates now run each participant as its own
+FastAPI service, with its own saga log, on a shared bus (`choreography_lifespan`, a
+tracker on a log of its own with `records_events=True`).
 
 **Before upgrading**
 
