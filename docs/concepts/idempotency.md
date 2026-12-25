@@ -1,31 +1,30 @@
 # Idempotency and at-least-once delivery
 
 A broker can deliver a message more than once, so a consumer must recognise one it has
-already processed. This page collects what the documentation says about it; how to use
-the consumer inbox is in [Consumer inbox](../library/messaging/consumer-inbox.md).
+already processed. This page explains why and how Sagaz does it; how to use the consumer
+inbox is in [Consumer inbox](../library/messaging/consumer-inbox.md).
 
 ## The established idea
 
-Message brokers typically provide **at-least-once delivery**:
-- Messages may be delivered multiple times
-- Consumer crashes before ack → message redelivered
-- Network issues → message redelivered
-- Kafka rebalancing → message redelivered
+Message brokers typically provide **at-least-once delivery**. A message is delivered
+again when:
 
-**Without inbox:** Your business logic may execute multiple times, causing:
-- Duplicate charges to customers
-- Double inventory deductions
-- Inconsistent state
+- the consumer crashes before it acknowledges the message;
+- the network fails;
+- Kafka rebalances the consumer group.
 
-**With inbox:** a processed event is recognized and skipped.
+**Without an inbox,** your business logic may run several times for one message. That
+causes duplicate charges, double inventory deductions and inconsistent state.
+
+**With an inbox,** the consumer recognises a processed message and skips it.
 
 ## How Sagaz applies it
 
-A broker delivers each message **at least once**. The consumer inbox records, per
-tenant, consumer and event id, the events a consumer has processed, so that a
-redelivery is skipped. It is the consumer-side complement of the transactional outbox.
-Since 3.0 those records are deliveries of the unified saga log (`saga_delivery`, with
-the consumer's name as the participant), written without a saga transaction.
+The consumer inbox records the events a consumer has processed, per tenant, consumer and
+event id, so that a redelivery is skipped. It is the consumer-side complement of the
+transactional outbox. Each record is a delivery on the unified saga log
+(`saga_delivery`), with the consumer's name as the participant. It is written without a
+saga transaction.
 
 ```
 1. Receive message from broker
@@ -42,21 +41,24 @@ A failure in 2b or 2c rolls the claim back with everything else, so the redelive
 processed. A crash after 2c but before 3 is a lost ack: the redelivery finds the claim
 and is skipped.
 
-That is `process_in_transaction`, on the PostgreSQL saga log. `process_idempotent`, on
-every saga log, reserves the event for a lease instead, runs the handler, and finishes
-the delivery after it: a handler that raises releases the reservation, and one whose
-process died leaves it to expire, so either redelivery is processed. Its handler's
-writes are not in the claim's transaction, so it runs at least once.
+That is `process_in_transaction`, on the PostgreSQL saga log. `process_idempotent` works
+on every saga log, in three steps:
+
+1. It reserves the event for a lease.
+2. It runs the handler.
+3. It finishes the delivery.
+
+A handler that raises releases the reservation. A handler whose process died leaves the
+reservation to expire. Either way, the redelivery is processed. The handler's writes are
+not in the claim's transaction, so the handler runs at least once.
 
 ## Limitations
 
-Neither inbox method (`process_in_transaction`, `process_idempotent`) covers effects
-outside the database: an HTTP call, an email
-or a message to another broker cannot join the transaction, and needs its own
-idempotency key or outbox.
-
-Sagaz cannot commit a broker offset and a database transaction
-atomically; acking after the commit is what makes the pair safe.
+- Neither inbox method covers effects outside the database. An HTTP call, an email or a
+  message to another broker cannot join the transaction. Each needs its own idempotency
+  key or outbox.
+- Sagaz cannot commit a broker offset and a database transaction atomically. Acking after
+  the commit is what makes the pair safe.
 
 What each configuration guarantees for delivery and deduplication is in
 [Execution guarantees](../reference/execution-guarantees.md#delivery-and-deduplication).

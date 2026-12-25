@@ -314,27 +314,6 @@ def create_order():
 
 ---
 
-## Implementation Roadmap
-
-### Phase 1: FastAPI (v1.3.0) — 2 weeks
-- `create_lifespan()`, `get_config()`, `SagaFactory`
-- `run_saga_background()`
-- Integration tests with `TestClient`
-- Documentation
-
-### Phase 2: Django (v1.3.0) — 2 weeks
-- AppConfig integration
-- Management commands (`sagaz_worker`, `sagaz_list`)
-- `atomic_saga_start()` for transaction integration
-- Tests with Django test client
-
-### Phase 3: Flask & Polish (v1.3.1) — 1 week
-- `SagazExtension`
-- Example applications for all three frameworks
-- Cross-framework documentation page
-
----
-
 ## Example Project Structure
 
 **Status**: ✅ Implemented

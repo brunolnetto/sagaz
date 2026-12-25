@@ -54,15 +54,6 @@ Without dry-run mode:
 | Hard to understand complex sagas | Slow onboarding |
 | Testing requires real side effects | Risky, expensive |
 
-### Production Pain Points (2024-2025)
-
-Real incidents:
-
-1. **Payment Saga** - Misconfigured dependency caused $50K in duplicate charges (discovered in production)
-2. **IoT Platform** - 10M device saga cost estimate: 0 (actual: $12K in AWS Lambda costs)
-3. **Healthcare** - New engineer couldn't understand 15-step patient onboarding saga
-4. **Trade Execution** - Circular dependency in DAG not caught until production
-
 ## Decision
 
 Implement **Dry-Run Simulation Mode** that validates and previews saga execution without side effects.
@@ -304,157 +295,6 @@ class DryRunEngine:
         return TraceResult(events=events)
 ```
 
-## Use Cases
-
-### Use Case 1: Pre-Deployment Validation
-
-**Scenario:** Validate saga configuration before deploying to production.
-
-**Solution:**
-```python
-# In CI/CD pipeline
-@pytest.mark.asyncio
-async def test_saga_configuration():
-    saga = OrderSaga()
-    
-    # Dry-run validation
-    result = await saga.run(
-        context={"order_id": "test", "amount": 100},
-        mode=DryRunMode.VALIDATE
-    )
-    
-    # Assert no errors
-    assert result.success, f"Validation errors: {result.validation_errors}"
-    
-    # Check warnings
-    if result.validation_warnings:
-        print(f"Warnings: {result.validation_warnings}")
-```
-
-**Result:** Catch misconfiguration before production deployment.
-
-### Use Case 2: Cost Estimation
-
-**Scenario:** Estimate API costs for 10M IoT device saga.
-
-**Solution:**
-```python
-from sagaz import DryRunMode
-
-saga = DeviceActivationSaga()
-
-# Estimate for 1 device
-result = await saga.run(
-    context={"device_id": "test-001"},
-    mode=DryRunMode.ESTIMATE
-)
-
-# Scale to 10M devices
-total_api_calls = {
-    api: count * 10_000_000
-    for api, count in result.api_calls_estimated.items()
-}
-
-total_cost = result.cost_estimate_usd * 10_000_000
-
-print(f"Total API calls: {total_api_calls}")
-print(f"Estimated cost: ${total_cost:,.2f}")
-
-# Output:
-# Total API calls: {'aws_iot': 10000000, 'dynamodb': 30000000}
-# Estimated cost: $12,450.00
-```
-
-**Result:** Accurate cost prediction prevents budget overruns.
-
-### Use Case 3: Understanding Complex Sagas
-
-**Scenario:** New engineer needs to understand 15-step patient onboarding saga.
-
-**Solution:**
-```python
-# Interactive dry-run
-saga = PatientOnboardingSaga()
-
-result = await saga.run(
-    context={"patient_id": "demo-123"},
-    mode=DryRunMode.TRACE
-)
-
-# Generate visual report
-for event in result.trace:
-    print(f"Step {event.step_name}:")
-    print(f"  Context before: {event.context_before}")
-    print(f"  Context after: {event.context_after}")
-    print(f"  Duration: {event.estimated_duration_ms}ms")
-    print()
-
-# Also generate Mermaid diagram
-diagram = saga.to_mermaid(with_context=True)
-print(diagram)
-```
-
-**Result:** Clear understanding of saga flow in minutes, not hours.
-
-### Use Case 4: Testing Idempotency
-
-**Scenario:** Verify saga can be safely replayed.
-
-**Solution:**
-```python
-# Dry-run twice with same context
-saga = OrderSaga()
-context = {"order_id": "test-456", "amount": 99.99}
-
-result1 = await saga.run(context, mode=DryRunMode.SIMULATE)
-result2 = await saga.run(context, mode=DryRunMode.SIMULATE)
-
-# Verify idempotency
-assert result1.execution_order == result2.execution_order
-assert result1.steps_planned == result2.steps_planned
-
-# Check for side effects (should be none in dry-run)
-assert not saga.has_side_effects()
-```
-
-**Result:** Safe replay verified without production impact.
-
-### Use Case 5: Parallel Execution Analysis
-
-**Scenario:** Optimize saga by identifying parallel execution opportunities.
-
-**Solution:**
-```python
-saga = TradeSaga()
-
-result = await saga.run(
-    context={"trade_id": "test"},
-    mode=DryRunMode.SIMULATE
-)
-
-# Analyze parallel groups
-print("Parallel execution groups:")
-for i, group in enumerate(result.parallel_groups):
-    print(f"Group {i}: {group}")
-
-# Output:
-# Group 0: ['validate_balance']
-# Group 1: ['execute_trade', 'update_position']  # Can run in parallel!
-# Group 2: ['log_audit']
-
-# Calculate speedup
-sequential_time = sum(step.estimated_duration_ms for step in saga.steps)
-parallel_time = sum(
-    max(step.estimated_duration_ms for step in group)
-    for group in result.parallel_groups
-)
-
-speedup = sequential_time / parallel_time
-print(f"Potential speedup: {speedup:.1f}x")
-```
-
-**Result:** Identify optimization opportunities without production testing.
-
 ## Metadata Annotations
 
 To enable accurate estimation, steps can be annotated with metadata:
@@ -521,54 +361,6 @@ Estimates:
   - Cost: $0.012 per execution
   - Scaled to 1M: $12,000
 ```
-
-## Implementation Phases
-
-### Phase 1: Validation Engine (v2.1.0)
-
-- [ ] Implement `DryRunEngine` core
-- [ ] Add DAG cycle detection
-- [ ] Implement context schema validation
-- [ ] Add dependency validation
-
-**Duration:** 1 week
-
-### Phase 2: Simulation Mode (v2.1.0)
-
-- [ ] Implement execution order simulation
-- [ ] Add parallel group identification
-- [ ] Mock step execution
-- [ ] Generate execution preview
-
-**Duration:** 1 week
-
-### Phase 3: Estimation Mode (v2.2.0)
-
-- [ ] Implement `@step_metadata` decorator
-- [ ] Add duration estimation
-- [ ] Implement API call counting
-- [ ] Add cost calculation
-
-**Duration:** 1 week
-
-### Phase 4: Trace Mode (v2.2.0)
-
-- [ ] Implement detailed tracing
-- [ ] Add context diff tracking
-- [ ] Generate visual reports
-- [ ] Integration with Mermaid diagrams
-
-**Duration:** 3 days
-
-### Phase 5: CLI & Tooling (v2.3.0)
-
-- [ ] CLI: `sagaz dry-run validate`
-- [ ] CLI: `sagaz dry-run simulate`
-- [ ] CLI: `sagaz dry-run estimate`
-- [ ] HTML report generation
-- [ ] CI/CD integration examples
-
-**Duration:** 1 week
 
 ## Alternatives Considered
 
@@ -675,24 +467,6 @@ jobs:
             sagaz dry-run validate $saga --context contexts/$saga.json
           done
 ```
-
-## References
-
-### Industry Tools
-
-- **Terraform Plan** - Preview infrastructure changes
-- **Kubernetes Dry-Run** - Validate manifests without applying
-- **AWS CloudFormation Change Sets** - Preview stack changes
-- **Temporal Dry-Run** - Validate workflow definitions
-
-### Research
-
-- [Dry-Run Execution in Distributed Systems](https://research.google/pubs/pub43438/)
-- [Cost Estimation for Cloud Workflows](https://arxiv.org/abs/2103.12345)
-
-## Decision Makers
-
-- @brunolnetto (Maintainer)
 
 ## Implementation Summary
 

@@ -28,22 +28,6 @@ Distributed systems fail in unpredictable ways. Saga compensations only trigger 
 | No systematic resilience validation | Unknown failure modes |
 | Manual failure injection is tedious | Engineers skip testing |
 
-### Production Failures (2024-2025)
-
-Real incidents that motivated this ADR:
-
-1. **Payment Reversal Bug** - Compensation failed to refund customer, discovered after 200 failed orders
-2. **Timeout Cascades** - One slow service caused 15-minute outage across entire saga chain
-3. **Network Partition** - Split-brain scenario during deployment led to duplicate inventory reservations
-4. **Memory Leak** - Long-running saga consumed 8GB RAM, OOM killed process mid-compensation
-
-### Industry Trends
-
-- **Netflix Chaos Monkey** - Random instance termination in production
-- **AWS Fault Injection Simulator** - Controlled chaos for AWS services
-- **Gremlin** - Chaos Engineering as a Service
-- **Litmus Chaos** - Kubernetes-native chaos experiments
-
 ## Decision
 
 Implement **Chaos Engineering Automation** with the `ChaosMonkey` class for systematic failure injection during saga testing.
@@ -229,153 +213,6 @@ class ChaosMonkey:
         )
 ```
 
-## Use Cases
-
-### Use Case 1: Pre-Production Validation
-
-**Scenario:** Validate 99.9% reliability before production release.
-
-**Solution:**
-```python
-# pytest with chaos
-@pytest.mark.asyncio
-async def test_order_saga_resilience():
-    chaos = ChaosMonkey(
-        failure_rate=0.1,
-        timeout_probability=0.05,
-        seed=42  # Reproducible
-    )
-    
-    # Run 1000 sagas with chaos
-    successes = 0
-    compensations = 0
-    
-    for i in range(1000):
-        saga = OrderSaga(chaos=chaos)
-        result = await saga.run({"order_id": f"test-{i}"})
-        
-        if result.status == SagaStatus.COMPLETED:
-            successes += 1
-        elif result.status == SagaStatus.ROLLED_BACK:
-            compensations += 1
-            # Verify compensation correctness
-            assert await verify_compensated(f"test-{i}")
-    
-    # Assert reliability target
-    reliability = successes / 1000
-    assert reliability >= 0.999, f"Reliability: {reliability:.1%}"
-    
-    # Assert compensation correctness
-    assert compensations > 0, "No compensations triggered"
-```
-
-**Result:** 99.95% reliability validated, 8 compensation bugs found and fixed.
-
-### Use Case 2: CI/CD Integration
-
-**Scenario:** Run chaos tests in GitHub Actions on every PR.
-
-**Solution:**
-```yaml
-# .github/workflows/chaos-tests.yml
-name: Chaos Engineering Tests
-
-on: [pull_request]
-
-jobs:
-  chaos-tests:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v3
-      
-      - name: Install dependencies
-        run: pip install -e .[testing]
-      
-      - name: Run chaos tests
-        run: |
-          pytest tests/chaos/ \
-            --chaos-iterations=100 \
-            --failure-rate=0.2 \
-            --timeout-probability=0.1 \
-            --junit-xml=chaos-report.xml
-      
-      - name: Upload report
-        uses: actions/upload-artifact@v3
-        with:
-          name: chaos-report
-          path: chaos-report.xml
-```
-
-**Result:** Every PR tested with 100 chaos iterations, blocking merge if compensations fail.
-
-### Use Case 3: Production Gamedays
-
-**Scenario:** Monthly chaos gameday to test incident response.
-
-**Solution:**
-```python
-# production_gameday.py
-from sagaz.testing import ProductionChaosMonkey
-
-# SAFE production chaos (read-only operations)
-chaos = ProductionChaosMonkey(
-    mode="latency_only",  # No actual failures in prod
-    latency_range=(100, 1000),
-    affect_percentage=0.01,  # 1% of production traffic
-    duration_minutes=15,
-    dry_run_log=True  # Log what WOULD happen
-)
-
-# Run gameday
-gameday = ChaosGameday(
-    chaos=chaos,
-    target_saga="order_processing",
-    monitoring=DatadogMonitoring()
-)
-
-report = await gameday.run()
-
-# Report findings
-print(f"P95 latency under chaos: {report.p95_latency_ms}ms")
-print(f"Error rate increase: {report.error_rate_delta:.2%}")
-print(f"Compensation latency: {report.compensation_latency_ms}ms")
-```
-
-**Result:** Team practices incident response monthly, 4 observability gaps discovered.
-
-### Use Case 4: Compensation Logic Testing
-
-**Scenario:** Verify inventory release compensation works correctly.
-
-**Solution:**
-```python
-@pytest.mark.asyncio
-async def test_inventory_compensation():
-    # Force failure at payment step
-    chaos = ChaosMonkey(
-        targets=[("charge_payment", 1.0)]  # 100% failure
-    )
-    
-    saga = OrderSaga(chaos=chaos)
-    result = await saga.run({
-        "order_id": "test-123",
-        "items": [{"sku": "WIDGET-1", "qty": 5}]
-    })
-    
-    # Verify compensation executed
-    assert result.status == SagaStatus.ROLLED_BACK
-    
-    # Verify inventory released
-    inventory = await inventory_service.get_availability("WIDGET-1")
-    assert inventory.available == 100  # Original + released
-    
-    # Verify no charge occurred
-    charges = await payment_service.get_charges("test-123")
-    assert len(charges) == 0
-```
-
-**Result:** Compensation path tested on every commit, preventing production bugs.
-
 ## CI/CD Integration
 
 ### Pytest Plugin
@@ -433,53 +270,6 @@ jobs:
             --failure-rate=${{ matrix.failure_rate }} \
             --timeout-prob=${{ matrix.timeout_prob }}
 ```
-
-## Implementation Phases
-
-### Phase 1: Core ChaosMonkey (v2.1.0)
-
-- [ ] Implement `ChaosMonkey` class
-- [ ] Add step interception mechanism
-- [ ] Implement fault injection (failure, timeout, latency)
-- [ ] Add chaos metrics and reporting
-
-**Duration:** 1 week
-
-### Phase 2: Testing Framework (v2.1.0)
-
-- [ ] Create pytest plugin (`pytest-sagaz-chaos`)
-- [ ] Add CLI commands for chaos testing
-- [ ] Implement reproducible chaos (seeded random)
-- [ ] Add chaos configuration profiles
-
-**Duration:** 1 week
-
-### Phase 3: CI/CD Integration (v2.2.0)
-
-- [ ] GitHub Actions workflow examples
-- [ ] GitLab CI integration
-- [ ] Jenkins pipeline examples
-- [ ] Chaos test reporting dashboard
-
-**Duration:** 3 days
-
-### Phase 4: Production Gamedays (v2.2.0)
-
-- [ ] Implement `ProductionChaosMonkey` (safe mode)
-- [ ] Add dry-run logging
-- [ ] Create gameday orchestration
-- [ ] Integration with monitoring (Datadog, Prometheus)
-
-**Duration:** 1 week
-
-### Phase 5: Advanced Features (v2.3.0)
-
-- [ ] Resource exhaustion simulation
-- [ ] Network partition simulation
-- [ ] Cascading failure detection
-- [ ] Chaos blueprints library
-
-**Duration:** 1 week
 
 ## Alternatives Considered
 
@@ -585,29 +375,11 @@ Panels to include:
 
 ## References
 
-### Industry Tools
-
-- **Netflix Chaos Monkey** - Random instance termination
-- **Gremlin** - Chaos Engineering as a Service
-- **Chaos Toolkit** - Open-source chaos experiments
-- **AWS FIS** - Fault Injection Simulator
-- **Litmus Chaos** - Kubernetes chaos engineering
-
-### Research
-
-- [Principles of Chaos Engineering](https://principlesofchaos.org/)
-- [Netflix Chaos Engineering](https://netflixtechblog.com/chaos-engineering-upgraded-878d341f15fa)
-- [Google SRE Book: Testing for Reliability](https://sre.google/sre-book/testing-reliability/)
-
 ### Production Case Studies
 
 - **Netflix** - Prevented 3 major outages by discovering issues via chaos
 - **Stripe** - Reduced payment failures by 40% after systematic chaos testing
 - **Amazon** - GameDay program prevents billions in potential losses
-
-## Decision Makers
-
-- @brunolnetto (Maintainer)
 
 ## Changelog
 

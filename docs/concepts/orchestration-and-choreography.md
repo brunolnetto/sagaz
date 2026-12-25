@@ -1,8 +1,7 @@
 # Orchestration and choreography
 
-A saga can be coordinated in two ways. This page collects what the documentation says
-about the two styles and how Sagaz implements each; how to write either is in the
-[library](../library/index.md).
+A saga can be coordinated in two ways. This page explains the two styles and how Sagaz
+implements each; how to write either is in the [library](../library/index.md).
 
 ## The established idea
 
@@ -47,7 +46,7 @@ In a choreography each service runs its own `ChoreographyEngine`. So the contrac
 between participants is implicit: when a setting that other participants depend on
 differs, the transaction breaks and nothing reports it.
 
-The test for what belongs in the contract is simple. If a setting can break another
+One test decides what belongs in the contract. If a setting can break another
 participant, or the view of the whole, when it differs, it is protocol. Otherwise it is
 local policy, such as a participant's retries or its state backend. A `Choreography`
 declares the part of the protocol that each choreography chooses: its event types, its
