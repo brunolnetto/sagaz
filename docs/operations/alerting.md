@@ -49,9 +49,10 @@ Prometheus now evaluates the sagaz alert expressions every minute.
 Some alerts read gauges that only a background task sets. Start them, or those alerts
 stay silent:
 
-- `SagaStuckExecution` and `SagaStuckInRunning` need a `SagaStallMonitor` over a saga
-  storage that holds saga state. Sagas record on the saga log, so these alerts stay
-  silent: see [Stalled sagas](#stalled-sagas).
+- `SagaStuckExecution` and `SagaStuckInRunning` need a `SagaStallMonitor`. It reads a
+  saga storage, which holds only records left by a 2.x deployment, not the saga log. So
+  these alerts do not see sagas that record on the saga log: see
+  [Stalled sagas](#stalled-sagas).
 - `OutboxHighLag`, `DLQStaleMessages`, `DLQMessagesPresent` and, with Debezium,
   `CDCConnectorDown` need the outbox worker's health poll. It is on by default and runs
   every `OUTBOX_METRICS_INTERVAL` seconds (30). With Debezium, the worker also needs
@@ -213,8 +214,8 @@ happened and in which saga. When it fires:
 
 The alert fires on what happened in the last 15 minutes. To see how many still wait, run
 `sagaz saga list` as in step 1. The gauge `sagaz_saga_needs_attention{saga_name, status}`
-counts them only from a saga storage that holds saga state
-([Stalled sagas](#stalled-sagas)).
+counts only records in a saga storage, left by a 2.x deployment; it does not see sagas
+on the saga log ([Stalled sagas](#stalled-sagas)).
 
 #### A choreography that stopped
 
@@ -291,11 +292,12 @@ a saga storage every 30 seconds and sets two gauges per saga name and status:
 (`k8s/monitoring/alerts/postgres-alerts.yaml`, over an hour) fire on the first one.
 
 !!! warning "The monitor does not read the saga log"
-    Sagas record their state on the [saga log](../library/state/unified-saga-log.md),
-    not in `SagaConfig.storage`. The monitor polls only a saga storage, so it reports no
-    stalled or waiting sagas, and `SagaStuckExecution` and `SagaStuckInRunning` do not
-    fire. Until it reads the log, list stuck sagas with `sagaz saga list --status
-    executing` or `--status compensating`.
+    The monitor polls only a saga storage (`SagaConfig.storage`, `saga_idle_summary`).
+    A saga storage holds only records left by a 2.x deployment: sagas record their state
+    on the [saga log](../library/state/unified-saga-log.md). So the monitor, and the
+    `SagaStuckExecution`, `SagaStuckInRunning` and `sagaz_saga_needs_attention` signals
+    built on it, do not see sagas on the saga log. List those with `sagaz saga list
+    --status executing` or `--status compensating`.
 
 Nothing sets the gauges until you start a monitor, in a process that owns the saga
 storage and serves the metrics:
