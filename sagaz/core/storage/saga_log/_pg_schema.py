@@ -89,7 +89,7 @@ CREATE TABLE IF NOT EXISTS saga_log_event (
     PRIMARY KEY (tenant_id, transaction_id, sequence)
 );
 CREATE INDEX IF NOT EXISTS idx_saga_log_event_type ON saga_log_event (event_type, occurred_at);
--- The pivot kind (#720) and the recovery kind (#665, docs/reference/saga-lifecycle.md):
+-- The pivot kind (#720) and the recovery kind (#665, docs/reference/lifecycle-reports.md):
 -- a table created before has a CHECK without 'recovery' (and maybe without 'pivot').
 -- Found by what it checks, not by its name, it is replaced by one added NOT VALID: no
 -- scan, since the rows already there passed a narrower check. Idempotent: a check that

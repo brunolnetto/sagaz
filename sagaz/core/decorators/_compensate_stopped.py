@@ -1,6 +1,6 @@
 """Compensate a saga stopped for forward recovery before any pivot completed (#974).
 
-docs/reference/saga-lifecycle.md, "Compensating a stopped saga". A handler declared with
+docs/reference/forward-recovery.md, "Compensating a stopped saga". A handler declared with
 ``@forward_recovery(..., before_pivot=True)`` can stop a saga that can still be undone.
 Besides resuming and resolving, a person may then have it compensated: the engine
 rebuilds the run from its stored state, records ``CompensationStarted`` with

@@ -1,6 +1,6 @@
 """Resolve a saga stopped for forward recovery: a person settles it (#717, #835).
 
-docs/reference/saga-lifecycle.md, "Resolving". ``SagaResolved`` ends the saga in the
+docs/reference/forward-recovery.md, "Resolving". ``SagaResolved`` ends the saga in the
 status its ``resolution`` names (``completed`` or ``partially_committed``), without
 running a step: the saga log's adapter records it and moves the transaction in one
 version-checked ``LogWrite``, and refuses a transaction that is not in

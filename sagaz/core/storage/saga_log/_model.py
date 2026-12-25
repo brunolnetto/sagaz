@@ -53,9 +53,9 @@ class EventKind(StrEnum):
 #: Event type of a choreography's pivot notice (``sagaz.choreography.events.PIVOTED``).
 PIVOT_NOTICE = "choreography.pivoted"
 
-#: The kind writers give a pivot notice. A reader older than #720 fails on ``pivot``
-#: (``EventKind(row["kind"])``), so writers keep ``business`` for one minor release and
-#: switch to ``EventKind.PIVOT`` in the next: docs/reference/saga-lifecycle.md, "Upgrading".
+#: The kind writers give a pivot notice. A reader older than 2.6.1 fails on ``pivot``
+#: (``EventKind(row["kind"])``), so writers still write ``business``; switching to
+#: ``EventKind.PIVOT`` is not scheduled: docs/reference/lifecycle-reports.md, "Compatibility".
 #: Readers classify by event type whatever was written (:func:`is_pivot_notice`).
 PIVOT_NOTICE_KIND: EventKind = EventKind.BUSINESS
 

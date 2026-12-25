@@ -271,7 +271,7 @@ class TestTheContract:
             *choreography_status.ENDED,
         }
         differ = {row[""]: row for row in table("Transitions: choreographed transactions", 1)}
-        assert differ["forward_recovery"]["Choreographed"] == "yes (#906)"
+        assert differ["forward_recovery"]["Choreographed"] == "yes"
 
 
 class TestTransitions:

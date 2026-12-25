@@ -23,15 +23,6 @@
 
 SaaS platforms run sagas for multiple customers (tenants) on shared infrastructure. Without proper isolation, this creates security, compliance, and resource management challenges.
 
-### Multi-Tenant Use Cases
-
-| Industry | Scenario |
-|----------|----------|
-| **E-commerce SaaS** | Shopify-like platform: 100K merchants, each running order sagas |
-| **Healthcare Platform** | 500 hospitals sharing infrastructure, HIPAA isolation required |
-| **Banking SaaS** | 50 banks on shared platform, strict data isolation |
-| **Enterprise IT** | Multi-department company, each dept needs isolated resources |
-
 ### Current Limitations
 
 Without multi-tenancy support:
@@ -42,15 +33,6 @@ Without multi-tenancy support:
 | Shared storage | Tenant A can read tenant B's data |
 | No resource quotas | One tenant can consume all resources |
 | Cross-tenant saga execution | Security breach risk |
-
-### Production Pain Points (2024-2025)
-
-Real incidents:
-
-1. **E-commerce SaaS** - Tenant A's saga processed tenant B's order ($250K fraud loss)
-2. **Healthcare Platform** - HIPAA violation: Patient data leaked across hospitals
-3. **Banking SaaS** - One tenant's surge consumed all database connections (6-hour outage)
-4. **Enterprise IT** - Finance dept accessed HR dept's saga data (compliance violation)
 
 ### Regulatory Requirements
 
@@ -378,145 +360,6 @@ saga_duration_seconds = Histogram(
 # Filter by tenant_id label
 ```
 
-## Use Cases
-
-### Use Case 1: E-commerce SaaS Platform
-
-**Scenario:** Shopify-like platform with 100K merchants.
-
-**Solution:**
-```python
-# Merchant A's order
-saga = OrderSaga()
-await saga.run(
-    context={"order_id": "A-12345", "amount": 99.99},
-    tenant=TenantContext(
-        tenant_id="merchant-acme",
-        tier="premium",
-        region="us-east-1"
-    )
-)
-
-# Merchant B's order (completely isolated)
-await saga.run(
-    context={"order_id": "B-67890", "amount": 49.99},
-    tenant=TenantContext(
-        tenant_id="merchant-widgets-inc",
-        tier="free",
-        region="eu-west-1"
-    )
-)
-
-# Database queries automatically scoped:
-# SELECT * FROM saga_instances WHERE tenant_id = 'merchant-acme'
-# No way to access merchant-widgets-inc data
-```
-
-**Result:** Complete data isolation, zero cross-tenant leaks.
-
-### Use Case 2: Healthcare Platform (HIPAA Compliance)
-
-**Scenario:** 500 hospitals sharing platform, patient data must not cross boundaries.
-
-**Solution:**
-```python
-# Hospital A - Patient data encrypted with Hospital A's key
-patient_saga = PatientOnboardingSaga()
-await patient_saga.run(
-    context={
-        "patient_id": "P-12345",
-        "ssn": "123-45-6789",  # Will be encrypted
-        "hospital_id": "hospital-a"
-    },
-    tenant=TenantContext(
-        tenant_id="hospital-a",
-        encryption_key_id="kms://hospital-a-key",
-        region="us-east-1",
-        features={"hipaa_compliance"}
-    )
-)
-
-# Hospital B - Separate encryption key, cannot decrypt Hospital A data
-await patient_saga.run(
-    context={
-        "patient_id": "P-67890",
-        "ssn": "987-65-4321",
-        "hospital_id": "hospital-b"
-    },
-    tenant=TenantContext(
-        tenant_id="hospital-b",
-        encryption_key_id="kms://hospital-b-key",  # Different key!
-        region="us-west-2",
-        features={"hipaa_compliance"}
-    )
-)
-```
-
-**Result:** HIPAA-compliant isolation, audit-ready.
-
-### Use Case 3: Resource Quotas
-
-**Scenario:** Prevent one tenant from consuming all resources.
-
-**Solution:**
-```python
-# Free tier tenant - limited quotas
-quotas_free = TenantQuotas(
-    tenant_id="tenant-free",
-    max_concurrent_sagas=10,
-    max_sagas_per_hour=1000,
-    max_context_size_kb=10,
-    timeout_seconds=60
-)
-
-# Premium tier tenant - higher quotas
-quotas_premium = TenantQuotas(
-    tenant_id="tenant-premium",
-    max_concurrent_sagas=1000,
-    max_sagas_per_hour=100000,
-    max_context_size_kb=1000,
-    timeout_seconds=300
-)
-
-# Exceeded quota
-try:
-    await saga.run(context, tenant=free_tenant)
-except QuotaExceeded as e:
-    print(f"Quota exceeded: {e.quota_name}")
-    # Return 429 Too Many Requests to tenant
-```
-
-**Result:** Fair resource sharing, prevents abuse.
-
-### Use Case 4: Data Residency Compliance
-
-**Scenario:** GDPR requires EU customer data stays in EU.
-
-**Solution:**
-```python
-# EU tenant - data must stay in EU
-eu_tenant = TenantContext(
-    tenant_id="eu-customer-123",
-    region="eu-west-1",
-    features={"gdpr_compliance"},
-    data_residency="EU"
-)
-
-# Configure storage with region enforcement
-storage = TenantAwareStorage(
-    region_mapping={
-        "EU": "eu-west-1.rds.amazonaws.com",
-        "US": "us-east-1.rds.amazonaws.com"
-    }
-)
-
-# Saga automatically uses EU database
-await saga.run(context, tenant=eu_tenant)
-# Data written to: eu-west-1.rds.amazonaws.com
-```
-
-**Result:** Automatic data residency compliance.
-
 ## Implementation (v1.9.0)
 
 Phase 1 of #54. User guide: [Multi-tenancy](../../library/orchestration/multi-tenancy.md).
@@ -614,56 +457,9 @@ sagas. Global rate limiting and quota metrics are not implemented.
 Criterion: "1000 tenants × 10 concurrent sagas, <5% overhead" (scaled down to 100 × 10 by
 default, with documented local numbers). Result: [Multi-tenancy overhead](../../operations/performance/tenancy-overhead.md).
 Multi-tenant sagas send the same storage operations as single-tenant ones and add a
-few microseconds of client work (well under 1% of a saga); on PostgreSQL the
+few microseconds of client work (well under 1% of a saga). On PostgreSQL, the
 per-connection `set_config` (2 of 13 statements per saga) is the measurable cost of
-tenancy support, and row-level security is not measurable.
-
-## Implementation Phases (original proposal)
-
-### Phase 1: Tenant Context (v2.1.0)
-
-- [ ] Create `TenantContext` class
-- [ ] Implement tenant context injection
-- [ ] Add tenant validation
-- [ ] Create tenant registry
-
-**Duration:** 1 week
-
-### Phase 2: Storage Isolation (v2.1.0)
-
-- [ ] Add `tenant_id` column to all tables
-- [ ] Implement PostgreSQL RLS policies
-- [ ] Add tenant-scoped queries
-- [ ] Create migration guide
-
-**Duration:** 2 weeks
-
-### Phase 3: Resource Quotas (v2.2.0)
-
-- [ ] Implement `TenantQuotas` class
-- [ ] Add quota checking middleware
-- [ ] Implement rate limiting
-- [ ] Add quota monitoring
-
-**Duration:** 1 week
-
-### Phase 4: Encryption & Compliance (v2.2.0)
-
-- [ ] Per-tenant encryption keys
-- [ ] Data residency enforcement
-- [ ] Audit logging per tenant
-- [ ] Compliance reports (HIPAA, SOC2)
-
-**Duration:** 2 weeks
-
-### Phase 5: Monitoring & Tooling (v2.3.0)
-
-- [ ] Per-tenant Grafana dashboards
-- [ ] Tenant usage analytics
-- [ ] CLI: `sagaz tenant create/update/delete`
-- [ ] Admin portal for tenant management
-
-**Duration:** 1 week
+tenancy support; row-level security is not measurable.
 
 ## Alternatives Considered
 
@@ -787,28 +583,11 @@ audit_log.record(
 
 ## References
 
-### Industry Patterns
-
-- **Salesforce** - Multi-tenant SaaS pioneer, shared infrastructure
-- **AWS** - Account isolation in shared regions
-- **Stripe** - Per-merchant data isolation
-- **Auth0** - Tenant isolation for identity platform
-
 ### Standards
 
 - **NIST 800-144** - Guidelines on Security and Privacy in Public Cloud Computing
 - **CSA Multi-Tenancy** - Cloud Security Alliance best practices
 - **ISO 27001** - Information security management for multi-tenant systems
-
-### Research
-
-- [Multi-Tenancy in SaaS Applications](https://learn.microsoft.com/en-us/azure/architecture/guide/multitenant/)
-- [PostgreSQL Row-Level Security](https://www.postgresql.org/docs/current/ddl-rowsecurity.html)
-- [Tenant Isolation Strategies (AWS)](https://docs.aws.amazon.com/wellarchitected/latest/saas-lens/tenant-isolation.html)
-
-## Decision Makers
-
-- @brunolnetto (Maintainer)
 
 ## Changelog
 

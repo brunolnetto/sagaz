@@ -1,7 +1,7 @@
 """What a saga needs to be a node of a larger whole (#710, #712, #713).
 
 - :meth:`compensate_completed`: undo a saga that completed, when the whole it belongs to
-  compensates later. It runs from the stored run (``SagaConfig.storage``): ``completed`` →
+  compensates later. It runs from the stored run (the saga log): ``completed`` →
   ``compensating`` → ``rolled_back``, ``partially_committed`` (a completed pivot and what
   led to it stay done) or ``failed``.
 - :meth:`continue_interrupted`: go on with a run a process left ``executing``, when its
@@ -117,7 +117,7 @@ class _DecoratorNodeMixin:
     async def compensate_completed(
         self, saga_id: str, *, reason: str = "the whole it belongs to compensates"
     ) -> SagaStatus:
-        """Undo *saga_id*, which completed, from its stored state (``SagaConfig.storage``).
+        """Undo *saga_id*, which completed, from its stored state (the saga log).
 
         For a saga that is part of a larger whole that compensates after it completed
         (a node, ``sagaz.core.nesting``). Its steps are compensated as a failed run's

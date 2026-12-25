@@ -1,6 +1,6 @@
 """Embedded and lakehouse reports agree on an upgraded log, old rows and new (#723).
 
-docs/reference/saga-lifecycle.md, "Rows written before" and "Reports": a log that holds
+docs/reference/saga-lifecycle.md, "Compatibility", and lifecycle-reports.md: a log that holds
 rows written before #720 and rows written after it gives the same flow summary in the
 embedded pipeline (DuckDB), the Iceberg summary and the Flink SQL summary. Old rows
 count as they were written, new ones under the new statuses. The one exception is a

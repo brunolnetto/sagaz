@@ -110,26 +110,6 @@ However, many distributed systems benefit from **Choreography** pattern where:
 - Tight consistency requirements
 - Single-team ownership
 
-### Production Use Cases
-
-1. **E-commerce Order Processing**
-   ```
-   OrderCreated → [InventoryService, PaymentService, ShippingService] → OrderCompleted
-   ```
-   Each service listens to events and publishes new events.
-
-2. **Microservices Integration**
-   ```
-   UserRegistered → [EmailService, AnalyticsService, CRMService, WelcomeGiftService]
-   ```
-   Services independently react without coordinator.
-
-3. **Event-Driven MLOps**
-   ```
-   ModelTrained → DeploymentService → ModelDeployed → MonitoringService
-   ```
-   Services coordinate through events.
-
 ## Decision
 
 Implement **Saga Choreography** as an alternative execution pattern alongside existing orchestration:
@@ -339,74 +319,6 @@ Unlike orchestration, choreography needs state tracking to:
 }
 ```
 
-## Implementation Phases
-
-### Phase 1: Event Bus Infrastructure (2-3 weeks)
-
-**Deliverables**:
-- `EventBus` abstraction
-- Kafka, RabbitMQ, Redis adapters
-- Event serialization/deserialization
-- At-least-once delivery guarantees
-
-**Tests**:
-- Event publishing/subscription
-- Adapter compatibility
-- Error handling
-
-### Phase 2: Choreography Engine (3-4 weeks)
-
-**Deliverables**:
-- `ChoreographedSaga` base class
-- `@on_event` decorator
-- Event routing logic
-- State tracking integration
-
-**Tests**:
-- Simple saga execution
-- Event correlation
-- State persistence
-
-### Phase 3: Failure Handling (2-3 weeks)
-
-**Deliverables**:
-- Compensation event triggering
-- Saga timeout detection
-- Dead letter queue handling
-- Idempotency guarantees
-
-**Tests**:
-- Compensation scenarios
-- Duplicate event handling
-- Timeout behavior
-
-### Phase 4: Distributed Tracing (1-2 weeks)
-
-**Deliverables**:
-- OpenTelemetry integration
-- Trace context propagation
-- Span creation per event
-- Correlation ID tracking
-
-**Tests**:
-- Trace visualization
-- Context propagation
-
-### Phase 5: Observability & Testing (2-3 weeks)
-
-**Deliverables**:
-- Choreography metrics (events/sec, latency)
-- Saga visualization (event graph)
-- Testing utilities (mock event bus)
-- Example implementations
-
-**Tests**:
-- Full integration tests
-- Performance benchmarks
-- Example validation
-
-**Total**: ~10-15 weeks
-
 ## API Design
 
 ### Choreographed Saga
@@ -493,100 +405,10 @@ Teams choose based on use case.
 
 ## Examples
 
-### Example 1: E-commerce Order (Choreography)
-
-See: `sagaz/examples/ecommerce/order_choreography/main.py`
-
-```python
-class OrderChoreography(ChoreographedSaga):
-    @on_event("order.created")
-    async def reserve_inventory(self, event):
-        # Inventory service logic
-        
-    @on_event("inventory.reserved")
-    async def charge_payment(self, event):
-        # Payment service logic
-        
-    @on_event("payment.charged")
-    async def ship_order(self, event):
-        # Shipping service logic
-```
-
-### Example 2: Microservices Registration (Choreography)
-
-See: `sagaz/examples/integrations/user_registration_choreography/main.py`
-
-```python
-class UserRegistrationChoreography(ChoreographedSaga):
-    @on_event("user.registered")
-    async def send_welcome_email(self, event):
-        # Email service
-        
-    @on_event("user.registered")
-    async def create_analytics_profile(self, event):
-        # Analytics service (parallel)
-        
-    @on_event("user.registered")
-    async def sync_to_crm(self, event):
-        # CRM service (parallel)
-```
-
-### Example 3: MLOps Deployment (Choreography)
-
-See: `sagaz/examples/ml/model_deployment_choreography/main.py`
-
-```python
-class ModelDeploymentChoreography(ChoreographedSaga):
-    @on_event("model.trained")
-    async def deploy_to_staging(self, event):
-        # Deployment service
-        
-    @on_event("staging.deployed")
-    async def run_validation_tests(self, event):
-        # Testing service
-        
-    @on_event("tests.passed")
-    async def deploy_to_production(self, event):
-        # Production deployment
-        
-    @on_event("tests.failed")
-    async def rollback_deployment(self, event):
-        # Compensation
-```
-
-## Testing Strategy
-
-### Unit Tests
-
-```python
-@pytest.mark.asyncio
-async def test_choreographed_saga():
-    event_bus = EventBus(adapter=InMemoryAdapter())
-    engine = ChoreographyEngine(event_bus, storage=InMemoryStorage())
-    
-    await engine.register(OrderSaga)
-    await event_bus.publish("order.created", {"order_id": "123"})
-    
-    await asyncio.sleep(0.1)  # Let events process
-    
-    state = await engine.get_saga_state("order-123")
-    assert state.status == "completed"
-    assert len(state.events_processed) == 4
-```
-
-### Integration Tests
-
-Test with real Kafka/RabbitMQ:
-
-```python
-@pytest.mark.integration
-async def test_kafka_choreography():
-    event_bus = EventBus(adapter=KafkaAdapter(...))
-    engine = ChoreographyEngine(event_bus, redis_storage)
-    
-    await engine.start()
-    # Test real event flow
-```
+The examples this ADR proposed were not shipped in that form. The current ones are
+[Order fulfilment](../../library/examples/order-fulfilment.md), the
+[choreography tour](../../library/tour/choreography.md) and the choreography templates
+under `sagaz/deployment/resources/local/`.
 
 ## Observability
 
@@ -709,27 +531,11 @@ Support both orchestration and choreography.
 **Pros**: Flexibility, right tool for each job  
 **Cons**: More code to maintain
 
-## Success Metrics
-
-1. **Adoption**: 20% of new sagas use choreography by v2.3.0
-2. **Performance**: Handle 10K+ events/sec with <10ms routing latency
-3. **Reliability**: 99.9% event delivery success rate
-4. **Developer Feedback**: "Easy to build microservices sagas"
-
 ## References
 
 - [Microservices Patterns (Chris Richardson)](https://microservices.io/patterns/data/saga.html)
 - [Event-Driven Microservices (Kafka Summit)](https://www.confluent.io/blog/event-driven-microservices/)
 - [Saga Pattern (Microsoft)](https://learn.microsoft.com/en-us/azure/architecture/reference-architectures/saga/saga)
-
-## Future Enhancements (v2.3.0+)
-
-1. **Saga Graphs**: Visualize event flow in real-time
-2. **Event Replay**: Replay events for debugging (integration with ADR-024)
-3. **CQRS Integration**: Separate read/write models
-4. **Event Sourcing**: Store all events as source of truth (ADR-030)
-5. **Multi-Region**: Event replication across regions
-6. **Schema Evolution**: Handle event schema changes
 
 ---
 

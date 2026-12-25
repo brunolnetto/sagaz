@@ -226,7 +226,6 @@ class ParallelLayerInfo:
     dependencies: set[str]  # Steps from previous layers
     estimated_duration_ms: float | None = None  # Optional
 
-
 @dataclass  
 class DryRunResult:
     """Enhanced with parallel analysis."""
@@ -340,7 +339,6 @@ def _analyze_parallel_layers(self, dag: dict[str, list[str]]) -> tuple[list[Para
     
     return forward_layers, critical_path
 
-
 def _find_critical_path(self, dag: dict[str, list[str]], layers: dict[str, int]) -> list[str]:
     """Find the longest dependency chain (critical path)."""
     # Start from deepest layer
@@ -356,7 +354,6 @@ def _find_critical_path(self, dag: dict[str, list[str]], layers: dict[str, int])
             longest_path = path
     
     return list(reversed(longest_path))
-
 
 def _trace_path(self, node: str, dag: dict[str, list[str]], visited: list[str]) -> list[str]:
     """Recursively trace dependency path."""
@@ -441,13 +438,6 @@ Use ML to predict step durations based on code analysis.
 5. ✅ Add tests for layer analysis (parallel groups, critical path) - 8 new tests, 37 total
 6. ✅ Update ADR-019 documentation
 7. ⏳ Remove hardcoded metadata from examples (optional cleanup)
-
-## Success Metrics
-
-- Users can analyze sagas without adding metadata
-- Parallel execution opportunities are clearly visible
-- No more fake duration estimates
-- Users understand critical path and bottlenecks
 
 ## References
 

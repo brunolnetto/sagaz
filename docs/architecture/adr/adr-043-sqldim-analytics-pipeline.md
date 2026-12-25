@@ -31,7 +31,7 @@ Renumbered on 2026-11-20 from ADR-036, a number it shared with Lifecycle Hooks &
 
 Sagaz stores saga execution state in PostgreSQL (or SQLite). Currently this data is only accessible via direct SQL or storage backends. Two gaps exist:
 
-1. **No analytics layer**: answering questions like "what percentage of sagas compensate?", "which step has the highest p99 latency?", "which user cohort triggers the most rollbacks?" requires custom SQL against the raw OLTP tables — brittle, non-reusable, and hard to expose in a dashboard.
+1. **No analytics layer**: some questions need custom SQL against the raw OLTP tables, such as "what percentage of sagas compensate?", "which step has the highest p99 latency?" or "which user cohort triggers the most rollbacks?". That SQL is brittle, non-reusable, and hard to expose in a dashboard.
 
 2. **Visualization UI (#58, ADR-035) needs a query backend**: a static Mermaid graph already exists; a live dashboard needs aggregated, contract-governed, time-series-ready data.
 
@@ -112,33 +112,6 @@ When `sagaz[analytics,cdc]` is installed, the Bronze layer can be populated via 
 - Medallion promotion adds latency between OLTP write and dashboard visibility (mitigated by CDC path)
 - sqldim API stability: pinned to `sqldim >= 0.1.1, < 0.2` in `pyproject.toml`
 
-## Implementation Phases
-
-### Phase 1: Bronze read layer (approx. 2 days)
-
-- `sagaz/analytics/__init__.py`
-- `sagaz/analytics/schema.py` — `DimSaga`, `DimStep`, `FactExecution`, `FactCompensation` as `sqldim.DimensionModel` / `FactModel`
-- `sagaz/analytics/sources.py` — `PostgreSQLSource` adapter reading from `sagaz` OLTP tables
-- Unit tests with DuckDB in-memory + fixed saga fixture data
-
-### Phase 2: Silver/Gold promotion (approx. 2 days)
-
-- `sagaz/analytics/pipeline.py` — `SagaAnalyticsPipeline(storage, sink)` class
-- `MedallionRegistry` registration + `QualityGate` contracts (null checks, duration > 0, status enum)
-- `DGMQuery` definitions for `agg_saga_summary`, `agg_step_latency`
-- Integration tests: run pipeline against testcontainer PostgreSQL, verify Gold row counts
-
-### Phase 3: API integration with ADR-035 Visualization UI (approx. 1 day)
-
-- `sagaz/visualization/api.py` — extend with `/api/v1/analytics/*` endpoints reading from Gold DuckDB
-- SSE endpoint reads from Bronze write stream (polling interval configurable, default 5 s)
-- `sagaz[monitor,analytics]` combined extra in `pyproject.toml`
-
-### Phase 4: CDC fast path (optional, depends on ADR-011)
-
-- Swap `PostgreSQLSource` for `sqldim.DebeziumSource` when CDC is enabled
-- Bronze promotion becomes event-driven instead of scheduled
-
 ## Choreographed sagas (v2.0.1, #459)
 
 A `ChoreographyTracker` with a saga storage saves each choreographed transaction
@@ -171,7 +144,7 @@ A `compensation_failed` activity counts as a `failed` step, as the old layout
 recorded it. `SagaQueries.FLOW_SUMMARY` (`/api/v1/analytics/flows`) reports both
 coordination styles side by side, per flow; since #722 it also counts the two outcomes
 of a saga that fails after a pivot, `partially_committed` and `forward_recovery`
-([saga lifecycle](../../reference/saga-lifecycle.md#reports)). On a database converted with
+([lifecycle statuses in reports](../../reference/lifecycle-reports.md)). On a database converted with
 `sagaz migrate unify`, the Gold reports are identical to the old layout's, apart
 from timings.
 

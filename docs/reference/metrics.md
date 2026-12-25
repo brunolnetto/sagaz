@@ -8,25 +8,23 @@ dashboard reads.
   [Observability](../operations/observability.md).
 - The alerts built on them, with their thresholds and runbooks:
   [Alerting](../operations/alerting.md).
-- The names before 2.6.0, emitted alongside until 3.0 and removed there (#690):
-  [Metric renames in 2.6](../releases/metrics-renames-2.6.md).
 
-All metrics require `prometheus-client` to be installed (`pip install prometheus-client`).
+Every metric needs `prometheus-client` (`pip install prometheus-client`).
 
 ## Conventions
 
 All names follow the `sagaz_*` convention: `_total` for counters, `_seconds` for
-durations, no unit suffix for counts. A metric added after 2.6.0 has no pre-2.6.0 name.
+durations, no unit suffix for counts.
 
-**Where a value is computed** matters for the alert:
+Where a value is computed decides how to aggregate it:
 
 - *in process*: the code that sees the event updates the metric. Each process reports its
   own series; aggregate with `sum`.
-- *from storage, on poll*: a background task in the process that owns the storage (the
-  outbox worker, or a saga-metrics poller) reads an aggregate at a fixed interval
-  (default 30 s) and sets a gauge. The poll is one indexed aggregate query, never a
-  scan of all rows, and runs in the system scope, across tenants. Every replica that polls
-  reports the same value; aggregate with `max`, never `sum`.
+- *from storage, on poll*: a background task in the process that owns the storage reads
+  an aggregate at a fixed interval (default 30 s) and sets a gauge. The task is the
+  outbox worker, or a saga-metrics poller. Each poll is one indexed aggregate query, never
+  a scan of all rows. It runs in the system scope, across tenants. Every replica that
+  polls reports the same value; aggregate with `max`, never `sum`.
 - *on scrape*: a custom collector reads in-memory state when Prometheus scrapes. No I/O.
 
 No metric has a `tenant_id`, `saga_id`, `event_id` or `correlation_id` label: they are
@@ -46,11 +44,11 @@ and attention gauges are set by `SagaStallMonitor`, from the saga log
 | `sagaz_saga_execution_duration_seconds` | Histogram | `saga_name` | Saga execution duration |
 | `sagaz_saga_step_duration_seconds` | Histogram | `saga_name`, `step_name` | Individual step execution durations |
 | `sagaz_saga_active_count` | Gauge | `saga_name` | Sagas running in this process |
-| `sagaz_saga_step_executions_total` | Counter | `saga_name`, `step_name`, `status` | Step outcomes: `succeeded`, or `failed` after its retries (since 2.6.0) |
-| `sagaz_saga_compensation_failures_total` | Counter | `saga_name`, `step_name` | Compensations that still raised after their retries (since 2.6.0) |
-| `sagaz_step_retries_total` | Counter | `saga_name`, `step_name` | Retries of a step: attempts after one that failed, counted by the engine whatever the listeners (since 2.9.0). A step that succeeds only after retries shows here before it fails. Not renamed by `prefix` |
+| `sagaz_saga_step_executions_total` | Counter | `saga_name`, `step_name`, `status` | Step outcomes: `succeeded`, or `failed` after its retries |
+| `sagaz_saga_compensation_failures_total` | Counter | `saga_name`, `step_name` | Compensations that still raised after their retries |
+| `sagaz_step_retries_total` | Counter | `saga_name`, `step_name` | Retries of a step: attempts after one that failed. The engine counts them, whatever the listeners. A step that succeeds only after retries shows here before it fails. Not renamed by `prefix` |
 | `sagaz_saga_started_total` | Counter | `saga_name` | Saga runs started, once per run; resuming a compensation is not a start |
-| `sagaz_saga_max_idle_seconds` | Gauge | `saga_name`, `status` | Seconds since the least recently updated `executing` / `compensating` orchestrated saga progressed (a status change or a step) |
+| `sagaz_saga_max_idle_seconds` | Gauge | `saga_name`, `status` | Seconds since the least recently updated `executing` / `compensating` orchestrated saga progressed: a status change or a step |
 | `sagaz_saga_stalled` | Gauge | `saga_name`, `status` | Active orchestrated sagas with no progress for longer than `stall_after` (300 s) |
 | `sagaz_saga_needs_attention` | Gauge | `saga_name`, `status` | Orchestrated sagas `partially_committed` or in `forward_recovery`, waiting for a person |
 
@@ -109,8 +107,8 @@ The CDC metrics are described in [Change data capture](../library/integrations/c
 | `sagaz_inbox_duplicates_total` | Counter | `consumer_name`, `event_type` | Duplicate events skipped |
 | `sagaz_inbox_processing_duration_seconds` | Histogram | `consumer_name`, `event_type` | Time to process an event |
 
-**Source:** `sagaz/core/outbox/consumer_inbox.py`. Since 3.0 the processing time is a
-metric only: the 2.x `consumer_inbox.processing_duration_ms` column is gone with the table.
+**Source:** `sagaz/core/outbox/consumer_inbox.py`. The processing time is recorded only
+in this histogram.
 
 ## Storage
 
@@ -135,8 +133,8 @@ Label values are in [Saga choreography](../operations/choreography.md#metrics).
 |---|---|---|---|
 | `sagaz_choreography_events_total` | Counter | `participant`, `event_type`, `outcome` | Events delivered to participants, by outcome |
 | `sagaz_choreography_handler_seconds` | Histogram | `participant`, `event_type` | Time spent in event handlers |
-| `sagaz_choreography_handler_retries_total` | Counter | `participant`, `event_type` | Retries of a handler: attempts after one that failed (since 2.10.0). A handler that succeeds only after retries shows here before it fails |
-| `sagaz_choreography_events_unverified_total` | Counter | `participant`, `event_type`, `reason` | Events that failed signature verification before a participant claimed them (since 2.12.0). `reason`: `unsigned`, `malformed`, `unknown_key`, `revoked_key`, `wrong_signer`, `bad_signature`. Counted with `verify="report"` (handled anyway) and `"enforce"` (refused) |
+| `sagaz_choreography_handler_retries_total` | Counter | `participant`, `event_type` | Retries of a handler: attempts after one that failed. A handler that succeeds only after retries shows here before it fails |
+| `sagaz_choreography_events_unverified_total` | Counter | `participant`, `event_type`, `reason` | Events that failed signature verification before a participant claimed them. `reason`: `unsigned`, `malformed`, `unknown_key`, `revoked_key`, `wrong_signer`, `bad_signature`. Counted with `verify="report"` (handled anyway) and `"enforce"` (refused) |
 | `sagaz_choreography_compensations_total` | Counter | `participant`, `outcome` | Compensations run by participants, by outcome ([late handlers](#a-choreography-handler-that-completes-after-its-compensation)) |
 | `sagaz_choreography_deadlines_expired_total` | Counter | `participant` | Transactions compensated because their deadline expired |
 | `sagaz_choreography_events_without_lineage_total` | Counter | `participant`, `source` | Events delivered with a cause and no lineage leading to it (an older producer) |
@@ -146,8 +144,8 @@ Label values are in [Saga choreography](../operations/choreography.md#metrics).
 | `sagaz_choreography_version_mismatch_total` | Counter | `participant`, `source`, `major` | Events stamped with another major of the receiving participant's choreography |
 | `sagaz_choreography_listener_waits_total` | Counter | none | Tracker observations that waited for room in the full listener queue ([below](#the-choreography-trackers-listener-queue)) |
 | `sagaz_choreography_listener_discarded_total` | Counter | none | Tracker announcements discarded because `stop()` timed out draining the queue |
-| `sagaz_listener_queue_waits_total` | Counter | `queue` | Listener calls that waited for room in a full listener queue (since 2.12.0): `queue` is `engine` (a `ChoreographyEngine(listener_dispatch="queued")`) or `saga` (`SagaConfig(listener_dispatch="queued")`) |
-| `sagaz_listener_queue_discarded_total` | Counter | `queue` | Listener calls discarded because a queue's stop timed out draining it (since 2.12.0) |
+| `sagaz_listener_queue_waits_total` | Counter | `queue` | Listener calls that waited for room in a full listener queue. `queue` is `engine` (a `ChoreographyEngine(listener_dispatch="queued")`) or `saga` (`SagaConfig(listener_dispatch="queued")`) |
+| `sagaz_listener_queue_discarded_total` | Counter | `queue` | Listener calls discarded because a queue's stop timed out draining it |
 | `sagaz_choreography_tracker_transactions` | Gauge | none | Transactions the trackers of the process hold in memory ([below](#the-choreography-trackers-memory)) |
 
 ## Multi-region
@@ -170,15 +168,15 @@ The Iceberg collectors of the analytics exporter register `sagaz_flow_transactio
 
 ## Signals contract
 
-Epic #637 added the signals that the shipped alert rules query. For each: its type,
-labels, semantics, where it is computed, and the alert that reads it
-([Alerting](../operations/alerting.md) has the thresholds and runbooks).
+The signals the shipped alert rules query: for each, its type, labels, semantics, where
+it is computed, and the alert that reads it. The thresholds and runbooks are in
+[Alerting](../operations/alerting.md).
 
 | Metric | Type | Labels (values) | Semantics | Computed | Alert |
 |---|---|---|---|---|---|
-| `sagaz_saga_max_idle_seconds` | gauge | `saga_name`; `status` (`executing`, `compensating`) | Seconds since the last recorded progress (`updated_at`) of the least recently updated saga in that status, per saga name. A series exists only while such a saga exists. | From storage, on poll | `SagaStuckExecution`, `SagaStuckInRunning` |
-| `sagaz_saga_stalled` | gauge | `saga_name`; `status` (`executing`, `compensating`) | Number of sagas in that status with no recorded progress for longer than `stall_after` (default 300 s), the same rule as the choreography tracker's `stalled` status. | From storage, on poll | none (dashboards) |
-| `sagaz_saga_needs_attention` | gauge | `saga_name`; `status` (`partially_committed`, `forward_recovery`) | Number of sagas in that status in the saga storage: they failed after a pivot and wait for a person ([Saga lifecycle](saga-lifecycle.md)). A series exists only while such a saga exists; a saga leaves it when its record leaves the storage. | From storage, on poll | none (dashboards; `SagaNeedsAttention` fires on `sagaz_saga_execution_total`) |
+| `sagaz_saga_max_idle_seconds` | gauge | `saga_name`; `status` (`executing`, `compensating`) | Seconds since the last recorded progress (a status change or a step) of the least recently updated orchestrated saga in that status, per saga name. A series exists only while such a saga exists. | From the saga log, on poll | `SagaStuckExecution`, `SagaStuckInRunning` |
+| `sagaz_saga_stalled` | gauge | `saga_name`; `status` (`executing`, `compensating`) | Number of sagas in that status with no recorded progress for longer than `stall_after` (default 300 s), the same rule as the choreography tracker's `stalled` status. | From the saga log, on poll | none (dashboards) |
+| `sagaz_saga_needs_attention` | gauge | `saga_name`; `status` (`partially_committed`, `forward_recovery`) | Number of orchestrated sagas in that status on the saga log: they failed after a pivot and wait for a person ([Saga lifecycle](saga-lifecycle.md)). A series exists only while such a saga exists. | From the saga log, on poll | none (dashboards; `SagaNeedsAttention` fires on `sagaz_saga_execution_total`) |
 | `sagaz_saga_started_total` | counter | `saga_name` | Sagas started: incremented once per run, when the saga starts executing (`MetricsSagaListener.on_saga_start`, the same call that increments `sagaz_saga_active_count`). See [Stalled sagas](#stalled-sagas) for resumed runs. | In process | `SagaNoActivity` |
 | `sagaz_storage_errors_total` | counter | `store` (`saga`, `outbox`, `snapshot`, `saga_log`); `backend` (`postgresql`, `sqlite`, `redis`, `memory`, `s3`, `filesystem`); `operation` (the storage method, e.g. `save`, `load`, `delete`, `list`, `update_step`, `claim`, `mark_sent`, `cleanup`); `kind` (`connection`, `timeout`, `serialization`, `transaction`, `concurrency`, `capacity`, `other`) | A storage call that raised to its caller, counted once per failed call after the backend's own retries. A miss (`NotFoundError`, or a `None` return) is not an error. | In process | `SagaStorageErrors` |
 | `sagaz_db_pool_available` | gauge | `backend` (`postgresql`); `pool` (`saga`, `outbox`, `snapshot`, `saga_log`, `shared`) | Connections that can still be acquired: maximum pool size minus connections in use, so 0 means the next acquire waits. | On scrape | `DatabasePoolExhausted` |
@@ -191,140 +189,172 @@ labels, semantics, where it is computed, and the alert that reads it
 The cardinality is bounded by the label values above: at most a few series per saga name
 for the saga gauges, and a few dozen series in all for the others.
 
-`tests/unit/observability/test_alert_metrics.py` checks that every metric of this table
-is registered, and that every metric a shipped rule, a dashboard or a PromQL example of
-the docs queries is registered by the library or owned by another exporter (Prometheus,
-kube-state-metrics, cAdvisor).
+`tests/unit/observability/test_alert_metrics.py` checks two things:
+
+- every metric of this table is registered;
+- every metric that a shipped rule, a dashboard or a PromQL example of the docs queries
+  is registered by the library, or owned by another exporter (Prometheus,
+  kube-state-metrics, cAdvisor).
 
 ### Stalled sagas
 
-- **The poller** is `SagaStallMonitor` (`sagaz.observability.monitoring`), opt-in:
-  start it next to `start_metrics_server` with the saga log the sagas record on
-  (`SagaStallMonitor(saga_log).start()` in a running event loop, or `async with`;
-  `saga_log` is a `SagaLogStore` or its URL, and a log opened from a URL is closed by
-  `stop()`). The gauges are process-wide, so run one monitor per process; each poll runs
-  in `system_scope()`, and on PostgreSQL that sets `app.tenant_id = '*'`, which the RLS
-  policy admits, so it sees every tenant without a privileged role. A failed poll is
-  logged and keeps the last values; `stop()` removes the series. A saga storage
-  (`SagaConfig.storage`) is refused with a `TypeError`: since 3.0 it holds no saga state.
-- **The query** is the saga log's `saga_idle_summary(stall_after)`: per flow (the saga
-  name) and status, the `executing` and `compensating` orchestrated transactions, the
-  oldest last write and how many are older than `stall_after`. A transaction's last write
-  is the latest of its `updated_at` (moved by each status change) and its activities'
-  `started_at` and `ended_at` (each step start, result and compensation), so a long saga
-  that keeps completing steps is not stalled. sagaz's reserved names are left out.
-  PostgreSQL and SQLite answer it with one query over `saga_transaction`
-  (`idx_saga_transaction_status` on PostgreSQL) and each active transaction's activities
-  by primary key. The memory and Redis logs read through `list_transactions` and
-  `activities`: their cost grows with the transactions in the log (Redis has no index by
-  status).
-- **What is covered.** Orchestrated sagas on the saga log. Choreographed transactions are
-  not: their status moves only when a `ChoreographyTracker` records it, and the tracker
-  reports its own stalled transactions (`stall_after`), so there is no separate
-  `sagaz_choreography_*` gauge. Records of 2.x sagas left in a saga storage are not read:
-  copy them to the log with `sagaz migrate unify`.
-- **The started counter** is incremented by `PrometheusMetrics.saga_started`, which
-  `MetricsSagaListener.on_saga_start` calls once per `run()`, after the saga is stored
-  and before its first step; a run refused because its `saga_id` exists is not
-  counted. `resume_compensation()` does not call `on_saga_start`, so resuming
-  a crashed run's compensation does not count again. `run_from_snapshot()` starts a new
-  run, with a new saga id, and counts once. For a choreography the tracker calls it
-  once per transaction it first records.
+How to start the monitor, and what to do when its alerts fire, is in
+[Alerting](../operations/alerting.md#stalled-sagas).
+
+- **The poller** is `SagaStallMonitor` (`sagaz.observability.monitoring`). It is opt-in,
+  and reads the saga log the sagas record on: `SagaStallMonitor(saga_log)`, with a
+  `SagaLogStore` or its URL. `stop()` closes a log it opened from a URL. Its gauges are
+  process-wide, so run one monitor per process.
+- **Tenants.** Each poll runs in `system_scope()`. On PostgreSQL that sets
+  `app.tenant_id = '*'`, which the RLS policy admits, so the poll sees every tenant
+  without a privileged role.
+- **Failures.** A failed poll is logged and keeps the last values. `stop()` removes the
+  series.
+- **A saga storage is refused.** `SagaStallMonitor(storage)` with a `SagaConfig.storage`
+  raises `TypeError`: a saga storage holds no saga state.
+- **The query** is the saga log's `saga_idle_summary(stall_after)`. Per saga name and
+  status, it returns the `executing` and `compensating` orchestrated transactions, their
+  oldest last write, and how many are older than `stall_after`. sagaz's reserved names are
+  left out.
+- **The last write** is the latest of the transaction's `updated_at` and its activities'
+  `started_at` and `ended_at`. A status change moves `updated_at`; each step start,
+  result and compensation moves an activity. So a long saga that keeps completing steps
+  is not stalled.
+- **Cost.** PostgreSQL and SQLite answer with one query over `saga_transaction`, plus
+  each active transaction's activities by primary key. PostgreSQL uses
+  `idx_saga_transaction_status`. The memory and Redis logs read through
+  `list_transactions` and `activities`, so their cost grows with the log. Redis has no
+  index by status.
+- **What is covered.** Orchestrated sagas on the saga log, on every backend.
+- **What is not covered.** Choreographed transactions: their tracker reports a stalled
+  one with `stall_after` ([Choreography options](choreography-options.md)).
+- **The started counter** is incremented by `PrometheusMetrics.saga_started`.
+  `MetricsSagaListener.on_saga_start` calls it once per `run()`, after the saga is
+  recorded and before its first step. A run refused because its `saga_id` exists is not
+  counted.
+- **Resumed runs.** `resume_compensation()` does not call `on_saga_start`, so resuming a
+  crashed run's compensation does not count again. `run_from_snapshot()` starts a new
+  run, with a new saga id, and counts once. For a choreography, the tracker calls it once
+  per transaction it first records.
 
 ### Storage errors and pools
 
-- **Every backend counts the same way.** The storage interfaces (`SagaStorage`,
-  `OutboxStorage`, `SnapshotStorage`, `SagaEventStore`, `SagaLogStore`, and the
-  choreography `ParticipantState`) derive from `InstrumentedStorage`
-  (`sagaz/core/storage/_error_metrics.py`). When a backend class is defined, it wraps
-  each of its public `async` methods, inherited ones included, so a method added later
-  is counted too. `operation` is the method name. `backend` comes from the backend's
-  module name (`...backends.postgresql.saga` is `postgresql`); a store that only
-  delegates to another one (`SagaLogEventStore`, `SagaLogParticipantState`,
-  `EncryptedSagaStorage`) is not wrapped, and the store it delegates to counts the
-  failure. A choreography participant's state counts as `store="saga"`: it is the
-  choreographed saga's state.
-- **Once per failed call.** Only the outermost storage call counts: when one storage
-  method calls another and lets its error through, that is one failure, under the
-  outer method. Retries inside a backend run below that call.
-- **What is not an error.** A miss: `NotFoundError`, `SagaNotFoundError`, `KeyError`
-  (an outbox event that does not exist), `FileNotFoundError` (a snapshot file that does
-  not exist), or a `None` return. `NotImplementedError` neither: it says a backend does
-  not offer an operation, and the outbox worker catches it to fall back.
-- **`kind`** comes from the exception: sagaz's storage errors by class
-  (`ConnectionError`, `SerializationError`, `TransactionError`, `ConcurrencyError`,
-  `CapacityError`, `SagaStorageConnectionError`), then the driver's by name (asyncpg's
-  `TooManyConnectionsError` is `capacity`, `TransactionRollbackError` and its subclasses
-  `transaction`, `QueryCanceledError` and `TimeoutError` `timeout`, redis's `WatchError`
-  `concurrency`, a `ConnectionError` `connection`, `JSONDecodeError` `serialization`).
-  Anything else is `other`.
+- **Every backend counts the same way.** These storage interfaces derive from
+  `InstrumentedStorage` (`sagaz/core/storage/_error_metrics.py`):
+    - `SagaStorage`, `OutboxStorage`, `SnapshotStorage`;
+    - `SagaEventStore`, `SagaLogStore`;
+    - the choreography `ParticipantState`.
+- **Wrapping.** When a backend class is defined, `InstrumentedStorage` wraps each of its
+  public `async` methods, inherited ones included. A method added later is counted too.
+- **Labels.** `operation` is the method name. `backend` comes from the backend's module
+  name: `...backends.postgresql.saga` is `postgresql`. A choreography participant's state
+  counts as `store="saga"`, because it is the choreographed saga's state.
+- **Delegating stores.** A store that only delegates to another one is not wrapped:
+  `SagaLogEventStore`, `SagaLogParticipantState`, `EncryptedSagaStorage`. The store it
+  delegates to counts the failure.
+- **Once per failed call.** Only the outermost storage call counts. When one storage
+  method calls another and lets its error through, that is one failure, under the outer
+  method. Retries inside a backend run below that call.
+- **What is not an error.** A miss is not counted:
+    - `NotFoundError`, `SagaNotFoundError`;
+    - `KeyError`, an outbox event that does not exist;
+    - `FileNotFoundError`, a snapshot file that does not exist;
+    - a `None` return.
+
+    `NotImplementedError` is not counted either. It says a backend does not offer an
+    operation, and the outbox worker catches it to fall back.
+- **`kind`** comes from the exception. sagaz's storage errors map by class:
+  `ConnectionError`, `SerializationError`, `TransactionError`, `ConcurrencyError`,
+  `CapacityError`, `SagaStorageConnectionError`. Driver errors map by name:
+
+    | Driver error | `kind` |
+    |---|---|
+    | asyncpg `TooManyConnectionsError` | `capacity` |
+    | asyncpg `TransactionRollbackError` and its subclasses | `transaction` |
+    | `QueryCanceledError`, `TimeoutError` | `timeout` |
+    | redis `WatchError` | `concurrency` |
+    | a `ConnectionError` | `connection` |
+    | `JSONDecodeError` | `serialization` |
+
+    Anything else is `other`.
 - **Pools.** Each store that creates an asyncpg pool registers it under its component
-  name (`track_pool` in `sagaz/core/storage/_pool_metrics.py`) and unregisters it before
-  closing it; a pool closed another way is dropped at the next scrape. A custom
-  collector reads `get_max_size()`, `get_size()` and `get_idle_size()` when Prometheus
-  scrapes: `available = max - (size - idle)`. A pool a caller passes in is not
-  registered again. Two pools with the same name in one process (two saga stores) are
-  added up.
+  name (`track_pool` in `sagaz/core/storage/_pool_metrics.py`). It unregisters the pool
+  before closing it; a pool closed another way is dropped at the next scrape.
+- **Pool reads.** A custom collector reads `get_max_size()`, `get_size()` and
+  `get_idle_size()` when Prometheus scrapes: `available = max - (size - idle)`. A pool a
+  caller passes in is not registered again. Two pools with the same name in one process,
+  such as two saga stores, are added up.
 
 ### Outbox backlog and DLQ
 
-- The outbox worker's health poll (`sagaz/core/outbox/_worker_health.py`) runs beside
-  `OutboxWorker.start()`, in polling and CDC mode, every `OUTBOX_METRICS_INTERVAL`
-  seconds (`OutboxConfig.metrics_poll_interval_seconds`, 30 by default, 0 off). It reads
-  `OutboxStorage.get_backlog()` once, in the system scope: one aggregate query on
-  PostgreSQL (`idx_outbox_pending`, and `idx_outbox_dead_letter`, added idempotently)
-  and SQLite, the in-memory store, and Redis, whose dead letters are indexed in a sorted
-  set (`{tp}:dlq:index`) since Redis has no index by status. A saga log's
-  `log.outbox_storage()` is one of these backends. A custom backend that does not
-  implement `get_backlog()` returns `None` and the gauges stay unset.
-- `sagaz_dlq_depth` is a gauge without labels, set by the same poll: it falls on replay
-  and purge and survives restarts. `DLQMessagesPresent` takes its `max`.
+- **The poll.** The outbox worker's health poll (`sagaz/core/outbox/_worker_health.py`)
+  runs beside `OutboxWorker.start()`, in polling and CDC mode. Its interval is
+  `OUTBOX_METRICS_INTERVAL` seconds (`OutboxConfig.metrics_poll_interval_seconds`): 30 by
+  default, 0 turns it off.
+- **The query.** Each poll reads `OutboxStorage.get_backlog()` once, in the system scope.
+  The backends that implement it:
+    - PostgreSQL: one aggregate query over `idx_outbox_pending` and
+      `idx_outbox_dead_letter`, both added idempotently;
+    - SQLite: one aggregate query;
+    - the in-memory store;
+    - Redis, which has no index by status: its dead letters are indexed in a sorted set
+      (`{tp}:dlq:index`).
+
+    A saga log's `log.outbox_storage()` is one of these backends. A custom backend that
+    does not implement `get_backlog()` returns `None`, and the gauges stay unset.
+- **`sagaz_dlq_depth`** is a gauge without labels, set by the same poll. It falls on
+  replay and purge, and survives restarts. `DLQMessagesPresent` takes its `max`.
 
 ### CDC connector
 
-`pg_logical` is set by the worker around the stream it consumes (`connector` is the
-slot). Debezium is polled from Kafka Connect when the worker knows where it is
-(`SAGAZ_CDC_CONNECT_URL`, connector `SAGAZ_CDC_CONNECTOR`, default `sagaz-outbox`);
-without it there is no Debezium series. The Helm chart sets `OUTBOX_METRICS_INTERVAL`
-(`outbox.metricsInterval`), and for Debezium `SAGAZ_CDC_CONNECT_URL` and
-`SAGAZ_CDC_CONNECTOR` (`outbox.cdc.debezium.connectUrl`, `connector`).
+`pg_logical` is set by the worker around the stream it consumes; `connector` is the slot.
+Debezium is polled from Kafka Connect when the worker knows where it is:
+`SAGAZ_CDC_CONNECT_URL`, and the connector `SAGAZ_CDC_CONNECTOR` (default
+`sagaz-outbox`). Without it there is no Debezium series. The Helm chart sets these
+variables:
+
+| Variable | Helm value |
+|---|---|
+| `OUTBOX_METRICS_INTERVAL` | `outbox.metricsInterval` |
+| `SAGAZ_CDC_CONNECT_URL` | `outbox.cdc.debezium.connectUrl` |
+| `SAGAZ_CDC_CONNECTOR` | `outbox.cdc.debezium.connector` |
 
 ### Broker connection errors
 
 `sagaz_broker_connection_errors_total` is counted in the Kafka, RabbitMQ, Redis and
-in-memory outbox brokers, where they raise `BrokerConnectionError` (connect, publish)
-and where a health-check probe fails. The choreography buses are not counted.
-RabbitMQ's `declare_queue`, which also raises `BrokerConnectionError` when the broker
-is not connected, is counted as `operation="declare"`.
+in-memory outbox brokers. They count where they raise `BrokerConnectionError` (connect,
+publish) and where a health-check probe fails. RabbitMQ's `declare_queue` also raises
+`BrokerConnectionError` when the broker is not connected; it counts as
+`operation="declare"`. The choreography buses are not counted.
 
 ### Sagas that wait for a person
 
 `SagaNeedsAttention` fires on the increase of `sagaz_saga_execution_total{status=~
 "partially_committed|forward_recovery"}`: it says that one happened, not how many still
-wait. `sagaz_saga_needs_attention{saga_name, status}` says how many are in the saga
-storage now.
+wait. `sagaz_saga_needs_attention{saga_name, status}` says how many are on the saga log
+now.
 
-- **The poller** is the same `SagaStallMonitor`: each poll also calls the saga log's
+- **The poller** is the same `SagaStallMonitor`. Each poll also calls the saga log's
   `saga_attention_summary()`, in `system_scope()`.
-- **The query** counts, per flow and status, the orchestrated transactions
-  `partially_committed` or in `forward_recovery`, leaving out sagaz's reserved names: one
-  `GROUP BY` over `saga_transaction` on PostgreSQL (`idx_saga_transaction_status`) and
-  SQLite, a listing on the memory and Redis logs.
-- **What is covered.** Orchestrated sagas on the saga log. A choreographed transaction
-  that waits is listed by `sagaz choreography list --status partially_committed`; on the
-  log, `sagaz_flow_transactions{status}` of the Iceberg collector counts them at the
-  export's freshness (#722).
-- **A count, not a queue.** A saga in `forward_recovery` stops counting there when it is
-  resumed or resolved. A `partially_committed` saga is ended and not resumed, so it counts
+- **The query** counts, per saga name and status, the orchestrated transactions
+  `partially_committed` or in `forward_recovery`. It leaves out sagaz's reserved names.
+  PostgreSQL and SQLite run one `GROUP BY` over `saga_transaction`; the memory and Redis
+  logs list the transactions.
+- **What is covered.** Orchestrated sagas on the saga log. The Iceberg collector's
+  `sagaz_flow_transactions{status}` also counts choreographed ones, as fresh as the
+  export.
+- **A count, not a queue.** A saga in `forward_recovery` stops counting when it is
+  resumed or resolved. A `partially_committed` saga is ended and never resumed. It counts
   as long as the log keeps its transaction, whether or not a person has dealt with it.
-  `sagaz saga list --status <status>` and `sagaz choreography list --status
-  partially_committed` list them, per tenant.
+- **Listing them.** `sagaz saga list --status <status>` and
+  `sagaz choreography list --status partially_committed` list them, per tenant.
 
 ### The choreography tracker's listener queue
 
 With `ChoreographyTracker(listener_dispatch="queued")`, the tracker's listeners run off
-the observation path, through a bounded queue. Two counters, in process, without labels,
-tell whether that queue holds the tracker up or loses announcements. Neither has an alert.
+the observation path, through a bounded queue. Two counters tell whether that queue holds
+the tracker up or loses announcements. Both are in process, without labels, and without
+an alert.
 
 - `sagaz_choreography_listener_waits_total` (counter): observations that waited for
   room because more than `listener_queue_size` announcements were pending. A rising rate
@@ -337,40 +367,39 @@ tell whether that queue holds the tracker up or loses announcements. Neither has
 ### The choreography tracker's memory
 
 A `ChoreographyTracker` drops an ended transaction from memory `retention_grace` seconds
-after it ended, and earlier past `max_transactions`. One gauge, in process, without
-labels, tells what the process's trackers hold. It has no alert.
+after it ended, and earlier past `max_transactions`. One gauge tells what the process's
+trackers hold. It is in process, without labels, and without an alert.
 
 - `sagaz_choreography_tracker_transactions` (gauge): the transactions the trackers of
-  the process hold in memory, each as of its last observation: their statuses without a
-  store, their folds of the log on the unified saga log, 0 with a saga storage. It is
-  the sum over the live trackers of the process, so partitioned trackers in one process
-  (`PartitionedTrackers`, #741) are all counted; a tracker that is garbage collected
-  leaves the sum at the next update. Across processes, sum the series
-  (`sum(sagaz_choreography_tracker_transactions)`). It stays near the transactions in
-  progress plus those that ended within the grace, at most `max_transactions` per
-  tracker once they have ended; growth past that means transactions that never end.
+  the process hold in memory, each as of its last observation. A tracker without a store
+  holds statuses; a tracker on the saga log holds folds of the log.
+- **Scope.** It is the sum over the live trackers of the process, so partitioned trackers
+  in one process (`PartitionedTrackers`) are all counted. A tracker that is garbage
+  collected leaves the sum at the next update. Across processes, sum the series:
+  `sum(sagaz_choreography_tracker_transactions)`.
+- **Expected value.** It stays near the transactions in progress plus those that ended
+  within the grace. Once they have ended, at most `max_transactions` per tracker remain.
+  Growth past that means transactions that never end.
 
 ### A choreography handler that completes after its compensation
 
 A participant whose handler completes after the participant compensated the transaction
 undoes the action at once (see [Saga choreography](../library/choreography/failures.md#a-handler-still-running-when-its-transaction-is-compensated)).
-The `sagaz_choreography_compensations_total` counter has three `outcome` values for it.
-None has an alert.
+The `sagaz_choreography_compensations_total{participant, outcome}` counter has three
+`outcome` values for it. None has an alert.
 
-- `sagaz_choreography_compensations_total{participant, outcome}` (counter), with
-  `outcome="undone_late"`: actions undone after their handler completed late;
-  `"failed_late"`: the same, whose compensation still raised after its retries (the
-  transaction is reported `failed`); `"kept_late"`: pivot actions that completed after
-  the compensation and stay done (the race of pivots, #571). A rising `undone_late` rate
-  means handlers outlive their transactions' deadlines; any `failed_late` or `kept_late`
-  needs a person, as a `failed` or `partially_committed` transaction does.
+| `outcome` | Counts | What it means |
+|---|---|---|
+| `undone_late` | Actions undone after their handler completed late | A rising rate means handlers outlive their transactions' deadlines |
+| `failed_late` | The same, whose compensation still raised after its retries; the transaction is reported `failed` | Needs a person, as a `failed` transaction does |
+| `kept_late` | Pivot actions that completed after the compensation and stay done (the race of pivots) | Needs a person, as a `partially_committed` transaction does |
 
 ## Dashboards
 
 The Grafana dashboards ship once, in `sagaz/deployment/resources/k8s/monitoring/dashboards/`
 (`main-dashboard.json`, `outbox-dashboard.json`). Kubernetes loads them from a config map,
 and every local preset with Grafana mounts them; `sagaz init` copies them to
-`monitoring/grafana/dashboards` (#882).
+`monitoring/grafana/dashboards`.
 
 ### Main dashboard
 
@@ -412,8 +441,12 @@ and every local preset with Grafana mounts them; `sagaz init` copies them to
 
 Every panel queries metrics and labels sagaz registers (or `up` and the cAdvisor
 `container_*` series): `tests/unit/consistency/test_dashboard_queries.py` checks it.
-`sagaz_outbox_events_by_state` and `sagaz_outbox_replay_loop_detected_total`, registered
-but never recorded, were removed in #943 with the panel that read the first.
 
 The lakehouse preset's `sagaz-flows.json` dashboard reads the analytics exporter's
 metrics ([Fluss and Iceberg analytics](../operations/analytics.md#prometheus-and-grafana)).
+
+## Compatibility
+
+The metric names used before 2.6.0 are no longer emitted. A dashboard or alert that still
+queries them needs the new names: [Metric renames in 2.6](../releases/metrics-renames-2.6.md)
+maps each one. A metric added after 2.6.0 has no older name.

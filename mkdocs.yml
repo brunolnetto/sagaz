@@ -204,7 +204,10 @@ nav:
     - Feature × mode matrix: reference/feature-matrix.md
     - Configuration: reference/configuration.md
     - Errors: reference/errors.md
-    - Saga lifecycle after a pivot: reference/saga-lifecycle.md
+    - Retry policy: reference/retry-policy.md
+    - Saga lifecycle: reference/saga-lifecycle.md
+    - Forward recovery: reference/forward-recovery.md
+    - Lifecycle statuses in reports: reference/lifecycle-reports.md
     - Choreography protocol: reference/choreography-protocol.md
     - Choreography options: reference/choreography-options.md
     - Saga log: reference/saga-log.md

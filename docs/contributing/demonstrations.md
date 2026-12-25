@@ -1,14 +1,15 @@
 # Demo Module Template & Governance
 
-When adding a new demonstration to the "demos dept," follow this pattern. Demos are **look-ahead documentation**: they show how upcoming features work and serve as the official examples when released.
+Follow this pattern when you add a demonstration. Demos are **runnable documentation**:
+each shows how a feature works and serves as its official example.
 
 ## Prerequisites
 
-> **The topology demonstrations are the exception** (`sagaz/demonstrations/topologies/`,
-> #865): each runs a saga through a local template's services, so it needs the template
-> up (`docker compose up -d --wait`). The `deployment-templates` and `lakehouse` workflows
-> run each one against its template (`scripts/template_e2e/` calls them), so they stay
-> true; their `main.py` files are left out of the unit coverage, and
+> **The topology demonstrations are the exception** (`sagaz/demonstrations/topologies/`).
+> Each runs a saga through a local template's services, so it needs the template up
+> (`docker compose up -d --wait`). The `deployment-templates` and `lakehouse` workflows
+> run each one against its template through `scripts/template_e2e/`, so they stay true.
+> Their `main.py` files are left out of the unit coverage;
 > `tests/unit/demonstrations/topologies/` tests what needs no service.
 
 - Feature must be **implemented** in `sagaz/` (not just planned)

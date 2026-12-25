@@ -52,9 +52,7 @@ docker compose run --rm client answer
 ```
 
 `docker compose logs orders shipping` shows the goods released and the orders sent.
-`docker compose down -v` removes the containers and what they stored. Until sagaz 3.0 is
-on PyPI, build the image from a commit of the repository:
-`SAGAZ_SOURCE=https://github.com/brunolnetto/sagaz/archive/<commit>.tar.gz docker compose up -d --wait`.
+`docker compose down -v` removes the containers and what they stored.
 
 ## What to get right
 
@@ -91,20 +89,25 @@ makes the participants forget what they would undo. So stop accepting answers a 
 before the deadline when the step after the answer is the last one.
 
 **Make the wait outlive the process.** Give each service's engine a `saga_log=` of its
-own and the approval service a table of its own (here SQLite files in each service's
-volume). With the in-memory state, a restart loses the deadline, and nothing ends a
-transaction whose answer never comes. On the saga log, what a participant publishes goes
-to the log's outbox first, and the engine's relay puts it on the bus: `POST /orders`
-relays at once, so the request reaches `approvals` without waiting for the next round of
-the relay. Events published while a service is down wait in its consumer group of the
-Redis stream, and it reads them when it starts again.
+own, and the approval service a table of its own. Here they are SQLite files in each
+service's volume. With the in-memory state, a restart loses the deadline, and nothing ends
+a transaction whose answer never comes.
+
+On the saga log, what a participant publishes goes to the log's outbox first. The
+engine's relay then puts it on the bus. `POST /orders` relays at once, so the request
+reaches `approvals` without waiting for the relay's next round. Events published while a
+service is down wait in its consumer group of the Redis stream. The service reads them
+when it starts again.
 
 **Each service runs its engine for the life of its app.** `choreography_lifespan(engine,
-bus=events)` starts the bus and the engine with the FastAPI app, and stops them after it
-([A participant as a FastAPI service](choreography/services.md#run-the-engine-with-a-fastapi-app)).
-Each participant records on a log of its own, so the tracker keeps one too and records
-there every event it observes (`records_events=True`): a restarted tracker still knows
-every order ([A tracker with a saga log of its own](choreography/status.md#run-the-tracker-as-a-service-with-its-own-log)).
+bus=events)` starts the bus and the engine with the FastAPI app, and stops them after it.
+[Run the engine with a FastAPI app](choreography/services.md#run-the-engine-with-a-fastapi-app)
+shows how.
+
+**The tracker keeps a log of its own.** Each participant records on its own log, so the
+tracker records every event it observes on its own log, with `records_events=True`. A
+restarted tracker still knows every order; see
+[Run the tracker as a service with its own log](choreography/status.md#run-the-tracker-as-a-service-with-its-own-log).
 
 ## A webhook
 

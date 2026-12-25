@@ -28,8 +28,6 @@
 
 **All 7 phases complete. 48 tests passing.**
 
-
-
 ## Dependencies
 
 **Prerequisites**:
@@ -43,23 +41,15 @@
 
 **Roadmap**: ⭐ **Phase 2 (v1.3.0)** - High priority, production-critical feature
 
-
 ## Context
 
 In distributed saga patterns, certain steps represent "points of no return" — once executed, they cannot be fully undone through traditional compensation. These **pivot steps** (also called irreversible or commitment steps) fundamentally change how a saga handles failures and recovery.
 
 ### What Makes a Step Irreversible?
 
-**Examples of pivot steps:**
-
-1. **Payment Charges** - Can only refund (new transaction), not truly undo the original charge
-2. **External API Calls** - Third-party systems with side effects (emails sent, SMS delivered)
-3. **Physical Actions** - Real-world effects (drone takeoff, security system armed, manufacturing process started)
-4. **Compliance Events** - Audit trail creation, regulatory notifications that cannot be retracted
-5. **Blockchain Transactions** - Immutable ledger entries
-6. **Time-sensitive Actions** - Market orders executed, booking confirmations sent
-
-**Key characteristic:** The compensation is **semantic** (business-level correction) rather than **mechanical** (exact reversal).
+Typical pivots (payment charges, external calls, physical actions and the like) and why
+their compensation is semantic rather than mechanical are explained in
+[Pivots](../../concepts/pivots.md#the-established-idea).
 
 ### Current Implementation Analysis
 
@@ -145,20 +135,6 @@ async def handle_shipping_failure(self, ctx, error):
 - Higher refund rates than necessary
 - Lost revenue from cancelled orders
 - Poor customer experience
-
-### Production Pain Points (2025)
-
-Real incidents that motivated this ADR:
-
-1. **E-commerce Platform** - 15% of orders with transient shipping API failures were fully refunded. With retry logic, 90% would have succeeded. Cost: $200K/month in lost revenue.
-
-2. **IoT Smart Home** - Security system arming saga had no pivot. User armed system, cloud sync failed, system disarmed. User left home unprotected. Security incident resulted.
-
-3. **Healthcare Appointment** - Patient scheduling saga charged co-pay, then failed to book appointment. Full rollback triggered refund. Patient confused, called support. Should have: retry booking, manual scheduling, NOT refund.
-
-4. **Financial Trading** - Order placement saga: reserve funds → place order (PIVOT) → update portfolio. Order placement sometimes slow. If timeout occurred, saga rolled back AND cancelled order. Result: Order executed + funds unreserved = accounting mismatch.
-
-5. **Manufacturing** - Production saga started physical manufacturing (PIVOT), then quality check API timed out. Saga tried to "rollback" manufacturing (impossible). Needed: Manual intervention workflow, not automatic rollback.
 
 ## Decision
 
@@ -440,10 +416,7 @@ Example: Parallel payment processing
 3. **Independent**: Track taint per-branch (complex, increases state space)?
 
 **Implemented (2.6.1):** Option 1, the conservative union. A step stays done if it is a
-completed pivot or an ancestor of one; everything else that ran is undone. Because the
-outcome for parallel pivots depends on the order they complete in, a saga that has two
-pivots where neither depends on the other raises a `ParallelPivotsWarning` when its
-execution order is first computed (#679). The guide
+completed pivot or an ancestor of one; everything else that ran is undone. The outcome for parallel pivots depends on the order they complete in. So a saga that has two pivots where neither depends on the other raises a `ParallelPivotsWarning` when its execution order is first computed (#679). The guide
 [Pivots and forward recovery](../../library/orchestration/pivots-and-forward-recovery.md#several-pivots)
 has the rule and the arrangements that were probed. Options 2 and 3 below were not built.
 
@@ -787,7 +760,6 @@ class SagaZones:
     pivots: set[str] = field(default_factory=set)
     """The pivot steps themselves"""
 
-
 def ancestors(node: str, graph: dict[str, set[str]]) -> set[str]:
     """
     Find all ancestor nodes that can reach the given node.
@@ -825,7 +797,6 @@ def ancestors(node: str, graph: dict[str, set[str]]) -> set[str]:
     visited.discard(node)
     return visited
 
-
 def tainted_closure(pivot: str, graph: dict[str, set[str]]) -> set[str]:
     """
     Compute the tainted closure of a pivot node.
@@ -852,7 +823,6 @@ def tainted_closure(pivot: str, graph: dict[str, set[str]]) -> set[str]:
         {'charge', 'reserve', 'validate'}
     """
     return {pivot} | ancestors(pivot, graph)
-
 
 def reversible_zone(
     graph: dict[str, set[str]], 
@@ -887,7 +857,6 @@ def reversible_zone(
     # Reversible = all nodes minus tainted nodes
     all_nodes = set(graph.keys())
     return all_nodes - tainted
-
 
 def committed_zone(
     graph: dict[str, set[str]], 
@@ -940,7 +909,6 @@ def committed_zone(
     # Remove pivots themselves
     committed -= pivots
     return committed
-
 
 def calculate_saga_zones(
     graph: dict[str, set[str]], 
@@ -1305,78 +1273,6 @@ Compensation:
 Result: Partial cleanup (D, E, F), but pivot C and ancestors (A, B) remain committed
 ```
 
-### Integration with PR #19: Advanced Examples
-
-PR #19 introduced advanced saga examples (IoT, Healthcare, Financial, etc.). These examples naturally have pivot points:
-
-**Healthcare Example:**
-
-```python
-class PatientAdmissionSaga(DAGSaga):
-    async def build(self):
-        # Preparation (reversible)
-        await self.add_dag_step("check_insurance", check, cancel_check)
-        await self.add_dag_step("reserve_bed", reserve, release)
-        
-        # PIVOT: Patient checked in (physical action)
-        await self.add_dag_step(
-            "checkin_patient", 
-            checkin, 
-            discharge,
-            dependencies={"check_insurance", "reserve_bed"},
-            pivot=True  # Cannot undo physical check-in
-        )
-        
-        # Post-pivot (forward recovery)
-        await self.add_dag_step("assign_doctor", assign, reassign)
-        await self.add_dag_step("create_record", create, update)
-```
-
-**IoT Smart Home Example:**
-
-```python
-class SecuritySystemSaga(DAGSaga):
-    async def build(self):
-        # Preparation
-        await self.add_dag_step("validate_sensors", validate, disable)
-        await self.add_dag_step("check_connectivity", check, disconnect)
-        
-        # PIVOT: System armed (real-world effect)
-        await self.add_dag_step(
-            "arm_system", 
-            arm, 
-            disarm,
-            dependencies={"validate_sensors", "check_connectivity"},
-            pivot=True  # Arming system is irreversible in workflow sense
-        )
-        
-        # Post-pivot
-        await self.add_dag_step("notify_monitoring", notify, cancel_notify)
-```
-
-**Financial Trading Example:**
-
-```python
-class TradeSaga(DAGSaga):
-    async def build(self):
-        # Preparation
-        await self.add_dag_step("validate_order", validate, invalidate)
-        await self.add_dag_step("check_margin", check, release)
-        
-        # PIVOT: Order placed (market action)
-        await self.add_dag_step(
-            "place_order", 
-            place, 
-            cancel_if_possible,  # May not be cancelable
-            dependencies={"validate_order", "check_margin"},
-            pivot=True  # Order placement is commitment
-        )
-        
-        # Post-pivot
-        await self.add_dag_step("update_positions", update, revert)
-        await self.add_dag_step("log_trade", log, mark_cancelled)
-```
-
 ## Decision Matrix
 
 Guide for choosing the right pivot configuration based on saga characteristics:
@@ -1417,113 +1313,6 @@ Does your saga have any irreversible actions?
         ├─ Shared ancestors → Use default (union taint)
         └─ Independent branches → Consider branch_id (advanced)
 ```
-
-## Implementation Roadmap
-
-### Phase 1: Core Pivot Support (v2.1.0)
-
-**Duration:** 2 weeks
-
-**Deliverables:**
-- [ ] Add `pivot: bool` parameter to `add_dag_step()`
-- [ ] Implement `SagaZones` dataclass
-- [ ] Implement zone calculation algorithms (`calculate_saga_zones()`)
-- [ ] Add zone tracking to saga execution
-- [ ] Update `SagaResult` with pivot fields
-- [ ] Add basic tests for pivot marking
-
-**Success Criteria:**
-- Can mark steps as pivots
-- Zones are correctly calculated
-- Saga tracks which steps are committed
-
-### Phase 2: Pre-Execution Validation (v2.1.0)
-
-**Duration:** 1 week
-
-**Deliverables:**
-- [ ] Implement `validate_saga_pivots()` function
-- [ ] Add validation checks (reachability, cycles, coverage)
-- [ ] Integrate validation into saga build process
-- [ ] Add validation error messages and warnings
-- [ ] Add tests for validation logic
-
-**Success Criteria:**
-- Invalid pivot configurations are caught before execution
-- Clear error messages guide users
-- Warnings for missing compensations/recovery handlers
-
-### Phase 3: Forward Recovery (v2.2.0)
-
-**Duration:** 2 weeks
-
-**Deliverables:**
-- [ ] Add `RecoveryAction` enum
-- [ ] Implement `@forward_recovery` decorator
-- [ ] Add forward recovery handler registry
-- [ ] Implement recovery action execution logic
-- [ ] Add `NEEDS_FORWARD_RECOVERY` status
-- [ ] Add manual intervention workflow hooks
-- [ ] Add tests for recovery scenarios
-
-**Success Criteria:**
-- Post-pivot failures trigger recovery handlers
-- Retry logic works correctly
-- Manual intervention workflow supported
-
-### Phase 4: Enhanced Status & Result (v2.2.0)
-
-**Duration:** 1 week
-
-**Deliverables:**
-- [ ] Add `PARTIALLY_COMMITTED` status
-- [ ] Update `SagaResult` with pivot information
-- [ ] Implement partial compensation logic
-- [ ] Add status transition guards for pivot states
-- [ ] Update monitoring/logging for pivot events
-- [ ] Add tests for new statuses
-
-**Success Criteria:**
-- Saga result contains complete pivot information
-- Partial compensation works correctly
-- Status transitions are correct
-
-### Phase 5: Mermaid Visualization (v2.3.0)
-
-**Duration:** 3 days
-
-**Deliverables:**
-- [ ] Enhance `to_mermaid()` with zone coloring
-- [ ] Add `show_zones` parameter
-- [ ] Implement zone-based styling
-- [ ] Add legend/documentation for colors
-- [ ] Update CLI to display zone diagrams
-- [ ] Add examples to documentation
-
-**Success Criteria:**
-- Diagrams clearly show zones with colors
-- CLI command generates zone-colored diagrams
-- Documentation includes visual examples
-
-### Phase 6: Integration & Documentation (v2.3.0)
-
-**Duration:** 1 week
-
-**Deliverables:**
-- [ ] Integration with `CompensationFailureStrategy`
-- [ ] Update advanced examples with pivots
-- [ ] Write comprehensive user guide
-- [ ] Add troubleshooting guide
-- [ ] Create migration guide for existing sagas
-- [ ] Add performance benchmarks
-- [ ] Integration tests with real scenarios
-
-**Success Criteria:**
-- All existing features work with pivots
-- Examples demonstrate best practices
-- Documentation is complete and clear
-
-### Total Timeline: 7-8 weeks
 
 ## Alternatives Considered
 
@@ -1623,28 +1412,11 @@ Does your saga have any irreversible actions?
 
 ## References
 
-### Industry Patterns
-
-- **AWS Step Functions** - No rollback for certain states (Pass, Succeed, Fail)
-- **Temporal** - Side effects and compensation patterns
-- **Camunda** - Transaction boundaries in BPMN workflows
-- **Netflix Conductor** - Compensation task definitions
-
-### Academic Research
-
-- **Original Saga Paper** - H. Garcia-Molina, K. Salem (1987): "Sagas" - Introduced concept of compensating transactions
-- **Extended Sagas** - C. Mohan et al. (1992): Discussion of pivot transactions in long-running processes
-- **Microservices Patterns** - C. Richardson: Saga pattern implementation strategies
-
 ### Standards
 
 - **BPMN 2.0** - Transaction subprocesses and compensation
 - **WS-BPEL** - Compensation handlers in web service orchestration
 - **X/Open XA** - Two-phase commit (what sagas avoid)
-
-## Decision Makers
-
-- @brunolnetto (Maintainer)
 
 ## Changelog
 

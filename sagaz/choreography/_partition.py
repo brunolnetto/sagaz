@@ -17,7 +17,7 @@ reach that owner in the order the bus delivers them.
 
 On Kafka, the broker partitions already: the bus keys each message by correlation id,
 so trackers that share a consumer group each read some partitions, and need no view.
-See ``docs/library/choreography.md`` ("Scaling the tracker") for each broker.
+See ``docs/operations/choreography.md`` ("Scaling the tracker") for each broker.
 """
 
 from __future__ import annotations

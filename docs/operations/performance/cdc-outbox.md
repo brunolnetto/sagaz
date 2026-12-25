@@ -1,13 +1,13 @@
 # CDC outbox: throughput and lag
 
-How quickly outbox events reach the broker with the worker in CDC mode
-(`PgLogicalSource`, PostgreSQL logical replication) compared with polling
-([ADR-011](../../architecture/adr/adr-011-cdc-support.md), guide:
-[Change Data Capture](../../library/integrations/cdc.md)).
+How quickly outbox events reach the broker with the worker in CDC mode, compared with
+polling. CDC mode reads PostgreSQL logical replication through `PgLogicalSource`. The
+design is in [ADR-011](../../architecture/adr/adr-011-cdc-support.md); the guide is
+[Change Data Capture](../../library/integrations/cdc.md).
 
-The design target is 50,000 events/s sustained with a p99 lag under 10 ms. This is a
-scaled-down run on a laptop, with the numbers measured here and the harness to repeat it
-anywhere.
+The design target is 50,000 events/s sustained, with a p99 lag under 10 ms. This page
+reports a scaled-down run on a laptop, measured on sagaz 2.6.2, and the harness to
+repeat it.
 
 ## What is measured
 
@@ -38,8 +38,9 @@ alike.
 
 ## Results
 
-20,000 events per run, 4 producer connections, polling interval 1 s (the worker
-default), and `PgLogicalSource` defaults (5 ms batching wait). The raw data is in
+Each run sends 20,000 events from 4 producer connections. Polling uses the worker's
+default interval of 1 s. CDC uses the `PgLogicalSource` defaults, with a 5 ms batching
+wait. The raw data is in
 [`cdc-outbox.json`](cdc-outbox.json).
 
 | Target rate | Mode | Produced/s | Published/s | Lag p50 | p95 | p99 | max |
@@ -59,10 +60,10 @@ default), and `PgLogicalSource` defaults (5 ms batching wait). The raw data is i
 
 ### What shaped these numbers
 
-- **Marking events `SENT` in one statement per batch.** Before this, every event cost
-  its own `UPDATE` round trip, and CDC saturated at ~1,000–1,200 events/s, with lag
-  growing into seconds above that. With one `UPDATE … WHERE event_id = ANY(…)` per
-  batch (`mark_sent_batch`), it keeps up with the producers.
+- **Marking events `SENT` in one statement per batch.** The worker sends one
+  `UPDATE … WHERE event_id = ANY(…)` per batch (`mark_sent_batch`). With one `UPDATE`
+  round trip per event, CDC saturated at ~1,000–1,200 events/s, and the lag grew into
+  seconds above that.
 - **The batching wait is the floor of the lag.** At 1,000 events/s from a single
   producer, the p50/p99 lag was:
 
@@ -72,7 +73,7 @@ default), and `PgLogicalSource` defaults (5 ms batching wait). The raw data is i
   | 5 ms (default) | 8 ms | 12 ms | 28 ms |
   | 1 ms | 3.8 ms | 8.7 ms | 14 ms |
 
-  Lowering it did not reduce throughput measurably, so the default is now 5 ms.
+  Lowering it did not reduce throughput measurably. The default is 5 ms.
 - **Noise:** other workloads shared the machine, and unthrottled runs varied by
   ±40–50% between repetitions (from 2,700 to 6,800 events/s in one series). The
   pattern above, CDC keeping up and polling saturating, held in every repetition.
@@ -89,8 +90,8 @@ What would close the gap:
 - **Throughput scales with workers.** Each worker needs its own slot (one consumer per
   slot) or a Debezium topic with several partitions consumed by a group.
 - **The CDC worker handles batches one at a time:** publish, then mark `SENT`, then
-  acknowledge. Pipelining the `SENT` marking (it is off the delivery path: a failure
-  only means a later republish) would raise one worker's ceiling.
+  acknowledge. Pipelining the `SENT` marking would raise one worker's ceiling. That
+  marking is off the delivery path: a failure only means a later republish.
 - **The local PostgreSQL commits synchronously on a laptop disk.** A server-class
   database and asynchronous commit move the producer limit well above this.
 

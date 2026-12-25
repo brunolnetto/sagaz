@@ -1,6 +1,6 @@
 """A participant that waits for several events of one transaction: a join (#629, #742).
 
-docs/library/choreography.md, "Joins". ``@on_all({"order.created", "payment.received"},
+docs/library/choreography/index.md, "Wait for several events: joins". ``@on_all({"order.created", "payment.received"},
 within=...)`` (or ``participant.on_all(...)``) runs its handler once, when every event of
 the set arrived for a transaction, in any order, with all of them:
 

@@ -1,8 +1,8 @@
 # Concepts
 
-What the ideas are (a saga, compensation, a pivot, choreography), independent of the API.
-Each page separates the established idea, how Sagaz applies it, and its limitations, and
-ends with the literature it draws on. How to use each feature is in the
+What the ideas are and why Sagaz applies them as it does, independent of the API. Each
+page separates the established idea, how Sagaz applies it, and its limitations. Most end
+with the literature they draw on. How to use each feature is in the
 [library](../library/index.md); what Sagaz guarantees is in the
 [reference](../reference/execution-guarantees.md).
 

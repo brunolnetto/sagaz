@@ -43,9 +43,9 @@ When you want a complete scenario instead of one feature, go to the
 
 ## How the choreography steps run
 
-A choreography is made of services that do not know each other, so the tour runs it
-that way: each service is a FastAPI app in its own process, with its own saga log (a
-SQLite file of its own), and the services talk only through events on a Redis stream.
+A choreography is made of services that do not know each other, and the tour runs it
+that way. Each service is a FastAPI app in its own process, with its own saga log in a
+SQLite file. The services talk only through events on a Redis stream.
 Each step is a folder under `docs/library/tour/code/`, with one module per service, a
 `client.py` that drives the step over HTTP and prints what the page shows, and a
 `docker-compose.yaml` with Redis and the services. From the step's folder:
@@ -56,12 +56,15 @@ docker compose logs              # what each service printed
 docker compose down
 ```
 
-Each step has its own compose file rather than one for the whole tour: a step's
-services share a protocol (`checkout.py`) that the other steps change, and a folder you
-can copy alone is easier to read. Without Docker, `pip install "sagaz[redis,sqlite]"
-fastapi uvicorn httpx`, start Redis, run each service with `uvicorn <service>:app --port
-<port>` from the step's folder (orders on 8000, the tracker on 8001, the others on any
-free port) and then `python client.py`.
+Each step has its own compose file. A step's services share a protocol, `checkout.py`,
+that the other steps change, and a folder you can copy alone is easier to read.
+
+To run a step without Docker:
+
+1. `pip install "sagaz[redis,sqlite]" fastapi uvicorn httpx`, and start Redis.
+2. From the step's folder, start each service with `uvicorn <service>:app --port <port>`:
+   orders on 8000, the tracker on 8001, the others on any free port.
+3. Run `python client.py`.
 
 The diagram of a choreography is drawn from its blueprint alone, so that step stays a
 plain script.

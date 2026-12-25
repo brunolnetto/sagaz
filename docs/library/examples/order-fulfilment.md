@@ -41,9 +41,6 @@ docker compose run --rm client  # places the three orders
 `http://localhost:8005/transactions/o-2` the whole status of an order.
 `docker compose down -v` removes the containers and the saga logs.
 
-Until sagaz 3.0 is on PyPI, build the image from a commit of the repository:
-`SAGAZ_SOURCE=https://github.com/brunolnetto/sagaz/archive/<commit>.tar.gz docker compose up -d --wait`.
-
 ## What to look at
 
 **Each service is a FastAPI app that knows only its own events.** `inventory.py` handles
@@ -54,9 +51,9 @@ declares what a handler publishes, which is what a
 and how to reach the bus.
 
 **The engine lives as long as the app.** Each service registers its participant on a
-`ChoreographyEngine`, and `choreography_lifespan(engine, bus=events)` starts the bus and
-the engine with the app and stops them after it
-([A participant as a FastAPI service](../choreography/services.md#run-the-engine-with-a-fastapi-app)).
+`ChoreographyEngine`. `choreography_lifespan(engine, bus=events)` starts the bus and the
+engine with the app, and stops them after it; see
+[Run the engine with a FastAPI app](../choreography/services.md#run-the-engine-with-a-fastapi-app).
 
 **Each service reads every event.** The bus is a Redis stream that each service reads in
 a consumer group named after it. A service that starts late, or restarts, reads what it
@@ -86,11 +83,10 @@ and the payments are in memory, to keep the example short; a real service keeps 
 its own database.
 
 **Someone watches the whole.** No participant sees a whole transaction; the `tracker`
-service does. It gives each order's status (`GET /transactions/{order_id}`), and its
-listener counts the outcomes (`GET /outcomes`): one of each. Each participant
-records on a log of its own, so the tracker keeps one too and records there every event
-it observes (`records_events=True`): a restarted tracker still knows every order. Its
-listener's counts are in memory, to keep the example short.
+service does. It gives each order's status (`GET /transactions/{order_id}`). Its
+listener counts the outcomes (`GET /outcomes`): one of each. The tracker records every
+event it observes on a log of its own, with `records_events=True`, so a restarted tracker
+still knows every order. The listener's counts are in memory, to keep the example short.
 
 **`partially_committed` needs a person.** The customer of `o-3` paid and got nothing.
 sagaz reports it; your process decides what happens next
@@ -137,5 +133,5 @@ sagaz reports it; your process decides what happens next
 ## Going further
 
 - [Saga choreography](../choreography/index.md): the full guide (deadlines, tenants, delivery guarantees).
-- Kafka or RabbitMQ replace Redis Streams by changing `bus()` in `protocol.py`
-  ([buses](../choreography/index.md)).
+- Kafka or RabbitMQ replace Redis Streams: change `bus()` in `protocol.py`
+  ([Run an engine in each service](../choreography/index.md#run-an-engine-in-each-service)).

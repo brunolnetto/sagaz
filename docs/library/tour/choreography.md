@@ -4,9 +4,9 @@ In a choreography there is no saga object that knows every step. Each service is
 **participant**: it handles the events it cares about and publishes its own. The
 business transaction is the chain of events.
 
-The services here are what they would be in production: each one is a FastAPI app in its
-own process (its own container), with its own saga log, and they talk only through
-events on a shared bus, a Redis stream. You run a step with Docker; see
+The services here are what they would be in production. Each one is a FastAPI app in its
+own process and container, with its own saga log. They talk only through events on a
+shared bus, a Redis stream. You run a step with Docker; see
 [how the choreography steps run](index.md#how-the-choreography-steps-run).
 
 ## Three services and an order
@@ -68,10 +68,11 @@ orders: order o-1 is on its way
 What to notice:
 
 - **`@on_event` handles an event type;** `self.emit(...)` publishes the next one, in the
-  same saga transaction (it keeps the correlation id). Each engine has its own
-  `saga_log=`, so the participant's state and the event are written in one database
-  transaction, and the engine's relay then publishes the event from the log's outbox;
-  see [Choreography on the log](../state/unified-saga-log.md#choreography-on-the-log).
+  same saga transaction: it keeps the correlation id.
+- **Each engine has its own `saga_log=`.** The participant's state and the event are
+  written in one database transaction. The engine's relay then publishes the event from
+  the log's outbox; see
+  [Choreography on the log](../state/unified-saga-log.md#choreography-on-the-log).
 - **`begin()` starts a transaction.** `POST /orders` calls it; every event that follows
   carries its correlation id.
 - **The participants do not know each other.** `Inventory` never mentions `Shipping`,
@@ -145,10 +146,10 @@ What to notice:
   process, releases its reservation. Payments logs the failure; inventory prints
   `inventory: releasing book`.
 - **The tracker is a service of its own,** with `GET /transactions/{correlation_id}`.
-  The participants record on their own logs, so the tracker keeps one of its own with
-  `records_events=True`: it records every event it observes there and derives each
-  status from it, so a restart keeps the statuses (see
-  [A tracker with a saga log of its own](../choreography/status.md#run-the-tracker-as-a-service-with-its-own-log)).
+  The participants record on their own logs, so the tracker keeps a log of its own.
+  With `records_events=True`, it records there every event it observes and derives each
+  status from them. A restarted tracker keeps the statuses; see
+  [Run the tracker as a service with its own log](../choreography/status.md#run-the-tracker-as-a-service-with-its-own-log).
 - **`compensated_by`** has a report from every participant: what each one undid
   (`undone`) and what it kept.
 - **Handlers are retried by default** (3 times), like orchestrated steps. Payments sets
@@ -157,4 +158,8 @@ What to notice:
 ## Next
 
 - [Pivots and diagrams](choreography-pivots-and-diagrams.md).
-- [Saga choreography](../choreography/index.md): delivery guarantees, deadlines, tenants, durable state.
+- [Saga choreography](../choreography/index.md): the guide, with a page per task:
+  [services and delivery](../choreography/services.md),
+  [retries and compensation](../choreography/failures.md),
+  [deadlines](../choreography/deadlines.md) and
+  [tenants](../choreography/security.md).

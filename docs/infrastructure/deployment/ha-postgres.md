@@ -2,7 +2,7 @@
 
 ---
 
-## 🚀 Quick Start
+## Quick Start
 
 ### Local Development (Docker Compose)
 
@@ -43,7 +43,7 @@ kubectl get pods -n sagaz -w
 
 ---
 
-## 📐 Architecture
+## Architecture
 
 ### Component Overview
 
@@ -88,38 +88,42 @@ kubectl get pods -n sagaz -w
 
 ---
 
-## 🗂️ Tables and retention
+## Tables and retention
 
 The template creates no sagaz table. The storage backends create theirs, with their own
-schema, the first time they initialize (`CREATE TABLE IF NOT EXISTS`, versioned in
-`sagaz_schema_version`): `sagas` and `saga_steps` (saga storage), `saga_outbox` and
-`saga_outbox_archive` (outbox storage), and the unified saga log's tables, among them
-`saga_delivery`, where consumers deduplicate (3.0 no longer creates `consumer_inbox`). On Kubernetes the migration
-Job runs the same DDL before the workers start. A table created beforehand with another
-schema would be kept as it is and break the backends, so a test
-(`tests/unit/deployment/test_postgres_template_schema.py`) rejects a template that
-creates one, and `tests/integration/test_postgres_template_schema.py` runs the backends
-on a database the template's SQL prepared.
+schema, the first time they initialize. They use `CREATE TABLE IF NOT EXISTS` and record
+the version in `sagaz_schema_version`. The tables are:
+
+- `sagas` and `saga_steps`, from the saga storage;
+- `saga_outbox` and `saga_outbox_archive`, from the outbox storage;
+- the saga log's tables, among them `saga_delivery`, where consumers deduplicate.
+
+On Kubernetes the migration Job runs the same DDL before the workers start. A table
+created beforehand with another schema would be kept as it is and break the backends.
+So `tests/unit/deployment/test_postgres_template_schema.py` rejects a template that
+creates one. `tests/integration/test_postgres_template_schema.py` runs the backends on a
+database the template's SQL prepared.
 
 The only SQL the template runs, `init-extensions.sql`, enables `pg_stat_statements` on
 the `sagaz` database when the primary is first initialized.
 
 The tables are not partitioned. PostgreSQL requires the partition key in every primary
-key and unique constraint of a partitioned table, and the sagaz keys (`event_id` for the
-outbox, `(tenant_id, saga_id)` for sagas) hold no time column, so partitioning them by
-time would change the constraints the backends rely on. Keep the tables small with the
-storage's retention methods instead, run from your own scheduler:
+key and unique constraint of a partitioned table. The sagaz keys hold no time column:
+`event_id` for the outbox, `(tenant_id, saga_id)` for sagas. Partitioning them by time
+would change the constraints the backends rely on. Keep the tables small with the
+storage's retention methods instead, run from your own scheduler. The saga log's history
+is never deleted ([Saga log maintenance](../../operations/saga-log-maintenance.md#retention)).
 
 | Table | Retention | Method |
 |-------|-----------|--------|
 | `saga_outbox` | sent events move to `saga_outbox_archive` | `PostgreSQLOutboxStorage.archive_sent_events(older_than_days=7)` |
 | `saga_delivery` (consumers and participants) | per participant and tenant | `ConsumerInbox.cleanup_old_entries(older_than_days)`, `SagaLogParticipantState.prune(older_than)`, or `PostgreSQLSagaLogStore.delete_deliveries(name, before)` |
-| `sagas`, `saga_steps` | finished sagas | `PostgreSQLSagaStorage.cleanup_completed_sagas(older_than, statuses=None)` |
+| `sagas`, `saga_steps` | finished sagas written by 2.x, before `sagaz migrate unify` | `PostgreSQLSagaStorage.cleanup_completed_sagas(older_than, statuses=None)` |
 | `sagas` (`__sagaz_webhooks__` records) | finished webhooks | `sagaz.integrations.webhook_status.cleanup_webhook_status(storage, older_than)` |
 
 ---
 
-## 🔧 PgBouncer Configuration
+## PgBouncer Configuration
 
 ### Write Pool (pgbouncer-rw)
 
@@ -157,7 +161,7 @@ server_lifetime = 7200       # 2 hours
 
 ---
 
-## 📚 Additional Resources
+## Additional Resources
 
 - **Operations runbook:** [PostgreSQL runbook](../../operations/runbooks/postgres.md) (monitoring, common operations, troubleshooting, tuning, checklist)
 - **Local Setup Guide:** [sagaz/deployment/resources/local/postgres/README.md](https://github.com/brunolnetto/sagaz/blob/main/sagaz/deployment/resources/local/postgres/README.md)

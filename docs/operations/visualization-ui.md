@@ -152,10 +152,10 @@ Responses are `{report, rows, sagas_loaded, choreography_loaded, quality_errors}
 Without `--saga-log-url` the reports answer `503`; without the `sagaz[analytics]` extra
 they answer `501`. Step latency comes from the `duration_ms` the log records per step.
 
-Since 3.0 the reports read only the saga log. `--storage-url` (`SAGAZ_STORAGE_URL`)
-names the saga storage the choreography map reads its manifests from; it no longer
-feeds the reports, because a saga storage holds no saga runs since 3.0. Copy 2.x records
-onto the log with `sagaz migrate unify` ([migrating to 3.0](../releases/migrating-to-3.0.md)).
+The reports read only the saga log. `--storage-url` (`SAGAZ_STORAGE_URL`) names the
+saga storage that the choreography map reads its manifests from; it does not feed the
+reports. To report on runs recorded by a 2.x saga storage, copy them onto the log with
+`sagaz migrate unify` ([Saga log maintenance](saga-log-maintenance.md#migrating-existing-data)).
 
 ### Event schema
 
@@ -205,22 +205,25 @@ hosts. It is **not** access control: the read token is.
 
 ### Allowed origins
 
-If another web app must call the API, put both behind the same reverse proxy so they
-share an origin, or mount the app returned by `create_app()` inside your own FastAPI
-application and add `CORSMiddleware` there with an explicit origin list. With read
+If another web app must call the API, give both the same origin. Either:
+
+- put both behind the same reverse proxy, or
+- mount the app returned by `create_app()` inside your own FastAPI application, and add
+  `CORSMiddleware` there with an explicit origin list.
+
+With read
 authentication on, never combine `allow_credentials=True` with a wildcard or reflected
 origin: that would let any site read the API with a signed-in user's session cookie.
 
 ### Read authentication
 
 **Threat model.** The monitor shows saga names, ids, step names, error types and
-timings, and the analytics reports and the Gradio monitor read persisted saga
-state, context included. Anyone who can reach an exposed listener could read all
-of it. The read token protects that data against other users of the network. It
-does not protect against someone who already has the token, a compromised host,
-or traffic read on the wire: serve over HTTPS (a TLS-terminating proxy) whenever
-the monitor is reachable from other hosts. `--unsafe-expose` only acknowledges
-that the listener is reachable; it is not access control.
+timings. The analytics reports and the Gradio monitor read persisted saga state,
+context included. Anyone who can reach an exposed listener could read all of it. The
+read token protects that data against other users of the network. It does not protect
+against someone who already has the token, a compromised host, or traffic read on the
+wire. Serve over HTTPS, through a TLS-terminating proxy, whenever the monitor is
+reachable from other hosts.
 
 **What is protected.** One ASGI middleware sits in front of the whole app, so
 every route answers `401` without credentials (browsers asking for HTML are
@@ -232,13 +235,16 @@ app's routes and fails if any other route answers without credentials.
 **How a client authenticates.**
 
 - **Browsers:** sign in at `/login` with the read token. The server compares it in
-  constant time and sets the `sagaz_session` cookie: `HttpOnly` (scripts cannot
-  read it), `SameSite=Strict`, `Path=/`, `Max-Age` = the session lifetime, and
-  `Secure` when the request came over HTTPS or `--secure-cookie` is set. The
-  cookie holds an expiry, a random nonce and an HMAC-SHA256 signature; the token
-  itself never leaves the login request. The dashboard's `fetch` calls and its
-  native `EventSource` streams send the cookie on their own, because they are
-  same-origin, so no token ever appears in a URL or in the page source. When a
+  constant time and sets the `sagaz_session` cookie with these attributes:
+  - `HttpOnly`, so scripts cannot read it;
+  - `SameSite=Strict` and `Path=/`;
+  - `Max-Age` set to the session lifetime;
+  - `Secure` when the request came over HTTPS or `--secure-cookie` is set.
+
+  The cookie holds an expiry, a random nonce and an HMAC-SHA256 signature. The token
+  itself never leaves the login request. The dashboard's `fetch` calls and
+  `EventSource` streams are same-origin, so they send the cookie on their own. No
+  token appears in a URL or in the page source. When a
   session expires, the next REST call gets `401` and the dashboard returns to the
   login page. A stream that is already open stays open until it reconnects.
 - **Scripts and other non-browser clients:** send `Authorization: Bearer <read token>`
@@ -247,10 +253,10 @@ app's routes and fails if any other route answers without credentials.
 
 **CSRF and CORS.** The protected routes only read, and the `SameSite=Strict`
 cookie is not sent on requests started by other sites. `POST /login` and
-`POST /logout` are the only state-changing routes; they refuse (`403`) a request
+`POST /logout` are the only state-changing routes. They refuse (`403`) a request
 whose `Origin` is not this server's own `Host`, or whose `Sec-Fetch-Site` is not
-`same-origin`. Requests with neither header (curl, scripts) are not a browser CSRF
-and are accepted. Behind a reverse proxy, forward the original `Host` header
+`same-origin`. They accept requests with neither header, such as curl or scripts:
+those are not a browser CSRF. Behind a reverse proxy, forward the original `Host` header
 (nginx: `proxy_set_header Host $host;`) so the origin check matches. The monitor
 installs no CORS middleware.
 
@@ -265,28 +271,21 @@ secrets stay out of the process list):
 | `--secure-cookie` | `SAGAZ_VISUALIZATION_SECURE_COOKIE` | off | Always mark the cookie `Secure`. Set it behind a TLS-terminating proxy: Uvicorn trusts the proxy's `X-Forwarded-Proto` only from 127.0.0.1 |
 | `--insecure-no-read-auth` | none | off | **Insecure.** Serves open read endpoints on a non-loopback bind. Use only when another layer (an authenticating proxy, a private network) already controls access |
 
-**Rotation and failure behaviour.** The signing key is derived from both the
-session secret and the read token, so changing either one, and restarting,
-invalidates every session already issued. Without a session secret, a restart
+**Rotation and failure behaviour.** The signing key is derived from the session secret
+and the read token. Changing either one and restarting invalidates every session
+already issued. Without a session secret, a restart
 does the same. A missing, expired, tampered or foreign cookie is treated as no
 session: `401`, or the redirect to `/login`. A wrong token at `/login` answers
 `401` and sets no cookie.
 
-**Local development.** On a loopback bind with no read token, nothing changes:
-the dashboard, REST and SSE are open, as before. Setting a read token on loopback
-turns the login on there too.
+**Local development.** On a loopback bind with no read token, the dashboard, REST
+and SSE are open. Setting a read token on loopback turns the login on there too.
 
-**Migrating a remote deployment.** `sagaz monitor --host <non-loopback> --unsafe-expose`
-now refuses to start without a read token. Either:
-
-1. set `SAGAZ_VISUALIZATION_READ_TOKEN` (and `SAGAZ_VISUALIZATION_SESSION_SECRET`
-   for stable sessions), serve over HTTPS, and sign in at `/login`; give scripts
-   the bearer read token; or
-2. keep the previous open behaviour, knowingly, with `--insecure-no-read-auth`.
-
-`run_server()` from Python applies the same rule when it builds the app: a
-non-loopback `host` needs `read_auth=` or `allow_unauthenticated_reads=True`.
-Workers are unaffected: they keep sending events with `SAGAZ_VISUALIZATION_TOKEN`.
+**A non-loopback bind** needs a read token, or `--insecure-no-read-auth` (see the
+table above and the patterns below). `run_server()` from Python applies the same rule
+when it builds the app: a non-loopback `host` needs `read_auth=` or
+`allow_unauthenticated_reads=True`. Workers send events with
+`SAGAZ_VISUALIZATION_TOKEN` either way.
 
 ### Recommended deployment patterns
 
@@ -340,9 +339,9 @@ pip install 'sagaz[gradio]'
 sagaz monitor --ui gradio --saga-log-url postgresql://...      # or sqlite:///log.db
 ```
 
-3.0 removed its classic-storage mode: `--storage-url` without `--saga-log-url`, and
-`launch(storage=...)` or `AssetSource(storage=...)`, are refused with a message naming the
-saga log ([migrating to 3.0](../releases/migrating-to-3.0.md)).
+It reads only the saga log. `--storage-url` without `--saga-log-url`,
+`launch(storage=...)` and `AssetSource(storage=...)` are refused with a message naming
+the saga log.
 
 The monitor reads only. It has these views:
 
@@ -355,8 +354,8 @@ The monitor reads only. It has these views:
     by participant.
   - **Steps:** status, attempt, duration and error. A participant's
     `choreography.pivoted` activity is not a step and is left out.
-  - **Events:** kind, source and causation. A pivot notice's kind is `pivot`, also for
-    rows written as `business` before the kind existed.
+  - **Events:** kind, source and causation. A pivot notice's kind is `pivot`, also in
+    older rows that recorded it as `business`.
   - **Context:** the transaction's context.
 
 From Python:
@@ -369,10 +368,10 @@ app = build_app(AssetSource(saga_log=my_log))     # gr.Blocks, to mount or launc
 ```
 
 It binds to loopback. With a read token (`SAGAZ_VISUALIZATION_READ_TOKEN` or
-`--read-token`, as for the dashboard), Gradio's own login form guards it: any
-username, the read token as password. A non-loopback `--host` needs
+`--read-token`, as for the dashboard), Gradio's own login form guards it. Use any
+username and the read token as password. A non-loopback `--host` needs
 `--unsafe-expose` and the read token, or the insecure `--insecure-no-read-auth`.
-From Python, `launch(..., read_token="...")` does the same, and `launch()` refuses
-a non-loopback `host` or `share=True` without a token unless
+From Python, `launch(..., read_token="...")` does the same. `launch()` refuses a
+non-loopback `host` or `share=True` without a token, unless
 `allow_unauthenticated=True`. Gradio manages its own login cookie, so the session
-settings above do not apply to it; a restart with a new token signs everyone out.
+settings above do not apply to it. A restart with a new token signs everyone out.

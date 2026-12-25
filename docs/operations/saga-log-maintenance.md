@@ -6,14 +6,14 @@ exporting the log is in [Streaming and historical analytics](analytics.md#export
 
 ## Retention
 
-The log is the history of every saga: `sagaz saga show`, the reports and the analytics
+The log is the history of every saga. `sagaz saga show`, the reports and the analytics
 read its transactions, activities and events, so sagaz never deletes them. To keep that
-history somewhere else, export it ([Exporting the log](analytics.md#exporting-the-log):
-`sagaz analytics export`, or your own `SagaLogReader`); sagaz has no command that
-deletes exported rows from the log.
+history somewhere else, export it with `sagaz analytics export` or your own
+`SagaLogReader` ([Exporting the log](analytics.md#exporting-the-log)). sagaz has no
+command that deletes exported rows from the log.
 
-What grows with the traffic and is not history is `saga_delivery`, one row per event a
-participant or consumer handled. Delete old finished rows on a schedule, per tenant:
+`saga_delivery` grows with the traffic and is not history: it holds one row per event
+a participant or consumer handled. Delete old finished rows on a schedule, per tenant:
 
 - choreography participants: `SagaLogParticipantState.prune(older_than, participant=None)`
   ([Retention of handled deliveries](../library/choreography/services.md#prune-handled-deliveries));
@@ -39,13 +39,16 @@ It reads, across every tenant:
 - the choreography tracker's records;
 - the event store;
 - choreography participant state, deliveries and deadlines;
-- `consumer_inbox` (2.x; 3.0 deduplicates consumers in `saga_delivery`);
+- `consumer_inbox`, which becomes rows of `saga_delivery`;
 - projection and replay snapshots.
 
 It writes them into the unified tables and leaves the old tables untouched. Running it
-again adds nothing: transactions are inserted once, activities, snapshots and
-deadlines are upserted, deliveries are claimed once, and a transaction's log is only
-filled while it is empty.
+again adds nothing:
+
+- transactions are inserted once;
+- activities, snapshots and deadlines are upserted;
+- deliveries are claimed once;
+- a transaction's log is only filled while it is empty.
 
 ### Large databases
 
@@ -64,17 +67,17 @@ While it runs, the count copied so far of each kind goes to stderr every 1000 it
 ### Checking the copy
 
 After copying, `unify` reads the old layout again and looks each item up in the log:
-each transaction, each event of the event store, each activity and participant marker,
-each deadline and each snapshot. It prints `Checked: every item is in the unified saga
-log.`, or what is missing by kind on stderr, and exits with status 1. Deliveries are not
+each transaction, event of the event store, activity, participant marker, deadline and
+snapshot. It prints `Checked: every item is in the unified saga log.` Otherwise it
+prints what is missing by kind on stderr and exits with status 1. Deliveries are not
 checked, because the log can only test one by claiming it. `--no-verify` skips the
 check; `--dry-run` copies nothing and checks nothing.
 
 ### When it stops part way
 
-A run that stops part way (the process killed, the database unreachable) leaves the
-old tables as they were, and what it copied consistent: each transaction is written
-with its activities and events in one write. Run it again with the same arguments, with
+A run can stop part way, for example when the process is killed or the database is
+unreachable. It leaves the old tables as they were and what it copied consistent: each
+transaction is written with its activities and events in one write. Run it again with the same arguments, with
 the writers still stopped. What the first run copied is skipped or rewritten with the
 same values, the rest is copied, and the check confirms the result.
 
@@ -85,9 +88,8 @@ same values, the rest is copied, and the check confirms the result.
   restore the backup.
 - Stop the processes that write the old layout while it runs, or let the running sagas
   finish while no new ones start. A saga copied while it runs keeps its status and
-  events as of the copy: running `unify` again copies new sagas, but does not update
-  one it already copied (the transaction is inserted once, and its log is only filled
-  while empty).
+  events as of the copy. Running `unify` again copies new sagas but does not update one
+  it already copied.
 - Upgrade the processes to 3.0.0, with `saga_log` set to the log, once the check
   passes ([Migrating to 3.0](../releases/migrating-to-3.0.md)). The old tables can be
   kept, read-only, until you no longer need them.

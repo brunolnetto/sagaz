@@ -122,7 +122,7 @@ class _StepAttemptsMixin:
         """The step's attempts, once per idempotency key (#569).
 
         Inside forward recovery, so a key left in doubt (``StepInDoubtError``) is a failure
-        the step's handler decides on, like any other (docs/reference/saga-lifecycle.md).
+        the step's handler decides on, like any other (docs/reference/forward-recovery.md).
         """
         return await self._step_keys.run(
             step.step_id,

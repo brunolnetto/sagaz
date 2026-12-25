@@ -1,7 +1,6 @@
 """What a stopped or resumed run left in the saga log, read back for ``resume_forward`` (#716).
 
-A forward resume (docs/reference/saga-lifecycle.md, "Forward recovery: resume and
-resolve") continues a run from what the saga log holds, and :class:`StoredRun` is the
+A forward resume (docs/reference/forward-recovery.md) continues a run from what the saga log holds, and :class:`StoredRun` is the
 shape the engine rebuilds the run from: the ``saga_transaction`` row gives the status
 and the context, the activities give each step's outcome, and the lifecycle events give
 the stopped step, the steps a person skipped (every ``SagaResumed`` since the run

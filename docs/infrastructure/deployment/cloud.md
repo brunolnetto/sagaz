@@ -85,11 +85,13 @@ Both modules output `database_endpoint`, `redis_endpoint`, `worker_service_name`
 `terraform -chdir=.sagaz/deploy/aws output -raw database_url`. They are also stored in
 the cloud secret manager, which is where the worker reads them from.
 
-Your services, which `sagaz deploy` does not run, can use the same database: point their
-`SagaConfig(saga_log=...)` at `database_url` to record their sagas on the
-[saga log](../../library/state/unified-saga-log.md), and write their outbox events to
-its `saga_outbox` table, which the worker relays. The log creates its tables the first
-time a process opens it.
+`sagaz deploy` does not run your services, but they can use the same database:
+
+- point their `SagaConfig(saga_log=...)` at `database_url` to record their sagas on the
+  [saga log](../../library/state/unified-saga-log.md);
+- write their outbox events to its `saga_outbox` table, which the worker relays.
+
+The log creates its tables the first time a process opens it.
 
 ## Cost estimate
 
