@@ -18,6 +18,7 @@ from click.testing import CliRunner
 
 from sagaz import SagaConfig
 from sagaz.choreography import ChoreographyEngine, EventBus
+from sagaz.choreography.state.saga_log import SagaLogParticipantState
 from sagaz.choreography.tracker import status_from_log
 from sagaz.cli.app import cli
 from sagaz.core.recovery_worker import COMPENSATED, Recovered, RecoveryWorker
@@ -32,6 +33,11 @@ from tests.old_layout.event_store_postgresql import PostgreSQLEventStore
 from tests.old_layout.participant_state_postgresql import PostgreSQLParticipantState
 from tests.unit.core.test_cutover_drill import RAN, OrderSaga, left_by_2x
 from tests.unit.core.test_saga_log_migration import fill_old_layout
+from tests.unit.core.test_unify_choreography import (
+    assert_resumed,
+    resumed_in_3_0,
+    stopped_in_2x_with,
+)
 from tests.unit.test_choreography_compensation import Inventory, Orders
 
 asyncpg = pytest.importorskip("asyncpg")
@@ -92,6 +98,12 @@ async def build_2x(url: str) -> None:
         await conn.close()
 
 
+def unify_output(url: str) -> str:
+    result = CliRunner().invoke(cli, ["migrate", "unify", "--source", url, "--batch-size", "2"])
+    assert result.exit_code == 0, result.output
+    return result.output
+
+
 class DyingLog(PostgreSQLSagaLogStore):
     """Dies after *writes* writes, like a ``unify`` process killed part way."""
 
@@ -108,9 +120,7 @@ class DyingLog(PostgreSQLSagaLogStore):
 
 
 def unified(url: str) -> None:
-    result = CliRunner().invoke(cli, ["migrate", "unify", "--source", url, "--batch-size", "2"])
-    assert result.exit_code == 0, result.output
-    assert "Checked: every item is in the unified saga log." in result.output
+    assert "Checked: every item is in the unified saga log." in unify_output(url)
 
 
 async def shape(url: str) -> tuple[dict, dict, dict]:
@@ -174,6 +184,13 @@ async def finish_with_3_0(url: str) -> None:
     assert RAN == ["release", "charge"]
 
 
+async def steps_and_deadline(url: str) -> tuple[dict, object]:
+    """orch-run's step statuses and c-late's deadline: what 3.0 changed after the copy."""
+    async with PostgreSQLSagaLogStore(url) as log:
+        steps = {a.activity_id: a.status for a in await log.activities("orch-run")}
+        return steps, await log.deadline("orders", "c-late")
+
+
 async def test_backup_unify_interrupted_finish_with_3_0_restore_and_unify_again(server, names):
     RAN.clear()
     name, backup = names
@@ -188,8 +205,37 @@ async def test_backup_unify_interrupted_finish_with_3_0_restore_and_unify_again(
     assert first[0]["orch-run"] == ("executing", "default")
     await finish_with_3_0(url)
 
+    # Run again after 3.0 wrote: what 3.0 wrote is kept, and the ended deadline stays gone.
+    after = await steps_and_deadline(url)
+    rerun = await asyncio.to_thread(unify_output, url)
+    assert "Checked: every item is in the unified saga log." in rerun
+    assert "left as they are" in rerun
+    assert await steps_and_deadline(url) == after
+    assert after[1] is None
+
     # The rollback: the backup back in place, then the copy made again.
     server.admin(f"DROP DATABASE {name} WITH (FORCE)")
     server.admin(f"CREATE DATABASE {name} TEMPLATE {backup}")
     await asyncio.to_thread(unified, url)
     assert await shape(url) == first  # what 3.0 wrote after the backup is lost
+
+
+async def test_stops_are_copied_and_resumed_by_3_0_and_a_rerun_keeps_the_answer(server, names):
+    """A 2.x open stop, an answered one and the deadline the open one suspended (#665)."""
+    name, _ = names
+    url = server.url(name)
+    server.admin(f"CREATE DATABASE {name}")
+    async with PostgreSQLSagaStorage(url) as storage:
+        stop_id = await stopped_in_2x_with(PostgreSQLParticipantState(url), storage)
+    await asyncio.to_thread(unified, url)
+    async with PostgreSQLSagaLogStore(url) as log:
+        assert_resumed(*await resumed_in_3_0(log, stop_id))
+    rerun = await asyncio.to_thread(unify_output, url)
+    assert "Checked: every item is in the unified saga log." in rerun
+    async with PostgreSQLSagaLogStore(url) as log:
+        state = SagaLogParticipantState(log)
+        (shipping,) = await state.stops("shipping", "t-1")
+        deadline = await state.deadline("orders", "t-1")
+    assert (shipping.open, shipping.answer) == (False, "resume")
+    assert deadline is not None
+    assert deadline.suspended_at is None

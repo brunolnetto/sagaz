@@ -31,6 +31,9 @@ ORCHESTRATOR = "orchestrator"
 #: when its part of the transaction ended, ``compensated`` once it compensated
 #: (the tombstone of #446).
 TRANSACTION_MARKER = "__transaction__"
+#: ``Activity.name`` of a participant's stop for forward recovery, and its status; and
+#: of the answer that won it (#665; ``sagaz.choreography.state._log_stops``).
+STOP_ACTIVITY, STOPPED, STOP_ANSWER_ACTIVITY = "__stop__", "stopped", "__stop_answer__"
 
 
 class Coordination(StrEnum):

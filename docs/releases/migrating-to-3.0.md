@@ -54,8 +54,8 @@ copy the classic tables into the saga log with `sagaz migrate unify`, then start
 `unify` reads every classic schema 2.1.0 or later wrote: sagas and their steps, the
 tracker's `choreography` records, the ADR-033 event store (`saga_events`,
 `saga_event_snapshots`), participant state (`choreography_actions`,
-`choreography_transactions`, `choreography_deliveries`, `choreography_deadlines`),
-`consumer_inbox` and the replay snapshots (`saga_snapshots`). It never changes or drops
+`choreography_transactions`, `choreography_deliveries`, `choreography_deadlines`,
+`choreography_stops`, `choreography_settled`), `consumer_inbox` and the replay snapshots (`saga_snapshots`). It never changes or drops
 the old tables. sagaz's own records in the saga storage (names starting `__sagaz_`:
 tenants, versions, idempotency keys, manifests, webhook status) are not copied: 3.0
 still reads them from `SagaConfig.storage`.
@@ -64,11 +64,6 @@ still reads them from `SagaConfig.storage`.
 
 - **Upgrade every process to the last 2.x release** and keep the classic layout. `unify`
   is the 3.0 one: install 3.0.0 where you run it.
-- **Answer every open choreography stop** (`sagaz choreography list --status
-  forward_recovery`, then resume or resolve it in 2.x). `unify` does not copy
-  `choreography_stops`, and it copies a deadline that a stop suspended as an active one:
-  after the cutover the stop is gone and the deadline can compensate around the person
-  who was asked to decide. The same goes for `choreography_settled`, which is not copied.
 - **Decide where `SagaConfig.storage` points in 3.0.** Keep it on the same database
   (simplest): the run leases, idempotency keys, tenants and versions stay where they are.
 
@@ -85,8 +80,12 @@ them afterwards:
 
 Runs that are stopped are fine to leave: an orchestrated run left `executing` or
 `compensating` is picked up by a 3.0 `RecoveryWorker`, a run stopped in
-`forward_recovery` is resumed or resolved with the 3.0 commands, and a choreographed
-transaction waiting on its deadline is compensated by the 3.0 participants (step 4).
+`forward_recovery` is resumed or resolved with the 3.0 commands, a choreographed
+transaction waiting on its deadline is compensated by the 3.0 participants (step 4),
+and a choreography stop waiting for a person is copied with its suspended deadline:
+answer it in 3.0 (`engine.resume()` / `engine.resolve()`, or `sagaz choreography
+resume | resolve`). An answered stop keeps its answer, and an action a 2.x participant
+already undid or returned is not undone again.
 
 ### 2. Back up, after the writers stopped
 
@@ -119,23 +118,31 @@ What it prints:
 - progress on stderr, every 1000 items of a kind: `  ... orchestrated transactions: 3000`;
 - the copy, by kind: `Copied into the unified saga log (<target>):`, then `actions`,
   `choreographed transactions`, `deadlines`, `deliveries`, `event streams`, `markers`,
-  `orchestrated transactions`, `snapshots` with their counts (`nothing to migrate` for
-  an empty database);
+  `orchestrated transactions`, `settled`, `snapshots`, `stops` with their counts
+  (`nothing to migrate` for an empty database);
+- on a rerun, the rows the log already holds with other values (3.0 wrote them since):
+  `Already in the log with other values, left as they are (3.0 wrote them):`, then
+  `steps`, `markers`, `deadlines` or `stop answers` with their counts;
 - the check: `Checked: every item is in the unified saga log.` and exit code 0; or
   `Missing from the unified saga log after the copy:` with the missing count per kind,
   `Run it again to finish the copy; the old tables are untouched.` and exit code 1.
-  The check looks every transaction, event, activity, deadline and snapshot up in the
-  log. It does not check deliveries: the log can only test one by claiming it.
+  The check looks every transaction, event, activity, deadline, stop and snapshot up in
+  the log; a deadline of a participant that has ended its part since is not missing.
+  It does not check deliveries or settled actions: the log can only test one by
+  claiming it.
 
 **If it stops part way** (the process is killed, the database goes away) or the check
-fails, run the same command again. What was copied is skipped or rewritten with the
-same values (a transaction is inserted once, its events only while its log is empty,
-deliveries are claimed once), and the rest is copied. Repeat until the check passes.
+fails, run the same command again. What was copied is skipped (a transaction is
+inserted once, its events only while its log is empty, an activity or a stop only if the
+log does not hold it, deliveries are claimed once), and the rest is copied. Repeat until
+the check passes.
 
-**Do not run `unify` once a 3.0 process has written to the log.** A rerun then writes
-the 2.x values of steps and participant actions over what 3.0 recorded since, and puts
-back deadlines that 3.0 has already claimed. To copy again after 3.0 ran, restore the
-backup first (step 6).
+**Running `unify` after 3.0 processes wrote overwrites nothing.** A step, action,
+marker, stop or answer the log holds is left as it is; a deadline is written only if the
+participant has none and has not ended its part, so one that 3.0 claimed, moved, resumed
+or cleared stays as 3.0 left it. The rows that differ from the 2.x ones are listed. Such a
+rerun only adds what is missing, such as a saga a 2.x process started after the first
+copy; it does not bring 3.0 back to the 2.x state. For that, restore the backup (step 6).
 
 ### 4. Start 3.0 on the log
 
@@ -231,6 +238,5 @@ prefix, so sagaz gives no command to delete the old ones; leaving them costs mem
   `read_storage` reads the orchestrated rows and the 2.x tracker's `choreography`
   records of a saga storage; on 3.0 point the pipeline at the log
   (`SagaAnalyticsPipeline(saga_log)`).
-- **`unify` does not copy choreography stops** (`choreography_stops`), the
-  `choreography_settled` records, or a deadline's suspension (step 0), nor the
-  `forward_recovery` metadata of a 2.x run recorded without the event store (step 5).
+- **`unify` does not copy the `forward_recovery` metadata of a 2.x run recorded without
+  the event store** (step 5): `saga list` shows no failed step for it.

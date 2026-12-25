@@ -16,10 +16,10 @@ from datetime import UTC, datetime
 
 from sagaz.choreography.state._stop import Stop
 from sagaz.core.storage.saga_log import Activity
+from sagaz.core.storage.saga_log._model import STOP_ACTIVITY, STOP_ANSWER_ACTIVITY, STOPPED
 
 #: ``Activity.name`` of a stop and of the answer that won it.
-STOP, STOP_ANSWER = "__stop__", "__stop_answer__"
-STOPPED = "stopped"
+STOP, STOP_ANSWER = STOP_ACTIVITY, STOP_ANSWER_ACTIVITY
 
 
 def stop_activity(stop: Stop, earlier: int) -> Activity:
