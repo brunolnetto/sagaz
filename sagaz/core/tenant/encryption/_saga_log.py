@@ -211,8 +211,10 @@ class EncryptedSagaLogStore(SagaLogStore):
     async def release_delivery(self, participant: str, event_id: str) -> None:
         await self.inner.release_delivery(participant, event_id)
 
-    async def delete_deliveries(self, participant: str, before: datetime) -> int:
-        return await self.inner.delete_deliveries(participant, before)
+    async def delete_deliveries(
+        self, participant: str | None, before: datetime, *, keep_prefix: str | None = None
+    ) -> int:
+        return await self.inner.delete_deliveries(participant, before, keep_prefix=keep_prefix)
 
     async def claim_due_deadlines(
         self, owners: Collection[str], now: datetime, lease: timedelta, limit: int = 100

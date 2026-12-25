@@ -98,6 +98,11 @@ def load(raw: bytes | str) -> dict[str, Any]:
     return loaded
 
 
+def _glob(text: str) -> str:
+    """*text* matched literally in a Redis glob pattern."""
+    return "".join(f"\\{c}" if c in "*?[]\\" else c for c in text)
+
+
 class Keys:
     """The key names of one Redis saga log, all under the hash tag ``{prefix}``."""
 
@@ -129,6 +134,10 @@ class Keys:
     def consumed(self, tenant: str, participant: str) -> str:
         """Sorted set of a participant's finished event ids, scored by when (#700)."""
         return f"{self.tag}:dvs:{tenant}{SEP}{participant}"
+
+    def consumed_glob(self, tenant: str) -> str:
+        """``SCAN`` pattern of the :meth:`consumed` sets of every participant of *tenant*."""
+        return _glob(f"{self.tag}:dvs:{tenant}{SEP}") + "*"
 
     def deadline(self, tenant: str, transaction_id: str, owner: str) -> str:
         return f"{self.tag}:dl:{tenant}{SEP}{transaction_id}{SEP}{owner}"

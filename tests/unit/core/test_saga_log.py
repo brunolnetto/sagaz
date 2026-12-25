@@ -193,6 +193,31 @@ class TestContract:
         with tenant_scope("acme"):
             assert not await store.claim_delivery("inventory", "e-1")
 
+    async def test_old_finished_deliveries_of_every_participant_are_deleted(self, store):
+        """Retention of a participant state (#696): every participant of the tenant."""
+        await store.finish_delivery("inventory", "e-1")
+        await store.finish_delivery("payments", "e-2")
+        await store.lease_delivery("payments", "e-3", MINUTE)  # reserved: kept
+        with tenant_scope("acme"):
+            await store.finish_delivery("inventory", "e-1")
+        assert await store.delete_deliveries(None, datetime.now(UTC) - MINUTE) == 0
+        assert await store.delete_deliveries(None, datetime.now(UTC) + MINUTE) == 2
+        assert await store.claim_delivery("inventory", "e-1")  # deleted: handled again
+        assert await store.claim_delivery("payments", "e-2")
+        assert not await store.lease_delivery("payments", "e-3", MINUTE)
+        with tenant_scope("acme"):
+            assert not await store.claim_delivery("inventory", "e-1")
+
+    async def test_deleting_old_deliveries_keeps_a_prefix(self, store):
+        """A participant state keeps the claims that end a transaction's part once (#696)."""
+        for event_id in ("finish:t-1", "e-1", "finish-ed"):
+            await store.finish_delivery("inventory", event_id)
+        later = datetime.now(UTC) + MINUTE
+        assert await store.delete_deliveries("inventory", later, keep_prefix="finish:") == 2
+        assert await store.delete_deliveries(None, later, keep_prefix="finish:") == 0
+        assert not await store.claim_delivery("inventory", "finish:t-1")
+        assert await store.claim_delivery("inventory", "finish-ed")
+
     async def test_snapshots(self, store):
         assert await store.latest_snapshot("t-1") is None
         for sequence in (10, 20):

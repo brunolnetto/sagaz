@@ -1,8 +1,29 @@
 # Saga log maintenance
 
-Moving existing data into the unified saga log. The tables it fills are in the
-[saga log reference](../reference/saga-log.md); exporting the log is in
-[Streaming and historical analytics](analytics.md#exporting-the-log).
+Moving existing data into the unified saga log, and keeping its delivery table small.
+The tables it fills are in the [saga log reference](../reference/saga-log.md);
+exporting the log is in [Streaming and historical analytics](analytics.md#exporting-the-log).
+
+## Retention
+
+The log is the history of every saga: `sagaz saga show`, the reports and the analytics
+read its transactions, activities and events, so sagaz never deletes them. To keep that
+history somewhere else, export it ([Exporting the log](analytics.md#exporting-the-log):
+`sagaz analytics export`, or your own `SagaLogReader`); sagaz has no command that
+deletes exported rows from the log.
+
+What grows with the traffic and is not history is `saga_delivery`, one row per event a
+participant or consumer handled. Delete old finished rows on a schedule, per tenant:
+
+- choreography participants: `SagaLogParticipantState.prune(older_than, participant=None)`
+  ([Retention of handled deliveries](../library/choreography.md#retention-of-handled-deliveries));
+- a `ConsumerInbox`: `inbox.cleanup_old_entries(older_than_days)`
+  ([Consumer inbox](../library/messaging/consumer-inbox.md)).
+
+Both call `SagaLogStore.delete_deliveries(participant, before)` (a `None` participant
+means every participant of the tenant). Reserved deliveries, whose handler is still
+running, are never deleted. A redelivery of a deleted event is handled again, so keep
+rows longer than your broker can redeliver.
 
 ## Migrating existing data
 

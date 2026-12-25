@@ -172,12 +172,28 @@ class RedisClaimsMixin:
 
         await self._watching(key, step)
 
-    async def delete_deliveries(self, participant: str, before: datetime) -> int:
+    async def delete_deliveries(
+        self, participant: str | None, before: datetime, *, keep_prefix: str | None = None
+    ) -> int:
         client = await self._client()
         tenant = write_tenant()
+        if participant is not None:
+            return await self._delete_old(tenant, participant, before, keep_prefix)
+        deleted = 0
+        async for raw in client.scan_iter(match=self._keys.consumed_glob(tenant)):
+            name = (rk.text(raw) or "").split(rk.SEP, 1)[1]
+            deleted += await self._delete_old(tenant, name, before, keep_prefix)
+        return deleted
+
+    async def _delete_old(
+        self, tenant: str, participant: str, before: datetime, keep_prefix: str | None
+    ) -> int:
+        client = await self._client()
         index = self._keys.consumed(tenant, participant)
         found = await client.zrangebyscore(index, "-inf", f"({before.timestamp()}")
-        old = [raw.decode() if isinstance(raw, bytes) else str(raw) for raw in found]
+        old = [rk.text(raw) or "" for raw in found]
+        if keep_prefix is not None:
+            old = [e for e in old if not e.startswith(keep_prefix)]
         if not old:
             return 0
         async with client.pipeline(transaction=True) as pipe:

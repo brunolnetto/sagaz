@@ -246,7 +246,7 @@ For an event that arrives after the transaction ended (completed or rolled back)
 - **The tombstone.** Each participant remembers how its part of each transaction ended,
   compensated or completed. The memory state keeps the last `max_tracked_transactions`
   (10,000); SQLite and PostgreSQL keep it in `choreography_transactions`, and the unified
-  saga log in the participant's `__transaction__` marker activity, until pruned. These
+  saga log in the participant's `__transaction__` marker activity, which `prune()` keeps. These
   records exist since #448, so stores written by earlier releases need no migration, and
   restarted replicas sharing the store refuse the same events. A compensated transaction
   stays compensated.

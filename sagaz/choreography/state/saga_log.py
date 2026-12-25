@@ -7,7 +7,8 @@ A participant keeps, in the saga log's tables:
 - the end of a participant's part of a transaction is its ``__transaction__``
   marker activity (``completed`` or ``compensated``: the tombstone of #446 and #816);
 - handled deliveries are ``saga_delivery`` rows (reserved, with ``claimed_until``,
-  while handled: #561), deadlines ``saga_deadline`` rows;
+  while handled: #561), deadlines ``saga_deadline`` rows; :meth:`prune` deletes old
+  finished deliveries, and keeps the rest of the log, which is the history (#696);
 - a stop for forward recovery is a ``__stop__`` activity of the participant, and the
   request that won it a ``__stop_answer__`` activity, claimed insert-if-absent (#665).
 
@@ -21,7 +22,7 @@ longer lose the state change or the event.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Collection
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 import sagaz.choreography.state._log_stops as _stops
 from sagaz.choreography.events import Event
@@ -43,6 +44,8 @@ from sagaz.core.storage.saga_log import Deadline as LogDeadline
 from sagaz.core.tenant import tenant_scope
 
 COMPLETED, COMPENSATED_STATUS = "completed", "compensated"
+#: The delivery that lets a participant's part of a transaction end once; never pruned.
+FINISH_CLAIM = "finish:"
 
 
 def to_log_event(event: Event) -> LogEvent:
@@ -173,7 +176,7 @@ class SagaLogParticipantState(ParticipantState):
         status = COMPENSATED_STATUS if compensated else COMPLETED
         # Only the first finish of a participant's part returns its actions, so
         # two concurrent compensation requests never undo twice.
-        first = await self.log.claim_delivery(participant, f"finish:{correlation_id}")
+        first = await self.log.claim_delivery(participant, f"{FINISH_CLAIM}{correlation_id}")
         # The marker first: once it is written, no action is recorded (the write's
         # guard drops it), so the actions read after it are all there will be (#676).
         await self.log.write(
@@ -311,6 +314,20 @@ class SagaLogParticipantState(ParticipantState):
                 stop.participant, stop.correlation_id, stop.stop_id, request_id, kind
             )
         return True
+
+    async def prune(self, older_than: timedelta, participant: str | None = None) -> int:
+        """Delete the deliveries finished more than *older_than* ago, in the tenant (#696).
+
+        Those of *participant*, or, with ``None``, of every participant that keeps
+        deliveries in this log for the current tenant: participants, ``begin``'s
+        correlation ids and a ``ConsumerInbox`` sharing the log. A redelivery of a
+        deleted event is handled again. Never deleted: a reserved (in-flight) delivery,
+        and the claim that ends a participant's part of a transaction once, since its
+        actions stay in the log. Transactions, activities (stops included) and events
+        are the log's history and are kept. Returns how many deliveries were deleted.
+        """
+        before = datetime.now(UTC) - older_than
+        return await self.log.delete_deliveries(participant, before, keep_prefix=FINISH_CLAIM)
 
     def keeps_stops(self) -> bool:
         return super().keeps_stops() and self.log.keeps_stops()

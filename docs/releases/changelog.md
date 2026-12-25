@@ -40,6 +40,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Retention of choreography deliveries on the saga log** (#696):
+  `SagaLogParticipantState.prune(older_than, participant=None)` deletes the handled
+  deliveries finished before the cutoff, of one participant or of every participant of
+  the current tenant. Reserved deliveries and the claim that ends a participant's part
+  of a transaction once are kept, and so are transactions, activities and events (the
+  log's history). `SagaLogStore.delete_deliveries` takes `None` for every participant
+  and a `keep_prefix`, on every backend.
 - **`EncryptedSagaLogStore`** wraps any saga log and encrypts each tenant's
   transaction context, step results, event payloads and snapshots with the tenant's
   key (the `EncryptedSagaStorage` key providers). Exports carry the ciphertext; outbox

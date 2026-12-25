@@ -113,7 +113,7 @@ storage's retention methods instead, run from your own scheduler:
 | Table | Retention | Method |
 |-------|-----------|--------|
 | `saga_outbox` | sent events move to `saga_outbox_archive` | `PostgreSQLOutboxStorage.archive_sent_events(older_than_days=7)` |
-| `saga_delivery` (consumer inbox) | per consumer and tenant | `ConsumerInbox.cleanup_old_entries(older_than_days)`, or `PostgreSQLSagaLogStore.delete_deliveries(consumer_name, before)` |
+| `saga_delivery` (consumers and participants) | per participant and tenant | `ConsumerInbox.cleanup_old_entries(older_than_days)`, `SagaLogParticipantState.prune(older_than)`, or `PostgreSQLSagaLogStore.delete_deliveries(name, before)` |
 | `sagas`, `saga_steps` | finished sagas | `PostgreSQLSagaStorage.cleanup_completed_sagas(older_than, statuses=None)` |
 | `sagas` (`__sagaz_webhooks__` records) | finished webhooks | `sagaz.integrations.webhook_status.cleanup_webhook_status(storage, older_than)` |
 
