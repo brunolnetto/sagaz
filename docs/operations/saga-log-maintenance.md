@@ -16,7 +16,7 @@ What grows with the traffic and is not history is `saga_delivery`, one row per e
 participant or consumer handled. Delete old finished rows on a schedule, per tenant:
 
 - choreography participants: `SagaLogParticipantState.prune(older_than, participant=None)`
-  ([Retention of handled deliveries](../library/choreography.md#retention-of-handled-deliveries));
+  ([Retention of handled deliveries](../library/choreography/services.md#prune-handled-deliveries));
 - a `ConsumerInbox`: `inbox.cleanup_old_entries(older_than_days)`
   ([Consumer inbox](../library/messaging/consumer-inbox.md)).
 

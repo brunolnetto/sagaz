@@ -23,7 +23,7 @@ choreography event's `data`. Sagaz wraps it in the envelope it publishes.
   participant]` hops the event descends from), `deadline` (the transaction's event-time
   deadline), `choreography` (the publisher's protocol stamp, `<name>@<version>`) and
   `signature` (set by an engine with `signing=`: see
-  [Signed events](../choreography.md#signed-events)). The engine's own events have
+  [Signed events](../choreography/security.md#sign-events)). The engine's own events have
   schemas already: see [Control events](#control-events).
 
 ```python
@@ -140,8 +140,8 @@ strict for your business event types only.
 | `choreography.compensated` | a participant has run its compensations | `participant`; optional lists `undone`, `failed`, `kept`; optional boolean `late` (true on the second report of an action that completed after its participant compensated) |
 | `choreography.pivoted` | a pivot handler completed | `participant`; optional `pivot_event_type`, `pivot_event_id` |
 | `choreography.participant` | an engine with `service=` starts | optional `engine`, `service`, list `names` |
-| `choreography.stopped` | a participant stops for a person ([forward recovery](../choreography.md#forward-recovery-after-a-pivot)) | `participant`; optional `stop_id`, `failed_event_type`, `failed_event_id`, `error_type`, `error_message`, `reason`, integer `attempts`, list of records `pivots` |
-| `choreography.resume` | a person asks to resume a stop ([answering a stop](../choreography.md#answering-a-stop)) | optional `participant`, `stop_id`, `resumed_by`, `note`, object `data_update`, boolean `skip`, list of objects `emit` |
+| `choreography.stopped` | a participant stops for a person ([forward recovery](../choreography/pivots.md#recover-forward-after-a-pivot)) | `participant`; optional `stop_id`, `failed_event_type`, `failed_event_id`, `error_type`, `error_message`, `reason`, integer `attempts`, list of records `pivots` |
+| `choreography.resume` | a person asks to resume a stop ([answering a stop](../choreography/pivots.md#answer-a-stop)) | optional `participant`, `stop_id`, `resumed_by`, `note`, object `data_update`, boolean `skip`, list of objects `emit` |
 | `choreography.resolve` | a person asks to end a stopped transaction | `resolution`; optional `resolved_by`, `note`, `replayed_as` |
 | `choreography.resumed` | the stopped participant resumes | `participant`; optional `stop_id`, `request_id`, `failed_event_type`, `resumed_by`, `note`, object `data_update`, boolean `skipped`, number `suspended_seconds` |
 | `choreography.resolved` | the stopped participant carries out a resolution | `participant`; optional `stop_id`, `request_id`, `resolution`, `resolved_by`, `note`, `replayed_as` |

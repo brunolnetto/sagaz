@@ -129,7 +129,7 @@ Label values and semantics: [Storage errors and pools](#storage-errors-and-pools
 
 ## Choreography
 
-Label values are in [Saga choreography](../library/choreography.md#metrics).
+Label values are in [Saga choreography](../operations/choreography.md#metrics).
 
 | Metric | Type | Labels | Meaning |
 |---|---|---|---|
@@ -359,7 +359,7 @@ labels, tells what the process's trackers hold. It has no alert.
 ### A choreography handler that completes after its compensation
 
 A participant whose handler completes after the participant compensated the transaction
-undoes the action at once (see [Saga choreography](../library/choreography.md#a-handler-still-running-when-its-transaction-is-compensated)).
+undoes the action at once (see [Saga choreography](../library/choreography/failures.md#a-handler-still-running-when-its-transaction-is-compensated)).
 The `sagaz_choreography_compensations_total` counter has three `outcome` values for it.
 None has an alert.
 

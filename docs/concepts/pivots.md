@@ -72,7 +72,7 @@ Once a pivot handler completes, a later failure no longer undoes what led to it:
    and `failed`, and the tracker reports the transaction as `partially_committed`.
 
 A participant can also stop after a pivot and wait for a person, as an orchestrated saga
-does ([Forward recovery after a pivot](../library/choreography.md#forward-recovery-after-a-pivot)).
+does ([Forward recovery after a pivot](../library/choreography/pivots.md#recover-forward-after-a-pivot)).
 
 ## Limitations
 

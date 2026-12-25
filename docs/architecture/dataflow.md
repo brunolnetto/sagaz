@@ -212,7 +212,7 @@ How an emit reaches the bus depends on the layout:
 Each participant deduplicates deliveries by event id. A participant that owns a deadline
 publishes `choreography.compensate` when it expires (`DeadlineWatcher`). After a pivot, a
 `choreography.pivoted` notice tells every participant which actions stay done. Details are
-in [Saga choreography](../library/choreography.md), and the time and ordering rules in
+in [Saga choreography](../library/choreography/index.md), and the time and ordering rules in
 [Time axes](../reference/time-axes.md).
 
 ---

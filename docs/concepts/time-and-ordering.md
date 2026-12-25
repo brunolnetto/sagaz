@@ -50,7 +50,7 @@ times for each event and states which one each decision uses (#628).
 | The order of a transaction's events, as reported | Causal: an event comes after its cause; events with no causal relation keep the recording order (`sequence`) |
 | When a transaction started and ended (`started_at`, `ended_at`) | Event time of the events that started and ended it, in causal terms, never of the event that happened to arrive last |
 | A deadline (#449) | Processing time by default, as today; event time when configured (see [Deadlines and allowed lateness](../reference/time-axes.md#deadlines-and-allowed-lateness)) |
-| A join's window (#629) | The participant's deadline policy, as a deadline: processing time by default, event time when configured ([joins](../library/choreography.md#waiting-for-several-events-joins)) |
+| A join's window (#629) | The participant's deadline policy, as a deadline: processing time by default, event time when configured ([joins](../library/choreography/index.md#wait-for-several-events-joins)) |
 | Whether a late event is acted on | The transaction's state, then event time (see [Late events](../reference/time-axes.md#late-events)) |
 
 ## Limitations

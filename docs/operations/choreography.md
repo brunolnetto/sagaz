@@ -2,7 +2,7 @@
 
 Scaling the tracker, its metrics, traces, listeners and analytics, and the measured
 performance of the choreography engine. How choreography works and how to write
-participants is in [Saga choreography](../library/choreography.md).
+participants is in [Saga choreography](../library/choreography/index.md).
 
 ## Scaling the tracker
 
@@ -116,12 +116,12 @@ serves the same reports at `/api/v1/analytics/choreography*`.
 
 | Metric | Labels |
 |---|---|
-| `sagaz_choreography_events_total` | `participant`, `event_type`, `outcome` (`handled`, `failed`, `recovered`, `skipped`, `stopped`: [forward recovery](../library/choreography.md#forward-recovery-after-a-pivot), `duplicate`, `after_compensation`, `after_completion`, `late`: [late for an event-time deadline](../library/choreography.md#event-time-deadlines-and-allowed-lateness), `tenant_refused`) |
+| `sagaz_choreography_events_total` | `participant`, `event_type`, `outcome` (`handled`, `failed`, `recovered`, `skipped`, `stopped`: [forward recovery](../library/choreography/pivots.md#recover-forward-after-a-pivot), `duplicate`, `after_compensation`, `after_completion`, `late`: [late for an event-time deadline](../library/choreography/deadlines.md#measure-the-deadline-in-event-time), `tenant_refused`) |
 | `sagaz_choreography_arrival_delay_seconds` | `participant`, `event_type`, `outcome` (as above, without `duplicate`). Histogram of each delivery's `recorded_at − created_at`, observed once per delivery the participant acts on or refuses; a negative delay (clock skew) is observed as 0. See [Arrival delay](../reference/time-axes.md#arrival-delay) |
 | `sagaz_choreography_arrivals_skewed_total` | `participant`, `source` (the publisher). Deliveries recorded before their event time: the publisher's clock is ahead |
 | `sagaz_choreography_handler_seconds` | `participant`, `event_type` |
-| `sagaz_choreography_compensations_total` | `participant`, `outcome` (`undone`, `failed`, `kept` by a pivot; `undone_late`, `failed_late`, `kept_late`: [a handler that completed after its compensation](../library/choreography.md#a-handler-still-running-when-its-transaction-is-compensated)) |
-| `sagaz_choreography_events_without_lineage_total` | `participant`, `source` (the producer). Events delivered with a cause and no lineage leading to it: a producer older than 2.6.0, see [Pivots](../library/choreography.md#pivots) |
+| `sagaz_choreography_compensations_total` | `participant`, `outcome` (`undone`, `failed`, `kept` by a pivot; `undone_late`, `failed_late`, `kept_late`: [a handler that completed after its compensation](../library/choreography/failures.md#a-handler-still-running-when-its-transaction-is-compensated)) |
+| `sagaz_choreography_events_without_lineage_total` | `participant`, `source` (the producer). Events delivered with a cause and no lineage leading to it: an older producer, see [Compatibility](../reference/choreography-options.md#compatibility) |
 | `sagaz_choreography_deadlines_expired_total` | `participant`. Includes compensations a late event asked for |
 
 ## Tracing and listeners

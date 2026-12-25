@@ -14,7 +14,7 @@
 > claim on a stop's answer (`answer_stop`) is a conditional write on the log, and of two
 > operators of an orchestrated saga the log's version check lets one win. `sagaz migrate
 > unify` copies 2.x stops and suspensions. Current guide:
-> [Answering a stop](../../library/choreography.md#answering-a-stop).
+> [Answering a stop](../../library/choreography/pivots.md#answer-a-stop).
 
 Design of #665. Extends [ADR-023](adr-023-pivot-irreversible-steps.md) (pivots and
 forward recovery) and [ADR-029](adr-029-saga-choreography.md) (choreography) with the
@@ -528,5 +528,5 @@ and the tracker are the same.
   pivot statuses and events), #676 (late undo), #749, #816 and #817 (deadlines and
   lateness), #755 (`Role.pivots`, `Role.compensates`).
 - [Saga lifecycle after a pivot](../../reference/saga-lifecycle.md)
-- [Saga choreography](../../library/choreography.md)
+- [Saga choreography](../../library/choreography/index.md)
 - [Pivots and forward recovery](../../library/orchestration/pivots-and-forward-recovery.md)

@@ -92,7 +92,7 @@ Choreographed participants use the same registry and quotas
 event of an unknown or suspended tenant is not handled but compensated. A transaction
 counts as one saga of its tenant in each process handling it, and a delivery over the
 quota waits instead of raising. See
-[Choreography: Tenants](../choreography.md#tenants).
+[Choreography: Tenants](../choreography/security.md#check-each-events-tenant).
 
 ## CLI
 

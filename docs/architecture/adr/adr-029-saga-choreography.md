@@ -22,11 +22,11 @@
 > decisions extend this one: the shared protocol ([ADR-044](adr-044-choreography-blueprint-and-role-scripts.md)),
 > forward recovery ([ADR-045](adr-045-choreography-forward-recovery.md)) and the log
 > ([ADR-041](adr-041-unified-saga-log.md)). The current behaviour, joins, signed events and
-> the map across services included, is in the [choreography guide](../../library/choreography.md).
+> the map across services included, is in the [choreography guide](../../library/choreography/index.md).
 
 ## Implementation (v1.10.0)
 
-Guide: [Saga choreography](../../library/choreography.md).
+Guide: [Saga choreography](../../library/choreography/index.md).
 
 - **Participants and engine.** `ChoreographedSaga` participants declare `@on_event`
   handlers and `@compensate` undo methods, and are registered with a

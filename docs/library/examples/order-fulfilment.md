@@ -56,7 +56,7 @@ and how to reach the bus.
 **The engine lives as long as the app.** Each service registers its participant on a
 `ChoreographyEngine`, and `choreography_lifespan(engine, bus=events)` starts the bus and
 the engine with the app and stops them after it
-([A participant as a FastAPI service](../choreography.md#a-participant-as-a-fastapi-service)).
+([A participant as a FastAPI service](../choreography/services.md#run-the-engine-with-a-fastapi-app)).
 
 **Each service reads every event.** The bus is a Redis stream that each service reads in
 a consumer group named after it. A service that starts late, or restarts, reads what it
@@ -136,6 +136,6 @@ sagaz reports it; your process decides what happens next
 
 ## Going further
 
-- [Saga choreography](../choreography.md): the full guide (deadlines, tenants, delivery guarantees).
+- [Saga choreography](../choreography/index.md): the full guide (deadlines, tenants, delivery guarantees).
 - Kafka or RabbitMQ replace Redis Streams by changing `bus()` in `protocol.py`
-  ([buses](../choreography.md)).
+  ([buses](../choreography/index.md)).

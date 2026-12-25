@@ -93,7 +93,14 @@ nav:
       - Multi-region sagas: library/orchestration/multi-region.md
       - Diagrams: library/diagrams.md
     - Choreography:
-      - Saga choreography: library/choreography.md
+      - Saga choreography: library/choreography/index.md
+      - Retries and compensation: library/choreography/failures.md
+      - Pivots and stops: library/choreography/pivots.md
+      - Deadlines and late events: library/choreography/deadlines.md
+      - Run participants as services: library/choreography/services.md
+      - Follow transactions: library/choreography/status.md
+      - Share the protocol: library/choreography/protocol.md
+      - Tenants and signed events: library/choreography/security.md
       - Waiting for a person or a webhook: library/waiting-for-a-person.md
     - Messaging:
       - Consumer inbox: library/messaging/consumer-inbox.md
@@ -199,6 +206,7 @@ nav:
     - Errors: reference/errors.md
     - Saga lifecycle after a pivot: reference/saga-lifecycle.md
     - Choreography protocol: reference/choreography-protocol.md
+    - Choreography options: reference/choreography-options.md
     - Saga log: reference/saga-log.md
     - Time axes in choreography: reference/time-axes.md
     - Metrics: reference/metrics.md
@@ -252,7 +260,7 @@ plugins:
         guides/step-statechart.md: library/orchestration/step-statechart.md
         guides/multi-tenancy.md: library/orchestration/multi-tenancy.md
         guides/multi-region.md: library/orchestration/multi-region.md
-        patterns/choreography.md: library/choreography.md
+        patterns/choreography.md: library/choreography/index.md
         patterns/consumer-inbox.md: library/messaging/consumer-inbox.md
         patterns/dead-letter-queue.md: library/messaging/dead-letter-queue.md
         patterns/optimistic-sending.md: library/messaging/optimistic-sending.md
@@ -301,6 +309,10 @@ plugins:
         reference/metrics-compatibility.md: reference/metrics.md
         reference/observability-signals.md: reference/metrics.md
         guides/migrating-from-the-classic-saga.md: releases/migrating-from-the-classic-saga.md
+
+# Old anchors of the choreography guide, split into docs/library/choreography/, keep working.
+extra_javascript:
+  - javascripts/choreography-anchors.js
 
 # Extra configuration
 extra:
