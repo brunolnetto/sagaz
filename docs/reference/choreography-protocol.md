@@ -237,7 +237,7 @@ What it does not report:
   completion event, no entry point is reported.
 
 A sound blueprint and a run that completes are different things: the graph says that a
-path exists, not that a run takes it. The [tracker](../library/choreography.md) still
+path exists, not that a run takes it. The [tracker](../library/choreography/status.md) still
 reports a transaction that stops as `stalled`.
 
 ## Enforcing the roles

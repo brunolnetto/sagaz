@@ -12,6 +12,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Documentation:** writing rules in `docs/contributing/documentation.md` (four kinds of
   page, one home per topic, sentence length, current behaviour only in guides) and
   `scripts/doc_prose_report.py`, a report of each page's prose length and long sentences.
+- **Documentation:** the choreography guide is split by task into eight pages under
+  `docs/library/choreography/`, rewritten to the writing rules. Its options, defaults,
+  limits and validation rules move to a new reference page,
+  `docs/reference/choreography-options.md`, with a "Compatibility" section for events and
+  states of older releases. The old URL still opens the guide's overview, which links to
+  each task page.
 
 ## [3.0.0] - 2026-12-25
 
@@ -297,7 +303,7 @@ tracker on a log of its own with `records_events=True`).
   it is still handling claimed meanwhile. An entry delivered `max_deliveries` times (5)
   is copied to `dead_letter_stream` when set, logged and acknowledged. The settings take
   `SAGAZ_BUS_REDIS_*` environment variables; see
-  [Redelivery on Redis Streams](../library/choreography.md#redelivery-on-redis-streams).
+  [Redelivery on Redis Streams](../reference/choreography-options.md#redis-streams-redelivery).
   Needs Redis 6.2 or later.
 - **The Redis saga log no longer refuses a write from a torn read** (#630). Its checks read
   keys one at a time, so a writer that committed between two of them (the row read before
@@ -792,7 +798,7 @@ effect.
   from its start on and takes none from a service: a Redis group or a RabbitMQ queue of its
   own, deleted when it stops, and no group on Kafka. A `choreography.resume` may leave out
   `participant`: the one with the stop answers. See
-  [Answering a stop](../library/choreography.md#answering-a-stop).
+  [Answering a stop](../library/choreography/pivots.md#answer-a-stop).
 - **A person resumes or resolves a stopped choreography (#907).** The stopped participant
   carries out two requests, published on the bus: `choreography.resume` runs the handler of
   one stop again on the event it failed, with `data_update` merged over its data, or, with
@@ -815,7 +821,7 @@ effect.
   stop and its notice are one write (`LogWrite.claims`). `sagaz choreography list --status
   forward_recovery` and `sagaz choreography status` show the open stops, the reports and
   `sagaz_saga_needs_attention` count them, and the schema registry knows the event. See
-  [forward recovery after a pivot](../library/choreography.md#forward-recovery-after-a-pivot).
+  [forward recovery after a pivot](../library/choreography/pivots.md#recover-forward-after-a-pivot).
 - **Snapshots are encrypted at rest (#947).** Every snapshot storage (in-memory,
   filesystem, Redis, PostgreSQL, S3) takes `encryption=SnapshotEncryption({...})`, or reads
   `SAGAZ_SNAPSHOT_ENCRYPTION_KEYS` (so the `sagaz replay` CLI and workers get the keys), and
@@ -2204,7 +2210,7 @@ Wave 4: event-driven saga choreography (#56, ADR-029). Opt-in: orchestrated
   `--json`).
 - **Metrics:** `sagaz_choreography_events_total`,
   `sagaz_choreography_handler_seconds` and `sagaz_choreography_compensations_total`.
-- **Guide:** [Saga choreography](../library/choreography.md), including when to
+- **Guide:** [Saga choreography](../library/choreography/index.md), including when to
   prefer orchestration.
 
 ### Validation

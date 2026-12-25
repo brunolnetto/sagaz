@@ -78,7 +78,7 @@ What to notice:
   and no service calls another over HTTP: they share only `checkout.py`.
 - **`choreography_lifespan` runs the engine for the life of the app:** it starts the bus
   and the engine before the app takes requests, and stops them after. See
-  [A participant as a FastAPI service](../choreography.md#a-participant-as-a-fastapi-service).
+  [A participant as a FastAPI service](../choreography/services.md#run-the-engine-with-a-fastapi-app).
 - **Each service reads the stream with its own consumer group,** so each sees every
   event. Kafka and RabbitMQ buses work the same way; the participants do not change.
 - **`STATUS` is the orders service's own data,** kept in memory to stay short. The saga
@@ -148,7 +148,7 @@ What to notice:
   The participants record on their own logs, so the tracker keeps one of its own with
   `records_events=True`: it records every event it observes there and derives each
   status from it, so a restart keeps the statuses (see
-  [A tracker with a saga log of its own](../choreography.md#a-tracker-with-a-saga-log-of-its-own)).
+  [A tracker with a saga log of its own](../choreography/status.md#run-the-tracker-as-a-service-with-its-own-log)).
 - **`compensated_by`** has a report from every participant: what each one undid
   (`undone`) and what it kept.
 - **Handlers are retried by default** (3 times), like orchestrated steps. Payments sets
@@ -157,4 +157,4 @@ What to notice:
 ## Next
 
 - [Pivots and diagrams](choreography-pivots-and-diagrams.md).
-- [Saga choreography](../choreography.md): delivery guarantees, deadlines, tenants, durable state.
+- [Saga choreography](../choreography/index.md): delivery guarantees, deadlines, tenants, durable state.

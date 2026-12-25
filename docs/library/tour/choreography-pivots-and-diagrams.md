@@ -98,5 +98,5 @@ events they handle and, with `emits=`, the ones they publish): `engine.to_mermai
 
 ## Next
 
-- [Pivots in a choreography](../choreography.md#pivots): what is kept, exactly, and what to watch when upgrading services.
+- [Pivots in a choreography](../choreography/pivots.md#mark-a-pivot): what is kept, exactly, and what to watch when upgrading services.
 - [Examples](../examples/index.md): complete scenarios.

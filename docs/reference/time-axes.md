@@ -1,11 +1,9 @@
 # Time axes in choreography
 
-Sagaz keeps two times for each choreography event and states which one each decision
-uses (#628); why is in [Time and ordering](../concepts/time-and-ordering.md). This page is the
-contract, and it describes shipped behaviour: recording time (#747), causal order (#748),
-allowed lateness (#749), arrival delay (#750), the completion tombstone (#816) and the
-deadline every participant shares (#817). The
-one exception is the [join window](#a-joins-window-629), which #629 will implement.
+Sagaz keeps two times for each choreography event, and states which one each decision
+uses. This page is the contract. [Time and ordering](../concepts/time-and-ordering.md)
+explains why, and [Deadlines and late events](../library/choreography/deadlines.md) shows
+how to use it.
 
 ## The two axes
 
@@ -65,8 +63,8 @@ Order comes from causality (`causation_id`), and within one store from the log's
 | The tracker's status | Neither clock: the status is derived from the set of facts seen (a failure, the compensations, the completion), so the arrival order does not change it |
 | The order of a transaction's events, as reported | Causal: an event comes after its cause; events with no causal relation keep the recording order (`sequence`) |
 | When a transaction started and ended (`started_at`, `ended_at`) | Event time of the events that started and ended it, in causal terms, never of the event that happened to arrive last |
-| A deadline (#449) | Processing time by default, as today; event time when configured (see below) |
-| A join's window (#629) | Event time, with allowed lateness ([not implemented yet](#a-joins-window-629)) |
+| A deadline | Processing time by default; event time when configured (see below) |
+| A join's window | The participant's deadline policy, as a deadline ([below](#a-joins-window)) |
 | Whether a late event is acted on | The transaction's state, then event time (see below) |
 
 **A missing predecessor.** An event can arrive before its cause, for example from another
@@ -78,13 +76,12 @@ cause that never comes.
 ### In the tracker
 
 `ChoreographyTracker` keeps a transaction's events (`TransactionStatus.events`) in this
-order, whether it keeps them in memory, in a saga storage or reads them from the unified
-saga log:
+order, whether it keeps them in memory or reads them from the unified saga log:
 
 - The order is a stable topological sort: an event comes after the event its
   `causation_id` names; among events whose causes are already placed, the one recorded
   first comes first. The recording order is the log's `sequence`, or the arrival order
-  for the in-memory and saga-storage trackers. A redelivered event keeps its place next
+  for a tracker in memory. A redelivered event keeps its place next
   to the first copy.
 - An event whose cause has not been seen carries `"cause_pending": true`. When the cause
   arrives, the event moves after it and the key is removed. An event whose cause never
@@ -99,24 +96,23 @@ saga log:
   only tie-break that does not depend on arrival. A late event does not move it.
 - On the unified saga log, the transaction row's `ended_at` and the
   `TransactionStatusChanged` event that ends it take that event time, never before the
-  transaction started (#653).
+  transaction started.
 - The analytics table `fact_choreography_transaction` takes `started_at` and `ended_at`
   from the tracker, and `fact_choreography_event` lists the events in causal order.
 - An ended transaction stays in the tracker's memory for `retention_grace` seconds (300
-  by default) after the tracker saw it end, in processing time on its clock (#739). A
+  by default) after the tracker saw it end, in processing time on its clock. A
   tracker without a store does not fold an event that arrives after that: the
   transaction keeps the status it ended with, and nothing is announced again. Give it a
   grace at least as long as `allowed_lateness` plus `late_completion_hold`, so the
-  compensation that answers a late completion is folded. On the unified log and in a
-  saga storage the status is read back, so the grace only costs a re-read. See
-  [the tracker](../library/choreography.md#status-of-a-transaction).
+  compensation that answers a late completion is folded. On the unified log the status
+  is read back, so the grace only costs a re-read. See
+  [Tracker memory](choreography-options.md#tracker-memory).
 
 ## Deadlines and allowed lateness
 
-A deadline keeps today's meaning unless configured otherwise: the engine of the
-participant that called `begin(deadline=...)` measures it on its own clock, from the
-moment it recorded the transaction (processing time). Nothing delivered before #628
-changes meaning.
+By default a deadline is measured in **processing time**. The engine of the participant
+that called `begin(deadline=...)` measures it on its own clock, from the moment it
+recorded the transaction.
 
 A deadline measured in **event time** starts from the first event's `created_at`; the
 engine compensates when the deadline plus the **allowed lateness** has passed on its clock
@@ -125,9 +121,9 @@ and no completion with an event time before the deadline has arrived (see
 
 ### Configuring it
 
-The axis is chosen for each transaction the participant that owns the deadline begins.
-It declares one for all of them, an engine for all its participants, or `begin()` for
-one (#818):
+The axis is chosen for each transaction that the owner of the deadline begins. A
+participant declares a policy for all its transactions, an engine for all its
+participants, and `begin()` for one:
 
 ```python
 class Orders(ChoreographedSaga):
@@ -144,18 +140,32 @@ engine = ChoreographyEngine(bus, deadline_policy=DeadlinePolicy.event_time(10))
   `deadline=`; a value that is not a `DeadlinePolicy` raises `TypeError`.
 - The policy is decided at `begin()` and kept with the deadline: `event_due_at` is set
   only for event time, so nothing else is stored, and a restart measures it as begun.
+- A state that cannot keep event-time deadlines refuses an event-time policy from any
+  level at `begin()`. A processing-time override lets it begin a deadline on an
+  event-time participant. `begin()` refuses an event-time deadline on a custom
+  `ParticipantState` that does not implement `deadline()` and `claim_deadline()`.
+- An event-time deadline travels with the events, whichever level chose it. So
+  participants that did not opt in judge it from the envelope, without a lookup.
+- The owner looks a deadline up in its state only for an event that does not carry one.
+  It does so only if it may own an event-time deadline: its declared or engine policy is
+  event time, or it began one with `begin(deadline_policy=...)` in this process. A
+  participant that only uses processing-time deadlines never pays a lookup.
+- After a restart, an owner that began event-time deadlines only through
+  `begin(deadline_policy=...)` does not look up events that lost the deadline until it
+  begins another one. Its watcher still compensates the transaction when the deadline
+  plus the allowed lateness has passed. Give the policy to the participant or the engine
+  when older participants may relay its events.
 
 - `DeadlinePolicy()` (`axis="processing"`) is the default. `allowed_lateness` (seconds or
   a `timedelta`, at least 0) needs `axis="event"`. Anything else raises
   `SagaDefinitionError` where the policy is written.
 - The participant's state keeps the deadline in event time (`event_due_at`) next to when
-  the engine compensates (`due_at`, the deadline plus the allowed lateness). Memory,
-  SQLite, PostgreSQL and the unified saga log keep both, so the deadline survives
-  restarts and replicas share it as before.
+  the engine compensates (`due_at`, the deadline plus the allowed lateness). The memory
+  state and the unified saga log keep both. On the log, the deadline survives restarts
+  and replicas share it.
 - Every participant judges every event of the transaction that it receives: its handlers'
   events and the completion events. The deadline travels with the transaction's events
-  (#817, see [Sharing the deadline](#sharing-the-deadline)), so judging needs no store
-  lookup.
+  ([Sharing the deadline](#sharing-the-deadline)), so judging needs no store lookup.
 - The watcher's request carries `reason="deadline exceeded"`, `deadline` (in event time),
   `deadline_axis: "event"` and `allowed_lateness_until`.
 
@@ -165,11 +175,11 @@ What happens to an event depends first on the transaction's state, then on its e
 
 | The transaction is | The event | What happens |
 |---|---|---|
-| Rolled back (compensated by this participant) | any | Not acted on (#446): its handler does not run. Recorded in the participant's delivery record (its recording time), counted with `outcome="after_compensation"`, and logged with its event time and recording time |
-| Completed (this participant received a completion event) | any business event but a completion event | Not acted on (#816): its handler does not run. Recorded in the participant's delivery record, counted with `outcome="after_completion"`, and logged with its event time and recording time. `ChoreographyEngine(act_after_completion=True)` runs the handler instead, as releases before #816 did |
+| Rolled back (compensated by this participant) | any | Not acted on: its handler does not run. Recorded in the participant's delivery record (its recording time), counted with `outcome="after_compensation"`, and logged with its event time and recording time |
+| Completed (this participant received a completion event) | any business event but a completion event | Not acted on: its handler does not run. Recorded in the participant's delivery record, counted with `outcome="after_completion"`, and logged with its event time and recording time. `ChoreographyEngine(act_after_completion=True)` runs the handler instead |
 | Executing, event-time deadline | Event time before the deadline, arrives within the allowed lateness | Accepted, handled normally |
 | Executing, event-time deadline | Event time at or after the deadline, or arrives after the allowed lateness | Not acted on by any participant: its handler does not run, a completion does not clear the deadline nor make a participant forget its actions (it holds them). The owner compensates the transaction with `reason="late event"`, as if the deadline expired |
-| Executing, processing-time deadline (the default) | any | Handled normally until the deadline fires, as before. A completion that races the deadline is a completion to the participants that receive it first (see [Sharing the deadline](#sharing-the-deadline)) |
+| Executing, processing-time deadline (the default) | any | Handled normally until the deadline fires. A completion that races the deadline is a completion to the participants that receive it first (see [Sharing the deadline](#sharing-the-deadline)) |
 
 A late event is never silently dropped: when it is not acted on, it is still recorded,
 with its event time and its recording time.
@@ -201,7 +211,7 @@ For an event that is late for an event-time deadline:
 
 `begin()` puts an event-time deadline on the first event, as `Event.deadline` (a
 `SharedDeadline`), and `caused_by` copies it from cause to effect, as it does the trace
-context (#563). On the wire it is an optional envelope field, a map of strings:
+context. On the wire it is an optional envelope field, a map of strings:
 
 ```json
 "deadline": {"axis": "event", "owner": "orders",
@@ -225,18 +235,16 @@ context (#563). On the wire it is an optional envelope field, a map of strings:
   until a compensation arrives).
 - Only the owner (`owner`, or a name it had: `formerly=`) claims the deadline in its state,
   which stays the source of truth for claiming, and compensates. It judges with the
-  deadline the event carries, without a lookup on time; an event without one (from a
-  publisher before #817, or relayed by one) is judged from its state, as before, if the
-  owner may own an event-time deadline: its declared or engine policy is event time, or
-  it began one with `begin(deadline_policy=...)` in this process (#818). Others, and
-  participants using processing time only, do no lookup.
+  deadline the event carries, without a lookup on time. It judges an event without one
+  from its state, under the conditions in [Configuring it](#configuring-it). Others do no
+  lookup.
 - `ChoreographyEngine(shared_deadlines=False)` ignores the deadline on events: only the
-  owner judges, from its state, as before #817.
+  owner judges, from its state.
 
 A **processing-time deadline does not travel**, and still races a completion. Whether
 the owner's watcher fired before the completion reached the owner is known only on the
-owner's clock; a participant receiving the completion first cannot tell, so it forgets
-its actions as before. Closing that race would need every participant to hold every
+owner's clock. A participant that receives the completion first cannot tell, so it
+forgets its actions. Closing that race would need every participant to hold every
 completion near the deadline until the owner announces the outcome, a new event per
 transaction. An event-time deadline (with `allowed_lateness=0` for the same bound)
 closes it.
@@ -245,17 +253,14 @@ For an event that arrives after the transaction ended (completed or rolled back)
 
 - **The tombstone.** Each participant remembers how its part of each transaction ended,
   compensated or completed. The memory state keeps the last `max_tracked_transactions`
-  (10,000); SQLite and PostgreSQL keep it in `choreography_transactions`, and the unified
-  saga log in the participant's `__transaction__` marker activity, which `prune()` keeps. These
-  records exist since #448, so stores written by earlier releases need no migration, and
-  restarted replicas sharing the store refuse the same events. A compensated transaction
-  stays compensated.
+  (10,000). The unified saga log keeps it in the participant's `__transaction__` marker
+  activity, which `prune()` keeps. So restarted replicas sharing the log refuse the same
+  events. A compensated transaction stays compensated.
 - **Duplicates first.** A delivery the participant already handled (the same
   `event_id`), including a redelivered completion event, is counted as `duplicate`,
   never as late. A completion event with a new `event_id` is not refused either: its
-  handler runs, as before.
-- **A compensation after a completion** (`choreography.compensate`) runs as it always
-  did: the participant forgot its actions when the transaction completed, so it undoes
+  handler runs.
+- **A compensation after a completion** (`choreography.compensate`) runs: the participant forgot its actions when the transaction completed, so it undoes
   nothing and reports `choreography.compensated` with empty `undone`, `failed` and
   `kept`. Its tombstone becomes compensated, and later business events are counted
   `after_compensation`. A pivot changes nothing here: it keeps actions done, and none
@@ -328,11 +333,11 @@ Services' clocks drift. What skew does to each decision:
 
 | Decision | Under skew |
 |---|---|
-| The tracker's status and the reported order | Unchanged: they do not read clocks (#748) |
+| The tracker's status and the reported order | Unchanged: they do not read clocks |
 | `started_at`, `ended_at` | The event times of the causal start and end, as their publishers' clocks said |
 | Arrival delay | Includes the skew. A publisher clock ahead gives a negative delay, observed as 0 and counted as skewed; behind, an inflated one |
 | A processing-time deadline (the default) | Unchanged: one clock, the owner's |
-| An event-time deadline (#749) | Judged by `created_at`, as written: see below |
+| An event-time deadline | Judged by `created_at`, as written: see below |
 
 **The risk of event-time deadlines.** An event-time deadline trusts the publishers'
 clocks, and the allowed lateness does not absorb skew. Keep clocks synchronised (NTP)
@@ -340,14 +345,20 @@ where event-time deadlines are used, watch `sagaz_choreography_arrivals_skewed_t
 and keep the processing-time default where the publishers' clocks cannot be trusted; what
 each direction of skew does is in [the limitations](../concepts/time-and-ordering.md#limitations).
 
-## A join's window (#629)
+## A join's window
 
-Not implemented yet. A join (#629) waits for several events of one transaction within a
-window. The window will use the vocabulary of `DeadlinePolicy`: measured in event time,
-from the event time of the first contribution, an event counting when its own
-`created_at` is inside the window and it arrives within the allowed lateness; the
-engine compensates once the window plus the allowed lateness has passed on its clock.
-The late-event rules above apply to contributions, and so does the clock-skew risk.
+A [join](../library/choreography/index.md#wait-for-several-events-joins) with `within`
+waits for its events within a window. The first event of the join opens the window. The
+window uses the participant's deadline policy, else its engine's, else processing time:
+
+- In processing time, the default, the window runs on the participant's clock from when
+  it recorded the first event.
+- In event time, it runs from the first event's `created_at`, and the allowed lateness
+  applies as to a deadline.
+
+If the join is incomplete when the window passes, the engine publishes
+`choreography.compensate` with `reason` `join incomplete`. A later event of the join is
+ignored. The clock-skew risk of event time applies too.
 
 ## Compatibility
 

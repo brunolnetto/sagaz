@@ -35,43 +35,36 @@ when the saga must wait for minutes or days: see
 ### Compensation is commutative
 
 Once a participant has compensated a transaction, it ignores that transaction's
-business events: they are counted with `outcome="after_compensation"` and logged, but
-their handlers do not run. A late event can come from another partition, a
+business events. It counts and logs them with `outcome="after_compensation"`, but their
+handlers do not run. A late event can come from another partition, a
 redelivery or a slow producer. Without this rule it would perform an action that
 nothing will undo. With it, compensating before or after an event leads to the same
 state: compensation is commutative, as distributed sagas require.
 
 ### The contract between participants
 
-In a choreography each service runs its own `ChoreographyEngine`, so the contract between
-participants is implicit: when a setting that other participants depend on differs, the
-transaction breaks and nothing reports it.
+In a choreography each service runs its own `ChoreographyEngine`. So the contract
+between participants is implicit: when a setting that other participants depend on
+differs, the transaction breaks and nothing reports it.
 
-The line between the two decides what goes into a `Choreography`:
+The test for what belongs in the contract is simple. If a setting can break another
+participant, or the view of the whole, when it differs, it is protocol. Otherwise it is
+local policy, such as a participant's retries or its state backend. A `Choreography`
+declares the part of the protocol that each choreography chooses: its event types, its
+roles and its completion events. The library applies the rest, the same for every
+choreography.
 
-| Layer | What | Varies per participant? |
-|---|---|---|
-| **Protocol** | The envelope (correlation id, tenant, causation, `trace_context`), dedup by `event_id`, `choreography.compensate` / `compensated`, which events end a transaction, which event types exist and who handles them | **No**: the library applies it, or reads it from the shared definition |
-| **Local policy** | Retries, timeouts, the state backend, step listeners | Yes: it only affects that participant |
-| **Global observation** | A transaction's status, saga-level listener hooks, `stalled` | Owned by one component, the tracker, derived from the protocol alone |
-
-If a setting can break another participant, or the view of the whole, when it differs, it
-is protocol. A `Choreography` holds the part of the protocol that a choreography chooses:
-its event types, its roles and its completion events. The envelope, deduplication and the
-control events are the same for every choreography, so the library applies them and they
-are not declared. Nothing of local policy, and no key (#672), is part of it.
-
-The full protocol, and what an engine bound to it enforces, is in
-[The protocol of a choreography](../reference/choreography-protocol.md).
+[Protocol and local policy](../reference/choreography-protocol.md#protocol-and-local-policy)
+lists each layer, and [Share the protocol](../library/choreography/protocol.md) shows
+how to declare one.
 
 ## Limitations
 
-- **No atomic "record and publish" in choreography.** A participant updates its state
-  and publishes an event in two steps. A crash in between loses one of them.
-
-This holds for the in-memory participant state; on the
-[saga log](../library/state/unified-saga-log.md#choreography-on-the-log) one
-database transaction records the action and queues the event.
+- **No atomic "record and publish" with the in-memory state.** A participant kept in
+  memory updates its state and publishes an event in two steps. A crash in between
+  loses one of them. On the
+  [saga log](../library/state/unified-saga-log.md#choreography-on-the-log), one database
+  transaction records the action and queues the event.
 
 ## Literature
 
