@@ -310,10 +310,6 @@ plugins:
         reference/observability-signals.md: reference/metrics.md
         guides/migrating-from-the-classic-saga.md: releases/migrating-from-the-classic-saga.md
 
-# Old anchors of the choreography guide, split into docs/library/choreography/, keep working.
-extra_javascript:
-  - javascripts/choreography-anchors.js
-
 # Extra configuration
 extra:
   social:

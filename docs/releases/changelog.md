@@ -16,7 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `docs/library/choreography/`, rewritten to the writing rules. Its options, defaults,
   limits and validation rules move to a new reference page,
   `docs/reference/choreography-options.md`, with a "Compatibility" section for events and
-  states of older releases. The old URL and its anchors still lead to the new pages.
+  states of older releases. The old URL still opens the guide's overview, which links to
+  each task page.
 
 ## [3.0.0] - 2026-12-25
 

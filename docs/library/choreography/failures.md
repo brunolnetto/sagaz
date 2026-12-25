@@ -21,9 +21,8 @@ participant.on("inventory.reserved", charge, max_retries=5, timeout_seconds=10)
 engine = ChoreographyEngine(bus, default_max_retries=3, default_timeout=60.0)
 ```
 
-A handler can run up to 4 times when it fails. Make a handler with an external effect
-idempotent, such as a card charge with an idempotency key. Otherwise give it
-`max_retries=0`.
+A retried handler runs again, so make one with an external effect idempotent, such as a
+card charge with an idempotency key. Otherwise give it `max_retries=0`.
 
 Compensations are retried the same way. `@compensate(..., max_retries=,
 timeout_seconds=, retry_backoff_base=, retry_max_delay=)` overrides the engine's
