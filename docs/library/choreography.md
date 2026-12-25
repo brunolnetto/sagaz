@@ -722,6 +722,31 @@ await state.close()
   [Saga log maintenance](../operations/saga-log-maintenance.md#retention).
 - On Redis, only deliveries finished by 3.0 or later are found.
 
+## A participant as a FastAPI service
+
+In production each participant is usually its own service: one process, its own saga
+log (its own database) and a bus shared with the other services (Redis Streams, Kafka or
+RabbitMQ). `choreography_lifespan` runs the service's engine for the life of its FastAPI
+app: it starts the bus (when passed), then a tracker (when passed), then the engine, and
+stops them in reverse after the app stopped taking requests.
+
+```python
+from fastapi import FastAPI
+
+from sagaz.choreography import ChoreographyEngine
+from sagaz.integrations.fastapi import choreography_lifespan
+
+bus = RedisStreamsEventBus(config)  # the bus every service shares
+engine = ChoreographyEngine(bus, choreography=checkout, saga_log="postgresql://.../inventory")
+engine.register(Inventory(name="inventory"))
+
+app = FastAPI(lifespan=choreography_lifespan(engine, bus=bus))
+```
+
+A bus that several engines of one process share is not passed: it belongs to whoever
+created it. To keep an app's own lifespan, enter this one inside it:
+`async with choreography_lifespan(engine, bus=bus)(app): yield`.
+
 ## Who a participant is
 
 A participant is its **`name`**, not a process, a host or an address. Its state is kept

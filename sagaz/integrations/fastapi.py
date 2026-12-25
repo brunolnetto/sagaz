@@ -7,6 +7,7 @@ Provides:
 - Background saga task runner
 - Webhook router factory for event triggers (async, fire-and-forget)
 - Webhook status tracking
+- A lifespan that runs a choreography service's engine with the app
 """
 
 from typing import TYPE_CHECKING
@@ -18,6 +19,7 @@ from sagaz.integrations._base import (
     generate_correlation_id,
     get_correlation_id,
 )
+from sagaz.integrations._fastapi_choreography import choreography_lifespan
 from sagaz.integrations._webhook_responses import missing_idempotency_key
 from sagaz.integrations.webhook_status import (
     build_status_response,
@@ -41,6 +43,7 @@ _WebhookStatusListener = _status._WebhookStatusListener
 
 __all__ = [
     "SagaContextManager",
+    "choreography_lifespan",
     "create_webhook_router",
     "generate_correlation_id",
     "get_correlation_id",
