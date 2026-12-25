@@ -7,7 +7,12 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from sagaz.choreography import COMPENSATE, ChoreographyEngine, Event, EventBus
-from sagaz.choreography.state import InMemoryParticipantState, create_participant_state
+from sagaz.choreography.state import (
+    InMemoryParticipantState,
+    SagaLogParticipantState,
+    create_participant_state,
+)
+from sagaz.core.storage.saga_log import InMemorySagaLogStore
 from sagaz.core.tenant import system_scope, tenant_scope
 from tests.unit._log_state import sqlite_log_state
 from tests.unit.test_choreography_compensation import Inventory
@@ -21,6 +26,9 @@ async def state(request, tmp_path):
     sqlite_state = sqlite_log_state(str(tmp_path / "state.db"))
     yield sqlite_state
     await sqlite_state.close()
+
+
+MINUTE = timedelta(seconds=60)
 
 
 def created(saga_id: str, order_id: str = "o-1") -> Event:
@@ -108,12 +116,59 @@ class TestContract:
             await state.finish("orders", "t-1", compensated=True)
             assert await state.deadline("orders", "t-1") is None
 
-    async def test_prune(self, state):
-        """Neither deletes: memory is bounded; the saga log keeps every row (no retention yet)."""
+    async def test_prune_keeps_how_transactions_ended(self, state):
+        """Memory is bounded; the saga log deletes deliveries only, never the history (#696)."""
+        await state.record_action("inventory", created("t-1"))
         await state.finish("inventory", "t-1", compensated=True)
-        await state.first_delivery("inventory", "e-1")
-        assert await state.prune(timedelta(seconds=-1)) == 0
+        await state.prune(timedelta(seconds=-1))
         assert await state.was_compensated("inventory", "t-1")
+        assert await state.finish("inventory", "t-1", compensated=True) == []  # undone once
+
+
+@pytest.fixture(params=["log-memory", "log-sqlite"])
+async def log_state(request, tmp_path):
+    if request.param == "log-memory":
+        yield SagaLogParticipantState(InMemorySagaLogStore())
+        return
+    sqlite_state = sqlite_log_state(str(tmp_path / "state.db"))
+    yield sqlite_state
+    await sqlite_state.close()
+
+
+class TestSagaLogRetention:
+    """``SagaLogParticipantState.prune`` deletes old finished deliveries (#696)."""
+
+    async def test_a_delivery_is_handled_again_once_pruned(self, log_state):
+        await log_state.claim_delivery("inventory", "e-1", MINUTE)
+        await log_state.finish_delivery("inventory", "e-1")
+        assert await log_state.first_delivery("payments", "e-1")
+        assert await log_state.prune(timedelta(hours=1)) == 0  # handled since the cutoff
+        assert not await log_state.claim_delivery("inventory", "e-1", MINUTE)
+        assert await log_state.prune(timedelta(seconds=-1), "inventory") == 1
+        assert await log_state.claim_delivery("inventory", "e-1", MINUTE)  # gone
+        assert not await log_state.first_delivery("payments", "e-1")  # not that participant
+        assert await log_state.prune(timedelta(seconds=-1)) == 1  # every participant
+        assert await log_state.first_delivery("payments", "e-1")
+
+    async def test_an_in_flight_reservation_survives_a_prune(self, log_state):
+        assert await log_state.claim_delivery("inventory", "e-1", MINUTE)
+        assert await log_state.prune(timedelta(seconds=-1)) == 0
+        assert not await log_state.claim_delivery("inventory", "e-1", MINUTE)  # still held
+
+    async def test_prune_keeps_the_history(self, log_state):
+        await log_state.record_action("inventory", created("t-1"))
+        await log_state.finish("inventory", "t-1", compensated=True)
+        assert await log_state.prune(timedelta(seconds=-1)) == 0  # the finish claim stays
+        assert len(await log_state.actions("inventory", "t-1")) == 1
+        assert len(await log_state.log.activities("t-1")) == 2  # the action and the marker
+
+    async def test_prune_stays_in_the_tenant(self, log_state):
+        with tenant_scope("acme"):
+            assert await log_state.first_delivery("inventory", "e-1")
+        assert await log_state.prune(timedelta(seconds=-1)) == 0
+        with tenant_scope("acme"):
+            assert not await log_state.first_delivery("inventory", "e-1")
+            assert await log_state.prune(timedelta(seconds=-1)) == 1
 
 
 class TestFactory:

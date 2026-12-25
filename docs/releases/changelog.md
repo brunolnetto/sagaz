@@ -40,6 +40,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Retention of choreography deliveries on the saga log** (#696):
+  `SagaLogParticipantState.prune(older_than, participant=None)` deletes the handled
+  deliveries finished before the cutoff, of one participant or of every participant of
+  the current tenant. Reserved deliveries and the claim that ends a participant's part
+  of a transaction once are kept, and so are transactions, activities and events (the
+  log's history). `SagaLogStore.delete_deliveries` takes `None` for every participant
+  and a `keep_prefix`, on every backend.
 - **Cutover drills and runbook for 3.0** (#701): a 2.x database (finished, running and
   stopped orchestrated runs, choreographed transactions with tracker records and
   participant state, consumer inboxes) is backed up, copied by `sagaz migrate unify`

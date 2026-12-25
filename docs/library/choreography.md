@@ -244,7 +244,7 @@ and a redelivery is counted as a duplicate first. A `choreography.compensate` af
 completion still runs, and undoes nothing: the actions were forgotten. Before #816,
 handlers ran after a completion; `ChoreographyEngine(..., act_after_completion=True)`
 keeps that behaviour. Each participant remembers its last `max_tracked_transactions`
-ended transactions in memory; durable states keep them until pruned. See
+ended transactions in memory; the saga log keeps them (`prune()` does not delete them). See
 [late events](../reference/time-axes.md#late-events).
 
 #### A handler still running when its transaction is compensated
@@ -687,8 +687,40 @@ one guarded write, so an action is never recorded after compensation started. A
 delivery is reserved while its handler runs, so that a replica receiving a copy
 meanwhile drops it; if the process crashes during the handler, the reservation expires
 and the redelivery is handled (see [Delivery guarantees](#delivery-guarantees)). The
-log keeps finished transactions and handled deliveries; the in-memory state bounds
-itself instead.
+in-memory state bounds itself; the log keeps everything until you prune it.
+
+### Retention of handled deliveries
+
+Each handled delivery is a `saga_delivery` row, so the table grows with the traffic.
+`prune()` deletes the deliveries finished before a cutoff, in the current tenant scope
+(run it per tenant):
+
+```python
+from datetime import timedelta
+
+from sagaz.choreography.state import SagaLogParticipantState
+from sagaz.core.storage.saga_log import create_saga_log_store
+from sagaz.core.tenant import tenant_scope
+
+state = SagaLogParticipantState(create_saga_log_store("postgresql://..."))
+with tenant_scope("acme"):
+    await state.prune(timedelta(days=7))                # every participant of the tenant
+    await state.prune(timedelta(days=7), "inventory")   # one participant
+await state.close()
+```
+
+- A redelivery of a pruned event is handled again, so keep deliveries longer than your
+  broker can redeliver.
+- A reserved delivery (its handler still running) is never deleted.
+- Without a participant, it covers every reader of the log in the tenant: participants,
+  `begin`'s correlation ids (a retried `begin` past the cutoff starts the transaction
+  again), and a `ConsumerInbox` on the same log.
+- It keeps the claim that ends a participant's part of a transaction once, so a later
+  `choreography.compensate` never undoes the same actions twice.
+- It deletes nothing else: transactions, activities (actions, markers, stops) and
+  events are the log's history, which `sagaz saga show` and the analytics read. See
+  [Saga log maintenance](../operations/saga-log-maintenance.md#retention).
+- On Redis, only deliveries finished by 3.0 or later are found.
 
 ## Who a participant is
 

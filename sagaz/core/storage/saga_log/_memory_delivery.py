@@ -39,9 +39,18 @@ class MemoryDeliveryMixin:
     async def release_delivery(self, participant: str, event_id: str) -> None:
         self._leases.pop((write_tenant(), participant, event_id), None)
 
-    async def delete_deliveries(self, participant: str, before: datetime) -> int:
-        owner = (write_tenant(), participant)
-        old = [key for key, at in self._consumed.items() if key[:2] == owner and at < before]
+    async def delete_deliveries(
+        self, participant: str | None, before: datetime, *, keep_prefix: str | None = None
+    ) -> int:
+        tenant = write_tenant()
+        old = [
+            key
+            for key, at in self._consumed.items()
+            if key[0] == tenant
+            and participant in (None, key[1])
+            and at < before
+            and not (keep_prefix is not None and key[2].startswith(keep_prefix))
+        ]
         for key in old:
             del self._consumed[key]
         return len(old)
