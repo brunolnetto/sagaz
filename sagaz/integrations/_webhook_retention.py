@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 from sagaz.core.logger import get_logger
 from sagaz.core.types import SagaStatus
 from sagaz.integrations import webhook_status as ws
+from sagaz.integrations._webhook_outcomes import running_on_log
 
 if TYPE_CHECKING:
     from sagaz.core.storage.interfaces import SagaStorage
@@ -76,7 +77,10 @@ async def _is_finished(storage: SagaStorage, record_id: str) -> bool:
         return True
     for saga_id in context.get("saga_ids") or []:
         saga = await storage.load_saga_state(saga_id)
-        if isinstance(saga, dict) and _status_value(saga) not in _FINISHED:
+        if isinstance(saga, dict):  # a record left by 2.x
+            if _status_value(saga) not in _FINISHED:
+                return False
+        elif await running_on_log(saga_id):  # since 3.0 its state is on the log (#630)
             return False
     return True
 

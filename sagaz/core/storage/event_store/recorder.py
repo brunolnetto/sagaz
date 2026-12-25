@@ -279,11 +279,20 @@ def event_sourcing_settings(saga: object) -> tuple[SagaEventStore, int] | None:
 _logs_by_url: dict[str, SagaLogStore] = {}
 
 
+def shared_saga_log(url: str) -> SagaLogStore:
+    """The saga log store of *url*, one per process: the one sagas configured by URL use."""
+    from sagaz.core.storage.saga_log import create_saga_log_store
+
+    if url not in _logs_by_url:
+        _logs_by_url[url] = create_saga_log_store(url)
+    return _logs_by_url[url]
+
+
 def _unified_store(
     saga_log: SagaLogStore | str | None, participant: Any, publication: object = None
 ) -> SagaEventStore:
     """An event store over the unified saga log (ADR-041), for one saga run."""
-    from sagaz.core.storage.saga_log import ORCHESTRATOR, create_saga_log_store
+    from sagaz.core.storage.saga_log import ORCHESTRATOR
     from sagaz.core.storage.saga_log.event_store import SagaLogEventStore
 
     if saga_log is None:
@@ -293,9 +302,7 @@ def _unified_store(
         )
         raise ValueError(msg)
     if isinstance(saga_log, str):
-        if saga_log not in _logs_by_url:
-            _logs_by_url[saga_log] = create_saga_log_store(saga_log)
-        saga_log = _logs_by_url[saga_log]
+        saga_log = shared_saga_log(saga_log)
     import sagaz.core._checks as _checks
     from sagaz.core.outbox.publication import Publication
 

@@ -6,9 +6,10 @@ Each webhook is tracked by its correlation id: its status (``queued``, ``process
 firing the event failed, the error.
 
 With saga storage configured (``SagaConfig(storage=...)``), that small record is saved
-in the storage as a reserved record (saga name :data:`WEBHOOK_RECORD_SAGA_NAME`), and the
-status of each triggered saga is read live from the storage when the status is asked
-for: it survives a restart and every process sharing the storage sees it.
+in the storage as a reserved record (saga name :data:`WEBHOOK_RECORD_SAGA_NAME`): it
+survives a restart and every process sharing the storage sees it. The outcome of each
+triggered saga is this process's when it ran the saga, and otherwise read live from the
+saga log (``SagaConfig.saga_log``) when the status is asked for.
 
 Without storage, the record is kept in this process only, in a dictionary bounded to
 :data:`DEFAULT_MAX_TRACKED_WEBHOOKS` correlation ids (the least recently written is
@@ -30,6 +31,8 @@ from sagaz.core.logger import get_logger
 from sagaz.core.storage._reserved import RESERVED_SAGA_PREFIX
 from sagaz.core.types import SagaStatus
 from sagaz.integrations._base import SagaContextManager
+from sagaz.integrations._webhook_outcomes import FAILED as _FAILED
+from sagaz.integrations._webhook_outcomes import log_outcomes
 from sagaz.integrations._webhook_responses import build_status_response, not_found_response
 
 if TYPE_CHECKING:
@@ -62,11 +65,6 @@ DEFAULT_WEBHOOK_RETENTION = timedelta(days=7)
 
 #: Fields of a webhook record saved to storage (saga outcomes are read live instead).
 _DURABLE_FIELDS = ("status", "saga_ids", "source", "error")
-
-#: Saga statuses reported as ``failed`` (the saga did not complete).
-_FAILED = frozenset(
-    {SagaStatus.FAILED.value, SagaStatus.ROLLED_BACK.value, SagaStatus.PARTIALLY_COMMITTED.value}
-)
 
 T = TypeVar("T")
 
@@ -252,7 +250,8 @@ async def load_webhook_status(correlation_id: str) -> dict[str, Any] | None:
     """The webhook record of ``correlation_id`` with its sagas' outcomes, or ``None``.
 
     With saga storage configured, the record is read from it (this process's copy if
-    the storage has none) and each saga's outcome is read live from it.
+    the storage has none). Each saga's outcome is this process's, or read live from the
+    saga log.
     """
     storage = _storage()
     local = _webhook_tracking.get(correlation_id) or {}
@@ -276,6 +275,13 @@ async def _add_outcomes(
         live_statuses, live_errors = await _live_outcomes(storage, record["saga_ids"])
         statuses.update(live_statuses)
         errors.update(live_errors)
+    # Since 3.0 a saga's state is on the saga log only: read the outcomes this process
+    # did not see there (#630). The storage read above finds records left by 2.x.
+    unknown = [saga_id for saga_id in record["saga_ids"] if saga_id not in statuses]
+    if unknown:
+        log_statuses, log_errors = await log_outcomes(unknown)
+        statuses.update(log_statuses)
+        errors.update(log_errors)
     if statuses:
         record["saga_statuses"] = statuses
     if errors:

@@ -32,7 +32,7 @@ All Sagaz web framework integrations (FastAPI, Flask, Django) provide automatic 
 ┌──────────────────────────────────────────────────┐
 │  Saga Execution:                                  │
 │  • Sagas run asynchronously in background         │
-│  • Their state is saved in the saga storage       │
+│  • Their state is recorded on the saga log        │
 │  • The status endpoint reads it from there        │
 └───────────────────────────────────────────────────┘
 ```
@@ -55,19 +55,21 @@ For each correlation ID, the integration records the webhook's status, its sourc
 IDs of the sagas it triggered and, if firing the event failed, the error. It does not copy
 the sagas' outcomes: the status endpoint reads each saga's state when it is called.
 
-**With saga storage configured** (`SagaConfig(storage=...)`, the same storage the sagas
-use), the record is saved in that storage, under the reserved saga name
-`__sagaz_webhooks__` (saga ID `__sagaz_webhooks__:<correlation_id>`), and each triggered
-saga's status is read live from the storage. So the status survives a restart, and any
-process or replica using the same storage answers it, whichever one received the webhook.
+**With saga storage configured** (`SagaConfig(storage=...)`), the record is saved in that
+storage, under the reserved saga name
+`__sagaz_webhooks__` (saga ID `__sagaz_webhooks__:<correlation_id>`). Each triggered
+saga's status is the one this process saw if it ran the saga, and otherwise is read live
+from the saga log the sagas record on (`SagaConfig.saga_log`). So the status survives a
+restart, and any process or replica using the same storage and saga log answers it,
+whichever one received the webhook.
 This works with every saga storage backend (memory, SQLite, PostgreSQL, Redis), since it
 only saves and loads saga records. Like sagaz's other reserved records, these are not
 removed by `cleanup_completed_sagas`; remove them with `cleanup_webhook_status` (see
 [Retention](#retention)).
 
-A saga counts as `completed` when its stored status is `completed`, and as `failed` when it
-is `failed`, `rolled_back` or `partially_committed`; its error is the first step error
-stored with it. Any other status (still running, waiting) leaves the webhook `triggered`.
+A saga counts as `completed` when its status on the log is `completed`, and as `failed`
+when it is `failed`, `rolled_back` or `partially_committed`; its error is the first step
+error recorded with it. Any other status (still running, waiting) leaves the webhook `triggered`.
 
 **Without storage**, the record is kept in the memory of the process that received the
 webhook, and a listener records the outcome of the sagas that process runs. That fallback
@@ -92,8 +94,8 @@ methods (`cleanup_completed_sagas`, `archive_sent_events`, `ConsumerInbox.cleanu
 webhook records last updated before the cutoff whose webhook is finished: firing the event
 failed, it triggered no saga (this covers records left `queued` or `processing` by a
 process that stopped), or each saga it triggered is `completed`, `failed`, `rolled_back` or
-`partially_committed`, or no longer in the storage. A record whose sagas are still running
-is kept. It returns how many records it deleted.
+`partially_committed`, or on neither the saga log nor the storage. A record whose sagas
+are still running is kept. It returns how many records it deleted.
 
 ```python
 from datetime import timedelta
