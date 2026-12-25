@@ -6,7 +6,7 @@ nothing else: every transaction's status is in its lifecycle events.
 - **Orchestrated sagas:** ``SagaStarted``, ``CompensationStarted``,
   ``SagaCompleted``, ``SagaRolledBack``, ``SagaPartiallyCommitted``,
   ``SagaStoppedForRecovery``, ``SagaResumed`` (``executing``), ``SagaResolved`` (its
-  ``resolution``) and ``SagaFailed`` (docs/reference/saga-lifecycle.md). A resume or a
+  ``resolution``) and ``SagaFailed`` (docs/reference/lifecycle-reports.md). A resume or a
   resolution counts only after ``SagaStoppedForRecovery``, as in ``SagaSummaryProjection``.
 - **Choreographed transactions:** the tracker's ``TransactionStatusChanged``.
 

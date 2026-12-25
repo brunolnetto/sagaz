@@ -1,6 +1,6 @@
 """The forward recovery model: ``SagaResumed`` and ``SagaResolved`` (#715).
 
-docs/reference/saga-lifecycle.md, "Forward recovery: resume and resolve". The writers
+docs/reference/forward-recovery.md. The writers
 land in #716 and #717; these tests drive the events by hand through the readers: the
 registry, the unified log's adapter, the summary projection, ``migrate``, a
 ``Publication`` and ``sagaz event-log``.

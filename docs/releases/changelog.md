@@ -25,6 +25,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   statements are fixed: the configuration example now names a saga log,
   `MetricsSagaListener` takes no `prefix`, replay lists failed sagas from the saga log,
   and the step chart and recovery worker read the saga log, not the saga storage.
+- **Documentation:** the saga lifecycle reference is split into three pages:
+  `reference/saga-lifecycle.md` (statuses, events, transitions, listings),
+  `reference/forward-recovery.md` (resume, resolve, compensate, the operator API) and
+  `reference/lifecycle-reports.md` (report columns, log kinds, the PostgreSQL schema).
+  These pages, `reference/time-axes.md`, `reference/choreography-protocol.md`,
+  `operations/choreography.md` and the pivots guide are rewritten to the writing rules;
+  issue numbers and version history move to "Compatibility" sections. Statements left
+  over from the 2.x classic layout are removed, and `sagaz saga resolve` is shown with
+  `--saga-log-url`.
+- **Documentation:** the concept and architecture pages follow the writing rules: shorter
+  sentences, no version history or issue numbers, and no description of the classic
+  storage layout as if it were current. ADRs keep their context and decisions; their
+  generic sections (pain points, industry patterns, use cases, implementation phases,
+  success metrics) are removed, and the ADR template says to leave them out.
+- **Documentation:** the metrics, configuration, saga log, webhook idempotency, execution
+  guarantees and feature matrix references are rewritten to the writing rules. Version
+  history moves to a "Compatibility" section at the end of a page or to this changelog,
+  and the outbox tuning examples become two tables that link to the benchmarking guide. The metrics reference now says that
+  `SagaStallMonitor` reads only saga records a 2.x deployment left in a saga storage, and
+  no longer claims that nothing records `SagaResolved`.
 
 ## [3.0.0] - 2026-12-25
 
@@ -817,7 +837,7 @@ effect.
   `choreography.recovery_refused` (`already_answered`, `compensated`, `unknown_stop`,
   `invalid_request`) and changes nothing. The transaction's deadline resumes with the budget
   it had left once no stop is open, and a resolution ends it. The schema registry knows the
-  five events. See [the contract](../reference/saga-lifecycle.md#choreographed-forward-recovery).
+  five events. See [the contract](../reference/forward-recovery.md#choreographed-forward-recovery).
 - **A choreography that stops for forward recovery says so (#906).** A participant whose
   handler fails after a pivot, and whose recovery handler answers `MANUAL_INTERVENTION`,
   publishes the stop notice `choreography.stopped` (`sagaz.choreography.STOPPED`). The
@@ -847,7 +867,7 @@ effect.
   classic and unified layouts, on SQLite and PostgreSQL: completed steps never run again,
   a completed key reuses its result, a key in doubt goes through the `@forward_recovery`
   handler, a second resume is refused and one of two concurrent operators wins. See
-  [Rebuilding the run](../reference/saga-lifecycle.md#rebuilding-the-run).
+  [Rebuilding the run](../reference/forward-recovery.md#rebuilding-the-run).
 - **The Flink SQL and Iceberg flow summaries read a resumed or resolved saga (#873).**
   `SagaResumed` counts as `executing` (in flight) and `SagaResolved` as its `resolution`
   (`completed` or `partially_committed`), each only after `SagaStoppedForRecovery`, as in
@@ -855,7 +875,7 @@ effect.
   Iceberg and Flink SQL summaries and the projection are tested to agree, and the
   lakehouse release gates run resumed and resolved sagas. The Iceberg query moved to
   `sagaz/integrations/_iceberg_sql.py`; `iceberg_metrics.FLOW_SUMMARY` still names it. See
-  [Upgrading to the resume events](../reference/saga-lifecycle.md#upgrading-to-the-resume-events).
+  [Upgrading to the resume events](../reference/saga-lifecycle.md#compatibility).
 - **A choreography's protocol can be declared once, as data (#755).** `Choreography` and
   `Role` (in `sagaz.choreography`) declare the event types, which participant handles,
   emits, compensates and pivots on each, the completion events, a semantic `version` and
@@ -921,7 +941,7 @@ effect.
   (`Saga._resume_forward`, `_pending_steps`, `_continue_resumed`); the public API comes with
   #717. This writes `SagaResumed`: upgrade its readers first (projections, `sagaz
   event-log`, listings, analytics); the Flink SQL and Iceberg summaries map it with #873.
-  See [Rebuilding the run](../reference/saga-lifecycle.md#rebuilding-the-run).
+  See [Rebuilding the run](../reference/forward-recovery.md#rebuilding-the-run).
 - **A choreography participant recovers forward after a pivot (#905, part of #665).** A
   participant declares a recovery handler per handled event type, with
   `@forward_recovery(event_type, max_retries=3, timeout_seconds=30.0)` (in
@@ -982,7 +1002,7 @@ effect.
   The CLI is `sagaz saga pending | resume | resolve`, next to `sagaz saga list`. This
   writes `SagaResumed` and `SagaResolved`: upgrade their readers first (the Flink SQL and
   Iceberg summaries map them since #873). See [The operator
-  API](../reference/saga-lifecycle.md#the-operator-api).
+  API](../reference/forward-recovery.md#the-operator-api).
 - **A guide to wait for a person or a webhook (#975).** An approval or a callback, minutes
   or days later, is a choreography: nothing runs while it waits, and its deadline undoes it
   if no answer comes. The guide and its example cover who may answer, duplicates, a
@@ -1105,7 +1125,7 @@ effect.
   holds and no newer claim exists. A refusal names the holder and the lease's expiry, and
   the CLI prints it. A decided stop is never taken over. A claim written before leases
   reads as the first generation. See
-  [One operator wins](../reference/saga-lifecycle.md#one-operator-wins).
+  [One operator wins](../reference/forward-recovery.md#one-operator-wins).
 - **The PostgreSQL deployment templates no longer create sagaz tables with another schema
   (#939, #944).** The HA template's partitioning SQL created `saga_outbox`, `saga_steps`
   and `consumer_inbox` with its own columns, kept by the storage backends

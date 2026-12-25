@@ -1,7 +1,7 @@
 """``sagaz saga resume | pending | resolve | compensate``: decide on a saga stopped for forward recovery.
 
 Next to ``sagaz saga list --status forward_recovery`` (#674), which lists the sagas that
-wait (docs/reference/saga-lifecycle.md, "Forward recovery: resume and resolve"):
+wait (docs/reference/forward-recovery.md):
 
 - ``pending`` lists the steps a resume would run, and ``resume`` runs them, in the same
   run (#717). Both run the saga's code: ``--saga module:attr`` names the saga class (built

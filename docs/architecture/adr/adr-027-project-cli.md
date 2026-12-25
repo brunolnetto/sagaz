@@ -205,25 +205,6 @@ sagas:
 
 ---
 
-## Implementation Roadmap
-
-### Phase 1: Core (v1.4.0) — 4 weeks
-- `sagaz project init`
-- `sagaz project check` (parse and validate)
-- `sagaz project list`
-- Manifest and profile loading
-
-### Phase 2: Execution & Docs (v1.4.1) — 2 weeks
-- `sagaz project run`
-- `sagaz project docs`
-
-### Phase 3: Selectors & Polish (v1.5.0) — 2 weeks
-- `--select` / `--exclude` syntax
-- `sagaz project graph` for inter-saga visualization
-- Performance optimization for large projects
-
----
-
 ## Related ADRs
 - **ADR-019**: Dry Run Mode — `sagaz project run --dry-run` integration
 - **ADR-026**: Industry Examples — Examples should be structured as mini-projects

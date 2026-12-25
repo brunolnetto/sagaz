@@ -1,6 +1,6 @@
 """Rows written before #720, as sagaz 2.6.0 wrote them (#723).
 
-docs/reference/saga-lifecycle.md, "Rows written before": nothing already written is
+docs/reference/saga-lifecycle.md, "Compatibility": nothing already written is
 rewritten, so these fixtures are what an upgraded deployment still holds.
 
 - :func:`old_orchestrated`: a saga that failed after a pivot, recorded by the 2.6.0

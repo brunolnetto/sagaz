@@ -1,6 +1,6 @@
 """A forward resume survives real process restarts (#718).
 
-docs/reference/saga-lifecycle.md, "Forward recovery: resume and resolve". Each phase of
+docs/reference/forward-recovery.md. Each phase of
 a saga's life is its own Python process (``forward_resume_process``), on durable stores:
 the saga stops, an operator resumes it, the process is killed (``os._exit``, nothing
 flushed or closed) at a chosen point, and a new process picks the run up with

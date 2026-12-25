@@ -165,4 +165,4 @@ the log. Every Gold report works on the log.
 `FLOW_SUMMARY` gives one row per coordination style and flow. Each row counts completed,
 rolled back, partially committed, forward recovery, failed and in-flight transactions,
 with the compensation rate and the p50 and p95 durations.
-[Status columns](../../reference/saga-lifecycle.md#status-columns) lists the columns.
+[Status columns](../../reference/lifecycle-reports.md#status-columns) lists the columns.

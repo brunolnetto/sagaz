@@ -1,6 +1,6 @@
 """A person decides on a saga stopped before any pivot completed (#974).
 
-docs/reference/saga-lifecycle.md, "Compensating a stopped saga". Each call builds a new
+docs/reference/forward-recovery.md, "Compensating a stopped saga". Each call builds a new
 saga instance, as a new process would, on the classic storage and the unified saga log.
 """
 
