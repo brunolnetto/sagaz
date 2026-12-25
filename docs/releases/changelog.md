@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-25
+
+Removals. The saga log (ADR-041) is the only record of a saga's state, for orchestrated
+and choreographed sagas, on memory, SQLite, PostgreSQL and Redis. The classic storage
+layout and everything that only served it are removed, and so is what 2.x deprecated.
+A 2.x database moves with `sagaz migrate unify` during a maintenance window:
+[Migrating to 3.0](migrating-to-3.0.md) is the runbook, with every code and CLI change.
+
+**Before upgrading**
+
+- **Stop the 2.x writers, back up, run `sagaz migrate unify`, check its report**, then
+  start 3.0. A 3.0 process refuses `storage_layout="classic"`/`"legacy"`, a classic
+  participant state URL, a tracker or `ConsumerInbox` given a saga storage, and
+  `storage_strategy="event_sourced"`/`event_store=`, each with a message naming the guide.
+- **Set `saga_log`** (a store or a URL) in production: without it, sagas record on an
+  in-memory log that is lost on exit.
+- **`SagaConfig.storage` still matters** for auxiliary records (run leases, trigger slots,
+  step idempotency keys, tenants, webhook status, manifests, versions); it no longer
+  receives saga state. Replay keeps its snapshot storages.
+- **Old tables are never dropped by sagaz.** The guide shows what to delete once the
+  check passed and the backup is kept.
+
 ### Changed
 
 - **Breaking (3.0): the unified saga log is the only layout** (#699; decisions 2 and 6

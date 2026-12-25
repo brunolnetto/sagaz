@@ -505,9 +505,10 @@ MIT License - see [LICENSE](https://github.com/brunolnetto/sagaz/blob/main/LICEN
 
 ## Project Status
 
-**Current Version**: 2.12.0 (December 2026)
+**Current Version**: 3.0.0 (December 2026)
 
 **Recent releases:**
+- **v3.0.0** - Removals: the saga log is the only record of a saga's state, on memory, SQLite, PostgreSQL and Redis; the classic storage layout, participant states, tracker records, ADR-033 event store backends and `consumer_inbox` are gone, and what 2.x deprecated is removed. `sagaz migrate unify` moves a 2.x database ([Migrating to 3.0](docs/releases/migrating-to-3.0.md))
 - **v2.12.0** - Choreography map, signing & nesting: the map of a choreography across services (manifests, declared, registered and observed views, cycles, drift, `sagaz choreography map`), signed events, a saga as a node of another saga or of a participant, joins in the protocol, listeners off the hot path, and partitioned trackers on Redis and RabbitMQ
 - **v2.11.0** - Deployment topologies: a local template for every topology that needs a service (CDC without Debezium, choreography on Kafka, RabbitMQ and Redpanda, a schema registry, partitioned trackers), each with a demonstration (`sagaz demo run ...`) that CI runs against it.
 - **v2.10.0** - Choreography retries and joins: choreography handlers take a retry policy, a wait cap and compensations of a handler that started, and a participant can wait for several events of a transaction (`@on_all`), once, durably, within a window.
