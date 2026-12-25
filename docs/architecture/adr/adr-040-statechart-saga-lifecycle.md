@@ -10,6 +10,18 @@
 - Phase 2 (opt-in step regions and compensation re-entry): v2.3.0, issue #190. See "Phase 2" below.
 - Phase 3 (the declarative engine, pivot/taint states): v2.3.0, issue #522. See "Phase 3" below.
 
+> **3.0.0 (2026-12):** Phase 2's `restore_state(configuration, completed_steps)` belonged to
+> the classic engine, `sagaz.core.saga.Saga`, removed in 3.0.0; `sagaz.Saga` keeps
+> `pending_compensations(saga_id)`, `resume_compensation(saga_id)`, `in_doubt_steps()` and
+> `state_configuration`. The chart's configuration is no longer saved in the saga storage
+> (`save_saga_state`, `SagaConfig.storage`, Phase 3 below): every saga records on the
+> unified saga log ([ADR-041](adr-041-unified-saga-log.md)), each step's activity
+> included, and `resume_compensation()` rebuilds the chart from the log (the status, each
+> step's activity, the context with its step results, and the ancestors of a completed
+> pivot marked tainted). "No crash recovery of a running saga" no longer holds: since
+> 2.9.0 a `RecoveryWorker` finishes the sagas whose process died. Current guide:
+> [Step charts](../../library/orchestration/step-statechart.md).
+
 ## Context
 
 Sagaz originally modeled the Saga and individual Saga-step lifecycles with

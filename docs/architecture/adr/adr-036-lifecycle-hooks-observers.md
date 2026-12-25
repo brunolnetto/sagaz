@@ -4,6 +4,15 @@
 
 **Accepted** — ✅ **FULLY IMPLEMENTED** (v1.3.0)
 
+> **3.0.0 (2026-12):** `sagaz/core/saga.py`, the classic engine named in the
+> implementation reference below, was removed; `sagaz.Saga` dispatches to listeners
+> (`sagaz/core/decorators/_execution.py`), and hooks and listeners are now the packages
+> `sagaz/core/hooks/` and `sagaz/core/listeners/`. Since this ADR, `SagaListener` gained
+> `on_compensation_failed`, the built-ins gained `OutboxSagaListener` and
+> `TracingSagaListener`, async listener calls are bounded by `listener_timeout`, and
+> `SagaConfig(listener_dispatch="queued")` (2.12.0) moves listener calls off the hot path
+> through a bounded queue. Current guide: [Listeners](../../library/tour/listeners.md).
+
 ## Context
 
 As sagas execute, a range of cross-cutting concerns must observe and react to

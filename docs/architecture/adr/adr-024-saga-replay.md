@@ -4,6 +4,14 @@
 
 **Production-Ready** | Date: 2026-01-05 | Completed: 2026-01-10 | Priority: Medium | Target: v2.1.0
 
+> **3.0.0 (2026-12):** `SagaReplay` replays `sagaz.Saga` only: the classic engine
+> (`sagaz/core/saga.py` in the file list below) was removed (#544). The replay modules
+> moved to `sagaz/core/replay/` and the snapshot storages to `sagaz/core/storage/`; the
+> example scripts under `scripts/` no longer exist. `ReplayConfig.compression`, ignored
+> since 2.x, is refused (#955). Replay snapshots stay a separate storage next to the saga
+> log ([ADR-041](adr-041-unified-saga-log.md)): memory, filesystem, PostgreSQL, Redis and
+> S3. Current guide: [Saga replay](../../library/state/saga-replay.md).
+
 **Implementation Status:**
 - ✅ Phase 1: Snapshot Infrastructure (Complete)
 - ✅ Phase 2: Replay Engine (Complete)

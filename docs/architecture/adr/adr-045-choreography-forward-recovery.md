@@ -2,7 +2,19 @@
 
 ## Status
 
-**Accepted** | Date: 2026-12-14 | Accepted: 2026-12-20 (delivered by #665) | Target: v2.7.0 (Choreography Protocol)
+**Accepted** | Date: 2026-12-14 | Accepted: 2026-12-20 (delivered by #665) | Implemented: v2.7.0 (Choreography Protocol)
+
+> **3.0.0 (2026-12):** the classic stores this ADR describes next to the unified log were
+> removed (#700): the SQLite and PostgreSQL participant states and their `choreography_*`
+> tables (section 4's "SQL participant states"), the tracker's `choreography` records in
+> the saga storage, and the classic claim of an orchestrated decision. A durable
+> participant keeps its stops, answers and suspended deadlines on the saga log
+> (`ChoreographyEngine(bus, saga_log=...)`, `SagaLogParticipantState`), and a tracker keeps
+> its statuses in memory or on the log (`ChoreographyTracker(bus, saga_log=...)`). The
+> claim on a stop's answer (`answer_stop`) is a conditional write on the log, and of two
+> operators of an orchestrated saga the log's version check lets one win. `sagaz migrate
+> unify` copies 2.x stops and suspensions. Current guide:
+> [Answering a stop](../../library/choreography.md#answering-a-stop).
 
 Design of #665. Extends [ADR-023](adr-023-pivot-irreversible-steps.md) (pivots and
 forward recovery) and [ADR-029](adr-029-saga-choreography.md) (choreography) with the
