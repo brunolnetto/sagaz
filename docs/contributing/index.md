@@ -173,9 +173,9 @@ The `main` branch represents production-ready code:
    changelog section `## [X.Y.Z] - YYYY-MM-DD`
 2. Promote `develop` to `main` with a PR (`chore(release): promote develop to main for
    vX.Y.Z`), merged with a merge commit. Open it once the `push` runs of Tests, Quality
-   Gates, Lakehouse and Deployment templates on the `develop` head are green: each
-   workflow's `Promotion gate` job then sees that the PR's merge tree is the tree `develop`
-   already passed, and its heavy jobs are skipped (they report as passed). The push to
+   Gates, Lakehouse and Deployment templates on the `develop` head are green. Each
+   workflow's `Promotion gate` job then sees that the PR's merge tree is the tree
+   `develop` already passed. It skips the heavy jobs, which report as passed. The push to
    `main` that merges the PR is gated the same way, except CodeQL and Security Checks,
    which refresh `main`'s code scanning results. If `main` has a commit `develop` lacks (a
    hotfix), the trees differ and everything runs. The gate's summary says why it skipped
