@@ -1,6 +1,6 @@
 """A resumed run picked up after its process stopped: ``Saga.continue_resumed`` (#718).
 
-docs/reference/saga-lifecycle.md, "Rebuilding the run". In one process, on every layout
+docs/reference/forward-recovery.md, "Rebuilding the run". In one process, on every layout
 of ``test_forward_resume_engine`` (memory and SQLite): the process "stops" with an
 exception nothing below the engine catches, and a new saga instance, as a new process
 would build, picks the run up. Real process restarts, on SQLite and PostgreSQL, are in

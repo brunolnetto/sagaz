@@ -235,35 +235,6 @@ class SagaSummaryProjection:
 
 ---
 
-## Implementation Phases
-
-### Phase 1: Event Store Infrastructure (2 weeks)
-- Define `SagaEvent` hierarchy in `sagaz/core/events.py`
-- `SagaEventStore` abstract interface in `sagaz/storage/event_store.py`
-- PostgreSQL backend: `saga_events` table with `saga_id`, `sequence`, `event_type`, `payload`, `occurred_at`
-- SQLite backend (for dev/test)
-
-### Phase 2: Saga State as Events (1 week)
-- Instrument `Saga` and `DAGSaga` to emit events at each lifecycle transition
-- `EventSourcedSagaStorage` wraps the event store; `save` appends an event; `load` replays events
-- `Meta.storage_strategy = "event_sourced"` wires the new storage
-
-### Phase 3: Projection & Read-Model Builder (1 week)
-- `SagaSummaryProjection` — fastest-path read model (replaces raw snapshot for queries)
-- `ProjectionRunner` subscribes to event store and updates projections asynchronously
-- `sagaz/projections/` directory with built-in projections
-
-### Phase 4: Snapshot Strategy (1 week)
-- Write snapshot after every N events (`snapshot_threshold`)
-- `load` uses latest snapshot + tail events for O(tail) instead of O(all) replay
-
-### Phase 5: CLI & Observability (0.5 weeks)
-- `sagaz event-log <saga-id>` — pretty-print the full event stream for a saga
-- Prometheus metric: `sagaz_event_store_events_total`
-- Grafana panel: event rate per saga class
-
----
-
 ## Consequences
 
 ### Positive
@@ -283,20 +254,6 @@ class SagaSummaryProjection:
 - Event schema versioning via `event_version` field
 
 ---
-
-## Acceptance Criteria
-
-- [ ] `SagaEvent` hierarchy implemented in `sagaz/core/events.py`
-- [ ] `SagaEventStore` interface in `sagaz/storage/event_store.py`
-- [ ] PostgreSQL backend: `saga_events` table + `EventSourcedSagaStorage`
-- [ ] SQLite backend: same interface for dev/test
-- [ ] `Saga.Meta.storage_strategy = "event_sourced"` opt-in works
-- [ ] Snapshot-on-threshold implemented; load uses snapshot + tail
-- [ ] `SagaSummaryProjection` implemented and tested
-- [ ] `sagaz event-log <saga-id>` CLI command
-- [ ] Prometheus metric + Grafana panel
-- [ ] 90%+ coverage for new code
-- [ ] Integration test: 100 saga lifecycle events → projection is consistent
 
 ## Rejected Alternatives
 

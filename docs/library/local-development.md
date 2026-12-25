@@ -28,9 +28,11 @@ With `--local` it continues with the local environment questions and writes
 | Benchmarks | off |
 | In-memory mode | runs without external storage |
 
-A configuration summary is printed before the files are written. Without `--local`, only
-the project is created; you can add the environment later with `sagaz setup` from the
-project directory, which also offers self-hosted, Kubernetes and hybrid modes.
+`sagaz init` prints a summary of the configuration before it writes the files.
+
+Without `--local`, it creates only the project. To add the environment later, run
+`sagaz setup` from the project directory. `sagaz setup` also offers self-hosted,
+Kubernetes and hybrid modes.
 
 ## 2. Start, check and stop
 
@@ -42,8 +44,8 @@ sagaz status       # health of each service, green ● running / red ○ otherwi
 sagaz stop         # docker compose down
 ```
 
-`sagaz dev` and `sagaz stop` need the `docker-compose.yaml` created by `sagaz init --local`
-(or `sagaz setup`) in the current directory.
+`sagaz dev` and `sagaz stop` need the `docker-compose.yaml` that `sagaz init --local` or
+`sagaz setup` wrote, in the current directory.
 
 ## 3. Logs
 
@@ -63,8 +65,7 @@ sagaz visualize myapp.sagas:OrderSaga --format url          # mermaid.live link
 sagaz visualize myapp.sagas:OrderSaga --output diagram.md
 ```
 
-For a live view of running sagas, see the monitor:
-[docs/operations/visualization-ui.md](../operations/visualization-ui.md).
+For a live view of running sagas, use [the monitor](../operations/visualization-ui.md).
 
 Every command documents its options and examples under `--help`, for example
 `sagaz init --help`.

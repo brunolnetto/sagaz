@@ -223,10 +223,6 @@ PR #67 is superseded and closed:
 - [ADR-043: Embedded analytics pipeline](adr-043-sqldim-analytics-pipeline.md)
 - [ADR-041: Unified saga log](adr-041-unified-saga-log.md)
 
-## Decision Makers
-
-- @brunolnetto (Maintainer)
-
 ## Changelog
 
 | Date | Change |

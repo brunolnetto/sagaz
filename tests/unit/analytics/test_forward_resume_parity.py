@@ -1,6 +1,6 @@
 """A resumed or resolved saga reads the same in every report (#873).
 
-docs/reference/saga-lifecycle.md, "Forward recovery: resume and resolve": ``SagaResumed``
+docs/reference/forward-recovery.md: ``SagaResumed``
 moves a saga from ``forward_recovery`` to ``executing``, ``SagaResolved`` to its
 ``resolution`` (``completed`` or ``partially_committed``), and only from
 ``forward_recovery``. ``SagaSummaryProjection``, the embedded flow summary, the Iceberg

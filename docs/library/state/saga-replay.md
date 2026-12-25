@@ -1,12 +1,11 @@
-# Saga Replay & Time-Travel - Getting Started
+# Saga replay and time travel
 
-## Overview
+This guide shows how to take snapshots of a saga, run a failed saga again from one of
+its steps with a corrected context, and read a saga's state at a past moment. Use it to
+reproduce failures, test compensations and debug production issues.
+[ADR-024](../../architecture/adr/adr-024-saga-replay.md) explains the design.
 
-Saga Replay enables you to reproduce failed sagas, test compensation logic, and debug production issues by replaying execution from any checkpoint with modified context.
-
-## Quick Start
-
-### 1. Enable Snapshots
+## Take snapshots
 
 Give the saga's configuration a `ReplayConfig` and a snapshot storage:
 
@@ -44,8 +43,8 @@ class OrderSaga(Saga):
 await OrderSaga(config=config).run({"order_id": "123", "amount": 99.99}, saga_id="order-123")
 ```
 
-A snapshot holds the saga's context and the steps completed so far, in execution order.
-The strategy says when one is taken:
+A snapshot holds the saga's public context and the steps completed so far, in execution
+order. The strategy says when a snapshot is taken:
 
 | `snapshot_strategy` | A snapshot is taken |
 |---|---|
@@ -54,20 +53,29 @@ The strategy says when one is taken:
 | `ON_FAILURE` (default) | When a step fails, before compensation |
 | `ON_COMPLETION` | When the saga completes |
 
-The snapshot storage compresses, from its own `enable_compression=`: gzip files for
-`FilesystemSnapshotStorage`, zstd for `RedisSnapshotStorage` and `S3SnapshotStorage`
-(see [Snapshot storage](snapshot-storage.md)). `ReplayConfig` has no compression setting:
-the 2.x `compression=`, which nothing read, is refused since 3.0.
+`BEFORE_EACH_STEP` lets you replay from any step. Use it in development and for
+critical sagas, and `ON_FAILURE` for the others.
 
-`ReplayConfig.max_snapshots_per_saga` caps the snapshots kept per saga: each save
-deletes that saga's oldest snapshots beyond the cap (#962). `None`, the default, keeps
-them all until `retention_days` expires them.
+How long snapshots are kept:
 
-A snapshot that cannot be saved is logged, and the run goes on. Snapshot storage
-identifies a saga by a UUID: a saga id that is not one (`"order-123"`) gets a stable
-UUID, and `SagaReplay` and `SagaTimeTravel` take either form.
+- `retention_days` expires them, 30 days by default. Choose it for your rules, such as
+  7 years (2,555 days) for HIPAA or SOC 2.
+- `max_snapshots_per_saga` caps the snapshots kept per saga. Each save deletes that
+  saga's oldest snapshots beyond the cap. `None`, the default, keeps them all until they
+  expire.
 
-### 2. Replay from Checkpoint
+Other things to know:
+
+- A snapshot that cannot be saved is logged, and the run goes on.
+- Snapshot storage identifies a saga by a UUID. A saga id that is not a UUID, such as
+  `"order-123"`, gets a stable UUID. `SagaReplay` and `SagaTimeTravel` take either form.
+- The snapshot storage compresses, if you pass it `enable_compression=`. `ReplayConfig`
+  has no compression setting.
+
+Snapshots can be kept in memory, on the local filesystem, in Redis, in PostgreSQL or in
+S3. [Snapshot storage](snapshot-storage.md) compares them and lists each one's options.
+
+## Replay from a step
 
 If the saga fails, replay it from a step, with a corrected context:
 
@@ -90,21 +98,100 @@ else:
     print(f"Replay failed: {result.error_message}")
 ```
 
-- **A new run:** the replay runs under a new saga id; the original run is not changed.
-- **Adopted steps:** the steps the snapshot completed are not run again. If the replay
+What to know:
+
+- **A new run.** The replay runs under a new saga id. The original run does not change.
+- **Adopted steps.** The steps the snapshot completed do not run again. If the replay
   fails later, they are compensated with the others.
-- **After a rollback:** a run that failed compensated its completed steps, so their
-  effects are gone, while the snapshot still lists them as completed. Replaying from the
-  failed step adopts them as done. Do that only if those effects still hold; otherwise
+- **After a rollback.** A run that failed compensated its completed steps, so their
+  effects are gone. The snapshot still lists them as completed, and replaying from the
+  failed step adopts them as done. Do that only if those effects still hold. Otherwise,
   replay from the first step whose effect was undone.
-- **What a snapshot holds:** the saga's public context, without the engine's own
-  bookkeeping keys.
-- **Without `SagaReplay`:** `await saga.run_from_snapshot(snapshot, context_override)`
-  does the same from a snapshot you loaded, and returns and raises what `run()` does.
+- **Override only what needs correcting.** `context_override` is merged into the
+  snapshot's context. Replacing the whole context loses the rest.
+- **Check the result.** Log `result.original_saga_id`, `result.checkpoint_step` and
+  `result.error_message` when `result.replay_status` is not `"success"`.
+- **Fix the cause first.** If an external service is still down, the replay fails
+  again. Check it before you replay.
+- **Without `SagaReplay`.** `await saga.run_from_snapshot(snapshot, context_override)`
+  does the same from a snapshot you loaded. It returns and raises what `run()` does.
 
-### 3. Query Historical State
+The factory receives the saga's name, and can be async. Pass it to `SagaReplay`, not to
+`from_checkpoint()`:
 
-Read the saga's state at a point in time:
+```python
+async def create_order_saga(saga_name: str) -> OrderSaga:
+    inventory = await InventoryService.connect()
+    payment = await PaymentGateway.connect()
+    return OrderSaga(inventory, payment, config=config)
+
+replay = SagaReplay("order-123", snapshot_storage, saga_factory=create_order_saga)
+result = await replay.from_checkpoint(step_name="charge_payment")
+```
+
+### Check a replay first
+
+A dry run checks that a snapshot exists before the step and merges the override into
+its context. It runs nothing and needs no `saga_factory`:
+
+```python
+result = await replay.from_checkpoint(step_name="charge_payment", dry_run=True)
+```
+
+It raises `SnapshotNotFoundError` when there is no snapshot. To see which steps have
+one:
+
+```python
+checkpoints = await SagaReplay("order-123", snapshot_storage).list_available_checkpoints()
+```
+
+An empty list means the snapshots expired or were never taken.
+
+### Replay many failed sagas
+
+When a payment gateway failed for many orders, list the rolled-back sagas from the saga
+log and replay each one with a backup gateway:
+
+```python
+failed = await log.list_transactions(flow="order", status="rolled_back", limit=2000)
+
+for transaction in failed:
+    replay = SagaReplay(
+        transaction.transaction_id,
+        snapshot_storage,
+        saga_factory=lambda saga_name: OrderSaga(config=config),
+    )
+    await replay.from_checkpoint(
+        step_name="charge_payment",
+        context_override={"payment_gateway": "backup_gateway_url"},
+    )
+```
+
+The snapshot storage cannot list sagas: it lists the snapshots of one saga only.
+
+### Test a compensation
+
+`from_checkpoint()` has no option to force a failure. Make the step fail through the
+context your saga reads, against test doubles rather than production services. Here a
+test double of the shipping service checks a flag:
+
+```python
+replay = SagaReplay(
+    "order-123",
+    snapshot_storage,
+    saga_factory=lambda saga_name: OrderSaga(config=test_config),  # wired to test doubles
+)
+result = await replay.from_checkpoint(
+    step_name="ship_order",
+    context_override={"test_mode": True, "fail_shipping": True},
+)
+assert result.replay_status == "failed"
+
+assert await inventory_service.check_released(order_id)
+assert await payment_service.check_refunded(order_id)
+```
+
+## Read the state at a past moment
 
 ```python
 from datetime import UTC, datetime
@@ -120,21 +207,22 @@ if state:
     print(f"Context at that time: {state.context}")
 ```
 
-## CLI Usage
+An auditor's question, such as the state of a consent saga on a given date, is one
+`get_state_at()` call. `state` also has `saga_id`, `timestamp` and `status`.
 
-The CLI reads the snapshots your sagas wrote: point `--storage` and `--storage-url` at
-the same snapshot storage (`redis`, `postgres`, or a `filesystem` directory, the
-default `./saga-snapshots`). An in-memory snapshot storage lives in the process that took
-the snapshots, so the CLI cannot read it.
+## Use the command line
 
-### Replay Command
+The `sagaz replay` commands read the snapshots your sagas wrote. Point `--storage` and
+`--storage-url` at the same snapshot storage: `redis`, `postgres`, or a `filesystem`
+directory, `./saga-snapshots` by default. The CLI cannot read an in-memory snapshot
+storage, which lives in the process that took the snapshots.
 
-Replaying runs the saga again, so the CLI needs to build it: `--saga module:attribute`
-names the saga class, or a factory `(saga_name) -> saga` (sync or async) that adds its
-steps.
+A replay runs the saga again, so the CLI must build it. `--saga module:attribute` names
+the saga class, or a factory `(saga_name) -> saga` that adds its steps. The factory can
+be sync or async.
 
 ```bash
-# Replay from checkpoint
+# Replay from a step
 sagaz replay run 3f2c9a7e-0b1d-4c6e-9a51-6d2f0e8b7c41 \
   --from-step charge_payment \
   --override payment_token=new_token \
@@ -142,152 +230,30 @@ sagaz replay run 3f2c9a7e-0b1d-4c6e-9a51-6d2f0e8b7c41 \
   --storage-url redis://localhost:6379 \
   --saga myapp.sagas:build_order_saga
 
-# Dry-run mode (validate without executing; no --saga needed)
+# Check without running; no --saga needed
 sagaz replay run 3f2c9a7e-0b1d-4c6e-9a51-6d2f0e8b7c41 \
   --from-step charge_payment \
   --storage-url ./saga-snapshots \
   --dry-run
-```
 
-Every command exits non-zero when it fails.
+# The state at a moment
+sagaz replay time-travel abc-123 --at "2024-12-15T10:30:00Z" --format json
+# {"saga_id": "abc-123", "status": "executing",
+#  "completed_steps": ["reserve_inventory", "charge_payment"], "context": {...}}
 
-### Time-Travel Query
-
-```bash
-# Query state at specific time
-sagaz replay time-travel abc-123 \
-  --at "2024-12-15T10:30:00Z" \
-  --format json
-
-# Output:
-# {
-#   "saga_id": "abc-123",
-#   "status": "executing",
-#   "completed_steps": ["reserve_inventory", "charge_payment"],
-#   "context": {...}
-# }
-```
-
-### List State Changes
-
-```bash
-# List all state changes for a saga
+# The state changes of a saga, optionally in a time range
 sagaz replay list-changes abc-123 --limit 50
-
-# Filter by time range
-sagaz replay list-changes abc-123 \
-  --after "2024-12-15T00:00:00Z" \
-  --before "2024-12-15T23:59:59Z"
+sagaz replay list-changes abc-123 --after "2024-12-15T00:00:00Z" --before "2024-12-15T23:59:59Z"
 ```
 
-## Storage Backends
+Every command exits non-zero when it fails. `sagaz replay --help` lists every option.
 
-Snapshots can be kept in memory, on the local filesystem, in Redis, PostgreSQL or S3.
-See [Snapshot Storage](snapshot-storage.md) for the comparison table and each backend's options.
+## Encrypt snapshots {#context-encryption}
 
-## Common Patterns
-
-### Pattern 1: Debug Production Failures
-
-**Scenario:** Payment gateway fails for 1,500 orders during outage.
-
-```python
-from sagaz import SagaStatus
-
-# Find failed sagas: the saga storage lists them by status (snapshot storage
-# lists the snapshots of one saga only)
-failed_sagas = await saga_storage.list_sagas(
-    status=SagaStatus.ROLLED_BACK, saga_name="order", limit=2000
-)
-
-# Replay each with backup gateway
-for saga in failed_sagas:
-    replay = SagaReplay(
-        saga["saga_id"],
-        snapshot_storage,
-        saga_factory=lambda saga_name: OrderSaga(config=config),
-    )
-    await replay.from_checkpoint(
-        step_name="charge_payment",
-        context_override={
-            "payment_gateway": "backup_gateway_url"
-        }
-    )
-```
-
-### Pattern 2: Test Compensation Logic
-
-**Scenario:** Need to verify rollback behavior without production impact.
-
-`from_checkpoint()` has no option to force a failure. Make the step fail through the
-context your saga reads (here, a flag a test double of the shipping service checks),
-against test doubles rather than production services:
-
-```python
-replay = SagaReplay(
-    "order-123",
-    snapshot_storage,
-    saga_factory=lambda saga_name: OrderSaga(config=test_config),  # wired to test doubles
-)
-result = await replay.from_checkpoint(
-    step_name="ship_order",
-    context_override={"test_mode": True, "fail_shipping": True},
-)
-assert result.replay_status == "failed"
-
-# Verify compensations executed correctly
-assert await inventory_service.check_released(order_id)
-assert await payment_service.check_refunded(order_id)
-```
-
-### Pattern 3: Compliance Audit
-
-**Scenario:** HIPAA auditor asks for patient consent saga state on specific date.
-
-```python
-# Time-travel to audit date
-travel = SagaTimeTravel("patient-consent-789", snapshot_storage)
-state = await travel.get_state_at(datetime(2024, 7, 15, 14, 30, tzinfo=UTC))
-
-# Generate audit report
-audit_report = {
-    "saga_id": state.saga_id,
-    "timestamp": state.timestamp,
-    "status": state.status,
-    "patient_id": state.context["patient_id"],
-    "consent_given": state.context["consent_status"],
-    "hipaa_compliance": True
-}
-```
-
-## Advanced Features
-
-### Dry-Run Validation
-
-Test replay without executing:
-
-```python
-result = await replay.from_checkpoint(
-    step_name="charge_payment",
-    dry_run=True  # Only validate, don't execute
-)
-
-if result.replay_status == "success":  # a snapshot exists for the step
-    # Proceed with actual replay
-    pass
-```
-
-A dry run only checks that a snapshot exists before the step and merges the override
-into its context; it raises `SnapshotNotFoundError` when there is none. It does not need
-a `saga_factory`.
-
-### Context Encryption
-
-Snapshots are encrypted at rest by the snapshot storage, when it has keys: every
-backend (in-memory, filesystem, Redis, PostgreSQL, S3) encrypts each snapshot's
-`context` and each replay log's `context_override` with AES-256-GCM. Pass the keys to the
-storage, or set `SAGAZ_SNAPSHOT_ENCRYPTION_KEYS` for every process that writes or reads
-snapshots (the saga's, the `sagaz replay` CLI's):
+The snapshot storage encrypts snapshots at rest when it has keys. Every backend encrypts
+each snapshot's `context` and each replay log's `context_override` with AES-256-GCM.
+Pass the keys to the storage, or set `SAGAZ_SNAPSHOT_ENCRYPTION_KEYS` for every process
+that writes or reads snapshots, the `sagaz replay` CLI included:
 
 ```python
 from sagaz.core.storage.snapshot_encryption import SnapshotEncryption
@@ -299,121 +265,20 @@ storage = RedisSnapshotStorage(
 ```
 
 Reads decrypt, so `SagaReplay`, `SagaTimeTravel` and `run_from_snapshot()` see the plain
-context. Without keys nothing is encrypted. See
-[Encryption at rest](snapshot-storage.md#encryption-at-rest) for the key format,
-rotation and the errors.
+context. Without keys, nothing is encrypted.
+[Encrypt snapshots at rest](snapshot-storage.md#encryption-at-rest) gives the key
+format, rotation and the errors.
 
-`ComplianceManager.encrypt_context()` is a separate, field-level tool: it encrypts the
-values of sensitive keys (`password`, `token`, `ssn`, `card`, ...) with AES-256-GCM, for
-data you hand to other systems. `ComplianceConfig(enable_encryption=True)` requires
-`encryption_key`, given as `"<key-id>:<base64 32-byte key>"` entries (the first encrypts,
-all decrypt). A passphrase is refused since 3.0: to read values 2.x encrypted with one, add
-the entry `passphrase_key(<passphrase>)` returns after your key. Values that releases before
-2.7.0 XOR-obfuscated still decrypt, with a `DeprecationWarning`. `ComplianceConfig` does not
-configure snapshot encryption, and has no `sensitive_fields` option.
+`ComplianceManager.encrypt_context()` is a separate, field-level tool, for data you hand
+to other systems:
 
-### Async Saga Factory
-
-For complex saga instantiation, the factory can be async. It receives the saga's name
-and is passed to `SagaReplay`, not to `from_checkpoint()`:
-
-```python
-async def create_order_saga(saga_name: str) -> OrderSaga:
-    # Load dependencies, validate input, etc.
-    inventory = await InventoryService.connect()
-    payment = await PaymentGateway.connect()
-
-    return OrderSaga(inventory, payment, config=config)
-
-# Use in replay
-replay = SagaReplay("order-123", snapshot_storage, saga_factory=create_order_saga)
-result = await replay.from_checkpoint(step_name="charge_payment")
-```
-
-## Best Practices
-
-### 1. Snapshot Strategy
-
-- **Development/Testing:** `"before_each_step"` for maximum replay flexibility
-- **Production:** `"before_each_step"` for critical sagas, `"on_failure"` for others
-
-### 2. Retention Policy
-
-- **HIPAA/SOC2:** 7 years (2,555 days)
-- **Standard:** 30-90 days
-- **Development:** 7 days
-
-### 3. Context Overrides
-
-Only override fields that need correction:
-
-```python
-# Good: Surgical override
-context_override={"payment_token": "new_token"}
-
-# Bad: Full context replacement (loses other data)
-context_override={...full_context...}
-```
-
-### 4. Error Handling
-
-Always check replay result:
-
-```python
-result = await replay.from_checkpoint(...)
-
-if result.replay_status != "success":
-    logger.error(
-        f"Replay of {result.original_saga_id} from {result.checkpoint_step} failed: "
-        f"{result.error_message}"
-    )
-    # Alert ops team, retry, or escalate
-```
-
-## Troubleshooting
-
-### "Snapshot not found"
-
-**Cause:** Snapshots may have been deleted or expired.
-
-**Solution:**
-```python
-# Check if snapshots exist (SagaReplay maps the saga id to the storage's UUID)
-checkpoints = await SagaReplay("order-123", snapshot_storage).list_available_checkpoints()
-if not checkpoints:
-    # Saga too old or snapshots disabled
-    pass
-```
-
-### "Context override failed"
-
-**Cause:** Invalid context data type or missing required fields.
-
-**Solution:**
-```python
-# Validate context before replay
-result = await replay.from_checkpoint(
-    step_name="charge_payment",
-    dry_run=True  # Validate first
-)
-```
-
-### "Replay succeeded but saga still failing"
-
-**Cause:** Original issue may still exist (e.g., external service down).
-
-**Solution:** Verify external dependencies before replay:
-```python
-# Check dependencies first
-if not await payment_gateway.health_check():
-    raise Exception("Payment gateway still unavailable")
-
-# Then replay
-result = await replay.from_checkpoint(...)
-```
-
-## Next Steps
-
-- [Snapshot Storage](snapshot-storage.md) - Choose the right backend
-- [CLI Usage](#cli-usage) - The `sagaz replay` commands (`sagaz replay --help` lists every option)
-- [ADR-024](../../architecture/adr/adr-024-saga-replay.md) - Design decisions
+- It encrypts the values of sensitive keys, such as `password`, `token`, `ssn` and
+  `card`, with AES-256-GCM.
+- `ComplianceConfig(enable_encryption=True)` requires `encryption_key`, as
+  `"<key-id>:<base64 32-byte key>"` entries. The first entry encrypts, and all of them
+  decrypt.
+- A passphrase is refused. To read values encrypted with one, add the entry that
+  `passphrase_key(<passphrase>)` returns after your key.
+- Values that old releases XOR-obfuscated still decrypt, with a `DeprecationWarning`.
+- `ComplianceConfig` does not configure snapshot encryption, and has no
+  `sensitive_fields` option.

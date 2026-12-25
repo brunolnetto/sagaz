@@ -105,7 +105,7 @@ _CHOREOGRAPHY_STATUSES = frozenset(
 )
 
 #: Activities that are not steps: a participant's ``__transaction__`` marker, and the
-#: pivot notice it keeps as state for its compensation (docs/reference/saga-lifecycle.md).
+#: pivot notice it keeps as state for its compensation (docs/reference/lifecycle-reports.md).
 _NOT_STEPS = frozenset({TRANSACTION_MARKER, PIVOT_NOTICE})
 
 

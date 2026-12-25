@@ -55,7 +55,7 @@ PIVOT_NOTICE = "choreography.pivoted"
 
 #: The kind writers give a pivot notice. A reader older than #720 fails on ``pivot``
 #: (``EventKind(row["kind"])``), so writers keep ``business`` for one minor release and
-#: switch to ``EventKind.PIVOT`` in the next: docs/reference/saga-lifecycle.md, "Upgrading".
+#: switch to ``EventKind.PIVOT`` in the next: docs/reference/lifecycle-reports.md, "Compatibility".
 #: Readers classify by event type whatever was written (:func:`is_pivot_notice`).
 PIVOT_NOTICE_KIND: EventKind = EventKind.BUSINESS
 

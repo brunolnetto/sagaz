@@ -1,14 +1,17 @@
 # Outbox Flow
 
-Mermaid diagrams showing transactional outbox event flow.
+Mermaid diagrams of the transactional outbox.
 
 ## End-to-End Flow
 
 An event is atomic with the state that produced it only when both are written in one
-database transaction: a step that inserts its event on the connection of its own business
-transaction (`PostgreSQLOutboxStorage.insert(event, connection=conn)`), or the unified saga
-log, which queues a published event in the same write as the transition. A saga is not one
-transaction: each step commits on its own. See
+database transaction. That happens in two cases:
+
+- a step inserts its event on the connection of its own business transaction
+  (`PostgreSQLOutboxStorage.insert(event, connection=conn)`);
+- the saga log queues a published event in the same write as the transition.
+
+A saga is not one transaction: each step commits on its own. See
 [Execution guarantees](../../reference/execution-guarantees.md#what-commits-atomically).
 
 ```mermaid

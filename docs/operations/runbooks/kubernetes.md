@@ -42,8 +42,8 @@ spec:
           averageUtilization: 70
 ```
 
-The `Pods` metric needs a custom metrics adapter (such as prometheus-adapter) that reads
-the worker's `/metrics` (port 8000); without one, the HPA scales up on CPU only, and
+The `Pods` metric needs a custom metrics adapter, such as prometheus-adapter, that reads
+the worker's `/metrics` (port 8000). Without one, the HPA scales up on CPU only.
 Kubernetes skips a scale-down while a metric cannot be fetched.
 
 ---

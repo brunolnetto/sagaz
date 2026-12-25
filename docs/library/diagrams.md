@@ -1,30 +1,34 @@
-# Mermaid Diagram Visualization
+# Saga diagrams
 
-Generate visual flowcharts of your saga structure using Mermaid.js.
+This guide shows how to draw a saga as a [Mermaid](https://mermaid.js.org) flowchart,
+with or without the path a run took. For choreography, see
+[Draw the choreography](choreography/status.md#draw-the-choreography).
 
-## Basic Usage
+## Draw a saga
+
+Call `to_mermaid()` on a saga:
 
 ```python
 from sagaz import Saga, action, compensate
 
 class OrderSaga(Saga):
     saga_name = "order"
-    
+
     @action("reserve")
     async def reserve(self, ctx): return {}
-    
+
     @compensate("reserve")
     async def release(self, ctx): pass
-    
+
     @action("charge", depends_on=["reserve"])
     async def charge(self, ctx): return {}
-    
+
     @compensate("charge")
     async def refund(self, ctx): pass
-    
+
     @action("ship", depends_on=["charge"])
     async def ship(self, ctx): return {}
-    
+
     @compensate("ship")
     async def cancel_ship(self, ctx): pass
 
@@ -32,7 +36,7 @@ saga = OrderSaga()
 print(saga.to_mermaid())
 ```
 
-## Output
+It prints:
 
 ```mermaid
 flowchart TB
@@ -71,161 +75,84 @@ flowchart TB
     linkStyle 7,8,9 stroke-width:3px,stroke:#ffc107
 ```
 
----
-
-## Node Shapes
+## Read the diagram
 
 | Shape | Meaning |
 |-------|---------|
-| `([name])` | Root step (stadium shape) |
-| `[name]` | Step with compensation (rectangle) |
-| `[/name/]` | Step without compensation (parallelogram) |
-| `{{undo name}}` | Compensation node (hexagon) |
-| `((●))` | Initial state marker |
-| `((◎))` | Final state marker |
+| `([name])` | Root step (stadium) |
+| `[name]` | Step with a compensation (rectangle) |
+| `[/name/]` | Step without a compensation (parallelogram) |
+| `{{undo name}}` | Compensation (hexagon) |
+| `((●))` | Start |
+| `((◎))` | End: `SUCCESS` or `ROLLED_BACK` |
 
----
-
-## Color Styling
-
-| Color | Meaning |
+| Colour | Meaning |
 |-------|---------|
-| 🟢 Green (`#d4edda`) | Success path nodes |
-| 🟡 Amber (`#fff3cd`) | Compensation nodes |
-| 🔴 Red (`#f8d7da`) | Failed step |
-| ⬛ Black (`#333`) | State markers (START/SUCCESS/ROLLED_BACK) |
-| Gray edges | Edges no run took |
-| **Thick edges** | The path a run took: green forward, amber compensating |
+| Green (`#d4edda`) | Steps on the success path |
+| Amber (`#fff3cd`) | Compensations |
+| Red (`#f8d7da`) | The step that failed |
+| Black (`#333`) | Start and end markers |
+| Grey edges | Edges no run took |
+| Thick edges | The path a run took: green forward, amber compensating |
 
----
+## Change the layout
 
-## API Reference
+`to_mermaid()` takes these arguments:
 
-### `saga.to_mermaid()`
-
-```python
-def to_mermaid(
-    direction: str = "TB",           # "TB", "LR", "BT", "RL"
-    show_compensation: bool = True,  # Show compensation nodes
-    highlight_trail: dict = None,    # Highlight execution path
-    show_state_markers: bool = True, # Show ●/◎ markers
-) -> str
-```
-
-### Parameters
-
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `direction` | `str` | `"TB"` | Flow direction: TB (top-bottom), LR (left-right) |
-| `show_compensation` | `bool` | `True` | Include compensation nodes and fail edges |
-| `highlight_trail` | `dict` | `None` | Highlight specific execution (see below) |
-| `show_state_markers` | `bool` | `True` | Include ● and ◎ state markers |
-
-### highlight_trail Format
+| Argument | Default | Effect |
+|-----------|---------|-------------|
+| `direction` | `"TB"` | Flow direction: `"TB"`, `"LR"`, `"BT"` or `"RL"` |
+| `show_compensation` | `True` | Draw the compensations and their edges |
+| `highlight_trail` | `None` | Highlight a run's path: see the next section |
+| `show_state_markers` | `True` | Draw the ● and ◎ markers |
 
 ```python
-highlight_trail = {
-    "completed_steps": ["reserve", "charge"],  # Steps that succeeded
-    "failed_step": "ship",                      # Step that failed (if any)
-    "compensated_steps": ["charge", "reserve"]  # Steps that were compensated
-}
+print(saga.to_mermaid(direction="LR"))             # wide sagas with parallel branches
+print(saga.to_mermaid(show_compensation=False))    # the success path only
+print(saga.to_mermaid(show_state_markers=False))   # a lighter diagram for docs
 ```
 
----
+## Highlight the path of a run
 
-## Fetch the Trail from the Saga Log
-
-Instead of building `highlight_trail` by hand, read it from the
-[saga log](state/unified-saga-log.md) the run recorded on:
+Read the run's trail from the [saga log](state/unified-saga-log.md) the run recorded on:
 
 ```python
 from sagaz.core.storage.saga_log import create_saga_log_store
 
 async with create_saga_log_store("postgresql://localhost/sagaz") as log:
-    # The diagram with the run's trail highlighted
     diagram = await saga.to_mermaid_with_execution("abc-123-def", log)
 
 print(diagram)
 ```
 
-It reads the run's steps from the log (completed, failed, compensated) and draws the
-diagram with that trail. It takes the same `direction`, `show_compensation` and
-`show_state_markers` as `to_mermaid()`. A saga id the log does not hold gives the
-diagram without a trail.
+`to_mermaid_with_execution()` reads which steps completed, failed and were compensated,
+and highlights that path. It takes the same `direction`, `show_compensation` and
+`show_state_markers` as `to_mermaid()`. For a saga id the log does not hold, it draws
+the diagram without a trail.
 
----
-
-## Examples
-
-### Happy Path Only
+You can also build the trail yourself and pass it as `highlight_trail`:
 
 ```python
-print(saga.to_mermaid(show_compensation=False))
+highlight_trail = {
+    "completed_steps": ["reserve", "charge"],
+    "failed_step": "ship",                        # None if no step failed
+    "compensated_steps": ["charge", "reserve"],
+}
+print(saga.to_mermaid(highlight_trail=highlight_trail))
 ```
 
-### Without State Markers (Cleaner for Docs)
+## Show the diagram elsewhere
 
-```python
-print(saga.to_mermaid(show_state_markers=False))
-```
+`to_mermaid_markdown()` takes the same arguments and wraps the diagram in a fenced
+`mermaid` block. GitHub renders such a block in a README or an issue.
 
-### Left-to-Right Layout
-
-```python
-print(saga.to_mermaid(direction="LR"))
-```
-
-### Embed in Markdown
-
-```python
-print(saga.to_mermaid_markdown())
-```
-
-Output:
-````markdown
-```mermaid
-flowchart TB
-    ...
-```
-````
-
----
-
-## Integration
-
-### Jupyter Notebooks
-
-Mermaid diagrams render natively in Jupyter:
+In Jupyter, display it as Markdown:
 
 ```python
 from IPython.display import Markdown
 display(Markdown(saga.to_mermaid_markdown()))
 ```
 
-### GitHub README
-
-GitHub renders Mermaid in markdown:
-
-```markdown
-## Saga Architecture
-
-```mermaid
-flowchart TB
-    START((●))
-    reserve([reserve])
-    ...
-```
-```
-
-### Grafana
-
-Use the [Mermaid panel plugin](https://grafana.com/grafana/plugins/volkovlabs-mermaid-panel/) to display saga diagrams in dashboards.
-
----
-
-## Tips
-
-1. **Use `direction="LR"`** for wide sagas with many parallel branches
-2. **Disable state markers** (`show_state_markers=False`) for cleaner docs
-3. **Read the trail from the saga log** (`to_mermaid_with_execution`) rather than building `highlight_trail` by hand
-4. **Render in Mermaid Live Editor** ([mermaid.live](https://mermaid.live)) to experiment
+In Grafana, use the
+[Mermaid panel plugin](https://grafana.com/grafana/plugins/volkovlabs-mermaid-panel/).
+To experiment with a diagram, paste it into [mermaid.live](https://mermaid.live).

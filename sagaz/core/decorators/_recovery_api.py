@@ -1,6 +1,6 @@
 """The operator API of a saga stopped for forward recovery (#717, #835).
 
-docs/reference/saga-lifecycle.md, "Forward recovery: resume and resolve":
+docs/reference/forward-recovery.md:
 
 - :meth:`resume_forward` runs the pending steps again, in the same run (``SagaResumed``);
 - :meth:`pending_steps` lists them, without running anything;
