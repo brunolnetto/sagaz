@@ -7,15 +7,6 @@ How to collect sagaz's metrics, logs and traces, and load the shipped dashboards
 - The alert rules and their runbooks: [Alerting](alerting.md).
 - The span model of saga tracing: [Tracing](tracing.md).
 
-## Table of Contents
-
-1. [Prometheus Metrics](#prometheus-metrics)
-2. [Logging](#logging)
-3. [OpenTelemetry Tracing](#opentelemetry-tracing)
-4. [Grafana Dashboards](#grafana-dashboards)
-
----
-
 ## Prometheus Metrics
 
 All metrics require `prometheus-client` to be installed (`pip install prometheus-client`).
@@ -27,18 +18,19 @@ What each process emits:
 - **Saga execution**: `MetricsSagaListener(metrics=PrometheusMetrics())` on your sagas.
 - **Stalled sagas and sagas waiting for a person**: a `SagaStallMonitor` started in a
   process that owns the saga storage
-  ([Stalled sagas](../reference/metrics.md#stalled-sagas)). In 3.0 the monitor still
-  polls `SagaConfig.storage`, which no longer receives saga state (sagas record on the
-  [saga log](../library/state/unified-saga-log.md)), so it reports no stalled or waiting
+  ([Stalled sagas](../reference/metrics.md#stalled-sagas)). The monitor polls
+  `SagaConfig.storage`, which receives no saga state: sagas record on the
+  [saga log](../library/state/unified-saga-log.md). So it reports no stalled or waiting
   sagas. Until it reads the log, list them with `sagaz saga list --saga-log-url URL
-  --status executing` (or `compensating`, `forward_recovery`, `partially_committed`).
+  --status executing`, or with `compensating`, `forward_recovery` or
+  `partially_committed`.
 - **Outbox, dead letter queue, CDC and brokers**: the outbox worker, which serves them
   on `/metrics` of `METRICS_PORT` (8000), with `/health/live` and `/health/ready`.
 - **Optimistic sending**: the process that runs your sagas, where events are committed.
 
-The storage-derived gauges (`sagaz_outbox_lag_seconds`, `sagaz_dlq_depth`,
-`sagaz_dlq_oldest_message_age_seconds`) are set every `OUTBOX_METRICS_INTERVAL`
-seconds (30 by default) by every worker replica, which all report the same value:
+Every worker replica sets the storage-derived gauges every `OUTBOX_METRICS_INTERVAL`
+seconds (30 by default): `sagaz_outbox_lag_seconds`, `sagaz_dlq_depth` and
+`sagaz_dlq_oldest_message_age_seconds`. All replicas report the same value, so
 aggregate them with `max`, never `sum`. See
 [Where a value is computed](../reference/metrics.md#conventions).
 
@@ -234,23 +226,18 @@ class OrderSaga(Saga):
 
 ### Environment Variables
 
-In your own process, the library reads no environment variable for these: pass the port
-to `start_metrics_server(port=)`, the level and format to
-`setup_saga_logging(log_level=, json_format=)`, and the service name and endpoint to
-`setup_tracing(service_name=, endpoint=)`. `OTEL_SERVICE_NAME` and
-`OTEL_EXPORTER_OTLP_ENDPOINT` apply only to a tracer provider you configure yourself.
+In your own process, the library reads no environment variable for these. Pass:
 
-The outbox worker process (`python -m sagaz.core.outbox.worker`) reads them from its
-environment:
+- the port to `start_metrics_server(port=)`;
+- the level and format to `setup_saga_logging(log_level=, json_format=)`;
+- the service name and endpoint to `setup_tracing(service_name=, endpoint=)`.
 
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `METRICS_PORT` | Port of `/metrics`, `/health/live` and `/health/ready`; `0` serves nothing | `8000` |
-| `LOG_LEVEL` | Log level | `INFO` |
-| `LOG_FORMAT` | `text` or `json` | `text` |
+`OTEL_SERVICE_NAME` and `OTEL_EXPORTER_OTLP_ENDPOINT` apply only to a tracer provider
+you configure yourself.
 
-Since 3.0 it no longer reads the older names `SAGAZ_METRICS_PORT`, `SAGAZ_LOG_LEVEL` and
-`SAGAZ_LOG_JSON`. See the
+The outbox worker process (`python -m sagaz.core.outbox.worker`) reads `METRICS_PORT`
+(`8000`; `0` serves nothing), `LOG_LEVEL` (`INFO`) and `LOG_FORMAT` (`text` or `json`)
+from its environment. See the
 [configuration reference](../reference/configuration.md#logging-and-http).
 
 ---

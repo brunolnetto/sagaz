@@ -1,13 +1,7 @@
 # Benchmarking Guide
 
-Measure and optimize sagaz performance: the saga engine (`sagaz benchmark`) and the outbox worker.
-
-## Overview
-
-This guide covers:
-1. The saga engine, with `sagaz benchmark`
-2. The outbox table in a cluster, with an in-cluster job
-3. Tuning the outbox worker
+Measure and tune sagaz performance: the saga engine with `sagaz benchmark`, the outbox
+table with an in-cluster job, and the outbox worker.
 
 ---
 
@@ -28,17 +22,13 @@ sagaz benchmark --profile full --output results.json
 It reports sagas per second and p50/p95/p99 latency per profile. The command exits with
 status 1 if any saga failed.
 
-In 3.0 the benchmark sagas record on the config's in-memory saga log, with or without
-`--storage-url`: the option only sets `SagaConfig.storage`, which no longer receives saga
-state ([Migrating to 3.0](../../releases/migrating-to-3.0.md)). The figures therefore
-measure the engine and the in-memory log, not the backend the URL names, and the
-`storage` column only echoes the URL's scheme. Comparing saga log backends needs a
-`SagaConfig(saga_log=...)` of your own; the
-[multi-tenancy harness](tenancy-overhead.md) runs its sagas on the SQLite, PostgreSQL and
-Redis logs.
-
-For the multi-tenancy overhead benchmark, see
-[Multi-tenancy overhead](tenancy-overhead.md).
+The benchmark sagas record on the config's in-memory saga log, with or without
+`--storage-url`. The option only sets `SagaConfig.storage`, which receives no saga
+state. So the figures measure the engine and the in-memory log, not the backend the URL
+names, and the `storage` column only echoes the URL's scheme. To compare saga log
+backends, use a `SagaConfig(saga_log=...)` of your own. The
+[multi-tenancy harness](tenancy-overhead.md) runs its sagas on the SQLite, PostgreSQL
+and Redis logs.
 
 ---
 
@@ -46,7 +36,7 @@ For the multi-tenancy overhead benchmark, see
 
 `sagaz/deployment/resources/k8s/jobs/benchmark-job.yaml` measures how fast PostgreSQL
 moves rows through the outbox table. It runs a standalone `asyncpg` script, not the sagaz
-outbox worker: it inserts events with `COPY`, then workers claim them with
+outbox worker. The script inserts events with `COPY`. Then workers claim them with
 `FOR UPDATE SKIP LOCKED` and mark them sent, with no broker. Run it inside the cluster to
 avoid the port-forward bottleneck.
 
@@ -85,8 +75,8 @@ env:
 
 ## Benchmark Results
 
-One run of the job above, on a single-node kind cluster; the hardware was not
-recorded. Rerun the job for figures that apply to your cluster.
+One run of the job above, on a single-node kind cluster. Neither the hardware nor the
+sagaz version was recorded. Rerun the job for figures that apply to your cluster.
 
 | Metric | Value |
 |--------|-------|
@@ -105,7 +95,7 @@ recorded. Rerun the job for figures that apply to your cluster.
 
 *Higher worker counts may cause connection issues on single-node clusters.
 
-These figures leave out the broker: the sagaz worker also publishes each event and waits
+These figures leave out the broker. The sagaz worker also publishes each event and waits
 for the broker to accept it, so its throughput is lower and depends on the broker.
 
 ---

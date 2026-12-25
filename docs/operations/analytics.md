@@ -1,10 +1,10 @@
 # Streaming and Historical Analytics: Fluss and Iceberg
 
-The embedded pipeline (`SagaAnalyticsPipeline`, ADR-043) analyzes a saga log
-from a single process. For every service writing to one log, with history kept
-for months, sagaz exports the unified saga log (ADR-041) to
-[Apache Fluss](https://fluss.apache.org/), and Fluss tiers it to
-[Apache Iceberg](https://iceberg.apache.org/). The design is in ADR-013.
+The embedded pipeline (`SagaAnalyticsPipeline`, ADR-043) analyzes a saga log from a
+single process. When many services write to one log and you keep months of history,
+export the unified saga log (ADR-041) to [Apache Fluss](https://fluss.apache.org/).
+Fluss tiers it to [Apache Iceberg](https://iceberg.apache.org/). The design is in
+ADR-013.
 
 ```
 services ─▶ saga_log_event ─▶ sagaz analytics export ─▶ Fluss ─▶ tiering job ─▶ Iceberg
@@ -22,7 +22,7 @@ harmless: an event written twice is the same row.
 | Column | |
 |--------|-|
 | `tenant_id`, `transaction_id`, `sequence` | The event's key in the log. |
-| `event_id`, `event_type`, `kind` | The kind is `lifecycle`, `business`, `compensate`, `compensated`, `pivot` (a choreography's pivot notice; rows written before say `business`, see [the saga lifecycle](../reference/saga-lifecycle.md#the-pivot-notice)) or `recovery` (a choreography's forward recovery events, written from v2.8.0; v2.7.0 writes them as `business`). |
+| `event_id`, `event_type`, `kind` | The kind is `lifecycle`, `business`, `compensate`, `compensated`, `pivot` (a choreography's pivot notice) or `recovery` (a choreography's forward recovery events). Rows written by older versions may record a pivot notice or a recovery event as `business`: see [the saga lifecycle](../reference/saga-lifecycle.md#the-pivot-notice). |
 | `coordination`, `flow` | Copied from the transaction: `orchestrated` or `choreographed`, and the saga name or first event type. |
 | `source`, `causation_id`, `payload` | `payload` is JSON. |
 | `occurred_at`, `occurred_at_ms` | `occurred_at_ms` is epoch milliseconds, for Flink SQL. |
@@ -33,15 +33,17 @@ The log alone tells every transaction's status:
 - **Orchestrated sagas** record `SagaStarted`, `CompensationStarted`,
   `SagaCompleted`, `SagaRolledBack`, `SagaPartiallyCommitted`,
   `SagaStoppedForRecovery`, `SagaResumed`, `SagaResolved` and `SagaFailed`. The
-  last status is the transaction's: `SagaPartiallyCommitted` is
-  `partially_committed` (ended) and `SagaStoppedForRecovery` is `forward_recovery`
-  (open, waiting for a person). A person moves a stopped saga on with
-  `SagaResumed` (`executing`, the same run goes on) or `SagaResolved` (the status its
-  payload's `resolution` names: `completed` or `partially_committed`); either counts
-  only after `SagaStoppedForRecovery`, as in `SagaSummaryProjection`. Who decided,
-  the skipped steps, the note and the replay stay in the `payload`. A
-  saga that failed after a pivot before #720 ended with `SagaRolledBack` or
-  `SagaFailed`, and is counted so.
+  last status is the transaction's:
+  - `SagaPartiallyCommitted` is `partially_committed`, which has ended.
+  - `SagaStoppedForRecovery` is `forward_recovery`: open, waiting for a person.
+  - `SagaResumed` is `executing`: the same run goes on.
+  - `SagaResolved` is the status its payload's `resolution` names: `completed` or
+    `partially_committed`.
+
+  `SagaResumed` and `SagaResolved` count only after `SagaStoppedForRecovery`, as in
+  `SagaSummaryProjection`. Who decided, the skipped steps, the note and the replay stay
+  in the `payload`. In logs written by older versions, a saga that failed after a pivot
+  may end with `SagaRolledBack` or `SagaFailed`; it is counted so.
 - **Choreographed transactions:** the `ChoreographyTracker` records each status
   change as a `TransactionStatusChanged` lifecycle event, with the payload
   `{"status": ..., "previous": ...}`. Its source is the transaction's
@@ -86,8 +88,8 @@ sagaz analytics export --saga-log-url postgresql://... --to fluss://localhost:91
 - **Abandoned slots:** a slot nobody reads retains WAL. Drop the slot of an exporter you
   retire.
 - **While Fluss is unreachable** the exporter backs off and retries without
-  acknowledging, so the slot keeps the changes and they are sent again: delivery is
-  at least once, and the primary-key upsert keeps one row per event
+  acknowledging. The slot keeps the changes, and they are sent again. Delivery is at
+  least once, and the primary-key upsert keeps one row per event
   ([To Apache Fluss](#to-apache-fluss)).
 
 ### With Docker
@@ -122,9 +124,9 @@ A client receives the endpoints of the listener it connected through.
 `tests/integration/test_lakehouse_e2e.py` runs the gates of ADR-013 against
 the compose. It needs `SAGAZ_TEST_LAKEHOUSE=1`, Python 3.12 for pyfluss, and
 the tiering job submitted. The `Lakehouse` CI workflow runs them with 1,000
-sagas. They are test results for this scenario (the polling exporter, one
-outage of the tablet server), not guarantees for every deployment; what holds in
-general is at-least-once export with primary-key upserts.
+sagas. They are test results for one scenario: the polling exporter and one outage of
+the tablet server. They are not guarantees for every deployment. What holds in general
+is at-least-once export with primary-key upserts.
 
 1. **No loss:** the tablet server is stopped and restarted mid-load. The
    events in Iceberg per tenant and transaction must equal the log's.
@@ -158,9 +160,9 @@ Flink works in milliseconds and DuckDB in microseconds.
 ## Prometheus and Grafana
 
 `sagaz analytics metrics` serves the flow summary of the Iceberg history to
-Prometheus (`pip install 'sagaz[iceberg]'`). It reads the table with pyiceberg,
-through the catalog Fluss writes to: a pyiceberg SQL catalog reads the tables a
-JDBC catalog keeps. DuckDB then computes `flow-summary`:
+Prometheus (`pip install 'sagaz[iceberg]'`). It reads the table with pyiceberg, through
+the catalog Fluss writes to: a pyiceberg SQL catalog reads the tables a JDBC catalog
+keeps. DuckDB then computes `flow-summary`:
 
 ```bash
 sagaz analytics metrics --catalog-uri postgresql://postgres@localhost:5432/iceberg \
@@ -232,6 +234,7 @@ the batch, so the sink must be idempotent, for example by keying rows on
 `(tenant_id, transaction_id, sequence)`.
 
 The order never lets a later commit land before the position:
+
 - **SQLite:** the rowid, since there is one writer at a time.
 - **PostgreSQL:** the writing transaction's id (`writer_xid`), and only rows of
   transactions older than every one still running are read. A long-running

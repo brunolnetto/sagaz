@@ -18,6 +18,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `docs/reference/choreography-options.md`, with a "Compatibility" section for events and
   states of older releases. The old URL still opens the guide's overview, which links to
   each task page.
+- **Documentation:** the operations, infrastructure and contributing pages are rewritten
+  to the writing rules: shorter sentences, lists for long enumerations, no issue numbers
+  or version history outside the measured-on notes and the alerting page's "Former
+  names". Stale 3.0 statements are corrected: the stalled-saga runbook says that
+  `SagaStallMonitor` reads a saga storage, which holds no saga state, so
+  `SagaStuckExecution` and `SagaStuckInRunning` stay silent; the topologies and
+  formations pages select the store with `saga_log=` and drop the classic layout; the
+  PostgreSQL runbook's replica re-clone and PgBouncer `KILL` commands work as written.
 
 ## [3.0.0] - 2026-12-25
 

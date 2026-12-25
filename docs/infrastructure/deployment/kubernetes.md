@@ -14,16 +14,16 @@ into your project's `./k8s`, keeping the layout:
 | `k8s/jobs/migration-job.yaml` | Job creating the outbox and saga storage tables with the storage backends' own DDL (worker image) |
 | `k8s/monitoring/` | Grafana, Loki, Promtail, alert rules, dashboards (optional) |
 
-**Your services are not deployed by these manifests either.** In 3.0 a service that runs
-sagas records them on the [saga log](../../library/state/unified-saga-log.md): give it
-`SagaConfig(saga_log=...)` with a PostgreSQL URL (the same database works), and set
+**These manifests do not deploy your services.** A service that runs sagas records them
+on the [saga log](../../library/state/unified-saga-log.md). Give it
+`SagaConfig(saga_log=...)` with a PostgreSQL URL; the same database works. Set
 `SAGAZ_SAGA_LOG_URL` where you run `sagaz saga` commands against it. The log creates its
 tables (`saga_transaction`, `saga_activity`, `saga_log_event`, ...) the first time a
 process opens it; the migration job does not create them.
 
-**The message broker is not deployed by these manifests.** Run Kafka, RabbitMQ or
-Redis as a managed service or with an operator (Strimzi, the RabbitMQ Cluster
-Operator, ...), then point the outbox worker at it (step 4).
+**These manifests do not deploy the message broker.** Run Kafka, RabbitMQ or Redis as a
+managed service or with an operator, such as Strimzi or the RabbitMQ Cluster Operator.
+Then point the outbox worker at it (step 4).
 
 For a Helm-based install of the outbox worker, see
 [Cloud deployment](cloud.md) (`sagaz deploy --provider k8s`).
@@ -38,7 +38,7 @@ Scaling, monitoring and troubleshooting a running deployment are in the
 
 - Docker installed and running
 - A Kubernetes 1.23+ cluster (the manifests use `autoscaling/v2` and `policy/v1`) and a
-  matching `kubectl` (`kubectl apply -k` needs kustomize, built in since 1.14)
+  matching `kubectl`, which includes kustomize for `kubectl apply -k`
 - For local: `kind` installed
 - A reachable message broker (Kafka, RabbitMQ or Redis)
 

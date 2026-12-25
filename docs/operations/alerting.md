@@ -1,6 +1,6 @@
 # Sagaz Alerting Guide
 
-This guide explains how to load the alert rules sagaz ships into Prometheus and
+This guide shows how to load the alert rules sagaz ships into Prometheus and
 AlertManager, and what to do when each alert fires. Every alert's expression, duration and
 severity are listed in [Alert rules](../reference/alerts.md).
 
@@ -44,16 +44,17 @@ rule_files:
 curl -X POST http://localhost:9090/-/reload
 ```
 
-Prometheus will now evaluate the Sagaz alert expressions every minute.
+Prometheus now evaluates the sagaz alert expressions every minute.
 
 Some alerts read gauges that only a background task sets. Start them, or those alerts
 stay silent:
 
-- `SagaStuckExecution` and `SagaStuckInRunning` need a `SagaStallMonitor`
-  ([Stalled sagas](#stalled-sagas)).
-- `OutboxHighLag`, `DLQStaleMessages`, `DLQMessagesPresent` and (Debezium)
-  `CDCConnectorDown` need the outbox worker's health poll, on by default every
-  `OUTBOX_METRICS_INTERVAL` seconds (30). With Debezium, the worker also needs
+- `SagaStuckExecution` and `SagaStuckInRunning` need a `SagaStallMonitor` over a saga
+  storage that holds saga state. Sagas record on the saga log, so these alerts stay
+  silent: see [Stalled sagas](#stalled-sagas).
+- `OutboxHighLag`, `DLQStaleMessages`, `DLQMessagesPresent` and, with Debezium,
+  `CDCConnectorDown` need the outbox worker's health poll. It is on by default and runs
+  every `OUTBOX_METRICS_INTERVAL` seconds (30). With Debezium, the worker also needs
   `SAGAZ_CDC_CONNECT_URL` (Helm: `outbox.cdc.debezium.connectUrl`).
 - The outbox worker's metrics reach Prometheus only if its process serves them
   (`start_metrics_server`).
@@ -110,23 +111,6 @@ Every alert carries three annotations that AlertManager templating can use:
 | `summary` | One-line description shown in notification subjects |
 | `description` | Full context for on-call engineers |
 | `runbook_url` | Link to its runbook, a section of this page |
-
-### Former names
-
-Up to 2.6.0, `docs/monitoring/alertmanager-rules.yml` had rules of its own, and
-two different rules were named `OutboxHighLag`. If you copied the old file, or route on
-these names, use the new ones:
-
-| Former name | Now |
-|---|---|
-| `SagazCompensationRateHigh` | `HighCompensationRate` |
-| `SagazSagaFailureRateHigh` | `SagaHighFailureRate`, `SagaCriticalFailureRate` |
-| `SagazSagaNeedsAttention` | `SagaNeedsAttention` |
-| `SagazExecutionLatencyHigh` | `StepLatencySLABreach`; `SagaHighLatency` in `postgres-alerts.yaml` |
-| `SagazDLQDepthHigh` | `DLQMessagesPresent` |
-| `SagazOutboxLagHigh` (a pending count) | `OutboxBacklogGrowing` |
-| `OutboxHighLag` in `postgres-alerts.yaml` (a pending count) | `OutboxBacklogCritical`; `OutboxHighLag` is the age of the oldest pending event, in seconds |
-| `OutboxElevatedLag` (a pending count) | `OutboxBacklogElevated` |
 
 ---
 
@@ -188,11 +172,9 @@ label of `sagaz_saga_execution_total`:
 | `forward_recovery` | Stopped for a person without undoing anything: after a pivot, or before one with `before_pivot=True` |
 | `failed` | Failed, and a compensation failed too |
 
-Before 2.6.0 every saga that did not complete was `failed`. The shipped failure-rate
-alerts and the "Sagas Failed" panel now query `status!="completed"`, which is what
-they meant. If you have rules of your own on `status="failed"`, they now see only the
-sagas whose compensation failed: change them the same way, or keep them as a stricter
-signal.
+The shipped failure-rate alerts and the "Sagas Failed" panel query
+`status!="completed"`. A rule on `status="failed"` sees only the sagas whose compensation
+failed.
 
 Attach the listener where the whole saga is seen:
 
@@ -211,7 +193,7 @@ happened and in which saga. When it fires:
 
    ```bash
    sagaz saga list --status partially_committed --saga-log-url postgresql://...
-   sagaz saga list --status forward_recovery --saga-log-url postgresql://...   # unified layout
+   sagaz saga list --status forward_recovery --saga-log-url postgresql://...
    sagaz choreography list --status partially_committed --saga-log-url postgresql://...
    ```
 
@@ -219,24 +201,20 @@ happened and in which saga. When it fires:
    (`--all-tenants`), a page at a time (`--limit`, `--offset`), and `--json` prints it
    for scripts. `sagaz saga show <id>` and `sagaz choreography status <id>` show one.
 2. Decide with the owners of the steps whether to finish each saga forward or undo by
-   hand, and record what you did. An orchestrated saga in `forward_recovery` is resumed
-   or resolved with `sagaz saga resume` or `sagaz saga resolve`; one that stopped before
-   any pivot (`UNDOABLE` `yes` in `sagaz saga list`) can also be undone with
-   `sagaz saga compensate`
-   ([Pivots and forward recovery](../library/orchestration/pivots-and-forward-recovery.md)),
-   and a choreographed transaction as [below](#a-choreography-that-stopped).
-3. Delete the record once it is dealt with, or clean the old ones up with
-   `cleanup_completed_sagas(older_than, statuses=[SagaStatus.PARTIALLY_COMMITTED])`: a
-   stopped saga stays in `forward_recovery` until it is resumed or resolved.
+   hand, and record what you did:
+   - Resume or resolve an orchestrated saga in `forward_recovery` with `sagaz saga resume`
+     or `sagaz saga resolve`.
+   - Undo one that stopped before any pivot with `sagaz saga compensate`. `sagaz saga list`
+     shows `UNDOABLE` `yes` for it. See
+     [Pivots and forward recovery](../library/orchestration/pivots-and-forward-recovery.md).
+   - Answer a choreographed transaction as shown [below](#a-choreography-that-stopped).
+3. A stopped saga stays in `forward_recovery` until it is resumed or resolved. The saga
+   log keeps its record: see [Retention](saga-log-maintenance.md#retention).
 
-The alert fires on what happened in the last 15 minutes. How many still wait is the
-gauge `sagaz_saga_needs_attention{saga_name, status}`, which a `SagaStallMonitor` sets
-from the saga storage ([Stalled sagas](#stalled-sagas)), for a dashboard or a rule of
-your own:
-
-```promql
-max by (saga_name, status) (sagaz_saga_needs_attention) > 0
-```
+The alert fires on what happened in the last 15 minutes. To see how many still wait, run
+`sagaz saga list` as in step 1. The gauge `sagaz_saga_needs_attention{saga_name, status}`
+counts them only from a saga storage that holds saga state
+([Stalled sagas](#stalled-sagas)).
 
 #### A choreography that stopped
 
@@ -300,9 +278,9 @@ step's p95 duration and `SagaHighLatency` on a saga's
 
 ### Stalled sagas
 
-A saga left `executing` or `compensating` by a crashed process stays in storage, and no
-process's `sagaz_saga_active_count` counts it any more. `SagaStallMonitor` reads the
-saga storage every 30 seconds and sets two gauges per saga name and status:
+A saga left `executing` or `compensating` by a crashed process stays in that status,
+and no process's `sagaz_saga_active_count` counts it any more. `SagaStallMonitor` reads
+a saga storage every 30 seconds and sets two gauges per saga name and status:
 
 | Metric | Value |
 |---|---|
@@ -311,6 +289,14 @@ saga storage every 30 seconds and sets two gauges per saga name and status:
 
 `SagaStuckExecution` (`alertmanager-rules.yml`, over 5 minutes) and `SagaStuckInRunning`
 (`k8s/monitoring/alerts/postgres-alerts.yaml`, over an hour) fire on the first one.
+
+!!! warning "The monitor does not read the saga log"
+    Sagas record their state on the [saga log](../library/state/unified-saga-log.md),
+    not in `SagaConfig.storage`. The monitor polls only a saga storage, so it reports no
+    stalled or waiting sagas, and `SagaStuckExecution` and `SagaStuckInRunning` do not
+    fire. Until it reads the log, list stuck sagas with `sagaz saga list --status
+    executing` or `--status compensating`.
+
 Nothing sets the gauges until you start a monitor, in a process that owns the saga
 storage and serves the metrics:
 
@@ -325,12 +311,11 @@ async with SagaStallMonitor(storage, stall_after=300):   # or monitor.start() / 
 The same poll sets `sagaz_saga_needs_attention{saga_name, status}`, the sagas
 `partially_committed` or in `forward_recovery` ([Sagas that need a
 person](#sagas-that-need-a-person)). Each poll is one indexed query per gauge family in
-the system scope, so it covers every tenant. Several
-replicas running a monitor report the same values: the rules aggregate with `max`. The
-memory, SQLite and PostgreSQL saga storages support it; Redis does not. Records a 2.x
-`ChoreographyTracker` kept in a saga storage appear under the saga name `choreography`;
-a 3.0 tracker keeps statuses on the saga log. See [Stalled sagas](../reference/metrics.md#stalled-sagas) for what
-is covered.
+the system scope, so it covers every tenant. Several replicas running a monitor report
+the same values: the rules aggregate with `max`. The memory, SQLite and PostgreSQL saga
+storages support it; Redis does not. A choreography tracker keeps its statuses on the
+saga log, which the monitor does not read. See
+[Stalled sagas](../reference/metrics.md#stalled-sagas) for what is covered.
 
 `SagaNoActivity` uses `sagaz_saga_started_total{saga_name}`, which `MetricsSagaListener`
 (with a `PrometheusMetrics` backend) increments once per saga run, when it starts.
@@ -339,10 +324,11 @@ Resuming a compensation (`resume_compensation()`) is not a new start.
 When `SagaStuckExecution` or `SagaStuckInRunning` fires:
 
 1. The labels name the saga and its status. `sagaz_saga_stalled` says how many sagas
-   are stuck; find them in the saga storage: `status` `executing` or `compensating`,
-   oldest `updated_at`.
+   are stuck. List them with
+   `sagaz saga list --status executing --saga-log-url postgresql://...`, or
+   `--status compensating`.
 2. Check whether the process that ran them is alive. A crashed process leaves them in
-   storage: resume them, or run their compensation (`resume_compensation()`).
+   their status: resume them, or run their compensation (`resume_compensation()`).
 3. If the process is alive, a step hangs: see its logs, and give the step a timeout.
 
 When `SagaNoActivity` fires, no saga started for 15 minutes in any process: check that
@@ -362,11 +348,12 @@ more than once a second, after the backend's own retries
 (`sagaz_storage_errors_total`). A failed saga storage call fails the saga step that made
 it.
 
-1. The `kind` label says what failed: `connection` and `timeout` (the database is down,
-   unreachable or slow), `capacity` (too many connections: see
-   [Database pool exhausted](#database-pool-exhausted)), `transaction` and `concurrency`
-   (conflicts: retries or contention), `serialization` (data the store cannot encode
-   or decode, usually a bug), `other`.
+1. The `kind` label says what failed:
+   - `connection`, `timeout`: the database is down, unreachable or slow.
+   - `capacity`: too many connections. See [Database pool exhausted](#database-pool-exhausted).
+   - `transaction`, `concurrency`: conflicts, from retries or contention.
+   - `serialization`: the store cannot encode or decode the data, usually a bug.
+   - `other`.
 2. Check the database's health, connections and disk, and the logs of the process.
 3. `sum by (store, backend, operation, kind) (rate(sagaz_storage_errors_total[5m]))`
    shows where.
@@ -386,26 +373,27 @@ outbox slow down or time out.
 
 ### Dead letter queue
 
-`DLQMessagesPresent` fires when the dead letter queue is not empty
-(`max(sagaz_dlq_depth) > 0`), `DLQGrowingRapidly` and `OutboxDeadLetterQueue` when
-events keep going there (`sagaz_outbox_dead_letter_events_total`), and
-`DLQStaleMessages` when the oldest event has been there for over a day:
-`max(sagaz_dlq_oldest_message_age_seconds) > 86400`.
+- `DLQMessagesPresent` fires when the dead letter queue is not empty
+  (`max(sagaz_dlq_depth) > 0`).
+- `DLQGrowingRapidly` and `OutboxDeadLetterQueue` fire when events keep going there
+  (`sagaz_outbox_dead_letter_events_total`).
+- `DLQStaleMessages` fires when the oldest event has been there for over a day
+  (`max(sagaz_dlq_oldest_message_age_seconds) > 86400`).
 
 The outbox worker reads `sagaz_dlq_depth` and the age from storage every
-`OUTBOX_METRICS_INTERVAL` seconds (30 by default), so they fall when events are
-replayed or purged and survive a restart (#736). Every replica reports the same value:
+`OUTBOX_METRICS_INTERVAL` seconds (30 by default). So they fall when events are
+replayed or purged, and they survive a restart. Every replica reports the same value:
 the rules take the `max`.
 
 When one fires:
 
 1. Run `sagaz dlq list` to inspect events in the DLQ.
-2. Fix the root cause (e.g. broker connectivity, schema mismatch).
+2. Fix the root cause, for example broker connectivity or a schema mismatch.
 3. Run `sagaz dlq replay --all` to re-queue the events.
 4. Optionally run `sagaz dlq purge --older 7d` to remove stale entries.
 
 See [Dead Letter Queue pattern](../library/messaging/dead-letter-queue.md) for
-full details.
+details.
 
 ### Outbox backlog and lag
 
@@ -443,10 +431,11 @@ wait in the outbox: none is lost, but none reaches consumers.
 
 ### Outbox publishing
 
-`OutboxPublishFailureSpike` fires when over 10 % of publishes fail, `OutboxHighRetryRate`
-when retries exceed 20 % of publishes, `OutboxHighLatency` when the publish p95 is over a
-second, and `OptimisticSendHighFailureRate` when over 10 % of optimistic sends fail
-(those events fall back to the worker).
+- `OutboxPublishFailureSpike` fires when over 10 % of publishes fail.
+- `OutboxHighRetryRate` fires when retries exceed 20 % of publishes.
+- `OutboxHighLatency` fires when the publish p95 is over a second.
+- `OptimisticSendHighFailureRate` fires when over 10 % of optimistic sends fail. Those
+  events fall back to the worker.
 
 1. Check the broker's health and the network between the workers and the broker; see
    [Broker connection issues](#broker-connection-issues).
@@ -527,8 +516,8 @@ receivers:
       - api_url: "<YOUR_SLACK_WEBHOOK>"
         channel: "#platform-alerts"
 
-# Inhibition rules: these used to sit in alertmanager-rules.yml, where Prometheus
-# refuses them. They belong here, in AlertManager's configuration.
+# Inhibition rules belong in AlertManager's configuration: Prometheus refuses them
+# in a rules file.
 inhibit_rules:
   # Step alerts are noise while sagas fail across the board.
   - source_matchers: [alertname="SagaCriticalFailureRate"]
@@ -540,6 +529,29 @@ inhibit_rules:
   - source_matchers: [alertname="CompensationFailure"]
     target_matchers: [alertname="HighCompensationRate"]
 ```
+
+---
+
+## Former names
+
+Up to 2.6.0, `docs/monitoring/alertmanager-rules.yml` had rules of its own, and two
+different rules were named `OutboxHighLag`. If you copied the old file, or route on these
+names, use the new ones:
+
+| Former name | Now |
+|---|---|
+| `SagazCompensationRateHigh` | `HighCompensationRate` |
+| `SagazSagaFailureRateHigh` | `SagaHighFailureRate`, `SagaCriticalFailureRate` |
+| `SagazSagaNeedsAttention` | `SagaNeedsAttention` |
+| `SagazExecutionLatencyHigh` | `StepLatencySLABreach`; `SagaHighLatency` in `postgres-alerts.yaml` |
+| `SagazDLQDepthHigh` | `DLQMessagesPresent` |
+| `SagazOutboxLagHigh` (a pending count) | `OutboxBacklogGrowing` |
+| `OutboxHighLag` in `postgres-alerts.yaml` (a pending count) | `OutboxBacklogCritical`; `OutboxHighLag` is the age of the oldest pending event, in seconds |
+| `OutboxElevatedLag` (a pending count) | `OutboxBacklogElevated` |
+
+Before 2.6.0 every saga that did not complete had the `status` `failed`. A rule of your
+own on `status="failed"` now sees only the sagas whose compensation failed. Change it to
+`status!="completed"`, or keep it as a stricter signal.
 
 ---
 
