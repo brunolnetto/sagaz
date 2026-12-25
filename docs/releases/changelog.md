@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Documentation:** writing rules in `docs/contributing/documentation.md` (four kinds of
+  page, one home per topic, sentence length, current behaviour only in guides) and
+  `scripts/doc_prose_report.py`, a report of each page's prose length and long sentences.
+
 ## [3.0.0] - 2026-12-25
 
 Removals. The saga log (ADR-041) is the only record of a saga's state, for orchestrated
