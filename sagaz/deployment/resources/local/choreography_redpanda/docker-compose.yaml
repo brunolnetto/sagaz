@@ -1,20 +1,20 @@
-# Choreography on Redpanda: the services of local/choreography on a Kafka topic with
-# four partitions, every event checked against its schema in Redpanda's schema
-# registry, and two trackers that share the work in one consumer group, all on one saga
-# log in PostgreSQL. See README.md.
+# Choreography on Redpanda: the FastAPI services of local/choreography on a Kafka topic
+# with four partitions, every event checked against its schema in Redpanda's schema
+# registry, and two trackers that share the work in one consumer group. Each service
+# keeps its saga log in a PostgreSQL database of its own. See README.md.
 
 x-service: &service
   image: sagaz-choreography-redpanda:local
   build:
     context: ../choreography
     args:
-      SAGAZ_EXTRAS: kafka,postgres,schema-registry
+      SAGAZ_EXTRAS: kafka,postgres,schema-registry,fastapi
       SAGAZ_SOURCE: ${SAGAZ_SOURCE:-}
   volumes:
-    - ../choreography/services.py:/app/services.py:ro
+    - ../choreography/services:/app:ro
   restart: unless-stopped
   healthcheck:
-    test: ["CMD", "test", "-f", "/tmp/ready"]
+    test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://localhost:8000/health')"]
     interval: 2s
     timeout: 2s
     retries: 30
@@ -29,7 +29,6 @@ x-environment: &environment
   SAGAZ_BUS_KAFKA_BOOTSTRAP_SERVERS: redpanda:29092
   SAGAZ_BUS_KAFKA_TOPIC: sagaz.orders
   SCHEMA_REGISTRY_URL: http://redpanda:8081
-  SAGA_LOG_URL: postgresql://postgres:postgres@postgres:5432/sagaz
 
 services:
   # The bus (Kafka API) and the schema registry.
@@ -64,49 +63,67 @@ services:
       redpanda:
         condition: service_healthy
 
-  # The saga log of participants and trackers.
+  # The saga logs: a database per service (orders, inventory, payments).
   postgres:
     image: postgres:19-alpine
     container_name: sagaz-choreography-redpanda-postgres
     environment:
-      POSTGRES_DB: sagaz
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
     ports:
       - "5433:5432" # 5433 avoids a local PostgreSQL
     volumes:
       - postgres_data:/var/lib/postgresql
+      - ../choreography/databases.sh:/docker-entrypoint-initdb.d/databases.sh:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d sagaz"]
+      test: ["CMD-SHELL", "pg_isready -h localhost -U postgres -d payments"]
       interval: 5s
       timeout: 5s
       retries: 10
 
+  # The initiator: POST /orders begins a transaction.
+  orders:
+    <<: *service
+    command: ["uvicorn", "orders:app", "--app-dir", "/app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      <<: *environment
+      SAGA_LOG_URL: postgresql://postgres:postgres@postgres:5432/orders
+    ports:
+      - "8000:8000"
+
   inventory:
     <<: *service
-    environment: *environment
-    command: ["python", "/app/services.py", "inventory"]
+    command: ["uvicorn", "inventory:app", "--app-dir", "/app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      <<: *environment
+      SAGA_LOG_URL: postgresql://postgres:postgres@postgres:5432/inventory
 
   payments:
     <<: *service
-    environment: *environment
-    command: ["python", "/app/services.py", "payments"]
+    command: ["uvicorn", "payments:app", "--app-dir", "/app", "--host", "0.0.0.0", "--port", "8000"]
+    environment:
+      <<: *environment
+      SAGA_LOG_URL: postgresql://postgres:postgres@postgres:5432/payments
 
   # Two trackers in the consumer group "tracker": each owns some of the partitions,
-  # so each transaction is folded by one of them.
+  # so each transaction is followed by one of them, in its memory.
   tracker-1:
     <<: *service
+    command: ["uvicorn", "tracker:app", "--app-dir", "/app", "--host", "0.0.0.0", "--port", "8000"]
     environment:
       <<: *environment
       CONSUMER_NAME: tracker-1
-    command: ["python", "/app/services.py", "tracker"]
+    ports:
+      - "8001:8000"
 
   tracker-2:
     <<: *service
+    command: ["uvicorn", "tracker:app", "--app-dir", "/app", "--host", "0.0.0.0", "--port", "8000"]
     environment:
       <<: *environment
       CONSUMER_NAME: tracker-2
-    command: ["python", "/app/services.py", "tracker"]
+    ports:
+      - "8002:8000"
 
 volumes:
   postgres_data:

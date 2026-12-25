@@ -96,6 +96,12 @@ placement, projection, telemetry, monitor) add to any base that satisfies their 
 | C4. Distributed, unified log | in the log | relational or key-value, unified | the log's outbox relayed to the bus | one tracker | `local/choreography_rabbitmq/`, `local/choreography/` (Redis) |
 | C5. Partitioned, with a schema contract | in the log | relational, unified | a partitioned log with a registry, fed by the log's outbox | one tracker per partition | `local/choreography_redpanda/` |
 
+In the choreography templates (`local/choreography/` and its siblings) each service is a
+FastAPI app in its own container with a store of its own (a PostgreSQL database or a Redis
+database per service), shared only by its replicas; the services share the transport and
+nothing else. The tracker is a service too and keeps its statuses in memory: a tracker on
+a saga log reads what the participants record on that same log.
+
 ### Overlays
 
 | Overlay | Applies to | Local template |
