@@ -2,8 +2,9 @@
 
 :func:`check` reads the old layout again and looks each item up in the log, without
 writing. It reports what is missing by kind; an empty result means every transaction,
-event, activity, deadline and snapshot is there. Deliveries are not checked: the log can
-only test one by claiming it, which would write.
+event, activity, deadline, stop and snapshot is there. A deadline of a participant that
+ended its part since (3.0 clears it then) is not missing. Deliveries and settled actions
+are not checked: the log can only test one by claiming it, which would write.
 """
 
 from __future__ import annotations
@@ -14,9 +15,16 @@ from typing import Any
 from sagaz.core._choreography_status import RECORD_NAME
 from sagaz.core.storage._reserved import is_reserved_saga_name
 from sagaz.core.storage.interfaces.saga import SagaStorage
+from sagaz.core.storage.saga_log import _migrate_choreo as choreo
 from sagaz.core.storage.saga_log import _migrate_rows as rows
 from sagaz.core.storage.saga_log._base import SagaLogStore
-from sagaz.core.storage.saga_log._model import Activity, LogWrite, SnapshotKind
+from sagaz.core.storage.saga_log._model import (
+    STOP_ACTIVITY,
+    STOP_ANSWER_ACTIVITY,
+    Activity,
+    LogWrite,
+    SnapshotKind,
+)
 from sagaz.core.storage.saga_log._old_tables import OldTables, streams
 from sagaz.core.tenant import system_scope, tenant_scope
 
@@ -46,10 +54,23 @@ class _Checker:
             self.missing[kind] += 1
 
     async def deadline(self, row: dict[str, Any]) -> None:
+        participant, tid = row["participant"], row["correlation_id"]
         with tenant_scope(row["tenant_id"]):
-            found = await self.log.deadline(row["participant"], row["correlation_id"])
-        if found is None:
-            self.missing["deadlines"] += 1
+            found = await self.log.deadline(participant, tid)
+            if found is None and not choreo.ended(await self.log.activities(tid), participant):
+                self.missing["deadlines"] += 1
+
+    async def stop(self, row: dict[str, Any]) -> None:
+        expected = choreo.OldStop.of(row)
+        with tenant_scope(expected.tenant_id):
+            activities = await self.log.activities(expected.correlation_id)
+        who = expected.participant
+        if expected.stop_id not in choreo.stops_in(activities, who, STOP_ACTIVITY):
+            self.missing["stops"] += 1
+        elif expected.answered_by is not None and expected.stop_id not in choreo.stops_in(
+            activities, who, STOP_ANSWER_ACTIVITY
+        ):
+            self.missing["stop answers"] += 1
 
     async def snapshot(self, tenant: str, tid: str, kind: SnapshotKind) -> None:
         with tenant_scope(tenant):
@@ -88,6 +109,9 @@ async def _check_tables(checker: _Checker, source: OldTables) -> None:
     async for batch in source.batches("choreography_deadlines"):
         for row in batch:
             await checker.deadline(row)
+    async for batch in source.batches("choreography_stops"):
+        for row in batch:
+            await checker.stop(row)
     await _check_snapshots(checker, source)
 
 

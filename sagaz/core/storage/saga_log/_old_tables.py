@@ -23,6 +23,8 @@ OLD_TABLES = (
     "choreography_transactions",
     "choreography_deliveries",
     "choreography_deadlines",
+    "choreography_stops",
+    "choreography_settled",
     "consumer_inbox",
     "saga_snapshots",
 )

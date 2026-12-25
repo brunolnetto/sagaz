@@ -204,6 +204,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`sagaz migrate unify` copies choreography stops, settled actions and suspended
+  deadlines** (#701). Before, a 2.x stop waiting for a person (`choreography_stops`)
+  was lost, a deadline that stop suspended came back active and could compensate around
+  the person, and the `choreography_settled` records were dropped, so a 3.0 participant
+  could undo a 2.x action a second time. Open and answered stops become the
+  participant's `__stop__` and `__stop_answer__` activities (3.0 resumes or resolves an
+  open one), a deadline keeps its `suspended_at`, and each settled action is claimed
+  as undone (`undo:<event id>`); each ended part is claimed as finished too. The check
+  looks the stops up.
+- **`sagaz migrate unify` run again no longer overwrites what 3.0 wrote** (#701).
+  A rerun wrote the 2.x values of steps, actions and markers over the log's and put
+  back deadlines 3.0 had claimed and cleared. It now writes an activity only if the log
+  does not hold it, a deadline only if the participant has none and has not ended its
+  part, and claims stops and answers insert-if-absent. Rows the log holds with other
+  values are left as they are and listed under `Already in the log with other values,
+  left as they are`. A run cut short still finishes when run again.
 - **`sagaz migrate unify`** copied a 2.x participant's actions without their events, so
   a 3.0 participant compensating a transaction begun before the cutover found nothing
   to undo and still reported it compensated. Each copied action now keeps its event

@@ -77,6 +77,9 @@ What holds today:
 - `unify` does not update a saga it already copied: the transaction is inserted once
   and its log is filled only while empty. A saga that was running during the copy keeps
   its status and events as of that copy. Running `unify` again copies new sagas only.
+  Nor does it overwrite an activity, stop or deadline the log holds, or put back a
+  deadline of a participant that has ended its part (#701), so a rerun after 3.0
+  processes wrote keeps what they wrote and lists the rows that differ.
 
 Proposed deployment sequence for the cutover (2.x to 3.0.0):
 

@@ -184,6 +184,7 @@ def deadline(row: dict[str, Any]) -> Deadline:
         row["participant"],
         codec.as_datetime(row["due_at"]),  # type: ignore[arg-type]
         event_due_at=codec.as_datetime(row.get("event_due_at")),  # #749
+        suspended_at=codec.as_datetime(row.get("suspended_at")),  # held by a stop (#665)
     )
 
 
