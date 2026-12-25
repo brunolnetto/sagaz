@@ -114,6 +114,19 @@ class TestAnalyticsConfiguration:
         assert response.status_code == 503
         assert "--saga-log-url" in response.json()["detail"]
 
+    def test_a_saga_storage_alone_does_not_configure_the_reports(self):
+        """3.0: the storage keeps manifests for the map, the reports read only the log."""
+        from sagaz.core.storage.backends.memory.saga import InMemorySagaStorage
+
+        with TestClient(create_app(analytics_storage=InMemorySagaStorage())) as client:
+            index = client.get("/api/v1/analytics").json()
+            response = client.get("/api/v1/analytics/summary")
+        assert index["configured"] is False
+        assert response.status_code == 503
+        detail = response.json()["detail"]
+        assert "--saga-log-url" in detail
+        assert "migrating-to-3.0.md" in detail
+
     def test_without_the_extra_reports_answer_501(self, seeded_storage, monkeypatch):
         real_import = builtins.__import__
 

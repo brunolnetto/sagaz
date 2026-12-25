@@ -189,7 +189,7 @@ message key. The table definitions are in
 | `sagaz.versioning` | Semantic saga versions, a version registry, context migration and version resolution ([ADR-018](adr/adr-018-saga-versioning.md)) |
 | `sagaz.projections` | `SagaSummaryProjection`: a saga's state rebuilt from its events, also stored as the event store's snapshot |
 | `sagaz.integrations` | FastAPI, Flask and Django helpers ([ADR-028](adr/adr-028-framework-integration.md)); CDC sources, PostgreSQL logical replication and Debezium ([ADR-011](adr/adr-011-cdc-support.md)); the schema registry ([ADR-014](adr/adr-014-schema-registry.md)); Fluss, Iceberg and Flink SQL export ([ADR-013](adr/adr-013-fluss-iceberg-analytics.md)) |
-| `sagaz.analytics` | `SagaAnalyticsPipeline`: Bronze, Silver and Gold tables in DuckDB, from the saga storage or the saga log ([ADR-043](adr/adr-043-sqldim-analytics-pipeline.md)) |
+| `sagaz.analytics` | `SagaAnalyticsPipeline`: Bronze, Silver and Gold tables in DuckDB, from the saga log ([ADR-043](adr/adr-043-sqldim-analytics-pipeline.md)) |
 | `sagaz.observability` | Prometheus metrics, tracing, structured logging and stall detection (`monitoring/`); Mermaid diagrams of sagas (`visualization/`) |
 | `sagaz.visualization` | The dashboard server with live events, and the Gradio monitor ([ADR-035](adr/adr-035-saga-visualization-ui.md), [ADR-039](adr/adr-039-gradio-ui-monitor.md)) |
 | `sagaz.cli` | The `sagaz` command: project scaffolding, local and cloud deployment, `saga`, `choreography`, `event-log`, `replay`, `dlq`, `migrate`, `tenant`, `region`, `schema`, `analytics`, `monitor` ([ADR-027](adr/adr-027-project-cli.md), [ADR-032](adr/adr-032-cli-command-organization.md)) |
@@ -217,7 +217,6 @@ graph LR
     Bus --> Participant
     Bus --> Tracker["ChoreographyTracker"]
     Log --> Analytics["analytics, export,<br/>monitor, CLI"]
-    Storage --> Analytics
 ```
 
 - **Configuration.** `configure(SagaConfig(...))` sets the default storage, saga log,

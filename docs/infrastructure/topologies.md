@@ -70,15 +70,15 @@ with the alert rules and dashboards of `k8s/monitoring/`; CI job `observability`
 
 | Topology | Necessary | Sufficient | Optional | Selected by | Coverage |
 |---|---|---|---|---|---|
-| DuckDB, embedded | your process, and the storage it reads | your process | — | `SagaAnalyticsPipeline` (`sagaz.analytics`, extra `analytics`); `sagaz monitor --storage-url` serves its reports | no template (needs no service; reads the saga storage or the saga log). `tests/unit/analytics/test_storage_pipeline.py`, `tests/integration/test_unified_analytics_postgresql.py` |
+| DuckDB, embedded | your process, and the saga log it reads | your process | — | `SagaAnalyticsPipeline(saga_log)` (`sagaz.analytics`, extra `analytics`); `sagaz monitor --saga-log-url` serves its reports | no template (needs no service; reads the saga log). `tests/unit/analytics/test_log_pipeline.py`, `tests/integration/test_unified_analytics_postgresql.py` |
 | Fluss + Flink + Iceberg | Fluss (`zookeeper`, `coordinator-server`, `tablet-server`); for the Iceberg tier, the Flink tiering job (`jobmanager`, `taskmanager`), an Iceberg catalog (JDBC, in the `catalog` PostgreSQL) and S3 storage (`rustfs`, `rustfs-init`) | `local/lakehouse/`, without its `metrics` profile | the `metrics` profile: `prometheus` and `grafana`; `sagaz analytics metrics` (Iceberg table metrics for Prometheus) | `sagaz analytics export --saga-log-url ... --to fluss://host:port` (`SAGAZ_SAGA_LOG_URL`); extras `fluss`, `iceberg` | `local/lakehouse/`, run by `.github/workflows/lakehouse.yml`. Demo `sagaz demo run lakehouse_export`. `tests/integration/test_lakehouse_e2e.py` |
 
 ## Monitors
 
 | Topology | Necessary | Sufficient | Optional | Selected by | Coverage |
 |---|---|---|---|---|---|
-| Web monitor | the `sagaz monitor` process | `sagaz monitor` | `--storage-url` for its analytics reports (extra `analytics`); `--read-token` beyond loopback | `sagaz monitor` (`--ui web`, port 7070); workers send live runs with `VisualizationSagaListener` (`SAGAZ_VISUALIZATION_URL`, `SAGAZ_VISUALIZATION_TOKEN`) | no template (needs no service). `tests/unit/test_visualization_server.py`, `tests/unit/test_visualization_events.py` |
-| Gradio monitor | the `sagaz monitor` process and the storage it reads | `sagaz monitor --ui gradio` | `--read-token` beyond loopback | `sagaz monitor --ui gradio` with `--saga-log-url` (`SAGAZ_SAGA_LOG_URL`) or `--storage-url` (`SAGAZ_STORAGE_URL`), read-only; extra `gradio` | no template (reads the saga log or the saga storage). `tests/unit/visualization/test_gradio_monitor.py` |
+| Web monitor | the `sagaz monitor` process | `sagaz monitor` | `--saga-log-url` for its analytics reports (extra `analytics`); `--storage-url` for the choreography map; `--read-token` beyond loopback | `sagaz monitor` (`--ui web`, port 7070); workers send live runs with `VisualizationSagaListener` (`SAGAZ_VISUALIZATION_URL`, `SAGAZ_VISUALIZATION_TOKEN`) | no template (needs no service). `tests/unit/test_visualization_server.py`, `tests/unit/test_visualization_events.py` |
+| Gradio monitor | the `sagaz monitor` process and the saga log it reads | `sagaz monitor --ui gradio` | `--read-token` beyond loopback | `sagaz monitor --ui gradio` with `--saga-log-url` (`SAGAZ_SAGA_LOG_URL`), read-only; extra `gradio` | no template (reads the saga log). `tests/unit/visualization/test_gradio_monitor.py` |
 
 ## The local presets
 

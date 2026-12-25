@@ -9,9 +9,9 @@ It is intentionally **decoupled** from sagaz core: it is never imported
 outside ``sagaz/analytics/`` and is only activated via the ``sagaz[analytics]``
 optional extra.
 
-Usage — straight from saga storage (the OLTP side is read-only)::
+Usage — straight from the unified saga log (the OLTP side is read-only)::
 
-    pipeline = SagaAnalyticsPipeline(storage)      # saga storage or StorageManager
+    pipeline = SagaAnalyticsPipeline(saga_log)     # a SagaLogStore (ADR-041)
     stats = await pipeline.run()                   # Bronze → Silver → Gold
     latency_rows = pipeline.query(SagaQueries.STEP_LATENCY)
 
@@ -37,7 +37,7 @@ Or as a context manager::
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any, TypeGuard
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from sagaz.core.storage.saga_log import SagaLogStore
@@ -52,7 +52,7 @@ from sagaz.analytics._bronze import SagaBronzeProcessor
 from sagaz.analytics._choreography import _ChoreographyLoaderMixin
 from sagaz.analytics._quality import SAGA_STATUSES, STEP_OUTCOMES, PipelineStats
 from sagaz.analytics._silver import _SilverLoaderMixin
-from sagaz.analytics.sources import read_saga_log, read_storage
+from sagaz.analytics.sources import read_saga_log
 
 __all__ = [
     "SAGA_STATUSES",
@@ -65,10 +65,25 @@ __all__ = [
 logger = logging.getLogger(__name__)
 
 
-def _is_saga_log(source: object) -> TypeGuard[SagaLogStore]:
+MIGRATION_GUIDE = "docs/releases/migrating-to-3.0.md"
+
+
+def _saga_log(source: object) -> SagaLogStore | None:
+    """*source* if it is a saga log; a 2.x saga storage raises, naming the saga log."""
     from sagaz.core.storage.saga_log import SagaLogStore
 
-    return isinstance(source, SagaLogStore)
+    if source is None or isinstance(source, SagaLogStore):
+        return source
+    if callable(getattr(source, "export_all", None)) or hasattr(source, "saga"):
+        msg = (
+            f"SagaAnalyticsPipeline({type(source).__name__}): analytics over a saga storage "
+            "was removed in 3.0, where a saga storage holds no saga runs. Pass the unified "
+            "saga log (a SagaLogStore); `sagaz migrate unify` copies 2.x records onto it "
+            f"(see {MIGRATION_GUIDE})"
+        )
+    else:
+        msg = f"SagaAnalyticsPipeline reads a SagaLogStore, not {type(source).__name__}"
+    raise TypeError(msg)
 
 
 class SagaAnalyticsPipeline(_SilverLoaderMixin, _ChoreographyLoaderMixin):
@@ -77,13 +92,16 @@ class SagaAnalyticsPipeline(_SilverLoaderMixin, _ChoreographyLoaderMixin):
 
     Parameters
     ----------
+    saga_log:
+        The unified saga log (a ``SagaLogStore``) :meth:`run` reads. A 2.x saga
+        storage raises ``TypeError``: it holds no saga runs since 3.0.
     duckdb_path:
         Path to a persistent DuckDB file.  Defaults to ``:memory:``.
 
     """
 
-    def __init__(self, storage: object | None = None, *, duckdb_path: str = ":memory:") -> None:
-        self._storage = storage
+    def __init__(self, saga_log: object | None = None, *, duckdb_path: str = ":memory:") -> None:
+        self._saga_log = _saga_log(saga_log)
         self._conn = duckdb.connect(duckdb_path)
         self._bronze = SagaBronzeProcessor(self._conn)
         self._initialised = False
@@ -159,25 +177,21 @@ class SagaAnalyticsPipeline(_SilverLoaderMixin, _ChoreographyLoaderMixin):
         return stats
 
     # ------------------------------------------------------------------
-    # Storage → Gold
+    # Saga log → Gold
     # ------------------------------------------------------------------
 
     async def run(self) -> PipelineStats:
-        """Rebuild Silver and Gold from the saga storage given to the constructor.
+        """Rebuild Silver and Gold from the saga log given to the constructor.
 
-        Reads every saga (with its steps) from ``storage.export_all()`` — the
-        OLTP side is never written — and replaces previously loaded data, so
-        calling ``run()`` again refreshes the analytics with the latest state.
-        Choreographed transactions saved by a ``ChoreographyTracker`` go to the
-        choreography tables instead of the saga tables.
+        Reads every transaction of the log (ADR-041) — the OLTP side is never
+        written — and replaces previously loaded data, so calling ``run()`` again
+        refreshes the analytics with the latest state. Orchestrated transactions go
+        to the saga tables, choreographed ones to the choreography tables.
         """
-        if self._storage is None:
-            msg = "run() needs a saga storage or a saga log: SagaAnalyticsPipeline(source)"
+        if self._saga_log is None:
+            msg = "run() needs the saga log: SagaAnalyticsPipeline(saga_log)"
             raise ValueError(msg)
-        if _is_saga_log(self._storage):  # ADR-041: both coordination styles, typed
-            sagas, steps, choreography = await read_saga_log(self._storage)
-        else:
-            sagas, steps, choreography = await read_storage(self._storage)
+        sagas, steps, choreography = await read_saga_log(self._saga_log)
         self._reset()
         self._reset_choreography()
         stats = self.load_from_records(sagas, steps)
