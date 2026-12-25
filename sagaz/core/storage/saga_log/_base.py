@@ -68,10 +68,14 @@ class SagaLogStore(InstrumentedStorage, ABC, store="saga_log"):
         """
         raise NotImplementedError(type(self).__name__)
 
-    async def delete_deliveries(self, participant: str, before: datetime) -> int:
+    async def delete_deliveries(
+        self, participant: str | None, before: datetime, *, keep_prefix: str | None = None
+    ) -> int:
         """Delete *participant*'s finished deliveries recorded before *before* (#700).
 
-        Only in the current tenant. Returns how many were deleted. A redelivery of a
+        ``None`` deletes those of every participant (#696). Only in the current tenant;
+        a reserved delivery (being handled) is never deleted, nor one whose event id
+        starts with *keep_prefix*. Returns how many were deleted. A redelivery of a
         deleted event is handled again.
         """
         raise NotImplementedError(type(self).__name__)

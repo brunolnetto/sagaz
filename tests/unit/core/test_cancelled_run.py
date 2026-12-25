@@ -147,8 +147,15 @@ class TestDuringAStep:
         config, storage = configured()
         saga = Order(config=config)
         with pytest.raises(TimeoutError):
-            async with asyncio.timeout(0.1):
+            async with asyncio.timeout(None) as deadline:
+
+                async def expire_in_charge() -> None:  # not a fixed delay: slow runners (#969)
+                    await saga.in_charge.wait()
+                    deadline.reschedule(asyncio.get_running_loop().time())
+
+                watcher = asyncio.create_task(expire_in_charge())
                 await saga.run({}, saga_id="o-1")
+        await watcher
         assert saga.undone == ["pay", "reserve"]
         assert await stored(storage) == "rolled_back"
 

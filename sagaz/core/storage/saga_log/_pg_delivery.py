@@ -53,9 +53,11 @@ _RELEASE = (
     "DELETE FROM saga_delivery WHERE tenant_id = $1 AND participant = $2"
     " AND event_id = $3 AND claimed_until IS NOT NULL"
 )
+# A NULL participant matches every participant, a NULL prefix keeps nothing.
 _DELETE_OLD = (
-    "DELETE FROM saga_delivery WHERE tenant_id = $1 AND participant = $2"
+    "DELETE FROM saga_delivery WHERE tenant_id = $1 AND ($2::text IS NULL OR participant = $2)"
     " AND consumed_at < $3 AND claimed_until IS NULL"
+    " AND ($4::text IS NULL OR NOT starts_with(event_id, $4))"
 )
 
 
@@ -81,10 +83,14 @@ class PostgreSQLDeliveryMixin:
         async with acquire_scoped(pool) as conn:
             await conn.execute(_RELEASE, write_tenant(), participant, event_id)
 
-    async def delete_deliveries(self, participant: str, before: datetime) -> int:
+    async def delete_deliveries(
+        self, participant: str | None, before: datetime, *, keep_prefix: str | None = None
+    ) -> int:
         pool = await self._get_pool()
         async with acquire_scoped(pool) as conn:
-            status = await conn.execute(_DELETE_OLD, write_tenant(), participant, before)
+            status = await conn.execute(
+                _DELETE_OLD, write_tenant(), participant, before, keep_prefix
+            )
         return int(str(status).split()[-1])
 
     @asynccontextmanager
