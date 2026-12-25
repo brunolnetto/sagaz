@@ -34,6 +34,7 @@ alike.
 | OS | Linux 6.18 (WSL2), x86_64 |
 | PostgreSQL | 16.15, local, `wal_level=logical`, `synchronous_commit=on`, `shared_buffers=128MB` |
 | Python | 3.13.5 |
+| sagaz | 2.6.2 (December 2026); not measured again since |
 
 ## Results
 

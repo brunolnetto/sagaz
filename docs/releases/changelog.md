@@ -53,6 +53,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as uvicorn processes on Redis, restarts included (integration tests).
 - **Webhooks:** the FastAPI, Flask and Django integrations share one idempotency check
   (`missing_idempotency_key`) instead of three copies. Their 400 answer is unchanged.
+- **Docs:** the operations, performance, deployment, reference (errors, alerts, webhook
+  idempotency), concepts and contributing pages are checked against 3.0: the saga log in
+  place of saga state in `SagaConfig.storage`, removed names and settings, the shipped
+  manifests and dashboards, and the CI gates. Benchmark pages say which version measured
+  their numbers and what `sagaz benchmark --storage-url` measures in 3.0.
 - **Docs:** the architecture pages and ADRs checked against 3.0. The ADRs keep their
   decisions; where the code moved on (the event store backends, `SagaResult`, the classic
   engine, `completion_events=`, the classic participant states and tracker records,

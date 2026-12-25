@@ -120,7 +120,7 @@ says what each configuration guarantees: atomicity, delivery, recovery, tenancy.
 - **Run-once** saga ids and per-step idempotency keys.
 - **Points of no return** and forward recovery.
 - **Choreography** on an in-process bus, Kafka, RabbitMQ or Redis Streams, with compensation, pivots and diagrams.
-- **Storage** in memory, SQLite, PostgreSQL or Redis; a transactional outbox; event sourcing and replay.
+- **The saga log,** in memory, SQLite, PostgreSQL or Redis: one record of every saga's state and history, orchestrated or choreographed; a transactional outbox; event sourcing and replay.
 - **Observability:** listeners, Prometheus metrics, OpenTelemetry tracing, ready-made alerts and dashboards.
 - **Multi-tenancy,** a CLI, Kubernetes manifests and a Helm chart.
 
@@ -128,4 +128,4 @@ says what each configuration guarantees: atomicity, delivery, recovery, tenancy.
 
 - Source and issues: [github.com/brunolnetto/sagaz](https://github.com/brunolnetto/sagaz)
 - Package: [pypi.org/project/sagaz](https://pypi.org/project/sagaz/)
-- [Changelog](releases/changelog.md) · [Roadmap](releases/roadmap.md) · [Contributing](contributing/index.md)
+- [Changelog](releases/changelog.md) · [Migrating to 3.0](releases/migrating-to-3.0.md) · [Roadmap](releases/roadmap.md) · [Contributing](contributing/index.md)

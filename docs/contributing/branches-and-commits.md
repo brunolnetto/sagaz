@@ -54,6 +54,8 @@ All commits must follow this format:
 - **Scope**: One of the approved scopes (see `commitlint.config.cjs`)
 - **Subject**: Lowercase, no period, imperative mood; keep it under 72 characters
   (commitlint rejects a header over 100)
+- **Body and footer**: lines of at most 100 characters (from
+  `@commitlint/config-conventional`); a blank line before the footer is only warned about
 - **Empty messages**: NOT allowed and will be rejected
 
 #### Approved Scopes
@@ -85,7 +87,7 @@ feat(storage): add sqlite backend support
 fix(saga): handle concurrent step execution
 docs(cli): update installation guide
 chore(deps): update pytest to v9.0.0
-ci(workflows): add commit validation
+ci(ci): add commit validation
 ```
 
 ❌ Bad commits:
