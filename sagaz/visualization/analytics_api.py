@@ -1,9 +1,10 @@
 """Gold-layer analytics endpoints for the visualization monitor.
 
 ``/api/v1/analytics/<report>`` rebuilds the ``sagaz[analytics]`` pipeline from
-the configured saga storage (read-only) and returns one Gold query. The
-analytics extra is optional: without it the endpoints answer 501 with the
-install hint, and without a configured storage they answer 503.
+the configured saga log (read-only) and returns one Gold query. The analytics
+extra is optional: without it the endpoints answer 501 with the install hint, and
+without a configured saga log they answer 503. A saga storage alone does not
+configure them: it holds no saga runs since 3.0 (docs/releases/migrating-to-3.0.md).
 """
 
 from __future__ import annotations
@@ -33,6 +34,10 @@ NOT_CONFIGURED = (
     "Analytics is not configured. Start the monitor with --saga-log-url (or set "
     "SAGAZ_SAGA_LOG_URL) pointing at the saga log."
 )
+STORAGE_ONLY = (
+    " A saga storage (--storage-url) holds no saga runs since 3.0, so the reports no "
+    "longer read it; see docs/releases/migrating-to-3.0.md."
+)
 NOT_INSTALLED = "Analytics requires the optional extra: pip install 'sagaz[analytics]'"
 
 
@@ -42,8 +47,8 @@ async def analytics_storage_lifespan(
 ) -> AsyncIterator[None]:
     """Open what *url* (a saga storage) and *log_url* (the saga log) name, for the app's life.
 
-    Reports read the saga log, where sagas are recorded since 3.0; the storage keeps
-    what else sagaz stores, such as choreography manifests.
+    Reports read only the saga log, where sagas are recorded since 3.0; the storage keeps
+    what else sagaz stores, such as the choreography manifests the map reads.
     """
     async with AsyncExitStack() as stack:
         if url is not None:
@@ -63,19 +68,24 @@ async def analytics_storage_lifespan(
 
 
 def report_source(app: FastAPI) -> object | None:
-    """What reports are built from: the saga log, else a saga storage (2.x records)."""
+    """What reports are built from: the saga log (3.0), or None if not configured."""
     source: object | None = getattr(app.state, "analytics_log", None)
-    return source if source is not None else app.state.analytics_storage
+    return source
 
 
-async def build_report(storage: object, report: str) -> dict[str, Any]:
-    """Run the pipeline over ``storage`` and return one Gold report."""
+def _not_configured(app: FastAPI) -> str:
+    storage = getattr(app.state, "analytics_storage", None)
+    return NOT_CONFIGURED + (STORAGE_ONLY if storage is not None else "")
+
+
+async def build_report(saga_log: object, report: str) -> dict[str, Any]:
+    """Run the pipeline over *saga_log* and return one Gold report."""
     try:
         from sagaz.analytics import SagaAnalyticsPipeline, SagaQueries
     except ImportError as exc:
         raise HTTPException(status_code=501, detail=NOT_INSTALLED) from exc
 
-    with SagaAnalyticsPipeline(storage) as pipeline:
+    with SagaAnalyticsPipeline(saga_log) as pipeline:
         stats = await pipeline.run()
         rows = pipeline.query(getattr(SagaQueries, ANALYTICS_REPORTS[report]))
     return {
@@ -104,5 +114,5 @@ def register_analytics_routes(app: FastAPI) -> None:
             )
         source = report_source(app)
         if source is None:
-            raise HTTPException(status_code=503, detail=NOT_CONFIGURED)
+            raise HTTPException(status_code=503, detail=_not_configured(app))
         return await build_report(source, report)

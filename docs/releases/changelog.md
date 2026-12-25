@@ -84,6 +84,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **Breaking (3.0):** analytics over a 2.x saga storage (#700, #630). The saga log is the
+  only source of `SagaAnalyticsPipeline`, for orchestrated and choreographed transactions
+  alike: a saga storage or a `StorageManager` given to it raises a `TypeError` that names
+  the saga log and the migration guide. `sagaz.analytics.sources.read_storage` and
+  `bronze_records_from_storage` are gone (`read_saga_log` reads the log). A compensated
+  step read from the log keeps the duration of its action, as the storage source gave it.
+  The web monitor's reports read only `--saga-log-url`; with only `--storage-url` they
+  answer `503`, saying why (`--storage-url` still feeds the choreography map). The Gradio
+  asset monitor lost its classic-storage mode: `sagaz monitor --ui gradio --storage-url`
+  without `--saga-log-url` is refused, and `launch(storage=...)` and
+  `AssetSource(storage=...)` raise a `ValueError` that names `saga_log=`. `sagaz migrate
+  unify` copies 2.x records onto the log.
 - **Breaking (3.0):** the choreography tracker's saga records (#700): the `sagas` rows
   named `choreography` that `ChoreographyTracker(bus, storage=...)` saved. A tracker keeps
   its statuses in memory, or on the saga log (`ChoreographyTracker(bus, saga_log=...)`),

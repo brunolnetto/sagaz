@@ -7,12 +7,11 @@ use. The app only reads.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 import sagaz.visualization.gradio._data as data
 
 if TYPE_CHECKING:
-    from sagaz.core.storage.interfaces import SagaStorage
     from sagaz.core.storage.saga_log import SagaLogStore
 
 COORDINATIONS = ["", "orchestrated", "choreographed"]
@@ -28,69 +27,59 @@ STATUSES = [
 ]
 
 
-class AssetSource:
-    """What the monitor reads: a unified saga log, or a classic saga storage.
+MIGRATION_GUIDE = "docs/releases/migrating-to-3.0.md"
 
-    Each is a store instance or a URL, opened lazily on the app's event loop
-    (asyncpg pools belong to the loop that creates them).
+
+def reject_storage(storage: object) -> None:
+    """3.0 removed the classic-storage mode: a storage raises, naming ``saga_log=``."""
+    if storage is None:
+        return
+    msg = (
+        "The asset monitor no longer reads a saga storage (storage=...): it holds no saga "
+        "runs since 3.0. Pass the unified saga log to saga_log= instead (a SagaLogStore or "
+        "its URL); `sagaz migrate unify` copies 2.x records onto it "
+        f"(see {MIGRATION_GUIDE})"
+    )
+    raise ValueError(msg)
+
+
+class AssetSource:
+    """What the monitor reads: the unified saga log (ADR-041).
+
+    A store instance or a URL, opened lazily on the app's event loop (asyncpg pools
+    belong to the loop that creates them). *storage* is refused since 3.0.
     """
 
-    def __init__(
-        self,
-        saga_log: SagaLogStore | str | None = None,
-        storage: SagaStorage | str | None = None,
-    ) -> None:
-        if (saga_log is None) == (storage is None):
-            msg = "give exactly one of saga_log or storage"
+    def __init__(self, saga_log: SagaLogStore | str | None = None, storage: object = None) -> None:
+        reject_storage(storage)
+        if saga_log is None:
+            msg = "the asset monitor reads a saga log: AssetSource(saga_log=...)"
             raise ValueError(msg)
         self._saga_log = saga_log
-        self._storage = storage
-        self._manager: Any = None
-
-    @property
-    def unified(self) -> bool:
-        return self._saga_log is not None
 
     async def _log(self) -> SagaLogStore:
         if isinstance(self._saga_log, str):
             from sagaz.core.storage.saga_log import create_saga_log_store
 
             self._saga_log = create_saga_log_store(self._saga_log)
-        return cast("SagaLogStore", self._saga_log)  # unified mode: __init__ checked it is set
-
-    async def _classic(self) -> SagaStorage:
-        if isinstance(self._storage, str):
-            from sagaz.core.storage import create_storage_manager
-
-            self._manager = create_storage_manager(url=self._storage)
-            await self._manager.initialize()
-            self._storage = self._manager.saga
-        return cast("SagaStorage", self._storage)  # classic mode: a URL was resolved above
+        return self._saga_log
 
     async def rows(
         self, coordination: str, flow: str, status: str, tenant: str
     ) -> list[dict[str, Any]]:
-        if self.unified:
-            return await data.list_transactions(
-                await self._log(),
-                coordination=coordination or None,
-                flow=flow.strip() or None,
-                status=status or None,
-                tenant=tenant.strip() or None,
-            )
-        rows = await data.list_sagas(await self._classic(), status=status or None)
-        flow = flow.strip()
-        return [r for r in rows if not flow or r["flow"] == flow]
+        return await data.list_transactions(
+            await self._log(),
+            coordination=coordination or None,
+            flow=flow.strip() or None,
+            status=status or None,
+            tenant=tenant.strip() or None,
+        )
 
     async def detail(self, tenant: str, transaction_id: str) -> dict[str, Any] | None:
-        if self.unified:
-            return await data.transaction_detail(await self._log(), tenant, transaction_id)
-        return await data.saga_detail(await self._classic(), tenant, transaction_id)
+        return await data.transaction_detail(await self._log(), tenant, transaction_id)
 
     async def close(self) -> None:
-        if self._manager is not None:
-            await self._manager.close()
-        elif self._saga_log is not None and not isinstance(self._saga_log, str):
+        if not isinstance(self._saga_log, str):
             await self._saga_log.close()
 
 

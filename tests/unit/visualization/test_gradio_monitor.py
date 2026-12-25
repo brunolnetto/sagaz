@@ -7,8 +7,8 @@ from click.testing import CliRunner
 
 from sagaz.cli.app import cli
 from sagaz.core.storage.saga_log import InMemorySagaLogStore
-from sagaz.core.types import SagaStatus
 from sagaz.visualization.gradio import _data as data
+from sagaz.visualization.gradio import launch
 from sagaz.visualization.gradio._app import AssetSource
 
 pytest.importorskip("duckdb")  # the scenarios below come from the analytics tests
@@ -77,41 +77,10 @@ class TestUnifiedLog:
         assert data.as_json({"at": data.datetime(2026, 1, 1)}) == {"at": "2026-01-01 00:00:00"}
 
 
-class TestLegacyStorage:
-    async def test_sagas_and_their_steps(self, tmp_path):
-        from sagaz.core.storage.backends.sqlite.saga import SQLiteSagaStorage
-
-        async with SQLiteSagaStorage(str(tmp_path / "sagas.db")) as storage:
-            await storage.save_saga_state(
-                "s-1",
-                "checkout",
-                SagaStatus.ROLLED_BACK,
-                [
-                    {"name": "reserve", "status": "compensated", "retry_count": 0},
-                    {"name": "charge", "status": "failed", "error": "declined", "retry_count": 2},
-                ],
-                {"order_id": "o-1"},
-            )
-            (row,) = await data.list_sagas(storage)
-            assert (row["transaction"], row["flow"], row["status"]) == (
-                "s-1",
-                "checkout",
-                "rolled_back",
-            )
-            assert await data.list_sagas(storage, status="completed") == []
-            detail = await data.saga_detail(storage, "default", "s-1")
-            assert [s["attempt"] for s in detail["steps"]] == [1, 3]
-            assert detail["context"] == {"order_id": "o-1"}
-            assert "s0 --> s1" in detail["mermaid"]
-            assert await data.saga_detail(storage, "default", "nope") is None
-
-
 class TestSource:
-    def test_exactly_one_source(self):
-        with pytest.raises(ValueError, match="exactly one"):
+    def test_the_saga_log_is_required(self):
+        with pytest.raises(ValueError, match="saga_log"):
             AssetSource()
-        with pytest.raises(ValueError, match="exactly one"):
-            AssetSource(saga_log="memory://", storage="memory://")
 
     async def test_a_log_url_opens_lazily(self):
         source = AssetSource(saga_log="memory://")
@@ -119,10 +88,17 @@ class TestSource:
         assert await source.detail("default", "nope") is None
         await source.close()
 
-    async def test_a_storage_url(self, tmp_path):
-        source = AssetSource(storage=f"sqlite:///{tmp_path / 's.db'}")
-        assert await source.rows("", "checkout", "", "") == []
-        await source.close()
+    @pytest.mark.parametrize("storage", ["sqlite:///sagas.db", object()])
+    def test_a_saga_storage_is_refused_naming_the_saga_log(self, storage):
+        """3.0: a saga storage holds no saga runs (docs/releases/migrating-to-3.0.md)."""
+        for build in (
+            lambda: AssetSource(storage=storage),
+            lambda: AssetSource(saga_log="memory://", storage=storage),
+            lambda: launch(storage=storage),
+        ):
+            with pytest.raises(ValueError, match="saga_log=") as refused:
+                build()
+            assert "migrating-to-3.0.md" in str(refused.value)
 
 
 class TestApp:
@@ -157,6 +133,16 @@ class TestCli:
         )
         assert result.exit_code != 0
         assert "--saga-log-url" in result.output
+
+    def test_a_storage_url_alone_is_refused_naming_the_saga_log(self):
+        result = CliRunner().invoke(
+            cli,
+            ["monitor", "--ui", "gradio", "--storage-url", "sqlite:///sagas.db"],
+            env={"SAGAZ_SAGA_LOG_URL": None},
+        )
+        assert result.exit_code == 2
+        assert "--saga-log-url" in result.output
+        assert "migrating-to-3.0.md" in result.output
 
     def test_without_gradio(self, monkeypatch):
         import importlib.util

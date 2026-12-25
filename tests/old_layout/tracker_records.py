@@ -1,8 +1,8 @@
 """The 2.x tracker's saga records: ``ChoreographyTracker(bus, storage=...)`` (removed in 3.0).
 
 A 2.x tracker saved each transaction's status as a saga record named ``choreography``, in
-the transaction's tenant, with the status in ``context``. ``sagaz migrate unify`` and the
-analytics over a 2.x saga storage still read those records; :func:`save_statuses` writes
+the transaction's tenant, with the status in ``context``. ``sagaz migrate unify`` still
+reads those records; :func:`save_statuses` writes
 them as the 2.x tracker did, from statuses a 3.0 tracker folded in memory.
 """
 

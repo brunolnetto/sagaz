@@ -34,7 +34,7 @@ flowchart LR
 | Isolation | separates tenants that share the services | none; tenant scoping in the application; scoping enforced by the database | `TenantRegistry`; PostgreSQL row-level security |
 | Projection | a read-only copy of the history for analysis | none; embedded queries; a streaming table tiered to a lake table | `SagaAnalyticsPipeline` (DuckDB); `sagaz analytics export` (Fluss, Iceberg) |
 | Telemetry | metrics, logs, traces, alerts | none, or any subset | Prometheus, Loki, an OTLP receiver, Alertmanager |
-| Monitor | shows runs live or from storage | none; web; Gradio | `sagaz monitor` |
+| Monitor | shows runs live or from the saga log | none; web; Gradio | `sagaz monitor` |
 
 ## Rules
 
