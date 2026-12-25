@@ -59,7 +59,7 @@ serializer = SchemaRegistrySerializer(
 broker = create_broker("kafka", bootstrap_servers="kafka:9092", serializer=serializer)
 ```
 
-### Encode a selected lifecycle event
+### Encode a selected lifecycle event {#a-selected-lifecycle-event}
 
 An orchestrated saga's lifecycle events reach the outbox only when a
 [`Publication`](../state/unified-saga-log.md#publishing-events-through-the-outbox)

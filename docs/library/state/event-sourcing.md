@@ -125,7 +125,7 @@ nothing was undone and the saga waits for a person, so it is open, not ended.
 - A resumed compensation records no error type, so `error` is then only the message.
 - `sagaz event-log` shows the status and, for a stopped saga, the step it stopped at.
 - Older streams that end in `SagaRolledBack` or `SagaFailed` after a pivot keep that
-  reading: see [Rows written before](../../reference/saga-lifecycle.md#rows-written-before).
+  reading: see [Compatibility](../../reference/saga-lifecycle.md#compatibility).
 
 ## Load faster with snapshots
 
