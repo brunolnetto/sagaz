@@ -1,24 +1,22 @@
-# Dataflow & Event Processing
+# Data flow
 
-This document describes how data flows through the sagaz system: an orchestrated run in
-each storage layout, the outbox, a choreographed transaction, and the consumer side. What
-commits atomically in each configuration is tabled in
+This page describes how data flows through Sagaz: an orchestrated run, the outbox, a
+choreographed transaction and the consumer side. What commits atomically in each
+configuration is in
 [Execution guarantees](../reference/execution-guarantees.md#what-commits-atomically).
 
 ## Overview
 
 An orchestrated saga is not one database transaction. Each step is a direct call into
-your code, and each step's own writes commit (or not) on their own. What sagaz records
-about the run is written separately: in the classic layout the saga storage saves the
-state at the start, after each level of steps and at the outcome; in the unified layout
-each transition is one write to the saga log.
+your code, and each step's own writes commit on their own. Sagaz records the run
+separately: each transition is one write to the saga log.
 
 ```mermaid
 sequenceDiagram
     participant App as Application
     participant Saga as sagaz.Saga
     participant Code as Step code
-    participant Store as Saga storage or saga log
+    participant Store as Saga log
     participant Worker as Outbox worker
 
     App->>Saga: run(context)
@@ -37,46 +35,17 @@ sequenceDiagram
 
 ---
 
-## Use Case 1: Successful Saga Execution (classic layout)
+## A run on the saga log
 
-In the classic layout, an `OutboxSagaListener` inserts an outbox event after the saga
-callback, through its own storage: the event is not in the same transaction as the saga
-state.
+Every lifecycle transition is **one** `LogWrite`. It holds:
 
-```mermaid
-sequenceDiagram
-    participant App
-    participant Saga
-    participant Step
-    participant Storage as Saga storage
-    participant Listener as OutboxSagaListener
-    participant Outbox
-    participant Broker
+- the lifecycle event;
+- the step's activity;
+- the transaction's version-checked status change;
+- the outbox messages of the events a `Publication` selects.
 
-    App->>Saga: run()
-    Saga->>Storage: create the saga record
-    Saga->>Step: run step 1
-    Step-->>Saga: done
-    Saga->>Listener: on_step_success
-    Listener->>Outbox: insert event
-    Saga->>Storage: save progress
-    Saga->>Step: run step 2
-    Step-->>Saga: done
-    Saga->>Storage: save COMPLETED
-    Saga-->>App: final context
-
-    Outbox->>Outbox: worker claims a batch
-    Outbox->>Broker: publish
-    Outbox->>Outbox: mark sent
-```
-
-## Use Case 2: The unified saga log
-
-With `storage_layout="unified"`, every lifecycle transition is **one** `LogWrite`: the
-lifecycle event, the step's activity, the transaction's version-checked status change and,
-for the events a `Publication` selects, their outbox messages. They commit together or not
-at all; a write that fails stops the saga. A step's own database writes are not part of
-that transaction.
+They commit together or not at all, and a write that fails stops the saga. A step's own
+database writes are not part of that transaction.
 
 ```mermaid
 sequenceDiagram
@@ -99,11 +68,11 @@ The log's tables and delivery rules are in the [saga log reference](../reference
 
 ---
 
-## Use Case 3: Saga Failure with Compensation
+## A failure with compensation
 
-When step 2 fails (after its retries), the completed steps are compensated in reverse
-dependency order and the saga ends `ROLLED_BACK`. If a compensation fails too, it ends
-`FAILED`; after a completed pivot it ends `PARTIALLY_COMMITTED` or stops in
+When step 2 fails after its retries, the completed steps are compensated in reverse
+dependency order, and the saga ends `ROLLED_BACK`. If a compensation fails too, it ends
+`FAILED`. After a completed pivot, it ends `PARTIALLY_COMMITTED` or stops in
 `FORWARD_RECOVERY` (see the [saga state machine](diagrams/saga-state-machine.md)).
 
 ```mermaid
@@ -126,9 +95,9 @@ sequenceDiagram
 
 ---
 
-## Use Case 4: Outbox Worker Processing
+## Outbox workers
 
-Multiple workers process events concurrently using `FOR UPDATE SKIP LOCKED`.
+Several workers process events at once, using `FOR UPDATE SKIP LOCKED`.
 
 ```mermaid
 sequenceDiagram
@@ -153,7 +122,7 @@ again: delivery is at least once.
 
 ---
 
-## Event State Machine
+## The outbox event's states
 
 ```mermaid
 stateDiagram-v2
@@ -173,7 +142,7 @@ stateDiagram-v2
 
 ---
 
-## Use Case 5: A Choreographed Transaction
+## A choreographed transaction
 
 There is no coordinator: each participant handles events from the bus and emits its own.
 
@@ -200,24 +169,24 @@ sequenceDiagram
     Bus->>Tracker: choreography.compensated (rolled_back)
 ```
 
-How an emit reaches the bus depends on the layout:
+How an emit reaches the bus depends on the participant state:
 
-- **Classic participant state:** the participant records the completed action, then
-  publishes the event on the bus: two steps, so a crash in between loses one of them.
-- **Unified saga log** (`ChoreographyEngine(saga_log=...)`): one database transaction
-  records the action, appends the event to the log and queues it in the outbox; the
-  `ChoreographyRelay` (an `OutboxWorker` with an `EventBusBroker`) then publishes it on
+- **In memory:** the participant records the completed action, then publishes the event
+  on the bus. These are two steps, so a crash in between loses one of them.
+- **On the saga log** (`ChoreographyEngine(saga_log=...)`): one database transaction
+  records the action, appends the event to the log and queues it in the outbox. The
+  `ChoreographyRelay`, an `OutboxWorker` with an `EventBusBroker`, then publishes it on
   the bus, at least once.
 
 Each participant deduplicates deliveries by event id. A participant that owns a deadline
 publishes `choreography.compensate` when it expires (`DeadlineWatcher`). After a pivot, a
-`choreography.pivoted` notice tells every participant which actions stay done. Details are
-in [Saga choreography](../library/choreography/index.md), and the time and ordering rules in
-[Time axes](../reference/time-axes.md).
+`choreography.pivoted` notice tells every participant which actions stay done. How to
+write participants is in [Saga choreography](../library/choreography/index.md); the time
+and ordering rules are in [Time axes](../reference/time-axes.md).
 
 ---
 
-## Message Flow to Broker
+## Messages on the broker
 
 The outbox broker publishes each event under its event type, with the event's
 `aggregate_id` (the saga id unless set) as the message key. What ordering a broker then
@@ -244,12 +213,13 @@ graph TB
 
 ---
 
-## Consumer Inbox (Idempotency)
+## The consumer inbox
 
-Prevents duplicate event processing on the consumer side, on the saga log's
-`saga_delivery` (3.0). With `process_in_transaction`,
-the claim and the handler's database writes commit together. Ack the message to the
-broker only after the method returned, that is after the commit.
+The consumer inbox prevents duplicate processing on the consumer side, with the saga
+log's `saga_delivery`. With `process_in_transaction`, the claim and the handler's database
+writes commit together. Ack the message to the broker only after the method returned,
+that is after the commit. Why this works is in
+[Idempotency and at-least-once delivery](../concepts/idempotency.md).
 
 ```mermaid
 sequenceDiagram
@@ -284,7 +254,7 @@ and, for polling against CDC, in
 
 ---
 
-## Next Steps
+## Next steps
 
 - [Architecture Decisions](decisions.md) - Why we made these choices
 - [Benchmarking Guide](../operations/performance/benchmarking.md) - How to measure performance

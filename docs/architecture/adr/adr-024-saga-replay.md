@@ -55,15 +55,6 @@ Without replay capabilities:
 | Testing compensation requires production failures | Risky, unreliable testing |
 | Debugging requires log analysis only | Time-consuming investigation |
 
-### Production Pain Points (2024-2025)
-
-Real-world scenarios that motivated this ADR:
-
-1. **Payment Gateway Outage** - 1,500 orders failed during 20-minute outage. Need to replay with corrected payment tokens.
-2. **HIPAA Audit** - Auditor asks "show me the exact state of patient consent saga on July 15th at 14:30 UTC"
-3. **Compensation Bug** - Inventory release compensation has bug. Need to test fix by replaying failed sagas.
-4. **Smart Grid Incident** - Energy trading saga failed. Need to replay with corrected meter readings.
-
 ## Decision
 
 Implement **Saga Replay & Time-Travel** feature with two main capabilities:
@@ -257,101 +248,6 @@ class SagaTimeTravel:
         
         return state
 ```
-
-## Use Cases
-
-### Use Case 1: Production Debugging - Payment Failure
-
-**Scenario:** 1,500 orders failed during payment gateway outage.
-
-**Solution:**
-```python
-# Load failed sagas
-failed_sagas = await SagaStorage.query(
-    status="failed",
-    step_name="charge_payment",
-    time_range=("2024-12-15T10:00:00Z", "2024-12-15T10:20:00Z")
-)
-
-# Replay with corrected tokens
-for saga_id in failed_sagas:
-    replay = SagaReplay(saga_id=saga_id)
-    await replay.from_checkpoint(
-        step_name="charge_payment",
-        context_override={
-            "payment_gateway": "backup_gateway",
-            "retry_with_new_token": True
-        }
-    )
-```
-
-**Result:** All 1,500 orders reprocessed in 5 minutes vs. 3 days of manual fixes.
-
-### Use Case 2: Regulatory Audit - HIPAA Compliance
-
-**Scenario:** Auditor asks for patient consent saga state on specific date.
-
-**Solution:**
-```python
-# Time-travel query
-state = await SagaTimeTravel.get_state_at(
-    saga_id="patient-consent-789",
-    timestamp="2024-07-15T14:30:00Z"
-)
-
-# Generate audit report
-report = AuditReport(
-    saga_id=saga_id,
-    timestamp=timestamp,
-    status=state.status,
-    completed_steps=state.completed_steps,
-    patient_id=state.context["patient_id"],
-    consent_given=state.context["consent_status"]
-)
-```
-
-**Result:** Instant compliance report vs. hours of log analysis.
-
-### Use Case 3: Testing Compensation Logic
-
-**Scenario:** Inventory release compensation has a bug. Need to test fix.
-
-**Solution:**
-```python
-# Replay saga and force failure at specific step
-replay = SagaReplay(saga_id="order-123")
-await replay.from_checkpoint(
-    step_name="charge_payment",
-    force_failure=True,  # Trigger compensation path
-    context_override={
-        "test_mode": True  # Don't actually charge
-    }
-)
-
-# Verify compensation executed correctly
-assert await inventory.check_released(order_id="123")
-```
-
-**Result:** Safe compensation testing without production impact.
-
-### Use Case 4: Smart Grid Energy Trading
-
-**Scenario:** Energy trading saga failed due to incorrect meter readings.
-
-**Solution:**
-```python
-# Replay with corrected readings
-replay = SagaReplay(saga_id="trade-456")
-await replay.from_checkpoint(
-    step_name="validate_meter_reading",
-    context_override={
-        "meter_reading_kwh": corrected_reading,
-        "timestamp": adjusted_timestamp
-    }
-)
-```
-
-**Result:** Accurate energy billing and settlement.
 
 ## Implementation Phases
 
@@ -578,28 +474,11 @@ config = SagaConfig(
 
 ## References
 
-### Industry Patterns
-
-- **Temporal.io** - Provides workflow replay for debugging
-- **Stripe** - Uses event replay for payment reconciliation
-- **Netflix Conductor** - Supports workflow restart from checkpoints
-- **AWS Step Functions** - Execution history API for state queries
-
 ### Standards
 
 - **HIPAA** - Requires 6-year audit trail retention
 - **SOC2** - Requires ability to demonstrate system behavior at any point
 - **GDPR** - Right to erasure (affects snapshot retention)
-
-### Research
-
-- [Event Sourcing at Scale (Martin Fowler)](https://martinfowler.com/eaaDev/EventSourcing.html)
-- [Snapshots in Event Sourcing (Greg Young)](https://cqrs.files.wordpress.com/2010/11/cqrs_documents.pdf)
-- [Time-Travel Debugging (Microsoft)](https://learn.microsoft.com/en-us/windows-hardware/drivers/debugger/time-travel-debugging-overview)
-
-## Decision Makers
-
-- @brunolnetto (Maintainer)
 
 ## Changelog
 

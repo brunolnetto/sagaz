@@ -122,6 +122,3 @@ registry client backs the unit tests.
 - [JSON Schema](https://json-schema.org/)
 - [ADR-029: Saga Choreography](adr-029-saga-choreography.md)
 
-## Decision Makers
-
-- @brunolnetto (Maintainer)
