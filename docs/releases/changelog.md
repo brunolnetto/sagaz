@@ -208,6 +208,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The Redis Streams choreography bus redelivers what a crashed consumer left pending**
+  (#630). It read only new entries (`XREADGROUP ... >`), so an entry whose consumer died
+  in a handler stayed pending and was never handled, against the at-least-once delivery
+  the docs promise. `RedisStreamsEventBus` now takes back the group's entries idle for
+  `claim_min_idle_ms` (default 10 minutes, above the default delivery lease), when it
+  starts and every `claim_interval_ms` (30 s), whoever read them, and keeps the entries
+  it is still handling claimed meanwhile. An entry delivered `max_deliveries` times (5)
+  is copied to `dead_letter_stream` when set, logged and acknowledged. The settings take
+  `SAGAZ_BUS_REDIS_*` environment variables; see
+  [Redelivery on Redis Streams](../library/choreography.md#redelivery-on-redis-streams).
+  Needs Redis 6.2 or later.
 - **`sagaz migrate unify` copies choreography stops, settled actions and suspended
   deadlines** (#701). Before, a 2.x stop waiting for a person (`choreography_stops`)
   was lost, a deadline that stop suspended came back active and could compensate around
