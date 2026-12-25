@@ -8,6 +8,16 @@
 - ADR-001 (Core Architecture)
 - ADR-003 (Configuration Management)
 
+> **3.0.0 (2026-12):** since the unified saga log became the only record of a saga's state
+> ([ADR-041](adr-041-unified-saga-log.md)), `SAGAZ_STORAGE_URL` and `storage=` (Pattern C)
+> configure the saga storage, which keeps only the records that are not a saga's state
+> (run leases, trigger slots, idempotency keys, tenants, versions). Sagas record on
+> `SagaConfig(saga_log=...)`, a store or a URL; `from_env()` and `from_file()` do not read
+> a saga log setting, so a config built only from them records on an in-memory log that
+> is lost on exit. The CLI reads the log from `--saga-log-url` (`SAGAZ_SAGA_LOG_URL`). The
+> module is `sagaz/core/env/`, not `core/env.py`. Current reference:
+> [Configuration](../../reference/configuration.md).
+
 ## Context
 
 When deploying Sagaz applications, users need to configure:

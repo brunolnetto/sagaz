@@ -7,7 +7,7 @@ This project uses **MkDocs with Material theme** for ReadTheDocs documentation.
 Only `docs/` is published. Internal engineering material (plans, policies, investigations, the
 archive) lives in the root `project/` directory, outside `docs_dir`, so MkDocs never sees it.
 
-Every page under `docs/` is either in the `nav` of `mkdocs.yml` or listed in its `not_in_nav`.
+Every page under `docs/` is in the `nav` of `mkdocs.yml`.
 `validation.nav.omitted_files: warn` makes the strict build fail on any other page, so an
 internal page added under `docs/` by mistake fails CI instead of being published.
 
@@ -19,9 +19,8 @@ internal page added under `docs/` by mistake fails CI instead of being published
 # Using pip
 pip install -r docs/requirements.txt
 
-# Or using the project venv
-source .venv/bin/activate
-pip install mkdocs mkdocs-material pymdown-extensions mkdocs-autorefs
+# Or, as CI does, without installing anything into the project environment
+uvx --with-requirements docs/requirements.txt mkdocs build --strict
 ```
 
 ### Build documentation
@@ -55,12 +54,32 @@ grep -r "archive" site/ | grep -v "GLACIER_DEEP_ARCHIVE"
 2. **Configuration**
    - ReadTheDocs will automatically detect `.readthedocs.yml`
    - Build will use `mkdocs.yml` configuration
-   - Python 3.11 will be used
+   - Python 3.12 is used, with `docs/requirements.txt`; the build fails on warnings
+     (`fail_on_warning: true`), as the strict build in CI does
 
 3. **Build & Deploy**
    - Push changes to `main` branch
    - ReadTheDocs will auto-build and deploy
    - Documentation will be available at: https://sagaz.readthedocs.io
+
+## ✔️ What CI checks
+
+The `Lint & Format` job of `.github/workflows/quality-gates.yml` runs, on every pull
+request:
+
+- `scripts/check_doc_links.py`: every relative link in `README.md`, `docs/`, `project/`
+  (except `project/archive/`) and the templates' READMEs under
+  `sagaz/deployment/resources/` points to a file that exists;
+- `mkdocs build --strict`, with `docs/requirements.txt`: the build Read the Docs runs;
+- `scripts/check_feature_matrix.py`: every test the feature matrix and the execution
+  guarantees cite exists;
+- `scripts/check_release_docs.py`: the feature matrix, the roadmap and the release plan
+  name the version in `pyproject.toml`;
+- `scripts/check_doc_imports.py`: every `from sagaz... import ...` in `README.md` and
+  `docs/` imports.
+
+The unit tests under `tests/unit/docs/` run the tour and example scripts and compare their
+output (below).
 
 ## ✍️ A tour page, or an example
 

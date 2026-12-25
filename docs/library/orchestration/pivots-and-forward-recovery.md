@@ -88,17 +88,17 @@ class OrderSaga(Saga):
   takes longer than its `timeout_seconds` (default 30), and an answer that is not a
   `RecoveryAction` all stop the saga in `FORWARD_RECOVERY`. sagaz does not undo a saga whose
   handler was written to move it forward.
-- **A stopped saga:** its state is stored with the status `forward_recovery`, and
+- **A stopped saga:** the saga log records it with the status `forward_recovery`, and
   `failure.failed_step` names the step. Nothing continues it on its own: a person resumes
-  it or resolves it, below. `sagaz saga list --status forward_recovery` lists the sagas
-  that wait.
+  it or resolves it, below. `sagaz saga list --status forward_recovery --saga-log-url URL`
+  lists the sagas that wait.
 
 ## Resuming or resolving a stopped saga
 
 Once the cause is fixed, a person decides, through the saga (#717, #835):
 
 ```python
-saga = OrderSaga(config=config)  # the same class and storage as the run
+saga = OrderSaga(config=config)  # the same class and saga log as the run
 
 await saga.pending_steps("order-42")   # ["ship", "notify"]: what a resume runs
 await saga.resume_forward(             # the same run and saga id: SagaResumed
@@ -123,17 +123,22 @@ await saga.resolve(                    # nothing runs: SagaResolved
   already resumed or resolved, is refused with `NotAwaitingRecoveryError`, and nothing of
   that request runs. A `partially_committed` saga is ended: replay it instead.
 - **The tenant:** the ambient one, or `tenant=`.
+- **A run whose process died** is left `executing` or `compensating`, not
+  `forward_recovery`: a [`RecoveryWorker`](step-statechart.md#recovery-worker) finishes it,
+  and leaves the stopped sagas to a person.
 
 The same from the command line:
 
 ```bash
 sagaz saga pending order-42 --saga shop.sagas:OrderSaga
 sagaz saga resume order-42 --saga shop.sagas:OrderSaga --context '{"carrier": "backup"}' --by alice
-sagaz saga resolve order-43 --resolution completed --by bob --storage-url postgresql://app@db/orders
+sagaz saga resolve order-43 --resolution completed --by bob --saga-log-url postgresql://app@db/orders
 ```
 
-The [saga lifecycle](../../reference/saga-lifecycle.md#forward-recovery-resume-and-resolve)
-reference defines what each records, on each storage layout.
+`pending`, `resume` and `compensate` load the saga from `--saga`, whose configuration
+gives the saga log; `resolve` runs no step, so `--saga-log-url` (or `SAGAZ_SAGA_LOG_URL`)
+is enough. The [saga lifecycle](../../reference/saga-lifecycle.md#forward-recovery-resume-and-resolve)
+reference defines what each records on the log.
 
 ## Waiting for a person before a pivot
 
@@ -230,10 +235,9 @@ suspended, and a person resumes or resolves it with `ChoreographyEngine.resume()
 
 ## What the statuses mean elsewhere
 
-- **The saga's stored state**, `SagaFailedError.status`, listeners (`on_saga_failed`) and
+- **The saga log's status**, `SagaFailedError.status`, listeners (`on_saga_failed`) and
   `SagaOrchestrator.get_statistics()` report the four statuses above.
-- **Event-sourced sagas and the unified saga log** record the two statuses with events of
-  their own: `SagaPartiallyCommitted` ends a partially committed saga, and
+- **The saga log** records the two statuses with events of their own: `SagaPartiallyCommitted` ends a partially committed saga, and
   `SagaStoppedForRecovery` leaves one waiting in `forward_recovery`. The
   [saga lifecycle reference](../../reference/saga-lifecycle.md) defines the events, the
   transitions and how reports count both statuses.

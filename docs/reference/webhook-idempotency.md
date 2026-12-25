@@ -55,55 +55,29 @@ This document explains how the webhook integration layer handles missing idempot
 
 ## Implementation Details
 
-### FastAPI Integration
+### One check for every framework
+
+The FastAPI, Flask and Django integrations call the same function,
+`missing_idempotency_key(source, payload)` (`sagaz/integrations/_webhook_responses.py`),
+before they accept an event. It looks up the triggers registered for `source`; when one
+declares `idempotency_key` as a field name and the JSON payload lacks it, it returns the
+body of the 400 answer, otherwise `None`:
 
 ```python
-# sagaz/integrations/fastapi.py
+# sagaz/integrations/fastapi.py (abridged)
 
 @router.post("/{source}")
 async def webhook_handler(source: str, request: Request, background_tasks: BackgroundTasks):
-    """Handle webhook events with upfront validation."""
     payload = await request.json()
     correlation_id = request.headers.get("X-Correlation-ID") or generate_correlation_id()
-    
-    # ✅ VALIDATE UPFRONT - Before accepting request
-    try:
-        from sagaz.core.triggers.registry import TriggerRegistry
-        triggers = TriggerRegistry.get_triggers(source)
-        
-        for trigger in triggers:
-            metadata = trigger.metadata
-            if metadata.idempotency_key:
-                key_name = metadata.idempotency_key if isinstance(metadata.idempotency_key, str) else None
-                if key_name and isinstance(payload, dict) and key_name not in payload:
-                    raise IdempotencyKeyMissingInPayloadError(
-                        saga_name=trigger.saga_class.__name__,
-                        source=source,
-                        key_name=key_name,
-                        payload_keys=list(payload.keys()),
-                    )
-    except IdempotencyKeyMissingInPayloadError as e:
-        # ❌ Return 400 Bad Request immediately
-        return JSONResponse(
-            status_code=400,
-            content={
-                "status": "rejected",
-                "source": source,
-                "error": "missing_idempotency_key",
-                "message": f"Required field '{e.key_name}' is missing from payload",
-                "details": {
-                    "saga": e.saga_name,
-                    "required_field": e.key_name,
-                    "payload_keys": e.payload_keys,
-                },
-                "help": f"Include '{e.key_name}' in your request payload to ensure idempotent processing",
-            },
-        )
-    
-    # ✅ Validation passed - record it as queued, then fire the event in background
+
+    rejection = missing_idempotency_key(source, payload)
+    if rejection is not None:
+        return JSONResponse(status_code=400, content=rejection)
+
+    # Accepted: record it as queued, then fire the event in the background
     await webhook_accepted(correlation_id, source)
     background_tasks.add_task(process_webhook, correlation_id, source, payload)
-    
     return JSONResponse(
         status_code=202,
         content={
@@ -115,14 +89,15 @@ async def webhook_handler(source: str, request: Request, background_tasks: Backg
     )
 ```
 
-### Flask & Django Integrations
+An `idempotency_key` given as a callable is not checked here: the trigger engine computes
+it when it fires the event (layer 3).
 
-The Flask and Django integrations follow the **exact same pattern**:
-- Validate payload upfront
-- Return 400 if validation fails
-- Only accept request if validation passes
+### Where a duplicate is detected
 
-See `sagaz/integrations/flask.py` and `sagaz/integrations/django.py` for implementations.
+The trigger engine turns the key's value into a deterministic saga id (UUID5). Before it
+starts a saga, it looks that id up in the saga log the saga class records on
+([unified saga log](../library/state/unified-saga-log.md)); if a transaction with that id
+is there, it starts nothing and returns the existing id.
 
 ## Client Experience
 
@@ -191,37 +166,36 @@ $ curl http://localhost:8000/webhooks/order_created/status/abc-123-xyz
 ### Scenario 3: Duplicate Request (Idempotent) ✅
 
 ```bash
-# First request
+# First request: 202, correlation_id "abc-123-xyz"; a new saga is started
+$ curl -X POST http://localhost:8000/webhooks/order_created \
+       -d '{"order_id": "ORD-123", "amount": 100.0}'
+
+# Second request (same order_id): 202 again, with its own correlation_id
 $ curl -X POST http://localhost:8000/webhooks/order_created \
        -d '{"order_id": "ORD-123", "amount": 100.0}'
 
 {
   "status": "accepted",
-  "correlation_id": "abc-123-xyz",
-  "saga_ids": ["17cbf86e-5a16-5029-b416-c385b19f0d8e"]  # New saga created
+  "source": "order_created",
+  "message": "Event queued for processing",
+  "correlation_id": "def-456-uvw"
 }
 
-# Second request (same order_id)
-$ curl -X POST http://localhost:8000/webhooks/order_created \
-       -d '{"order_id": "ORD-123", "amount": 100.0}'
-
-{
-  "status": "accepted",
-  "correlation_id": "def-456-uvw",
-  "saga_ids": ["17cbf86e-5a16-5029-b416-c385b19f0d8e"]  # Same saga ID (idempotent)
-}
-
-# Status check shows existing saga
+# The status names the existing saga
 $ curl http://localhost:8000/webhooks/order_created/status/def-456-uvw
 
 {
-  "status": "completed",
+  "correlation_id": "def-456-uvw",
+  "source": "order_created",
+  "status": "triggered",
   "saga_ids": ["17cbf86e-5a16-5029-b416-c385b19f0d8e"],
-  "saga_statuses": {
-    "17cbf86e-5a16-5029-b416-c385b19f0d8e": "completed"  # Already completed
-  }
+  "message": "Event triggered 1 saga(s), waiting for completion"
 }
 ```
+
+The second correlation id does not learn the existing saga's outcome: no saga ran for
+it, and in 3.0 the endpoint looks outcomes up in `SagaConfig.storage`, which holds no
+saga state. Read the saga itself with `sagaz saga show <saga id> --saga-log-url URL`.
 
 **Behavior:** Same `order_id` → Same saga ID → Idempotent (no duplicate execution)
 

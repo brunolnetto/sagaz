@@ -26,7 +26,7 @@ What to notice:
 
 By default the other steps running at that moment get 2 seconds to finish, and those
 still running are then cancelled. You can instead wait for all of them, or cancel at
-once: see [parallel failure strategies](../configuration.md).
+once: see [parallel failure strategies](../configuration.md#parallel-failure-strategies).
 
 ## Next
 

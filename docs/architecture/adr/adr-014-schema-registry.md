@@ -8,6 +8,13 @@ The first version (deferred, 2026-01-05) planned Avro and Protobuf serializers c
 through `SagaConfig`. This revision fixes the scope against the code as of v2.2.0: the
 outbox brokers and the choreography buses.
 
+> **Later (2.7.0 to 2.12.0):** the choreography envelope gained two optional, null-default
+> fields: `choreography`, the `"<name>@<version>"` stamp of the publisher's blueprint
+> (#758, [ADR-044](adr-044-choreography-blueprint-and-role-scripts.md)), and `signature`
+> (#724, signed events). Since 2.11.0 the `local/choreography_redpanda/` template checks
+> every event against its schema in Redpanda's registry. Current guide:
+> [Schema registry](../../library/integrations/schema-registry.md).
+
 ## When You Need This
 
 | Scenario | Schema Registry? |

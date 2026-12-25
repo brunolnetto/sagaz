@@ -24,7 +24,10 @@ What to notice:
 - **Without a handler,** a saga that fails after its pivot undoes what is still
   reversible and ends `partially_committed`.
 
-Either status means someone must act. sagaz ships an alert for it:
+Either status means someone must act. A saga stopped in `forward_recovery` waits for a
+person to resume it (`resume_forward()`, `sagaz saga resume`) once the cause is fixed,
+or to resolve it (`resolve()`, `sagaz saga resolve`). A saga whose process died is a
+different case: a `RecoveryWorker` finishes it. sagaz ships an alert for both statuses:
 [sagas that need a person](../../operations/alerting.md#sagas-that-need-a-person).
 
 ## Next

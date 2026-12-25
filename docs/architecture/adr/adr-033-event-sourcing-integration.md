@@ -2,7 +2,20 @@
 
 ## Status
 
-**Accepted** | Date: 2026-04-07 | Priority: Medium | Implemented: v2.0.0
+**Accepted** | Date: 2026-04-07 | Priority: Medium | Implemented: v2.0.0 | Storage superseded by [ADR-041](adr-041-unified-saga-log.md) in v3.0.0
+
+> **3.0.0 (2026-12):** the event store backends this ADR added (`InMemoryEventStore`,
+> `SQLiteEventStore`, `PostgreSQLEventStore`, `create_event_store`) and their
+> `saga_events` and `saga_event_snapshots` tables were removed, with
+> `storage_strategy="event_sourced"`, `event_store=` and the classic engine
+> `sagaz.core.saga.Saga`. Every saga now records every event on the unified saga log
+> (ADR-041), and `SagaLogEventStore` (`sagaz.core.storage.saga_log.event_store`) reads
+> the log as an event stream for projections and `sagaz event-log`. The events,
+> `SagaEventStore`, `SagaSnapshot`, snapshots (`snapshot_threshold`) and
+> `SagaSummaryProjection` stay. Current guide:
+> [Event-sourced sagas](../../library/state/event-sourcing.md); upgrade:
+> [Migrating to 3.0](../../releases/migrating-to-3.0.md). The sections below record the
+> design as of v2.0.0.
 
 **Implementation Status:**
 - ✅ Phase 1: Event Store Infrastructure

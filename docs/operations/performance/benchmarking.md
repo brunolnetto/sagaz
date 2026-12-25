@@ -23,13 +23,19 @@ sagaz benchmark                               # local: 500 sagas, 20 at a time
 sagaz benchmark --profile production          # 5,000 x 100
 sagaz benchmark --profile stress              # 20,000 x 500
 sagaz benchmark --profile full --output results.json
-sagaz benchmark --storage-url postgresql://user:pass@db/sagas   # or SAGAZ_STORAGE_URL
 ```
 
-It reports sagas per second and p50/p95/p99 latency per profile. Storage is in-memory
-unless `--storage-url` is given, so you can compare backends. The sagas the benchmark
-creates there are deleted afterwards. The command exits with status 1 if any saga
-failed.
+It reports sagas per second and p50/p95/p99 latency per profile. The command exits with
+status 1 if any saga failed.
+
+In 3.0 the benchmark sagas record on the config's in-memory saga log, with or without
+`--storage-url`: the option only sets `SagaConfig.storage`, which no longer receives saga
+state ([Migrating to 3.0](../../releases/migrating-to-3.0.md)). The figures therefore
+measure the engine and the in-memory log, not the backend the URL names, and the
+`storage` column only echoes the URL's scheme. Comparing saga log backends needs a
+`SagaConfig(saga_log=...)` of your own; the
+[multi-tenancy harness](tenancy-overhead.md) runs its sagas on the SQLite, PostgreSQL and
+Redis logs.
 
 For the multi-tenancy overhead benchmark, see
 [Multi-tenancy overhead](tenancy-overhead.md).

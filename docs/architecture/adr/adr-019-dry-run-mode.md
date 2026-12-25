@@ -6,6 +6,13 @@
 
 **Implementation Status**: Production-ready with 100% test coverage (29/29 tests)
 
+> **Update (2026-12):** the `sagaz dry-run` group and the `estimate` and `trace` modes
+> shown below were removed by [ADR-031](adr-031-dry-run-simplification.md), and the
+> `step_metadata` decorator does not exist.
+> The current commands are `sagaz validate [-s SAGA] [-c CONTEXT]` and
+> `sagaz simulate [-s SAGA] [-c CONTEXT] [--show-parallel]`, run in a project; the engine is
+> `sagaz.dry_run` (`DryRunEngine`, `DryRunMode.VALIDATE` and `SIMULATE`).
+
 ## Dependencies
 
 **Prerequisites**: None (independent feature)

@@ -37,35 +37,38 @@ print(saga.to_mermaid())
 ```mermaid
 flowchart TB
     START((●))
-    reserve([reserve])
     charge[charge]
+    reserve([reserve])
     ship[ship]
     SUCCESS((◎))
     ROLLED_BACK((◎))
-    comp_reserve{{undo reserve}}
     comp_charge{{undo charge}}
+    comp_reserve{{undo reserve}}
     comp_ship{{undo ship}}
     START --> reserve
     reserve --> charge
     charge --> ship
     ship --> SUCCESS
-    reserve -. fail .-> comp_reserve
-    charge -. fail .-> comp_charge
-    ship -. fail .-> comp_ship
-    comp_ship -.-> comp_charge
+    charge -. compensate .-> comp_charge
+    reserve -. compensate .-> comp_reserve
+    ship -. compensate .-> comp_ship
     comp_charge -.-> comp_reserve
+    comp_ship -.-> comp_charge
     comp_reserve -.-> ROLLED_BACK
 
     %% Styling
     classDef success fill:#d4edda,stroke:#28a745,color:#155724
     classDef failure fill:#f8d7da,stroke:#dc3545,color:#721c24
     classDef compensation fill:#fff3cd,stroke:#ffc107,color:#856404
+    classDef highlighted stroke-width:3px
     classDef startEnd fill:#333,stroke:#333,color:#fff
-    class reserve,charge,ship success
-    class comp_reserve,comp_charge,comp_ship compensation
+    classDef dimmed fill:#e9ecef,stroke:#adb5bd,color:#6c757d
+    class charge,reserve,ship success
+    class comp_charge,comp_reserve,comp_ship compensation
     class START,SUCCESS,ROLLED_BACK startEnd
 
-    linkStyle default stroke:#28a745
+    linkStyle default stroke:#adb5bd
+    linkStyle 7,8,9 stroke-width:3px,stroke:#ffc107
 ```
 
 ---
@@ -91,7 +94,8 @@ flowchart TB
 | 🟡 Amber (`#fff3cd`) | Compensation nodes |
 | 🔴 Red (`#f8d7da`) | Failed step |
 | ⬛ Black (`#333`) | State markers (START/SUCCESS/ROLLED_BACK) |
-| **Bold border** | Highlighted (executed) nodes |
+| Gray edges | Edges no run took |
+| **Thick edges** | The path a run took: green forward, amber compensating |
 
 ---
 
@@ -129,28 +133,25 @@ highlight_trail = {
 
 ---
 
-## Fetch Trail from Storage
+## Fetch the Trail from the Saga Log
 
-Instead of manually building `highlight_trail`, fetch it from storage:
+Instead of building `highlight_trail` by hand, read it from the
+[saga log](state/unified-saga-log.md) the run recorded on:
 
 ```python
-from sagaz.core.storage import PostgreSQLSagaStorage
+from sagaz.core.storage.saga_log import create_saga_log_store
 
-storage = PostgreSQLSagaStorage("postgresql://localhost/sagaz")
-
-# Generates diagram with the actual execution trail highlighted
-diagram = await saga.to_mermaid_with_execution(
-    saga_id="abc-123-def",
-    storage=storage
-)
+async with create_saga_log_store("postgresql://localhost/sagaz") as log:
+    # The diagram with the run's trail highlighted
+    diagram = await saga.to_mermaid_with_execution("abc-123-def", log)
 
 print(diagram)
 ```
 
-This will:
-1. Fetch the saga state from storage
-2. Extract completed_steps, failed_step, compensated_steps
-3. Generate the diagram with the trail highlighted
+It reads the run's steps from the log (completed, failed, compensated) and draws the
+diagram with that trail. It takes the same `direction`, `show_compensation` and
+`show_state_markers` as `to_mermaid()`. A saga id the log does not hold gives the
+diagram without a trail.
 
 ---
 
@@ -226,5 +227,5 @@ Use the [Mermaid panel plugin](https://grafana.com/grafana/plugins/volkovlabs-me
 
 1. **Use `direction="LR"`** for wide sagas with many parallel branches
 2. **Disable state markers** (`show_state_markers=False`) for cleaner docs
-3. **Use storage integration** rather than building highlight_trail manually
+3. **Read the trail from the saga log** (`to_mermaid_with_execution`) rather than building `highlight_trail` by hand
 4. **Render in Mermaid Live Editor** ([mermaid.live](https://mermaid.live)) to experiment

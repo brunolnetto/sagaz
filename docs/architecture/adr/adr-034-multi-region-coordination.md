@@ -50,8 +50,12 @@ residency:
 | `sagaz region list` / `failover` | `sagaz/cli/region.py` |
 | Metrics | `sagaz_cross_region_latency_seconds`, `sagaz_region_failover_total` |
 
-**Not done:** region routing in the lower-level `sagaz.core.saga.Saga` and a Grafana
-panel. The original proposal follows, unchanged, for reference.
+**Not done:** a Grafana panel. The original proposal follows, unchanged, for reference.
+
+> **3.0.0 (2026-12):** the lower-level `sagaz.core.saga.Saga` (and `SagaStep`) was
+> removed; `sagaz.Saga` is the only orchestration engine, so region routing covers every
+> orchestrated saga. Code sketches below that use `SagaStep` describe the 2026-04
+> proposal.
 
 ## Dependencies
 

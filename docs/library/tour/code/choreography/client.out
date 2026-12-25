@@ -1,0 +1,2 @@
+POST /orders -> placed
+GET /orders/o-1 -> shipped

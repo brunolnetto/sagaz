@@ -164,6 +164,12 @@ Key changes:
 - `DAGSaga` and `DeclarativeSaga` are aliases (deprecated)
 - Deprecation warnings will be added in a future release
 
+> **3.0.0 (2026-12):** `sagaz` no longer exports `ClassicSaga`, `DAGSaga` or
+> `DeclarativeSaga`, and the separate imperative engine that remained,
+> `sagaz.core.saga.Saga` (with `SagaStep` and `execute()` returning a `SagaResult`), was
+> removed after its deprecation in 2.6.0. `sagaz.Saga` is the only class, in both modes.
+> See [Migrating from the classic Saga](../../releases/migrating-from-the-classic-saga.md).
+
 ## Related Documents
 
 - [ADR-012: Synchronous Orchestration Model](adr-012-synchronous-orchestration-model.md)

@@ -2,18 +2,19 @@
 """
 Choreography on Redpanda: a schema registry for every event, two trackers sharing work
 
-The order choreography on Redpanda's Kafka API, on a topic with four partitions. Every
-event, the business ones and the engine's control events, is serialised against its
-schema in Redpanda's schema registry, so a participant that sends a malformed payload is
-refused at the producer. Two trackers share one consumer group: the bus keys each message
-by correlation id, so a transaction stays on one partition and is folded by the one
-tracker that owns it. Participants, trackers and this initiator share one saga log in
-PostgreSQL, where this process reads the outcomes.
+The order choreography's four services on Redpanda's Kafka API, on a topic with four
+partitions. Every event, the business ones and the engine's control events, is
+serialised against its schema in Redpanda's schema registry, so a service that sends a
+malformed payload is refused at the producer. Two tracker services share one consumer
+group: the bus keys each message by correlation id, so a transaction stays on one
+partition and is followed by the one tracker that owns it. Each tracker keeps the
+statuses it follows in memory, so this process asks both. Orders, inventory and payments
+each keep their state on a saga log of their own (a PostgreSQL database per service).
 
 Template: ``sagaz/deployment/resources/local/choreography_redpanda/`` (``redpanda``,
-``topic``, ``postgres``, ``inventory``, ``payments``, ``tracker-1``, ``tracker-2``).
-Topologies: "Schema registry" and "Partitioned trackers" in
-``docs/infrastructure/topologies.md``. Needs the ``schema-registry`` extra.
+``topic``, ``postgres``, ``orders``, ``inventory``, ``payments``, ``tracker-1``,
+``tracker-2``). Topologies: "Schema registry" and "Partitioned trackers" in
+``docs/infrastructure/topologies.md``.
 
 Usage:
     cd sagaz/deployment/resources/local/choreography_redpanda && docker compose up -d --wait
@@ -26,40 +27,13 @@ import asyncio
 import json
 import os
 import urllib.request
-from dataclasses import replace
-from typing import TYPE_CHECKING
 
 from sagaz.demonstrations.topologies._template import check, eventually, intro
-from sagaz.demonstrations.topologies.choreography_kafka.main import DATABASE_URL, TOPIC
-from sagaz.demonstrations.topologies.choreography_redis.main import checkout, initiate
-
-if TYPE_CHECKING:
-    from sagaz.choreography.events import AbstractEventBus
+from sagaz.demonstrations.topologies.choreography_redis.main import ORDERS_URL, check_orders
 
 REGISTRY_URL = os.getenv("SCHEMA_REGISTRY_URL", "http://localhost:8081")
-KAFKA = os.getenv("SAGAZ_BUS_KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
-ORDER: dict[str, object] = {
-    "type": "record",
-    "name": "Order",
-    "fields": [{"name": "order_id", "type": "string"}, {"name": "amount", "type": "long"}],
-}
-PAYLOADS: dict[str, str | dict[str, object]] = {"order.created": ORDER}
-
-
-def registry_bus() -> AbstractEventBus:
-    """The initiator's Kafka bus, its events serialised against the registry."""
-    from sagaz.choreography.buses.kafka import KafkaEventBus, KafkaEventBusConfig
-    from sagaz.integrations.schema_registry import SchemaRegistrySerializer
-
-    config = replace(
-        KafkaEventBusConfig.from_env(),
-        bootstrap_servers=KAFKA,
-        topic=os.getenv("SAGAZ_BUS_KAFKA_TOPIC", TOPIC),
-        consumer_group="orders",
-        consumer_name="orders-1",
-        serializer=SchemaRegistrySerializer(REGISTRY_URL, PAYLOADS, envelope="choreography"),
-    )
-    return KafkaEventBus(config)
+#: The two tracker services; each follows the transactions of its partitions.
+TRACKERS = os.getenv("TRACKER_URLS", "http://localhost:8001,http://localhost:8002").split(",")
 
 
 def subjects() -> list[str]:
@@ -74,25 +48,13 @@ def subjects() -> list[str]:
 
 
 async def _run() -> None:
-    """Initiate two orders through the registry; check their schemas and outcomes."""
-    from sagaz.choreography._transaction import status_from_log
-    from sagaz.core.storage.saga_log.postgresql import PostgreSQLSagaLogStore
-
+    """Place two orders through the registry; check their schemas and outcomes."""
     intro(
         "Choreography on Redpanda",
         "choreography_redpanda",
-        "Redpanda (Kafka API and schema registry), PostgreSQL, the participants, two trackers",
+        "Redpanda (Kafka API and schema registry), PostgreSQL, the services, two trackers",
     )
-    log = PostgreSQLSagaLogStore(DATABASE_URL)
-    ending = checkout().completion_events
-    try:
-        await initiate(
-            registry_bus(),
-            lambda saga_id: status_from_log(log, saga_id, ending),
-            saga_log=log,  # the order begins on the log too, published by its relay
-        )
-    finally:
-        await log.close()
+    await check_orders(ORDERS_URL, TRACKERS)
 
     print("4. Every event type was registered with its schema:")
 

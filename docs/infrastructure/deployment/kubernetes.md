@@ -11,8 +11,15 @@ into your project's `./k8s`, keeping the layout:
 | `k8s/base/` | `sagaz` namespace, worker ConfigMap, Secrets, outbox worker (Deployment, Service, PDB, HPA) |
 | `k8s/database/simple/` | single PostgreSQL StatefulSet |
 | `k8s/database/ha/` | PostgreSQL primary + replicas, PgBouncer RW/RO pools |
-| `k8s/jobs/migration-job.yaml` | Job creating the sagaz tables with the storage backends' own DDL (worker image) |
+| `k8s/jobs/migration-job.yaml` | Job creating the outbox and saga storage tables with the storage backends' own DDL (worker image) |
 | `k8s/monitoring/` | Grafana, Loki, Promtail, alert rules, dashboards (optional) |
+
+**Your services are not deployed by these manifests either.** In 3.0 a service that runs
+sagas records them on the [saga log](../../library/state/unified-saga-log.md): give it
+`SagaConfig(saga_log=...)` with a PostgreSQL URL (the same database works), and set
+`SAGAZ_SAGA_LOG_URL` where you run `sagaz saga` commands against it. The log creates its
+tables (`saga_transaction`, `saga_activity`, `saga_log_event`, ...) the first time a
+process opens it; the migration job does not create them.
 
 **The message broker is not deployed by these manifests.** Run Kafka, RabbitMQ or
 Redis as a managed service or with an operator (Strimzi, the RabbitMQ Cluster
@@ -108,7 +115,7 @@ kubectl apply -k k8s/database/simple      # or k8s/database/ha
 # Wait for PostgreSQL
 kubectl wait --for=condition=ready pod -l app=postgresql -n sagaz --timeout=120s
 
-# Create the sagaz tables (runs the worker image)
+# Create the outbox and saga storage tables (runs the worker image)
 kubectl apply -f k8s/jobs/migration-job.yaml
 kubectl logs -f job/sagaz-migration -n sagaz
 ```

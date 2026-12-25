@@ -452,6 +452,41 @@ Handlers that call external systems should still be idempotent: a handler that d
 after its external effect runs again. Without a durable state, the deduplication only
 holds for the lifetime of the process.
 
+### Redelivery on Redis Streams
+
+Kafka and RabbitMQ redeliver what a dead consumer did not commit or acknowledge. A Redis
+stream does not: an entry a consumer read and never acknowledged stays in the consumer
+group's pending entries list. `RedisStreamsEventBus` takes such entries back (Redis 6.2
+or later):
+
+- Every `claim_interval_ms`, and when it starts, the bus takes the group's entries idle
+  for `claim_min_idle_ms` or more (`XPENDING ... IDLE`, then `XCLAIM`) and handles them
+  again. That covers a process restarted under the same `consumer_name` and a consumer
+  that never comes back (a replica scaled down, a new consumer name).
+- While it handles a batch, the bus resets the idle time of the entries it has not
+  acknowledged yet, every `claim_interval_ms`, so another consumer never takes an entry
+  from a slow but live handler, nor the rest of the batch waiting behind it.
+- An entry delivered `max_deliveries` times without being acknowledged (it crashed the
+  consumer each time) is not delivered again: it is copied to `dead_letter_stream` when
+  set, with `dead_letter_stream`, `dead_letter_id` and `dead_letter_deliveries` fields,
+  logged as an error, and acknowledged.
+
+| `RedisStreamsBusConfig` | Default | Environment variable |
+|---|---|---|
+| `claim_min_idle_ms` | `600000` (10 minutes) | `SAGAZ_BUS_REDIS_CLAIM_MIN_IDLE_MS` |
+| `claim_interval_ms` | `30000`, below `claim_min_idle_ms` | `SAGAZ_BUS_REDIS_CLAIM_INTERVAL_MS` |
+| `max_deliveries` | `5` | `SAGAZ_BUS_REDIS_MAX_DELIVERIES` |
+| `dead_letter_stream` | `None`: logged only | `SAGAZ_BUS_REDIS_DEAD_LETTER_STREAM` |
+
+Keep `claim_min_idle_ms` above the engine's delivery lease (5 minutes with the default
+retries and timeout, longer for a handler with more retries or a longer timeout, an hour
+without a timeout; or `delivery_lease`). A redelivery that reaches the participant while
+the crashed delivery is still reserved is dropped as a duplicate, and the bus then
+acknowledges it, so it is not delivered again. Without a durable participant state the
+reservation dies with the process, and a shorter `claim_min_idle_ms` only brings the
+redelivery sooner. A redelivery of a delivery that finished (the process died between
+the handler and the acknowledgement) is dropped: the handler runs once per participant.
+
 How each bus orders a transaction's events is in
 [Execution guarantees](../reference/execution-guarantees.md#ordering-per-choreography-bus).
 Participants handle a `choreography.compensate` that overtakes a business event
@@ -722,6 +757,31 @@ await state.close()
   [Saga log maintenance](../operations/saga-log-maintenance.md#retention).
 - On Redis, only deliveries finished by 3.0 or later are found.
 
+## A participant as a FastAPI service
+
+In production each participant is usually its own service: one process, its own saga
+log (its own database) and a bus shared with the other services (Redis Streams, Kafka or
+RabbitMQ). `choreography_lifespan` runs the service's engine for the life of its FastAPI
+app: it starts the bus (when passed), then a tracker (when passed), then the engine, and
+stops them in reverse after the app stopped taking requests.
+
+```python
+from fastapi import FastAPI
+
+from sagaz.choreography import ChoreographyEngine
+from sagaz.integrations.fastapi import choreography_lifespan
+
+bus = RedisStreamsEventBus(config)  # the bus every service shares
+engine = ChoreographyEngine(bus, choreography=checkout, saga_log="postgresql://.../inventory")
+engine.register(Inventory(name="inventory"))
+
+app = FastAPI(lifespan=choreography_lifespan(engine, bus=bus))
+```
+
+A bus that several engines of one process share is not passed: it belongs to whoever
+created it. To keep an app's own lifespan, enter this one inside it:
+`async with choreography_lifespan(engine, bus=bus)(app): yield`.
+
 ## Who a participant is
 
 A participant is its **`name`**, not a process, a host or an address. Its state is kept
@@ -888,7 +948,7 @@ tracker = ChoreographyTracker(bus, choreography=checkout,
 
 | The tracker | What leaves memory | An event of a transaction that left |
 |---|---|---|
-| On the unified saga log | The transaction's fold of the log (#738) | Folded again from the log: the same status, the same announcements |
+| On the unified saga log (the participants', or its own with `records_events=True`) | The transaction's fold of the log (#738) | Folded again from the log (recorded first on its own log): the same status, the same announcements |
 | In memory | The whole status: `status()` returns `None` | Not folded. Logged as a warning; the transaction keeps the status it ended with and is never announced again |
 
 Without a store, the tracker remembers how each of the last 100 000 transactions it
@@ -911,6 +971,46 @@ the saga log (`--saga-log-url`), one tenant (`--tenant`) or every tenant (`--all
 
 Scaling the tracker across processes is in
 [Running choreography](../operations/choreography.md#scaling-the-tracker).
+
+### A tracker with a saga log of its own
+
+When the participants run as separate services, each with its saga log in its own
+database, no log holds a whole transaction. The tracker is then a service of its own
+on the shared bus, and it records what it observes on a saga log of its own
+(`records_events=True`, #630):
+
+```python
+log = create_saga_log_store("postgresql://.../tracker")  # written by the tracker only
+tracker = ChoreographyTracker(bus, saga_log=log, records_events=True, choreography=checkout)
+await tracker.start()
+```
+
+For each event it observes, the tracker writes, in one write, the transaction row the
+first time (`flow` is the type of the first event it saw, `initiator` that event's
+source, `context` is `{"recorded_by": "choreography_tracker"}`), and the event itself,
+the same log entry a participant writes. A redelivered event is written once (the log
+holds it already). Then it records the status as on the participants' log. So the
+statuses survive a restart, and `status_from_log` and `sagaz choreography status`/`list
+--saga-log-url` read them from any process. The statuses are those an in-memory
+tracker gives for the same events: the same fold. An event that arrives after its
+transaction left the tracker's memory is recorded and folded, as on the participants'
+log (the table below).
+
+The option says which case the tracker is in; nothing guesses it from the log:
+
+- Without it (the default), the participants record on the log and the tracker writes
+  only status changes. A transaction they did not record is not reported: given a log
+  of its own without the option, the tracker reports nothing.
+- With it, the tracker records only the transactions whose row it wrote (the `context`
+  above). A transaction whose row a participant wrote, or whose events a participant
+  logged, is left to them, so the option on a log the participants share writes no
+  event twice. It would only record transactions that no participant records there.
+
+Run one tracker per log. Two trackers on one log still write each event once: every
+write of an event also moves the row's version, so of two writes based on the same
+row one fails (`ConcurrencyError`, nothing applied), and that tracker reads the row
+again and finds the event there. The participants keep their own logs for their state
+and outbox ([Durable participant state](#durable-participant-state-the-saga-log)).
 
 ## Diagram
 
@@ -1149,7 +1249,9 @@ value, instead of misbehaving later (#731):
   is not an integer above 0, or a `listener_dispatch` other than `"inline"` and `"queued"`; an
   `InMemoryParticipantState` limit below 1; and a
   `RedisStreamsBusConfig` with a negative `block_timeout_ms` (0 blocks until a
-  message arrives) or a `max_stream_length` or `read_count` below 1.
+  message arrives), a `max_stream_length`, `read_count`, `claim_min_idle_ms`,
+  `claim_interval_ms` or `max_deliveries` below 1, or a `claim_interval_ms` that is not
+  below `claim_min_idle_ms`.
 
 [#626]: https://github.com/brunolnetto/sagaz/issues/626
 [#756]: https://github.com/brunolnetto/sagaz/issues/756
