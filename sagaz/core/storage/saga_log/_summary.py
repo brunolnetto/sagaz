@@ -25,7 +25,7 @@ summary with one query.
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 from sagaz.core.storage._reserved import is_reserved_saga_name
 from sagaz.core.storage._saga_attention import WAITING_STATUSES, SagaAttentionRow, count_waiting
@@ -35,7 +35,6 @@ from sagaz.core.storage.saga_log._model import Coordination
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from sagaz.core.storage.saga_log._base import SagaLogStore
     from sagaz.core.storage.saga_log._model import Activity, Transaction
 
 __all__ = [
@@ -43,6 +42,22 @@ __all__ = [
     "idle_summary",
     "last_write",
 ]
+
+
+class _Log(Protocol):
+    """The reads of a ``SagaLogStore`` the defaults use (no import of ``_base``: a cycle)."""
+
+    async def list_transactions(
+        self,
+        *,
+        flow: str | None = None,
+        coordination: str | None = None,
+        status: str | None = None,
+        limit: int = 1000,
+    ) -> list[Transaction]: ...
+
+    async def activities(self, transaction_id: str) -> list[Activity]: ...
+
 
 #: ``list_transactions`` limit of the defaults: every matching transaction.
 _ALL = 2**31 - 1
@@ -61,13 +76,13 @@ def _times(activities: list[Activity]) -> list[datetime | None]:
     return [t for a in activities for t in (a.started_at, a.ended_at)]
 
 
-async def _orchestrated(log: SagaLogStore, statuses: tuple[str, ...]) -> list[Transaction]:
+async def _orchestrated(log: _Log, statuses: tuple[str, ...]) -> list[Transaction]:
     """The orchestrated transactions in *statuses*: one listing (Redis scans every key)."""
     found = await log.list_transactions(coordination=Coordination.ORCHESTRATED, limit=_ALL)
     return [t for t in found if t.status in statuses and not is_reserved_saga_name(t.flow)]
 
 
-async def idle_summary(log: SagaLogStore, stall_after: float) -> list[SagaIdleRow]:
+async def idle_summary(log: _Log, stall_after: float) -> list[SagaIdleRow]:
     """``saga_idle_summary`` through ``list_transactions`` and ``activities``."""
     from sagaz.core.tenant import tenant_scope
 
@@ -79,6 +94,6 @@ async def idle_summary(log: SagaLogStore, stall_after: float) -> list[SagaIdleRo
     return summarize(active, datetime.now(UTC), stall_after)
 
 
-async def attention_summary(log: SagaLogStore) -> list[SagaAttentionRow]:
+async def attention_summary(log: _Log) -> list[SagaAttentionRow]:
     """``saga_attention_summary`` through ``list_transactions``."""
     return count_waiting((t.flow, t.status) for t in await _orchestrated(log, WAITING_STATUSES))
