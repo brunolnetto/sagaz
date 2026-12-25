@@ -452,6 +452,41 @@ Handlers that call external systems should still be idempotent: a handler that d
 after its external effect runs again. Without a durable state, the deduplication only
 holds for the lifetime of the process.
 
+### Redelivery on Redis Streams
+
+Kafka and RabbitMQ redeliver what a dead consumer did not commit or acknowledge. A Redis
+stream does not: an entry a consumer read and never acknowledged stays in the consumer
+group's pending entries list. `RedisStreamsEventBus` takes such entries back (Redis 6.2
+or later):
+
+- Every `claim_interval_ms`, and when it starts, the bus takes the group's entries idle
+  for `claim_min_idle_ms` or more (`XPENDING ... IDLE`, then `XCLAIM`) and handles them
+  again. That covers a process restarted under the same `consumer_name` and a consumer
+  that never comes back (a replica scaled down, a new consumer name).
+- While it handles a batch, the bus resets the idle time of the entries it has not
+  acknowledged yet, every `claim_interval_ms`, so another consumer never takes an entry
+  from a slow but live handler, nor the rest of the batch waiting behind it.
+- An entry delivered `max_deliveries` times without being acknowledged (it crashed the
+  consumer each time) is not delivered again: it is copied to `dead_letter_stream` when
+  set, with `dead_letter_stream`, `dead_letter_id` and `dead_letter_deliveries` fields,
+  logged as an error, and acknowledged.
+
+| `RedisStreamsBusConfig` | Default | Environment variable |
+|---|---|---|
+| `claim_min_idle_ms` | `600000` (10 minutes) | `SAGAZ_BUS_REDIS_CLAIM_MIN_IDLE_MS` |
+| `claim_interval_ms` | `30000`, below `claim_min_idle_ms` | `SAGAZ_BUS_REDIS_CLAIM_INTERVAL_MS` |
+| `max_deliveries` | `5` | `SAGAZ_BUS_REDIS_MAX_DELIVERIES` |
+| `dead_letter_stream` | `None`: logged only | `SAGAZ_BUS_REDIS_DEAD_LETTER_STREAM` |
+
+Keep `claim_min_idle_ms` above the engine's delivery lease (5 minutes with the default
+retries and timeout, longer for a handler with more retries or a longer timeout, an hour
+without a timeout; or `delivery_lease`). A redelivery that reaches the participant while
+the crashed delivery is still reserved is dropped as a duplicate, and the bus then
+acknowledges it, so it is not delivered again. Without a durable participant state the
+reservation dies with the process, and a shorter `claim_min_idle_ms` only brings the
+redelivery sooner. A redelivery of a delivery that finished (the process died between
+the handler and the acknowledgement) is dropped: the handler runs once per participant.
+
 How each bus orders a transaction's events is in
 [Execution guarantees](../reference/execution-guarantees.md#ordering-per-choreography-bus).
 Participants handle a `choreography.compensate` that overtakes a business event
@@ -1214,7 +1249,9 @@ value, instead of misbehaving later (#731):
   is not an integer above 0, or a `listener_dispatch` other than `"inline"` and `"queued"`; an
   `InMemoryParticipantState` limit below 1; and a
   `RedisStreamsBusConfig` with a negative `block_timeout_ms` (0 blocks until a
-  message arrives) or a `max_stream_length` or `read_count` below 1.
+  message arrives), a `max_stream_length`, `read_count`, `claim_min_idle_ms`,
+  `claim_interval_ms` or `max_deliveries` below 1, or a `claim_interval_ms` that is not
+  below `claim_min_idle_ms`.
 
 [#626]: https://github.com/brunolnetto/sagaz/issues/626
 [#756]: https://github.com/brunolnetto/sagaz/issues/756

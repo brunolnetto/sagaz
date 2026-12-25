@@ -29,22 +29,33 @@ variables follow the same naming as ``RedisBrokerConfig``.
     SAGAZ_BUS_REDIS_CONSUMER_GROUP    sagaz
     SAGAZ_BUS_REDIS_CONSUMER_NAME     worker-1
     SAGAZ_BUS_REDIS_BLOCK_TIMEOUT_MS  1000
+    SAGAZ_BUS_REDIS_CLAIM_MIN_IDLE_MS 600000
+    SAGAZ_BUS_REDIS_CLAIM_INTERVAL_MS 30000
+    SAGAZ_BUS_REDIS_MAX_DELIVERIES    5
+    SAGAZ_BUS_REDIS_DEAD_LETTER_STREAM (none)
+
+Redelivery
+----------
+An entry is acknowledged after its handlers ran. One a consumer read and never
+acknowledged (its process died in a handler) is taken back once idle for
+``claim_min_idle_ms``, by any consumer of the group, and handled again, up to
+``max_deliveries`` times (#630, see ``_redis_pending``). Needs Redis 6.2 or later.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
-import os
+import time
 from collections import defaultdict
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
-import sagaz.core._checks as _checks
 from sagaz.choreography._partition import partition_of
+from sagaz.choreography.buses._redis_config import RedisStreamsBusConfig
 from sagaz.choreography.buses._redis_fields import event_to_fields as _event_to_fields
 from sagaz.choreography.buses._redis_fields import fields_to_event as _fields_to_event
+from sagaz.choreography.buses._redis_pending import Entry, Pending
 from sagaz.choreography.events import AbstractEventBus, Event, HandlerT
 from sagaz.core.exceptions import MissingDependencyError
 
@@ -68,93 +79,7 @@ _FIELD_ENVELOPE = b"envelope"
 
 _LAST_DELIVERED = ">"  # consume only new messages per consumer group
 
-
-@dataclass
-class RedisStreamsBusConfig:
-    """
-    Configuration for ``RedisStreamsEventBus``.
-
-    Parameters
-    ----------
-    url:
-        Redis connection URL.
-    stream_name:
-        Name of the Redis stream used as the choreography bus.
-    consumer_group:
-        Consumer group name.  All instances in the same group share the
-        message load; use the *same* group name per service type.
-    consumer_name:
-        Unique consumer name within the group (e.g. hostname + pid).
-    block_timeout_ms:
-        How long (ms) ``XREADGROUP`` blocks waiting for new messages.
-        Lower values increase poll frequency but also CPU usage.
-    max_stream_length:
-        Maximum stream length; older entries are trimmed automatically.
-    read_count:
-        Number of messages to fetch per ``XREADGROUP`` call.
-    serializer:
-        How events are encoded (#566): one field per event attribute when ``None``,
-        else an ``EventSerializer`` such as
-        ``SchemaRegistrySerializer(envelope="choreography")``. It encodes the whole
-        event (``event.to_dict()``) under the stream name as topic into an
-        ``envelope`` field, next to plain ``event_type`` and ``saga_id`` fields for
-        inspection. Entries without ``envelope`` are still read, so a stream can
-        switch with entries in flight.
-    observer:
-        Read from now on in a group of its own, deleted by ``stop()``, instead of taking
-        messages from *consumer_group* (#908): ``create_event_bus(observer=True)``.
-    partitions / read_partitions:
-        With *partitions* above 1, events go to ``<stream_name>.<i>``, where *i* is
-        ``partition_of(saga_id, partitions)``: a transaction's events stay in one stream,
-        in order (#855). The bus reads *read_partitions* (default: all of them): a
-        partition's tracker reads only its own, in a consumer group of its own, so it
-        receives only its share. Every participant reads them all.
-    """
-
-    url: str = "redis://localhost:6379/0"
-    stream_name: str = "sagaz.choreography"
-    consumer_group: str = "sagaz"
-    consumer_name: str = "worker-1"
-    block_timeout_ms: int = 1000
-    max_stream_length: int = 50_000
-    read_count: int = 100
-    serializer: Any = None
-    observer: bool = False
-    partitions: int = 1
-    read_partitions: tuple[int, ...] | None = None
-
-    def __post_init__(self) -> None:
-        # 0 ms blocks until a message arrives, as XREADGROUP BLOCK 0 does (#731).
-        _checks.number("block_timeout_ms", self.block_timeout_ms, inclusive=True, integer=True)
-        _checks.number("max_stream_length", self.max_stream_length, integer=True)
-        _checks.number("read_count", self.read_count, integer=True)
-        _checks.number("partitions", self.partitions, integer=True)
-        if self.read_partitions is not None:
-            outside = sorted(set(self.read_partitions) - set(range(self.partitions)))
-            if outside or not self.read_partitions:
-                msg = f"read_partitions must be some of range({self.partitions}), not {outside or '()'}"
-                raise ValueError(msg)
-
-    def stream(self, partition: int) -> str:
-        """The stream of *partition*: the stream name itself without partitions."""
-        return self.stream_name if self.partitions == 1 else f"{self.stream_name}.{partition}"
-
-    def read_streams(self) -> list[str]:
-        """The streams this bus reads."""
-        read = range(self.partitions) if self.read_partitions is None else self.read_partitions
-        return [self.stream(i) for i in sorted(set(read))]
-
-    @classmethod
-    def from_env(cls) -> RedisStreamsBusConfig:
-        """Build config from environment variables."""
-        return cls(
-            url=os.environ.get("SAGAZ_BUS_REDIS_URL", "redis://localhost:6379/0"),
-            stream_name=os.environ.get("SAGAZ_BUS_REDIS_STREAM_NAME", "sagaz.choreography"),
-            consumer_group=os.environ.get("SAGAZ_BUS_REDIS_CONSUMER_GROUP", "sagaz"),
-            consumer_name=os.environ.get("SAGAZ_BUS_REDIS_CONSUMER_NAME", "worker-1"),
-            block_timeout_ms=int(os.environ.get("SAGAZ_BUS_REDIS_BLOCK_TIMEOUT_MS", "1000")),
-            partitions=int(os.environ.get("SAGAZ_BUS_REDIS_PARTITIONS", "1")),
-        )
+__all__ = ["RedisStreamsBusConfig", "RedisStreamsEventBus"]
 
 
 class RedisStreamsEventBus(AbstractEventBus):
@@ -184,10 +109,15 @@ class RedisStreamsEventBus(AbstractEventBus):
         self._handlers: dict[str, list[HandlerT]] = defaultdict(list)
         self._client: Any = None
         self._reader_task: asyncio.Task[None] | None = None
+        self._keeper_task: asyncio.Task[None] | None = None
         self._published: list[Event] = []
         self._group = self._config.consumer_group
         if self._config.observer:
             self._group = f"{self._group}-observer-{uuid4()}"
+        self._pending: Pending | None = None  # an observer's group has no one to take from
+        #: Each stream's entries read and not acknowledged yet, kept claimed (#630).
+        self._inflight: dict[bytes | str, set[bytes]] = {}
+        self._next_claim = 0.0
 
     # ------------------------------------------------------------------
     # Lifecycle
@@ -206,6 +136,10 @@ class RedisStreamsEventBus(AbstractEventBus):
             except Exception as exc:
                 if "BUSYGROUP" not in str(exc):
                     raise
+        if not self._config.observer:
+            self._pending = Pending(self._client, self._config, self._group)
+            self._next_claim = 0.0  # what an earlier run left pending, first
+            self._keeper_task = asyncio.create_task(self._keep_claimed(), name="sagaz-chorus-keep")
         self._reader_task = asyncio.create_task(self._reader_loop(), name="sagaz-chorus-reader")
         logger.info(
             "RedisStreamsEventBus started (stream=%s, group=%s)",
@@ -214,14 +148,20 @@ class RedisStreamsEventBus(AbstractEventBus):
         )
 
     async def stop(self) -> None:
-        """Cancel the reader task and close the Redis connection."""
-        if self._reader_task and not self._reader_task.done():
-            self._reader_task.cancel()
-            try:
-                await self._reader_task
-            except asyncio.CancelledError:
-                pass  # expected when cancelling the reader task — not an error
-            self._reader_task = None
+        """Cancel the reader task and close the Redis connection.
+
+        Entries read and not acknowledged stay pending: they are handled again once
+        idle for ``claim_min_idle_ms`` (#630).
+        """
+        for task in (self._reader_task, self._keeper_task):
+            if task and not task.done():
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass  # expected when cancelling the task — not an error
+        self._reader_task = self._keeper_task = self._pending = None
+        self._inflight.clear()
         if self._client:
             if self._config.observer:
                 for stream in self._config.read_streams():
@@ -304,24 +244,68 @@ class RedisStreamsEventBus(AbstractEventBus):
         """Background task: read from Redis Streams and dispatch to handlers."""
         while True:
             try:
-                results = await self._client.xreadgroup(
-                    self._group,
-                    self._config.consumer_name,
-                    dict.fromkeys(self._config.read_streams(), _LAST_DELIVERED),
-                    count=self._config.read_count,
-                    block=self._config.block_timeout_ms,
-                )
-                if not results:
-                    continue
-                for stream, messages in results:
-                    for msg_id, fields in messages:
-                        await self._dispatch(fields)
-                        await self._client.xack(stream, self._group, msg_id)
+                await self._read_once()
             except asyncio.CancelledError:
                 break
             except Exception:
                 logger.exception("RedisStreamsEventBus reader error")
                 await asyncio.sleep(0.5)
+
+    async def _read_once(self) -> None:
+        """Handle the entries left pending when due (#630), then the new ones."""
+        await self._claim_due()
+        block = self._config.block_timeout_ms
+        if self._pending is not None:  # wake up to look for pending entries in time
+            block = min(block or self._config.claim_interval_ms, self._config.claim_interval_ms)
+        results = await self._client.xreadgroup(
+            self._group,
+            self._config.consumer_name,
+            dict.fromkeys(self._config.read_streams(), _LAST_DELIVERED),
+            count=self._config.read_count,
+            block=block,
+        )
+        for stream, messages in results or []:
+            await self._handle(stream, messages)
+
+    async def _claim_due(self) -> None:
+        """Every ``claim_interval_ms``: handle the group's entries idle long enough."""
+        if self._pending is None or time.monotonic() < self._next_claim:
+            return
+        self._next_claim = time.monotonic() + self._config.claim_interval_ms / 1000
+        for stream in self._config.read_streams():
+            entries = await self._pending.claim(stream)
+            if len(entries) >= self._config.read_count:
+                self._next_claim = 0.0  # there may be more: next round
+            await self._handle(stream, entries)
+
+    async def _handle(self, stream: bytes | str, entries: list[Entry]) -> None:
+        """Dispatch and acknowledge *entries*, kept claimed while they wait."""
+        if not entries:
+            return
+        waiting = self._inflight[stream] = {msg_id for msg_id, _ in entries}
+        try:
+            for msg_id, fields in entries:
+                if msg_id not in waiting:  # acknowledged by another consumer meanwhile
+                    continue
+                await self._dispatch(fields)
+                await self._client.xack(stream, self._group, msg_id)
+                waiting.discard(msg_id)
+        finally:
+            self._inflight.pop(stream, None)
+
+    async def _keep_claimed(self) -> None:
+        """Background task: reset the idle time of the entries still being handled."""
+        pending = self._pending
+        while pending is not None:
+            await asyncio.sleep(self._config.claim_interval_ms / 1000)
+            for stream, waiting in list(self._inflight.items()):
+                ids = list(waiting)
+                try:
+                    kept = await pending.touch(stream, ids)
+                except Exception:
+                    logger.exception("RedisStreamsEventBus could not keep its entries claimed")
+                    continue
+                waiting.difference_update(set(ids) - kept)
 
     async def _dispatch(self, fields: dict[bytes, bytes]) -> None:
         """Deserialise one stream message and invoke matching handlers."""
