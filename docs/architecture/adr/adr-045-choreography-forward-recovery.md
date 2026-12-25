@@ -19,7 +19,7 @@
 Design of #665. Extends [ADR-023](adr-023-pivot-irreversible-steps.md) (pivots and
 forward recovery) and [ADR-029](adr-029-saga-choreography.md) (choreography) with the
 orchestrated model that #715 fixed in
-[Forward recovery: resume and resolve](../../reference/saga-lifecycle.md#forward-recovery-resume-and-resolve).
+[Forward recovery: resume and resolve](../../reference/forward-recovery.md).
 #677 (a saga as a node) depends on it: a participant whose nested saga stops in
 `forward_recovery` reports its transaction as `forward_recovery` through the stop notice
 defined here.
@@ -45,7 +45,7 @@ API and CLI (#908). What the implementation settled:
   the services' consumer groups: in one, it would take their events.
 
 The transitions are in the lifecycle contract
-([Choreographed forward recovery](../../reference/saga-lifecycle.md#choreographed-forward-recovery)).
+([Choreographed forward recovery](../../reference/forward-recovery.md#choreographed-forward-recovery)).
 
 ## Context
 
@@ -445,7 +445,7 @@ and the tracker are the same.
   pivot needs every participant to undo the pivot's ancestors, a global protocol this ADR
   does not design. The answer is refused at run time as an unusable answer (section 2).
 - **Resuming a `partially_committed` transaction.** It is ended, as in orchestration
-  ([why](../../reference/saga-lifecycle.md#a-partially-committed-saga-is-not-resumed)).
+  ([why](../../reference/forward-recovery.md#a-partially-committed-saga-is-not-resumed)).
 - **Recovery before a pivot.** A failure before a pivot compensates, as today.
 - **A coordinator.** No engine, tracker or log row decides for the participants.
 - **Persisting recovery retries** across a crash (section 2).

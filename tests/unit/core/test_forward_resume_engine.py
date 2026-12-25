@@ -1,6 +1,6 @@
 """The engine resumes a saga stopped for forward recovery, in the same run (#716).
 
-docs/reference/saga-lifecycle.md, "Forward recovery: resume and resolve". Each test
+docs/reference/forward-recovery.md. Each test
 builds a new saga instance for each call, as a new process would, on both layouts: the
 classic saga storage and the unified saga log, in memory and on SQLite.
 """
