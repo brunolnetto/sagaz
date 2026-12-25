@@ -31,7 +31,7 @@ times for each event and states which one each decision uses.
 | Axis | Question | Where it lives |
 |---|---|---|
 | **Event time** | When did the action conclude, at the participant that published it? | `Event.created_at`; `LogEvent.occurred_at` on the saga log |
-| **Recording time** | When did this store, or this participant, record it? | `recorded_at` on the saga log entry; `consumed_at` / `handled_at` on a participant's delivery record |
+| **Recording time** | When did this store, or this participant, record it? | `recorded_at` on the saga log entry; `consumed_at` on a participant's delivery (`saga_delivery`) |
 
 - **Event time** is set once, by the publisher, after its handler concluded: `emit()`
   publishes the result of a finished action. It travels with the event and never changes.
