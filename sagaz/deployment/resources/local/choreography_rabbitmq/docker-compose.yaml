@@ -7,7 +7,7 @@ x-service: &service
   build:
     context: ../choreography
     args:
-      SAGAZ_EXTRAS: rabbitmq,postgres,fastapi
+      SAGAZ_EXTRAS: rabbitmq,postgres
       SAGAZ_SOURCE: ${SAGAZ_SOURCE:-}
   volumes:
     - ../choreography/services:/app:ro

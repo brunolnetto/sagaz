@@ -31,12 +31,11 @@ docker compose up -d --wait
 sagaz demo run choreography_redpanda
 ```
 
-The image installs `sagaz[kafka,postgres,schema-registry,fastapi]` from PyPI; set
-`SAGAZ_SOURCE` to build another version. The services' code is
+The image installs `sagaz[kafka,postgres,schema-registry]` from PyPI, with FastAPI and
+uvicorn; set `SAGAZ_SOURCE` to build another version. The services' code is
 `../choreography/services/`, which this template mounts: copy both folders together. The
 databases are created with the data volume: after an older version of this template,
-start again with `docker compose down -v`.
-The topology reference,
+start again with `docker compose down -v`. The topology reference,
 [docs/infrastructure/topologies.md](../../../../../docs/infrastructure/topologies.md),
 lists what these topologies need, and
 [docs/operations/choreography.md](../../../../../docs/operations/choreography.md) how

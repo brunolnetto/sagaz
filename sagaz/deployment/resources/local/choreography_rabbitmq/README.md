@@ -25,10 +25,10 @@ docker compose up -d --wait
 sagaz demo run choreography_rabbitmq
 ```
 
-The image installs `sagaz[rabbitmq,postgres,fastapi]` from PyPI; set `SAGAZ_SOURCE` to
-build another version. The services' code is `../choreography/services/`, which this
-template mounts: copy both folders together. The databases are created with the data
-volume: after an older version of this template, start again with `docker compose down
--v`. The topology reference,
+The image installs `sagaz[rabbitmq,postgres]` from PyPI, with FastAPI and uvicorn; set
+`SAGAZ_SOURCE` to build another version. The services' code is
+`../choreography/services/`, which this template mounts: copy both folders together. The
+databases are created with the data volume: after an older version of this template,
+start again with `docker compose down -v`. The topology reference,
 [docs/infrastructure/topologies.md](../../../../../docs/infrastructure/topologies.md),
 lists what this topology needs.

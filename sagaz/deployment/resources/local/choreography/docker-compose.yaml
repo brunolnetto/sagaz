@@ -7,7 +7,7 @@ x-service: &service
   build:
     context: .
     args:
-      SAGAZ_EXTRAS: redis,fastapi
+      SAGAZ_EXTRAS: redis
       SAGAZ_SOURCE: ${SAGAZ_SOURCE:-}
   volumes:
     - ./services:/app:ro

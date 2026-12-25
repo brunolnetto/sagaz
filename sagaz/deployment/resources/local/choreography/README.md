@@ -47,8 +47,9 @@ docker compose up -d --wait
 sagaz demo run choreography_redis
 ```
 
-The image installs `sagaz[redis,fastapi]` from PyPI. Set `SAGAZ_SOURCE` to a pip
-requirement URL to build another version, then `docker compose build`.
+The image installs `sagaz[redis]` from PyPI, with FastAPI and uvicorn. Set
+`SAGAZ_SOURCE` to a pip requirement URL to build another version, then
+`docker compose build`.
 
 Place an order and read how it ended:
 
