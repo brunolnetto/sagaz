@@ -22,9 +22,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import Any, Protocol
 
 from sagaz.core.storage.saga_log import _migrate_rows as rows
+from sagaz.core.storage.saga_log._base import SagaLogStore
 from sagaz.core.storage.saga_log._model import (
     STOP_ACTIVITY,
     STOP_ANSWER_ACTIVITY,
@@ -34,16 +35,40 @@ from sagaz.core.storage.saga_log._model import (
     Deadline,
     LogWrite,
 )
+from sagaz.core.storage.saga_log._old_tables import OldTables
 from sagaz.core.tenant import tenant_scope
-
-if TYPE_CHECKING:
-    from sagaz.core.storage.saga_log._old_tables import OldTables
-    from sagaz.core.storage.saga_log.migrate import Unifier
 
 #: The claim that makes the end of a participant's part return its actions once (#676).
 FINISH = "finish:{}"
 #: The claim of an action undone late, after its transaction was compensated (#676).
 UNDO = "undo:{}"
+
+
+class Report(Protocol):
+    """What the copier counts in (``MigrationReport``)."""
+
+    @property
+    def dry_run(self) -> bool: ...
+
+    def add(self, kind: str, n: int = 1) -> None: ...
+
+    def keep(self, kind: str) -> None: ...
+
+
+class Writer(Protocol):
+    """What the copier writes through (``migrate.Unifier``)."""
+
+    @property
+    def log(self) -> SagaLogStore: ...
+
+    @property
+    def report(self) -> Report: ...
+
+    async def activities(self, tenant: str, activities: list[Activity], kind: str) -> None: ...
+
+    async def claim(
+        self, tenant: str, participant: str, event_id: str, kind: str | None = ...
+    ) -> None: ...
 
 
 @dataclass(frozen=True)
@@ -135,9 +160,9 @@ def same_deadline(found: Deadline, copied: Deadline) -> bool:
 
 
 class ParticipantCopier:
-    """Copies the ``choreography_*`` tables through a :class:`Unifier`."""
+    """Copies the ``choreography_*`` tables through a :class:`Writer`."""
 
-    def __init__(self, unifier: Unifier) -> None:
+    def __init__(self, unifier: Writer) -> None:
         self.unifier = unifier
         self.log, self.report = unifier.log, unifier.report
 
