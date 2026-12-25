@@ -7,21 +7,11 @@ how to use it.
 
 ## The two axes
 
-| Axis | Question | Where it lives |
-|---|---|---|
-| **Event time** | When did the action conclude, at the participant that published it? | `Event.created_at`; `LogEvent.occurred_at` on the saga log |
-| **Recording time** | When did this store, or this participant, record it? | `recorded_at` on the saga log entry; `consumed_at` / `handled_at` on a participant's delivery record |
-
-- **Event time** is set once, by the publisher, after its handler concluded: `emit()`
-  publishes the result of a finished action. It travels with the event and never changes.
-  It comes from the publisher's clock.
-- **Recording time** is set by whoever records the event, on its own clock: the saga log
-  when it appends the entry, and each participant when it records the delivery. One event
-  has one event time and one recording time per place that recorded it. Both records are
-  append-only, so "what had this store recorded at 14:00?" has an answer.
-- **Arrival delay** is `recorded_at − created_at` for one hop. Because the two times come
-  from different clocks, the value includes clock skew and can be negative. It is a
-  measure of lateness, not of order. See [Arrival delay](#arrival-delay).
+Each event has an **event time**, when the action concluded at its publisher
+(`Event.created_at`, `LogEvent.occurred_at`), and a **recording time** per place that
+recorded it (`recorded_at` on the log, `consumed_at` on a delivery record).
+[How Sagaz applies it](../concepts/time-and-ordering.md#how-sagaz-applies-it) explains
+the two axes and which one each decision uses; this page holds the rules.
 
 `Event` has an optional `recorded_at`. It is `None` on an event being published, and set
 on an event read back from a store. An envelope without it, written before this field
@@ -57,14 +47,9 @@ Order comes from causality (`causation_id`), and within one store from the log's
 `sequence`, never from timestamps of different services (see
 [Order is causal](../concepts/time-and-ordering.md#order-is-causal)).
 
-| Decision | Axis |
-|---|---|
-| The tracker's status | Neither clock: the status is derived from the set of facts seen (a failure, the compensations, the completion), so the arrival order does not change it |
-| The order of a transaction's events, as reported | Causal: an event comes after its cause; events with no causal relation keep the recording order (`sequence`) |
-| When a transaction started and ended (`started_at`, `ended_at`) | Event time of the events that started and ended it, in causal terms, never of the event that happened to arrive last |
-| A deadline | Processing time by default; event time when configured (see below) |
-| A join's window | The participant's deadline policy, as a deadline ([below](#a-joins-window)) |
-| Whether a late event is acted on | The transaction's state, then event time (see below) |
+Which axis each decision uses is in
+[How Sagaz applies it](../concepts/time-and-ordering.md#how-sagaz-applies-it). A join's
+window follows the participant's deadline policy ([A join's window](#a-joins-window)).
 
 **A missing predecessor.** An event can arrive before its cause, for example from another
 partition. It is folded into the status at once, since the status does not depend on
@@ -340,11 +325,8 @@ Services' clocks drift. What skew does to each decision:
 | A processing-time deadline (the default) | Unchanged: one clock, the owner's |
 | An event-time deadline | Judged by `created_at`, as written: see below |
 
-**The risk of event-time deadlines.** An event-time deadline trusts the publishers'
-clocks, and the allowed lateness does not absorb skew. Keep clocks synchronised (NTP)
-where event-time deadlines are used, watch `sagaz_choreography_arrivals_skewed_total`,
-and keep the processing-time default where the publishers' clocks cannot be trusted; what
-each direction of skew does is in [the limitations](../concepts/time-and-ordering.md#limitations).
+An event-time deadline trusts the publishers' clocks, and the allowed lateness does not
+absorb skew: see [the risk of event-time deadlines](../concepts/time-and-ordering.md#limitations).
 
 ## A join's window
 
