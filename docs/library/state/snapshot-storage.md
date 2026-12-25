@@ -4,6 +4,12 @@
 
 Sagaz provides multiple storage backends for saga snapshots and replay logs. Choose the backend that best fits your deployment architecture and requirements.
 
+These are the [replay](saga-replay.md) snapshots, set with `SagaConfig(snapshot_storage=...)`.
+They are kept apart from the [saga log](unified-saga-log.md), which records the run
+itself: in 3.0 replay keeps these storages and their tables (`saga_snapshots`,
+`saga_replay_log`). The event-stream snapshots of the saga log (`snapshot_threshold`)
+are a different thing, kept in the log.
+
 ## Choosing a Backend
 
 | Criteria | InMemory | Filesystem | Redis | PostgreSQL | S3 |
@@ -370,6 +376,8 @@ prod_storage = S3SnapshotStorage(
 #### Example: Full Workflow
 
 ```python
+from uuid import UUID
+
 from sagaz import Saga, action, compensate
 from sagaz.core.storage.backends.filesystem_snapshot import FilesystemSnapshotStorage
 from sagaz import SagaConfig, ReplayConfig, SnapshotStrategy
@@ -413,7 +421,7 @@ print(f"Captured {info['total_snapshots']} snapshots")
 print(f"Storage size: {info['total_size_mb']} MB")
 
 # List snapshots
-snapshots = await storage.list_snapshots(saga.saga_id)
+snapshots = await storage.list_snapshots(UUID(context["saga_id"]))  # a generated id is a UUID
 for snapshot in snapshots:
     print(f"Step: {snapshot.step_name}, Status: {snapshot.status}")
 ```

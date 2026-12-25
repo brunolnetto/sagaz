@@ -119,8 +119,8 @@ On a laptop, CDC kept up with ~7,400 events/s with a millisecond lag (p50 8 ms a
 
 ## Verified
 
-- An end-to-end test runs a declarative saga writing its state and outbox events to
-  PostgreSQL in two tenants. A CDC-mode worker reading `PgLogicalSource` publishes
+- An end-to-end test runs a declarative saga writing its outbox events to PostgreSQL
+  in two tenants. A CDC-mode worker reading `PgLogicalSource` publishes
   every event, with its tenant, **within 200 ms of the commit**
   (`tests/integration/test_cdc_worker_e2e.py`).
 - `PgLogicalSource` was tested against a real PostgreSQL 16, including that a
