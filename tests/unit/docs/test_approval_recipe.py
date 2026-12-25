@@ -20,7 +20,7 @@ import httpx
 import pytest
 
 from sagaz.choreography import Event
-from tests.fastapi_services import Services, running
+from tests.fastapi_services import EXAMPLES, Services
 
 pytestmark = pytest.mark.integration
 SERVICES = ["orders", "approvals", "shipping", "tracker"]
@@ -29,7 +29,7 @@ PARTICIPANTS = ("orders", "approvals", "shipping")
 
 @pytest.fixture
 def services(example_redis_url: str, tmp_path: Path) -> Iterator[Services]:
-    with running("approval", SERVICES, example_redis_url, tmp_path) as started:
+    with Services(EXAMPLES / "approval", SERVICES, example_redis_url, tmp_path) as started:
         yield started
 
 
@@ -162,7 +162,7 @@ def test_a_process_that_died_before_publishing_the_answer(services):
     submit(services)
     services.stop("approvals")
     # What approvals did before it died: it recorded ana's answer, and published nothing.
-    db = sqlite3.connect(services.data / "requests.db", isolation_level=None)
+    db = sqlite3.connect(services.home("approvals") / "requests.db", isolation_level=None)
     (stored,) = db.execute("SELECT request FROM requests WHERE reference = 'o-1'").fetchone()
     request = Event.from_dict(json.loads(stored))
     data = {"by": "ana", "why": "", "at": datetime.now(UTC).isoformat()}

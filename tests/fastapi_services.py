@@ -9,15 +9,13 @@ stops the engine) and a start on the same database.
 
 from __future__ import annotations
 
-import contextlib
 import os
-import signal
 import socket
 import subprocess
 import sys
 import time
-from collections.abc import Iterator
 from pathlib import Path
+from types import TracebackType
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
@@ -33,6 +31,11 @@ ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = ROOT / "docs/library/examples/code"
 
 
+#: Seconds a service may take to listen, and the client to finish.
+STARTUP = 60.0
+CLIENT = 120.0
+
+
 def free_port() -> int:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -40,68 +43,114 @@ def free_port() -> int:
 
 
 class Services:
-    """The services of the example in *folder*, each run by uvicorn, on *redis_url*.
+    """The services *names* of *folder*, started on enter and stopped on exit.
 
-    Each service's saga log is ``sqlite://<data>/<service>.db``; *env* adds variables
-    to every service (and the client). ``url(name)`` is where a service listens.
+    The interface follows ``tests/unit/docs/_services.py`` of the tour (#1089), so that
+    the two can become one. Each service runs in its own working directory,
+    ``<workdir>/<name>``, where its SQLite saga log (and any file of its own) goes.
     """
 
-    def __init__(
-        self, folder: Path, names: list[str], redis_url: str, data: Path, env: dict[str, str]
-    ) -> None:
-        self.folder = folder
-        self.data = data
-        self.stream = f"docs-{folder.name}-{uuid4().hex[:8]}"
+    def __init__(self, folder: Path, names: list[str], redis_url: str, workdir: Path) -> None:
+        self.folder, self.names, self.workdir = folder, names, workdir
         self.redis_url = redis_url
-        # This checkout's sagaz, whatever the interpreter has installed.
+        self.stream = f"sagaz.test.{uuid4().hex}"
+        self._ports = {name: free_port() for name in names}
+        self._processes: dict[str, subprocess.Popen[bytes]] = {}
+
+    def env(self, extra: dict[str, str] | None = None) -> dict[str, str]:
+        # The sagaz of this checkout, whatever the working directory.
         path = os.pathsep.join(filter(None, [str(ROOT), os.environ.get("PYTHONPATH")]))
-        self.env = {**os.environ, "PYTHONPATH": path, "REDIS_URL": redis_url, **env}
-        self.env["STREAM"] = self.stream
-        self.env["PYTHONDONTWRITEBYTECODE"] = "1"  # nothing written next to the docs
-        self.ports = {name: free_port() for name in names}
-        self.processes: dict[str, subprocess.Popen[bytes]] = {}
+        base = {
+            "REDIS_URL": self.redis_url,
+            "STREAM": self.stream,
+            "PYTHONPATH": path,
+            "PYTHONUNBUFFERED": "1",
+            "PYTHONDONTWRITEBYTECODE": "1",  # nothing written next to the docs
+        }
+        return {**os.environ, **base, **(extra or {})}
 
     def url(self, name: str) -> str:
-        return f"http://127.0.0.1:{self.ports[name]}"
+        return f"http://127.0.0.1:{self._ports[name]}"
 
-    def client_env(self) -> dict[str, str]:
-        """The client's environment: ``<NAME>_URL`` for each service."""
-        urls = {f"{name.upper()}_URL": self.url(name) for name in self.ports}
-        return {**self.env, **urls}
+    def home(self, name: str) -> Path:
+        """The working directory of service *name*."""
+        return self.workdir / name
+
+    def output(self, name: str) -> str:
+        """What service *name* printed so far (stdout and stderr)."""
+        path = self.home(name) / "output.txt"
+        return path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
+
+    def __enter__(self) -> Services:
+        try:
+            self.start()
+        except BaseException:
+            self.__exit__(None, None, None)
+            raise
+        return self
+
+    def __exit__(
+        self,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
+        trace: TracebackType | None,
+    ) -> None:
+        self.stop()
+        self._drop_stream()
+
+    def client(
+        self, env: dict[str, str] | None = None, *args: str
+    ) -> subprocess.CompletedProcess[str]:
+        """Run the folder's ``client.py`` with *args*, as a reader does. Without *env*, it
+        gets ``<NAME>_URL`` for each service."""
+        urls = {f"{name.upper()}_URL": self.url(name) for name in self.names}
+        return subprocess.run(  # noqa: S603 - a file of this repository, this interpreter
+            [sys.executable, str(self.folder / "client.py"), *args],
+            capture_output=True,
+            text=True,
+            timeout=CLIENT,
+            cwd=self.workdir,
+            env=self.env(urls if env is None else env),
+            check=False,
+        )
 
     def start(self, *names: str) -> None:
-        for name in names or tuple(self.ports):
-            log = (self.data / f"{name}.log").open("ab")
-            env = {**self.env, "SAGA_LOG_URL": f"sqlite://{self.data / name}.db"}
+        """Start *names* (default: all) and wait until each listens."""
+        for name in names or self.names:
+            home = self.home(name)
+            home.mkdir(parents=True, exist_ok=True)
             command = [sys.executable, "-m", "uvicorn", f"{name}:app", "--app-dir"]
-            command += [str(self.folder), "--port", str(self.ports[name])]
-            command += ["--host", "127.0.0.1", "--log-level", "warning"]
-            self.processes[name] = subprocess.Popen(  # noqa: S603 - this interpreter
-                command, cwd=self.data, env=env, stdout=log, stderr=subprocess.STDOUT
-            )
-            log.close()
-        for name in names or tuple(self.ports):
-            self._wait_ready(name)
+            command += [str(self.folder), "--host", "127.0.0.1"]
+            command += ["--port", str(self._ports[name]), "--log-level", "warning"]
+            with (home / "output.txt").open("ab") as output:
+                self._processes[name] = subprocess.Popen(  # noqa: S603 - this interpreter
+                    command, cwd=home, env=self.env(), stdout=output, stderr=subprocess.STDOUT
+                )
+        for name in names or self.names:
+            self._wait(name)
 
-    def _wait_ready(self, name: str) -> None:
-        """Until the app answers: uvicorn serves once the lifespan (the engine) started."""
-        deadline = time.monotonic() + 30
+    def _wait(self, name: str) -> None:
+        """Until *name* answers HTTP: its lifespan has started the engine (or tracker)."""
+        deadline = time.monotonic() + STARTUP
         while time.monotonic() < deadline:
-            if self.processes[name].poll() is not None:
-                break
-            with contextlib.suppress(httpx.HTTPError):
-                httpx.get(f"{self.url(name)}/openapi.json", timeout=1).raise_for_status()
+            if self._processes[name].poll() is not None:
+                msg = f"{name} exited:\n{self.output(name)}"
+                raise RuntimeError(msg)
+            try:
+                httpx.get(f"{self.url(name)}/openapi.json", timeout=1.0)
+            except httpx.TransportError:
+                time.sleep(0.1)
+            else:
                 return
-            time.sleep(0.1)
-        msg = f"{name} did not start:\n{self.output(name)}"
-        raise RuntimeError(msg)
+        msg = f"{name} did not listen within {STARTUP}s:\n{self.output(name)}"
+        raise TimeoutError(msg)
 
     def stop(self, *names: str) -> None:
-        for name in names or tuple(self.processes):
-            process = self.processes.pop(name, None)
-            if process is None:
-                continue
-            process.send_signal(signal.SIGTERM)
+        """Stop *names* (default: all): SIGTERM, so the lifespan stops the engine."""
+        stopping = [self._processes.pop(n) for n in names or self.names if n in self._processes]
+        for process in stopping:
+            process.terminate()
+        for process in stopping:
             try:
                 process.wait(timeout=15)
             except subprocess.TimeoutExpired:
@@ -109,23 +158,9 @@ class Services:
                 process.wait()
 
     def restart(self, *names: str) -> None:
+        """Stop and start *names*, on the same databases and consumer groups."""
         self.stop(*names)
         self.start(*names)
-
-    def output(self, name: str) -> str:
-        path = self.data / f"{name}.log"
-        return path.read_text(encoding="utf-8", errors="replace") if path.exists() else ""
-
-    def run_client(self, *args: str, timeout: float = 120) -> subprocess.CompletedProcess[str]:
-        """Run the example's ``client.py``, as a reader does, against these services."""
-        return subprocess.run(  # noqa: S603 - a file of this repository, this interpreter
-            [sys.executable, str(self.folder / "client.py"), *args],
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            env=self.client_env(),
-            check=False,
-        )
 
     def _redis(self) -> redis.Redis:
         import redis
@@ -154,7 +189,7 @@ class Services:
                 groups = client.xinfo_groups(self.stream)
                 if (
                     last
-                    and len(groups) == len(self.ports)
+                    and len(groups) == len(self.names)
                     and all(
                         group["last-delivered-id"] == last[0][0] and group["pending"] == 0
                         for group in groups
@@ -165,24 +200,8 @@ class Services:
         msg = f"the services did not handle every event of {self.stream}"
         raise TimeoutError(msg)
 
-    def drop_stream(self) -> None:
+    def _drop_stream(self) -> None:
         with self._redis() as client:
-            client.delete(self.stream)
-
-
-@contextlib.contextmanager
-def running(
-    example: str,
-    names: list[str],
-    redis_url: str,
-    data: Path,
-    env: dict[str, str] | None = None,
-) -> Iterator[Services]:
-    """Start the services *names* of ``docs/library/examples/code/<example>``; stop them."""
-    services = Services(EXAMPLES / example, names, redis_url, data, env or {})
-    try:
-        services.start()
-        yield services
-    finally:
-        services.stop()
-        services.drop_stream()
+            keys = list(client.scan_iter(match=f"{self.stream}*"))
+            if keys:
+                client.delete(*keys)

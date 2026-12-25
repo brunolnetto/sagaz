@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from tests.fastapi_services import EXAMPLES, ROOT, Services, running
+from tests.fastapi_services import EXAMPLES, ROOT, Services
 
 SERVICES = {
     "order_fulfilment": ["orders", "inventory", "payments", "shipping", "tracker"],
@@ -30,7 +30,7 @@ INCLUDE = re.compile(r'--8<-- "([\w./-]+)"')
 
 
 def prints_what_the_page_shows(services: Services, command: str, recorded: str) -> None:
-    run = services.run_client(*([command] if command else []))
+    run = services.client(None, *([command] if command else []))
     assert run.returncode == 0, run.stderr
     assert run.stderr == "", "the client prints nothing but its output"
     assert run.stdout == (services.folder / recorded).read_text(encoding="utf-8")
@@ -39,13 +39,15 @@ def prints_what_the_page_shows(services: Services, command: str, recorded: str) 
 @pytest.mark.integration
 def test_order_fulfilment_prints_what_its_page_shows(example_redis_url, tmp_path):
     names = SERVICES["order_fulfilment"]
-    with running("order_fulfilment", names, example_redis_url, tmp_path) as services:
+    folder = EXAMPLES / "order_fulfilment"
+    with Services(folder, names, example_redis_url, tmp_path) as services:
         prints_what_the_page_shows(services, "", "client.out")
 
 
 @pytest.mark.integration
 def test_approval_prints_what_its_page_shows(example_redis_url, tmp_path):
-    with running("approval", SERVICES["approval"], example_redis_url, tmp_path) as services:
+    folder = EXAMPLES / "approval"
+    with Services(folder, SERVICES["approval"], example_redis_url, tmp_path) as services:
         prints_what_the_page_shows(services, "submit", "submit.out")
         services.restart("orders", "approvals", "shipping")  # the waits outlive them
         prints_what_the_page_shows(services, "answer", "answer.out")
