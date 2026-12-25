@@ -3,7 +3,9 @@
 Mermaid diagrams of the Kubernetes deployment built from
 `sagaz/deployment/resources/k8s/` (see the [Kubernetes guide](deployment/kubernetes.md)).
 The message broker runs outside these manifests: a managed service or one deployed by
-its own operator.
+its own operator. So do the services that run sagas; they record them on the saga log,
+which can live in the same PostgreSQL ([Kubernetes guide](deployment/kubernetes.md)).
+The workers read only the outbox.
 
 ## Cluster Overview
 
@@ -125,8 +127,8 @@ flowchart TB
             PROCESS[Python Process]
 
             subgraph Probes["Health Probes"]
-                LIVE[Liveness: python -c import sagaz]
-                READY[Readiness: python -c import sagaz]
+                LIVE[Liveness: GET /health/live on :8000]
+                READY[Readiness: GET /health/ready on :8000]
             end
         end
 
@@ -164,16 +166,20 @@ flowchart LR
         PODN[...Pod N]
     end
 
-    METRICS --> |CPU > 70%| SCALE_UP
-    SCALE_UP --> |+4 pods| Deploy
+    METRICS --> |pending events > 1000 per pod, or CPU > 70%| SCALE_UP
+    SCALE_UP --> |"+100% or +4 pods per 15 s, the larger"| Deploy
 
-    METRICS --> |CPU < 50%| SCALE_DOWN
-    SCALE_DOWN --> |-50%| Deploy
+    METRICS --> |below target for 5 min| SCALE_DOWN
+    SCALE_DOWN --> |"-50% per minute"| Deploy
 
     POD1 --> METRICS
     POD2 --> METRICS
     POD3 --> METRICS
 ```
+
+The HPA (`outbox-worker-hpa`) keeps 3 to 10 replicas. Its pending-events target reads
+`sagaz_outbox_pending_events_total` through the custom metrics API, which needs an adapter
+such as prometheus-adapter; without one, only the CPU target acts.
 
 ## Network Flow
 
@@ -217,7 +223,7 @@ Paths are relative to `sagaz/deployment/resources/` (and to the project after `s
 | `k8s/base/secrets.yaml` | Secrets `sagaz-db-credentials`, `sagaz-broker-credentials` |
 | `k8s/base/outbox-worker.yaml` | Deployment, Service, ServiceAccount, PDB, HPA |
 | `k8s/database/simple/postgresql.yaml` | StatefulSet, Services |
-| `k8s/database/ha/postgresql-ha.yaml` | ConfigMap, StatefulSet (primary + replicas), Services, partition-maintenance CronJob |
+| `k8s/database/ha/postgresql-ha.yaml` | ConfigMap, StatefulSet (primary + replicas), Services |
 | `k8s/database/ha/pgbouncer.yaml` | PgBouncer RW/RO ConfigMaps, Deployments, Services, HPA |
 | `k8s/jobs/migration-job.yaml` | Job |
 | `k8s/jobs/benchmark-job.yaml` | Job |

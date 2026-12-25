@@ -58,6 +58,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   record on the saga log, `to_mermaid_with_execution` reads the log, the recovery CLI
   takes `--saga-log-url`, and the pages mention retry policies, queued listeners,
   `RecoveryWorker` and the choreography recovery and signature fields where they apply.
+- **Docs:** the operations, performance, deployment, reference (errors, alerts, webhook
+  idempotency), concepts and contributing pages are checked against 3.0: the saga log in
+  place of saga state in `SagaConfig.storage`, removed names and settings, the shipped
+  manifests and dashboards, and the CI gates. Benchmark pages say which version measured
+  their numbers and what `sagaz benchmark --storage-url` measures in 3.0.
+- **Docs:** the architecture pages and ADRs checked against 3.0. The ADRs keep their
+  decisions; where the code moved on (the event store backends, `SagaResult`, the classic
+  engine, `completion_events=`, the classic participant states and tracker records,
+  `consumer_inbox`), each has a dated note linking to the current page, ADR-033 is marked
+  superseded by ADR-041 for its storage, and ADR-045 is listed as implemented (#630).
 - **Choreography templates as microservices:** `local/choreography/` and its Kafka,
   RabbitMQ and Redpanda siblings run each service as a FastAPI app in its own container
   (`services/`, `uvicorn <service>:app`), each with its own saga log: a Redis database

@@ -31,6 +31,13 @@ Once a pivot completes, it is not compensated, and neither are the steps it depe
 they are *tainted*, because undoing them would contradict a payment that
 stands.
 
+A step that fails after a pivot ends the saga `partially_committed`, with the untainted
+steps undone, or, with a forward recovery handler, stops it in `forward_recovery` until a
+person resumes or resolves it
+([Recovering forward](../library/orchestration/pivots-and-forward-recovery.md#recovering-forward)).
+Since 2.9.0 a handler can also stop a saga before its pivot, for an input a person can fix
+([Waiting for a person before a pivot](../library/orchestration/pivots-and-forward-recovery.md#waiting-for-a-person-before-a-pivot)).
+
 ### Several pivots
 
 A saga may have more than one pivot. One rule covers every arrangement:
@@ -63,6 +70,9 @@ Once a pivot handler completes, a later failure no longer undoes what led to it:
    has a `@compensate` method.
 4. Each `choreography.compensated` report lists what was kept (`kept`), next to `undone`
    and `failed`, and the tracker reports the transaction as `partially_committed`.
+
+A participant can also stop after a pivot and wait for a person, as an orchestrated saga
+does ([Forward recovery after a pivot](../library/choreography.md#forward-recovery-after-a-pivot)).
 
 ## Limitations
 
