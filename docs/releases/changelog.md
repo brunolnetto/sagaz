@@ -35,6 +35,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `.coveragerc` disagreed with it on what to omit, and CI was reading it.
   `sagaz/deployment/resources/` is omitted, because that code runs inside the template
   containers.
+- **Docs:** the choreography examples of the guides run as microservices (#630). The
+  [order fulfilment](../library/examples/order-fulfilment.md) walkthrough and the
+  [waiting for a person](../library/waiting-for-a-person.md) recipe are now one FastAPI
+  app per service, each with its own saga log, sharing a Redis stream, run with
+  `docker compose`; a client drives them over HTTP. They replace the single-process
+  scripts `order_fulfilment.py` and `approval.py`. The approval service takes the
+  answer, or a webhook, at `POST /approvals/{reference}`. The tests start the same apps
+  as uvicorn processes on Redis, restarts included (integration tests).
 - **Webhooks:** the FastAPI, Flask and Django integrations share one idempotency check
   (`missing_idempotency_key`) instead of three copies. Their 400 answer is unchanged.
 

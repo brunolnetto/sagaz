@@ -5,6 +5,9 @@ page next to ``<name>.out``, its output. A page therefore cannot show code that 
 produce. To record an output again after changing an example::
 
     python docs/library/tour/code/<name>.py > docs/library/tour/code/<name>.out
+
+The examples made of several services (a folder each under ``docs/library/examples/code/``)
+run as processes on Redis: ``test_service_examples.py`` checks them.
 """
 
 from __future__ import annotations
@@ -31,7 +34,7 @@ DEPRECATED = ",".join(
 
 
 def test_there_are_examples():
-    assert len(EXAMPLES) >= 13
+    assert len(EXAMPLES) >= 12
 
 
 @pytest.mark.parametrize("example", EXAMPLES, ids=lambda path: path.stem)
