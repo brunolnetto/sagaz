@@ -6,8 +6,9 @@ ones and the engine's control events, is serialised against its schema in Redpan
 schema registry (`SCHEMA_REGISTRY_URL`, the Avro schemas of `PAYLOADS` in
 `services/checkout.py`). Two trackers share the consumer group `tracker`: the bus keys
 each message by correlation id, so a transaction stays on one partition, and the group
-gives each partition to one tracker. Each tracker keeps the statuses it follows in memory:
-ask both, as the demonstration does. Orders, inventory and payments each keep their saga
+gives each partition to one tracker. Both record what they observe on one tracker
+log (database `tracker`, `records_events=True`), so either one answers for any
+transaction; the demonstration asks both. Orders, inventory and payments each keep their saga
 log in a PostgreSQL database of their own (`SAGA_LOG_URL`, ADR-041).
 
 ## Services

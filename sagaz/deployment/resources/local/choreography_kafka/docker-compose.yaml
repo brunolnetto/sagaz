@@ -98,11 +98,13 @@ services:
       <<: *environment
       SAGA_LOG_URL: postgresql://postgres:postgres@postgres:5432/payments
 
-  # GET /transactions/{id}: each transaction's status, kept in memory.
+  # GET /transactions/{id}: each transaction's status, on the tracker's own saga log.
   tracker:
     <<: *service
     command: ["uvicorn", "tracker:app", "--app-dir", "/app", "--host", "0.0.0.0", "--port", "8000"]
-    environment: *environment
+    environment:
+      <<: *environment
+      SAGA_LOG_URL: postgresql://postgres:postgres@postgres:5432/tracker
     ports:
       - "8001:8000"
 

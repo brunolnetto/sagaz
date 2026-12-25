@@ -99,8 +99,8 @@ placement, projection, telemetry, monitor) add to any base that satisfies their 
 In the choreography templates (`local/choreography/` and its siblings) each service is a
 FastAPI app in its own container with a store of its own (a PostgreSQL database or a Redis
 database per service), shared only by its replicas; the services share the transport and
-nothing else. The tracker is a service too and keeps its statuses in memory: a tracker on
-a saga log reads what the participants record on that same log.
+nothing else. The tracker is a service too, with a saga log of its own where it records the
+events it observes (`records_events=True`), so its statuses survive a restart.
 
 ### Overlays
 

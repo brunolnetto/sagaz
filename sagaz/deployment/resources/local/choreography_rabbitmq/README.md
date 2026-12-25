@@ -14,7 +14,7 @@ log's outbox.
 | `postgres` | `postgres:19-alpine` | yes for this topology | the saga logs: databases `orders`, `inventory` and `payments` (`../choreography/databases.sh`); host port 5433 |
 | `orders` | built from `../choreography/Dockerfile` | yes | the initiator, `POST /orders`; host port 8000 |
 | `inventory`, `payments` | built from `../choreography/Dockerfile` | yes | the participants |
-| `tracker` | built from `../choreography/Dockerfile` | yes | `GET /transactions/{correlation_id}`, statuses kept in memory; host port 8001 |
+| `tracker` | built from `../choreography/Dockerfile` | yes | `GET /transactions/{correlation_id}`, statuses on its own saga log (database `tracker`); host port 8001 |
 
 **Optional:** more replicas of a service (the same queue, the same database).
 

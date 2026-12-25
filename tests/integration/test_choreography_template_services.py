@@ -65,9 +65,7 @@ def services(tmp_path, redis_url) -> Iterator[dict[str, str]]:
     running: list[subprocess.Popen[bytes]] = []
     try:
         for name in ("tracker", "inventory", "payments", "orders"):
-            env = {**common, "SAGA_LOG_URL": f"sqlite://{tmp_path / name}.db"}
-            if name == "tracker":
-                env.pop("SAGA_LOG_URL")
+            env = {**common, "SAGA_LOG_URL": f"sqlite://{tmp_path / name}.db"}  # one each
             port = _free_port()
             command = [sys.executable, "-m", "uvicorn", f"{name}:app", "--port", str(port)]
             log = tmp_path / f"{name}.log"

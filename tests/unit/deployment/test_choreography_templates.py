@@ -48,23 +48,22 @@ def test_each_service_runs_an_app_of_the_services_folder(template):
 
 
 @pytest.mark.parametrize("template", TEMPLATES)
-def test_each_service_but_the_tracker_has_a_log_of_its_own(template):
+def test_each_service_has_a_log_of_its_own(template):
+    """The participants each have their own; the trackers share one of theirs."""
     apps = _apps(template)
-    logs = {
-        name: service["environment"].get("SAGA_LOG_URL")
-        for name, service in apps.items()
-        if not name.startswith("tracker")
-    }
-    assert set(logs) == {"orders", "inventory", "payments"}
-    assert len(set(logs.values())) == len(logs)
-    assert all(
-        "SAGA_LOG_URL" not in s["environment"] for n, s in apps.items() if n.startswith("tracker")
-    )
+    logs = {name: service["environment"]["SAGA_LOG_URL"] for name, service in apps.items()}
+    services = {n: url for n, url in logs.items() if not n.startswith("tracker")}
+    trackers = {url for n, url in logs.items() if n.startswith("tracker")}
+    assert set(services) == {"orders", "inventory", "payments"}
+    assert len(trackers) == 1  # Redpanda's two trackers record on one log
+    every = [*services.values(), *trackers]
+    assert len(set(every)) == len(every)
+    names = {url.rsplit("/", 1)[1] for url in every}
     if template == "choreography":
-        assert {url.rsplit("/", 1)[1] for url in logs.values()} == {"1", "2", "3"}
+        assert names == {"1", "2", "3", "4"}
         return
     created = set(re.findall(r"for database in ([\w ]+);", _databases())[0].split())
-    assert {url.rsplit("/", 1)[1] for url in logs.values()} == created
+    assert names == created
     postgres = yaml.safe_load((LOCAL / template / "docker-compose.yaml").read_text())
     volumes = postgres["services"]["postgres"]["volumes"]
     assert "../choreography/databases.sh:/docker-entrypoint-initdb.d/databases.sh:ro" in volumes

@@ -13,7 +13,7 @@ nothing but the bus: each publishes its events through its own log's outbox.
 | `orders` | built from `Dockerfile` | yes | the initiator: `POST /orders` begins a transaction and answers with its correlation id; saga log in database 1; host port 8000 |
 | `inventory` | built from `Dockerfile` | yes | participant: reserves stock on `order.created`, releases it on compensation; saga log in database 2 |
 | `payments` | built from `Dockerfile` | yes | participant: charges on `stock.reserved`, declines amounts over 100; saga log in database 3 |
-| `tracker` | built from `Dockerfile` | yes | `GET /transactions/{correlation_id}`: each transaction's status, kept in memory; host port 8001 |
+| `tracker` | built from `Dockerfile` | yes | `GET /transactions/{correlation_id}`: each transaction's status, on its own saga log; host port 8001 |
 
 Each service is one file of `services/`, mounted into the image at `/app` and run with
 `uvicorn <service>:app`; `services/checkout.py` is what they share: the protocol
@@ -22,10 +22,10 @@ each sees every event. A participant's engine starts and stops with its app
 (`sagaz.integrations.fastapi.choreography_lifespan`). Each answers `GET /health` once its
 engine runs, which the compose healthchecks use. Replace them with your own services.
 
-**The tracker keeps its statuses in memory**, so a restart forgets them. A tracker on a
-saga log (`ChoreographyTracker(bus, saga_log=...)`) folds the entries the participants
-record on that log; here each service records on its own log, so a tracker's log would
-hold none of them.
+**The tracker has a saga log of its own** (Redis database 4): each service records on its
+own log, so the tracker records the events it observes there
+(`ChoreographyTracker(bus, saga_log=..., records_events=True)`) and a restart keeps the
+statuses. Without `SAGA_LOG_URL` it keeps them in memory.
 
 **Optional:** more replicas of a service (same consumer group, same saga log), the
 [observability template](../observability/README.md).

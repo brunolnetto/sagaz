@@ -105,14 +105,15 @@ services:
       <<: *environment
       SAGA_LOG_URL: postgresql://postgres:postgres@postgres:5432/payments
 
-  # Two trackers in the consumer group "tracker": each owns some of the partitions,
-  # so each transaction is followed by one of them, in its memory.
+  # Two trackers in the consumer group "tracker": each owns some of the partitions and
+  # records what it observes on one tracker log, so either one answers for any transaction.
   tracker-1:
     <<: *service
     command: ["uvicorn", "tracker:app", "--app-dir", "/app", "--host", "0.0.0.0", "--port", "8000"]
     environment:
       <<: *environment
       CONSUMER_NAME: tracker-1
+      SAGA_LOG_URL: postgresql://postgres:postgres@postgres:5432/tracker
     ports:
       - "8001:8000"
 
@@ -122,6 +123,7 @@ services:
     environment:
       <<: *environment
       CONSUMER_NAME: tracker-2
+      SAGA_LOG_URL: postgresql://postgres:postgres@postgres:5432/tracker
     ports:
       - "8002:8000"
 
