@@ -45,7 +45,8 @@ A `RetryPolicy` groups these settings on one step:
         permanent=(CardDeclined,), fast_retries=3, slow_interval=20))
 ```
 
-This step is tried 3 times quickly, then every 20 seconds. Each retry counts in
+This step is tried 3 times quickly, then every 20 seconds. [Retry policy](../../reference/retry-policy.md)
+lists every field and its default. Each retry counts in
 `sagaz_step_retries_total`, so a step that succeeds only on its last attempts shows before
 it starts to fail.
 

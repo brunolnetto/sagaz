@@ -46,7 +46,7 @@ class SagaConfig(DefaultSagaLogMixin):
             between retries (#970); see the fields
 
     Example:
-        >>> config = SagaConfig(storage=PostgreSQLSagaStorage("postgresql://..."))
+        >>> config = SagaConfig(saga_log="postgresql://...")
     """
 
     # Storage backend - defaults to in-memory

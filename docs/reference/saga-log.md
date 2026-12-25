@@ -124,3 +124,6 @@ tables:
 On Redis, records keep the columns of the SQL tables, so
 `sagaz migrate unify --source redis://...` copies classic Redis sagas into a log on the
 same server.
+
+On Redis, `delete_deliveries` and `SagaLogParticipantState.prune` find only deliveries
+finished by 3.0 or later: the index of finished deliveries by age is new in 3.0.

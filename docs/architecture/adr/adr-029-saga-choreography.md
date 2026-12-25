@@ -405,66 +405,10 @@ Teams choose based on use case.
 
 ## Examples
 
-### Example 1: E-commerce Order (Choreography)
-
-See: `sagaz/examples/ecommerce/order_choreography/main.py`
-
-```python
-class OrderChoreography(ChoreographedSaga):
-    @on_event("order.created")
-    async def reserve_inventory(self, event):
-        # Inventory service logic
-        
-    @on_event("inventory.reserved")
-    async def charge_payment(self, event):
-        # Payment service logic
-        
-    @on_event("payment.charged")
-    async def ship_order(self, event):
-        # Shipping service logic
-```
-
-### Example 2: Microservices Registration (Choreography)
-
-See: `sagaz/examples/integrations/user_registration_choreography/main.py`
-
-```python
-class UserRegistrationChoreography(ChoreographedSaga):
-    @on_event("user.registered")
-    async def send_welcome_email(self, event):
-        # Email service
-        
-    @on_event("user.registered")
-    async def create_analytics_profile(self, event):
-        # Analytics service (parallel)
-        
-    @on_event("user.registered")
-    async def sync_to_crm(self, event):
-        # CRM service (parallel)
-```
-
-### Example 3: MLOps Deployment (Choreography)
-
-See: `sagaz/examples/ml/model_deployment_choreography/main.py`
-
-```python
-class ModelDeploymentChoreography(ChoreographedSaga):
-    @on_event("model.trained")
-    async def deploy_to_staging(self, event):
-        # Deployment service
-        
-    @on_event("staging.deployed")
-    async def run_validation_tests(self, event):
-        # Testing service
-        
-    @on_event("tests.passed")
-    async def deploy_to_production(self, event):
-        # Production deployment
-        
-    @on_event("tests.failed")
-    async def rollback_deployment(self, event):
-        # Compensation
-```
+The examples this ADR proposed were not shipped in that form. The current ones are
+[Order fulfilment](../../library/examples/order-fulfilment.md), the
+[choreography tour](../../library/tour/choreography.md) and the choreography templates
+under `sagaz/deployment/resources/local/`.
 
 ## Observability
 

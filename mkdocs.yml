@@ -204,6 +204,7 @@ nav:
     - Feature × mode matrix: reference/feature-matrix.md
     - Configuration: reference/configuration.md
     - Errors: reference/errors.md
+    - Retry policy: reference/retry-policy.md
     - Saga lifecycle: reference/saga-lifecycle.md
     - Forward recovery: reference/forward-recovery.md
     - Lifecycle statuses in reports: reference/lifecycle-reports.md

@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Documentation:** leftovers of the revision: a reference page for `RetryPolicy`
+  (`docs/reference/retry-policy.md`), a migration-guide row for `completion_events=`,
+  the removed `ReplayConfig.compression` row and `handled_at` column, docstrings that
+  pointed at moved pages or named `--storage-url` and `SagaConfig.storage`, ADR-029's
+  examples that were never shipped, and the "until 3.0 is on PyPI" notes.
 - **Documentation:** writing rules in `docs/contributing/documentation.md` (four kinds of
   page, one home per topic, sentence length, current behaviour only in guides) and
   `scripts/doc_prose_report.py`, a report of each page's prose length and long sentences.

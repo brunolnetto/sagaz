@@ -52,9 +52,7 @@ docker compose run --rm client answer
 ```
 
 `docker compose logs orders shipping` shows the goods released and the orders sent.
-`docker compose down -v` removes the containers and what they stored. Until sagaz 3.0 is
-on PyPI, build the image from a commit of the repository:
-`SAGAZ_SOURCE=https://github.com/brunolnetto/sagaz/archive/<commit>.tar.gz docker compose up -d --wait`.
+`docker compose down -v` removes the containers and what they stored.
 
 ## What to get right
 
