@@ -45,6 +45,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   containers.
 - **Webhooks:** the FastAPI, Flask and Django integrations share one idempotency check
   (`missing_idempotency_key`) instead of three copies. Their 400 answer is unchanged.
+- **Choreography templates as microservices:** `local/choreography/` and its Kafka,
+  RabbitMQ and Redpanda siblings run each service as a FastAPI app in its own container
+  (`services/`, `uvicorn <service>:app`), each with its own saga log: a Redis database
+  per service, or a PostgreSQL database per service (`databases.sh`). `orders` begins a
+  transaction on `POST /orders`; the tracker keeps statuses in memory and serves them on
+  `GET /transactions/{id}`, since a tracker on a saga log only reads what the
+  participants record on that log. Healthchecks call `GET /health`. The
+  `choreography_*` demonstrations place their orders and read the outcomes over HTTP
+  instead of running an initiator in their own process. `services.py` is gone.
 
 ### Added
 
