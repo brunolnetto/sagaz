@@ -360,13 +360,6 @@ async def test_trigger_filtering():
     assert context is None  # Filtered out
 ```
 
-## Implementation Plan
-
-1.  **Registry Module**: Create `sagaz.registry` to hold trigger mappings.
-2.  **Update Saga Metaclass**: Hook into `__init_subclass__` to populate registry.
-3.  **Decorators**: Implement `@trigger` to tag methods with metadata.
-4.  **Orchestrator Update**: Add `orchestrator.listen()` that consumes from the registry.
-
 ## Example Usage
 
 ### Multi-Broker Saga

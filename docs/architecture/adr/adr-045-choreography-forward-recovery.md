@@ -53,7 +53,7 @@ An orchestrated saga whose step fails after a completed pivot asks the step's
 `@forward_recovery` handler (#570, `sagaz/core/decorators/_forward.py`). The handler
 answers `RETRY`, `RETRY_WITH_ALTERNATE`, `SKIP`, `MANUAL_INTERVENTION` or
 `COMPENSATE_PIVOT`. A saga that stops waits in `forward_recovery` for a person, who
-resumes it (`SagaResumed`) or resolves it (`SagaResolved`); one operator wins, by the
+resumes it (`SagaResumed`) or resolves it (`SagaResolved`). One operator wins, by the
 unified log's version-checked status change or a claim on the classic storage (#715).
 
 A choreography has pivots (#571, `sagaz/choreography/_pivot.py`): a handler marked
@@ -72,7 +72,7 @@ What makes a choreography different from an orchestrated saga:
   state and the events it receives. The tracker only observes the bus; it is not
   consulted before anything runs, and there may be none, or one per partition.
 - **No central row to compare and set.** The unified log has a transaction row whose
-  status the tracker writes with a version check, but the classic tracker record
+  status the tracker writes with a version check. The classic tracker record
   (`save_saga_state`) is overwritten without one, and without a store there is only
   memory.
 - **The state that a recovery needs lives with the participant**: its recorded actions,
@@ -137,15 +137,16 @@ as the tuple `(RecoveryAction.RETRY_WITH_ALTERNATE, {...})`, whose second item i
   section 2).
 
 **Only after a pivot.** The recovery handler is asked only when the failed event descends
-from a completed pivot: when the participant has recorded a `choreography.pivoted` notice
-of the transaction whose last lineage hop, `(pivot_event_id, pivot participant)`, is in the
-failed event's `lineage`. Otherwise the failure asks for compensation, as today; that is
+from a completed pivot. That is, when the participant has recorded a `choreography.pivoted`
+notice of the transaction whose last lineage hop, `(pivot_event_id, pivot participant)`, is
+in the failed event's `lineage`. Otherwise the failure asks for compensation, as today; that is
 the orchestrated rule (`_after_completed_pivot`) read on the lineage. The pivot notice is
-published before the pivot's result (`announce_pivot` runs before `emit` publishes), and
-the buses deliver one transaction's events in order, as does the unified log's relay (#920),
-so the notice is normally recorded first. When it is not (a consumer that handles a transaction's events concurrently, or an
-event whose producer lost the lineage, which `lost_lineage` already counts), the failure
-compensates: the pivot is still kept, and the transaction ends `partially_committed`.
+published before the pivot's result (`announce_pivot` runs before `emit` publishes). The
+buses deliver one transaction's events in order, as does the unified log's relay (#920),
+so the notice is normally recorded first. It may not be: a consumer can handle a
+transaction's events concurrently, or a producer can lose the lineage, which
+`lost_lineage` already counts. Then the failure compensates: the pivot is still kept,
+and the transaction ends `partially_committed`.
 
 **Recovery is not part of the protocol.** **Decision:** `Role` (#755) does not declare
 recovery handlers: there is no `Role.recovers`.
@@ -185,10 +186,10 @@ participant whose handler failed, in the same delivery of the event, under its l
   events are ordinary business events: their `emits=` check and their lineage are those of
   the failed handler. The skipped event's action is not recorded, so a later compensation
   of the transaction does not undo it.
-- **An unusable answer** (the recovery handler raises or times out, returns something
-  that is not an answer, returns `COMPENSATE_PIVOT`, or `RETRY` past `max_retries`) stops,
-  as orchestration does: the stop notice's `reason` is `handler_error`,
-  `invalid_answer`, `unsupported_answer` or `retries_exhausted`. Stopping undoes nothing
+- **An unusable answer** stops, as orchestration does. An answer is unusable when the
+  recovery handler raises or times out, returns something that is not an answer, returns
+  `COMPENSATE_PIVOT`, or returns `RETRY` past `max_retries`. The stop notice's `reason` is
+  `handler_error`, `invalid_answer`, `unsupported_answer` or `retries_exhausted`. Stopping undoes nothing
   that a person may want kept.
 - **The metrics:** `sagaz_choreography_events_total{outcome}` gains `recovered` (a retry
   succeeded), `skipped` and `stopped`.
@@ -249,7 +250,7 @@ one `choreography.resolved` per stop.
   `forward_recovery`: the status leaves it only when no stop is open (section 4).
 - **A resume and a resolution racing** for the same stop: that stop's claim decides
   (section 4). When the resume wins one stop and the resolution the others, the
-  resolution still ends the transaction; the resumed handler runs, and its results reach
+  resolution still ends the transaction. The resumed handler runs, and its results reach
   participants that ended the transaction, which treat them as after a completion (#816).
 - **Two resolutions with different `resolution`s racing** can each win a different stop.
   The tracker then derives `partially_committed`: some work was declared left undone, and
@@ -259,8 +260,8 @@ one `choreography.resolved` per stop.
 **Resume.** The participant that won the claim publishes `choreography.resumed`, then:
 
 - without `skip`, runs its handler again on the stored event, with `data_update` merged
-  over its `data`, under the same `current_cause`, so its emits are caused by the original
-  event and its action is recorded (and compensable) as any other. The recovery handler
+  over its `data`, under the same `current_cause`. So its emits are caused by the original
+  event, and its action is recorded (and compensable) as any other. The recovery handler
   applies again, with a full budget; the run may stop again, under a new `stop_id`;
 - with `skip`, emits the request's `emit` events in the handler's place, caused by the
   original event, and records no action. An event type outside the handler's `emits=`,
@@ -270,9 +271,9 @@ one `choreography.resolved` per stop.
 
 **Resolve.** Each participant that won the claim on a stop publishes
 `choreography.resolved`. Every participant that receives the fact ends its part of the
-transaction as completed (`forget`): nothing is compensated, its records and the owner's
-deadline are dropped, and later business events of the transaction are refused, as after
-a completion (#816). The tracker ends the transaction in the `resolution`.
+transaction as completed (`forget`). Nothing is compensated, and its records and the
+owner's deadline are dropped. Later business events of the transaction are refused, as
+after a completion (#816). The tracker ends the transaction in the `resolution`.
 
 **The operator API** is the engine's: `ChoreographyEngine.resume(correlation_id, stop_id,
 *, data_update=None, skip=False, emit=(), resumed_by, note="")` and
@@ -362,8 +363,8 @@ reports' choreographed `forward_recovery` column starts counting.
 
 **The waiting gauge.** **Decision:** a choreographed transaction in `forward_recovery`
 counts in `sagaz_saga_needs_attention`, as an orchestrated saga in `forward_recovery`
-does: once `_SAGA_STATUS` maps the status, the tracker's `choreography` record carries
-`forward_recovery`, and `saga_attention_summary()` already counts that record under the
+does. Once `_SAGA_STATUS` maps the status, the tracker's `choreography` record carries
+`forward_recovery`. `saga_attention_summary()` already counts that record under the
 saga name `choreography`, as it counts a choreographed `partially_committed` today. There
 is no gauge of its own.
 
@@ -377,9 +378,9 @@ is no gauge of its own.
 arrives while it is stopped undoes the participant's other actions only. The participant
 then answers its open stops with `compensated` (`answer_stop`, kind `compensated`), so a
 later resume is refused (`compensated`). The race goes the other way too: a resume that
-won its claim before the compensation reruns the handler; when it completes after the
-compensation, `record_action` returns True and the action is undone late (#676), or, for a
-pivot, kept and reported (`kept_late`). Nothing new is needed for that race: the rerun is
+won its claim before the compensation reruns the handler. When the rerun completes after
+the compensation, `record_action` returns True, and the action is undone late (#676) or,
+for a pivot, kept and reported (`kept_late`). Nothing new is needed for that race: the rerun is
 an ordinary handler run.
 
 **Deadlines (#449, #749, #817).** **Decision:** a stop suspends the transaction's
@@ -450,8 +451,8 @@ and the tracker are the same.
 - **Persisting recovery retries** across a crash (section 2).
 - **Recovery in `Role`** (section 1).
 - **The Flink SQL and Iceberg summaries** of the new facts: they pass
-  `TransactionStatusChanged` through, so the status is right; mapping the notices
-  themselves (for example to count resumes) is a follow-up, as for the orchestrated
+  `TransactionStatusChanged` through, so the status is right. Mapping the notices
+  themselves, for example to count resumes, is a follow-up, as for the orchestrated
   `SagaResumed`.
 
 ### Summary of the decisions settled in review
