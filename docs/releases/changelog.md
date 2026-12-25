@@ -47,6 +47,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of a transaction once are kept, and so are transactions, activities and events (the
   log's history). `SagaLogStore.delete_deliveries` takes `None` for every participant
   and a `keep_prefix`, on every backend.
+- **Cutover drills and runbook for 3.0** (#701): a 2.x database (finished, running and
+  stopped orchestrated runs, choreographed transactions with tracker records and
+  participant state, consumer inboxes) is backed up, copied by `sagaz migrate unify`
+  (also after an interrupted copy), read and finished by 3.0 code (`saga show/list`,
+  projections, tracker status, `RecoveryWorker`, forward resume and resolve, deadline
+  compensation), then restored and copied again with the same result; on SQLite
+  (`tests/unit/core/test_cutover_drill.py`) and PostgreSQL
+  (`tests/integration/test_cutover_drill_postgresql.py`). Tests also pin what happens to
+  2.x writes made after the copy. [Migrating to 3.0](migrating-to-3.0.md) is now an
+  ordered runbook (backup, copy and check, switch, verify, rollback, dropping the old
+  tables per backend, known gaps); ADR-041 records phase 5 as shipped, and the feature
+  matrix has rows for the saga log per backend and for the migration.
 - **`EncryptedSagaLogStore`** wraps any saga log and encrypts each tenant's
   transaction context, step results, event payloads and snapshots with the tenant's
   key (the `EncryptedSagaStorage` key providers). Exports carry the ciphertext; outbox
@@ -79,6 +91,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **Breaking (3.0):** analytics over a 2.x saga storage (#700, #630). The saga log is the
+  only source of `SagaAnalyticsPipeline`, for orchestrated and choreographed transactions
+  alike: a saga storage or a `StorageManager` given to it raises a `TypeError` that names
+  the saga log and the migration guide. `sagaz.analytics.sources.read_storage` and
+  `bronze_records_from_storage` are gone (`read_saga_log` reads the log). A compensated
+  step read from the log keeps the duration of its action, as the storage source gave it.
+  The web monitor's reports read only `--saga-log-url`; with only `--storage-url` they
+  answer `503`, saying why (`--storage-url` still feeds the choreography map). The Gradio
+  asset monitor lost its classic-storage mode: `sagaz monitor --ui gradio --storage-url`
+  without `--saga-log-url` is refused, and `launch(storage=...)` and
+  `AssetSource(storage=...)` raise a `ValueError` that names `saga_log=`. `sagaz migrate
+  unify` copies 2.x records onto the log.
 - **Breaking (3.0):** the choreography tracker's saga records (#700): the `sagas` rows
   named `choreography` that `ChoreographyTracker(bus, storage=...)` saved. A tracker keeps
   its statuses in memory, or on the saga log (`ChoreographyTracker(bus, saga_log=...)`),
@@ -180,6 +204,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`sagaz migrate unify`** copied a 2.x participant's actions without their events, so
+  a 3.0 participant compensating a transaction begun before the cutover found nothing
+  to undo and still reported it compensated. Each copied action now keeps its event
+  (#701).
+- **`sagaz migrate unify`** copied sagaz's own records in the saga storage (tenants,
+  idempotency keys, manifests, webhook status; only versions were skipped) into the
+  log as orchestrated transactions. They stay in the saga storage, where 3.0 reads
+  them, and the check no longer looks for them (#701).
 - A `SagaLogParticipantState` given to `ChoreographyEngine(state=...)` published to its
   log's outbox, which nothing relayed, so its events never reached the bus. The engine
   now relays it, as with `saga_log=`.

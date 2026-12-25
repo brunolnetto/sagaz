@@ -11,24 +11,20 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from sagaz.analytics import SagaAnalyticsPipeline, SagaQueries  # noqa: E402
 from sagaz.analytics._choreography import choreography_rows  # noqa: E402
-from sagaz.analytics.sources import bronze_records_from_storage  # noqa: E402
-from sagaz.choreography import Event  # noqa: E402
-from sagaz.core.storage.backends.memory.saga import InMemorySagaStorage  # noqa: E402
-from sagaz.core.storage.backends.sqlite.saga import SQLiteSagaStorage  # noqa: E402
+from sagaz.analytics.sources import read_saga_log  # noqa: E402
+from sagaz.choreography import ChoreographyEngine, EventBus  # noqa: E402
+from sagaz.core.storage.saga_log import InMemorySagaLogStore  # noqa: E402
+from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore  # noqa: E402
 from sagaz.core.tenant import system_scope  # noqa: E402
-from sagaz.core.types import SagaStatus  # noqa: E402
 from sagaz.visualization.server import create_app  # noqa: E402
-from tests.old_layout.tracker_records import save_statuses  # noqa: E402
-from tests.unit.test_choreography_compensation import Inventory, Stack  # noqa: E402
+from tests.unit.core.test_unified_orchestration import order_saga  # noqa: E402
+from tests.unit.test_choreography_compensation import Inventory, Orders, Stack  # noqa: E402
 
 
-async def record(storage) -> None:
+async def record(log) -> None:
     """Three completed orders, one declined (compensated), one whose release fails,
-    one still in flight, and one order in another tenant.
-
-    The analytics read a 2.x saga storage too: the statuses are saved there as the 2.x
-    tracker saved them (``tests/old_layout``)."""
-    async with Stack() as stack:
+    one still in flight, and one order in another tenant, all on the saga log."""
+    async with Stack(saga_log=log) as stack:
         for i in range(3):
             await stack.orders.begin("order.created", {"order_id": f"ok-{i}", "amount": 40})
         await stack.orders.begin(
@@ -37,26 +33,34 @@ async def record(storage) -> None:
         await stack.orders.begin(
             "order.created", {"order_id": "acme-1", "amount": 40}, tenant="acme"
         )
-        # In flight: only the first event, nobody reacts to this type.
-        await stack.bus.publish(Event("refund.requested", saga_id="in-flight", source="orders"))
-    await save_statuses(storage, stack.tracker._memory.values())
-    async with Stack(inventory=Inventory(fail_release=True)) as stack:
+        await stack.settle()
+    # In flight: only the first event, nobody reacts to this type.
+    engine = ChoreographyEngine(EventBus(), saga_log=log, relay_interval=3600)
+    refunds = Orders(name="orders")
+    engine.register(refunds)
+    await engine.start()
+    try:
+        await refunds.begin("refund.requested", {}, correlation_id="in-flight")
+    finally:
+        await engine.stop()
+    async with Stack(inventory=Inventory(fail_release=True), saga_log=log) as stack:
         await stack.orders.begin(
             "order.created", {"order_id": "stuck", "amount": 500}, correlation_id="stuck"
         )
-    await save_statuses(storage, stack.tracker._memory.values())
+        await stack.settle()
 
 
 @pytest.fixture(params=["memory", "sqlite"])
 async def storage(request, tmp_path):
-    if request.param == "memory":
-        backend = InMemorySagaStorage()
-        await record(backend)
-        yield backend
-        return
-    async with SQLiteSagaStorage(str(tmp_path / "sagas.db")) as backend:
-        await record(backend)
-        yield backend
+    """The saga log the analytics read (the fixture keeps its name for the tests below)."""
+    log = (
+        InMemorySagaLogStore()
+        if request.param == "memory"
+        else SQLiteSagaLogStore(str(tmp_path / "log.db"))
+    )
+    await record(log)
+    yield log
+    await log.close()
 
 
 async def analytics(storage) -> tuple[SagaAnalyticsPipeline, object]:
@@ -72,15 +76,12 @@ def by(rows, key):
 
 class TestPipeline:
     async def test_choreography_never_pollutes_orchestration_reports(self, storage):
-        steps = [{"name": "pay", "status": "completed"}]  # an orchestrated run as 2.x stored it
-        await storage.save_saga_state("c-1", "checkout", SagaStatus.COMPLETED, steps, {})
-        sagas, _ = await bronze_records_from_storage(storage)
-        assert {s["saga_name"] for s in sagas} == {"checkout"}
+        await order_saga(storage).run({"order_id": "o-1"}, saga_id="o-1")
+        sagas, _, _ = await read_saga_log(storage)
+        assert {s["saga_name"] for s in sagas} == {"order"}
         pipeline, stats = await analytics(storage)
         with pipeline:
-            assert [r["saga_name"] for r in pipeline.query(SagaQueries.SAGA_SUMMARY)] == [
-                "checkout"
-            ]
+            assert [r["saga_name"] for r in pipeline.query(SagaQueries.SAGA_SUMMARY)] == ["order"]
         assert (stats.sagas_loaded, stats.choreography_loaded) == (1, 7)
 
     async def test_summary_per_flow(self, storage):
@@ -256,7 +257,7 @@ class TestArrivalDelay:
 
 class TestMonitor:
     async def test_reports_are_served(self, storage):
-        with TestClient(create_app(analytics_storage=storage)) as client:
+        with TestClient(create_app(analytics_saga_log=storage)) as client:
             body = client.get("/api/v1/analytics/choreography").json()
             failures = client.get("/api/v1/analytics/choreography-failures").json()
         assert body["choreography_loaded"] >= 6  # the default tenant at least

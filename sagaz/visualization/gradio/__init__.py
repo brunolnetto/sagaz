@@ -1,7 +1,7 @@
 """Gradio monitor of persisted saga assets (ADR-039): ``pip install 'sagaz[gradio]'``.
 
     from sagaz.visualization.gradio import launch
-    launch(saga_log="postgresql://...")          # or storage="sqlite:///sagas.db"
+    launch(saga_log="postgresql://...")          # or sqlite:///log.db, or a SagaLogStore
 
 ``sagaz monitor --ui gradio --saga-log-url URL`` does the same from the command line.
 """
@@ -12,10 +12,9 @@ import hmac
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from sagaz.visualization.gradio._app import AssetSource, build_app
+from sagaz.visualization.gradio._app import AssetSource, build_app, reject_storage
 
 if TYPE_CHECKING:
-    from sagaz.core.storage.interfaces import SagaStorage
     from sagaz.core.storage.saga_log import SagaLogStore
 
 
@@ -35,7 +34,7 @@ def read_token_auth(read_token: str) -> Callable[[str, str], bool]:
 def launch(
     *,
     saga_log: SagaLogStore | str | None = None,
-    storage: SagaStorage | str | None = None,
+    storage: object = None,
     host: str = "127.0.0.1",
     port: int = 7860,
     open_browser: bool = False,
@@ -43,12 +42,16 @@ def launch(
     allow_unauthenticated: bool = False,
     **launch_kwargs: Any,
 ) -> Any:
-    """Build the monitor over *saga_log* or *storage* (a store or a URL) and serve it.
+    """Build the monitor over *saga_log* (a ``SagaLogStore`` or its URL) and serve it.
+
+    *storage* was removed in 3.0 (a saga storage holds no saga runs): it raises
+    ``ValueError``, naming ``saga_log=``.
 
     With *read_token*, Gradio's login form guards the app (any username, the
     token as password). Without one it serves only on loopback: a non-loopback
     *host* or ``share=True`` is refused unless *allow_unauthenticated* (insecure).
     """
+    reject_storage(storage)
     exposed = host.lower() not in _LOOPBACK_HOSTS or bool(launch_kwargs.get("share"))
     if read_token is None and exposed and not allow_unauthenticated:
         msg = (
@@ -59,7 +62,7 @@ def launch(
     if read_token is not None:
         launch_kwargs.setdefault("auth", read_token_auth(read_token))
         launch_kwargs.setdefault("auth_message", "Sign in with the monitor's read token.")
-    app = build_app(AssetSource(saga_log=saga_log, storage=storage))
+    app = build_app(AssetSource(saga_log=saga_log))
     return app.launch(server_name=host, server_port=port, inbrowser=open_browser, **launch_kwargs)
 
 

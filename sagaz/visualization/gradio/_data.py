@@ -1,8 +1,8 @@
 """The asset monitor's data layer: saga state as rows and Mermaid (ADR-039).
 
-Plain async functions over a unified saga log (``SagaLogStore``, ADR-041) or a
-classic-layout ``SagaStorage``. They only read, and import nothing from Gradio, so the
-UI layer stays thin and this one is tested without a browser.
+Plain async functions over the unified saga log (``SagaLogStore``, ADR-041). They only
+read, and import nothing from Gradio, so the UI layer stays thin and this one is tested
+without a browser.
 """
 
 from __future__ import annotations
@@ -16,7 +16,6 @@ from sagaz.core.storage.saga_log._model import PIVOT_NOTICE, TRANSACTION_MARKER
 from sagaz.core.tenant import system_scope, tenant_scope
 
 if TYPE_CHECKING:
-    from sagaz.core.storage.interfaces import SagaStorage
     from sagaz.core.storage.saga_log import SagaLogStore
 
 TRANSACTION_COLUMNS = (
@@ -189,68 +188,6 @@ def causation_diagram(events: list[Any]) -> str:
     if not events:
         lines.append('    empty["no events recorded"]')
     return "\n".join(lines + _classes(statuses))
-
-
-# -- classic saga storage ------------------------------------------------------------
-
-
-async def list_sagas(
-    storage: SagaStorage, *, status: str | None = None, limit: int = 200
-) -> list[dict]:
-    """Sagas of a classic-layout ``SagaStorage``, as transaction rows."""
-    from sagaz.core.types import SagaStatus
-
-    with system_scope():
-        sagas = await storage.list_sagas(status=SagaStatus(status) if status else None, limit=limit)
-    return [
-        {
-            "tenant": saga.get("tenant_id") or "default",
-            "transaction": saga.get("saga_id"),
-            "coordination": "orchestrated",
-            "flow": saga.get("saga_name") or "",
-            "status": str(saga.get("status") or ""),
-            "initiator": "",
-            "started": str(saga.get("created_at") or "")[:19],
-            "duration_ms": None,
-        }
-        for saga in sagas
-    ]
-
-
-async def saga_detail(storage: SagaStorage, tenant: str, saga_id: str) -> dict[str, Any] | None:
-    """A classic-layout saga's steps, context and diagram, or None if unknown."""
-    with tenant_scope(tenant):
-        state = await storage.load_saga_state(saga_id)
-    if not state:
-        return None
-    raw_steps = state.get("steps") or []
-    steps = [
-        {
-            "step": s.get("name", "?"),
-            "participant": "",
-            "status": str(s.get("status", "")),
-            "attempt": s.get("retry_count", 0) + 1,
-            "duration_ms": None,
-            "error": s.get("error") or "",
-        }
-        for s in raw_steps
-    ]
-    lines = ["flowchart LR"]
-    statuses: dict[str, str] = {}
-    for i, step in enumerate(steps):
-        lines.append(f'    s{i}["{_label(step["step"])}<br/>{_label(step["status"])}"]')
-        statuses[f"s{i}"] = step["status"]
-        if i:
-            lines.append(f"    s{i - 1} --> s{i}")
-    return {
-        "transaction": saga_id,
-        "coordination": "orchestrated",
-        "status": str(state.get("status") or ""),
-        "steps": steps,
-        "events": [],
-        "context": state.get("context") or {},
-        "mermaid": "\n".join(lines + _classes(statuses)),
-    }
 
 
 def mermaid_markdown(diagram: str) -> str:

@@ -108,10 +108,11 @@ def create_app(
             app, analytics_storage_url, analytics_saga_log_url
         ),
     )
-    # Saga storage the /api/v1/analytics/* reports are built from (read-only):
-    # an object passed in directly, or one opened from a URL at startup.
+    # Saga storage the choreography map reads manifests from (read-only), and the saga
+    # log the /api/v1/analytics/* reports are built from (3.0: only the log): objects
+    # passed in directly, or opened from their URLs at startup.
     app.state.analytics_storage = analytics_storage
-    app.state.analytics_log = analytics_saga_log  # what the reports read (3.0)
+    app.state.analytics_log = analytics_saga_log
     app.state.event_hub = EventHub(
         queue_size=event_queue_size,
         max_subscribers=max_sse_subscribers,

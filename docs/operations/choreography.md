@@ -87,8 +87,9 @@ fixed while they run.
 ## Analytics
 
 With `sagaz[analytics]`, the analytics pipeline reads the choreographed transactions from
-the saga log (or, for data written by 2.x, the tracker's records in a saga storage) and
-reports on them:
+the saga log and reports on them. 3.0 removed the 2.x source, the tracker's records in a
+saga storage: `sagaz migrate unify` copies them onto the log
+([migrating to 3.0](../releases/migrating-to-3.0.md)).
 
 ```python
 from sagaz.analytics import SagaAnalyticsPipeline, SagaQueries
@@ -107,7 +108,7 @@ with SagaAnalyticsPipeline(saga_log) as pipeline:
 A transaction's **flow** is the type of its first business event, such as
 `order.created`. **Hop latency** is the time from an event to the event a participant
 published in response: handling plus bus delivery. **Arrival delay** is the time from
-an event's `created_at` to when the tracker (or the saga log) recorded it: delivery only,
+an event's `created_at` to when the saga log recorded it: delivery only,
 clock skew included ([time axes](../reference/time-axes.md#arrival-delay)). `sagaz monitor --saga-log-url ...`
 serves the same reports at `/api/v1/analytics/choreography*`.
 

@@ -12,6 +12,7 @@ from collections import Counter
 from typing import Any
 
 from sagaz.core._choreography_status import RECORD_NAME
+from sagaz.core.storage._reserved import is_reserved_saga_name
 from sagaz.core.storage.interfaces.saga import SagaStorage
 from sagaz.core.storage.saga_log import _migrate_rows as rows
 from sagaz.core.storage.saga_log._base import SagaLogStore
@@ -59,8 +60,6 @@ class _Checker:
 
 async def check(saga_storage: SagaStorage, log: SagaLogStore, source: OldTables) -> Counter[str]:
     """What *log* misses of *saga_storage* and *source*, by kind: empty if nothing."""
-    from sagaz.versioning.registry import VERSION_RECORD_SAGA_NAME
-
     checker = _Checker(log)
     with system_scope():
         async for record in saga_storage.export_all():
@@ -69,7 +68,7 @@ async def check(saga_storage: SagaStorage, log: SagaLogStore, source: OldTables)
                 await checker.transaction(
                     tenant, rows.choreographed(record), "choreographed transactions"
                 )
-            elif name != VERSION_RECORD_SAGA_NAME:
+            elif not is_reserved_saga_name(name):
                 await checker.transaction(
                     tenant, rows.orchestrated(record), "orchestrated transactions"
                 )

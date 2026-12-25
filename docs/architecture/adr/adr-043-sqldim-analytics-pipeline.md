@@ -175,6 +175,15 @@ of a saga that fails after a pivot, `partially_committed` and `forward_recovery`
 `sagaz migrate unify`, the Gold reports are identical to the old layout's, apart
 from timings.
 
+## The saga log as the only source (v3.0.0, #700)
+
+3.0 removed the saga storage source: a saga storage holds no saga runs, and the tracker
+no longer writes its `choreography` records. `SagaAnalyticsPipeline` takes a
+`SagaLogStore` only; a saga storage raises a `TypeError` that names the log and
+[the migration guide](../../releases/migrating-to-3.0.md). Choreographed transactions
+come from the log (`status_from_log`), in the record shape the choreography facts are
+built from.
+
 ## Scope Notes
 
 - **OLTP database is read-only**: sqldim never writes to the saga PostgreSQL database

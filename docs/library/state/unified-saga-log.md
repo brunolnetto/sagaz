@@ -131,7 +131,8 @@ tracker = ChoreographyTracker(bus, choreography=checkout, saga_log="postgresql:/
 
 ## Analytics
 
-`SagaAnalyticsPipeline` reads the log directly (`sagaz[analytics]`):
+`SagaAnalyticsPipeline` reads the log directly (`sagaz[analytics]`). It is its only
+source since 3.0: a saga storage raises `TypeError`, naming the log.
 
 ```python
 async with create_saga_log_store("postgresql://...") as log:
@@ -144,4 +145,4 @@ Every existing Gold report works on the log. `FLOW_SUMMARY` adds one row per
 coordination style and flow, with completed, rolled back, partially committed, forward
 recovery, failed and in-flight counts, the compensation rate and p50/p95 durations (the
 columns are listed in [the saga lifecycle](../../reference/saga-lifecycle.md#status-columns)). After `sagaz migrate unify`, the reports
-match those of the old layout, apart from timings.
+match those 2.x gave from the old layout, apart from timings.
