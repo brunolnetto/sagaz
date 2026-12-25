@@ -17,11 +17,11 @@ What to notice:
 
 - **Override only the hooks you need.** There is one for the saga starting, completing
   and failing, and one for each step and each compensation.
-- **A listener cannot break a saga.** One that raises is logged and skipped; a slow
-  async one is cancelled after 5 seconds (`SagaConfig(listener_timeout=)`). A synchronous
-  listener cannot be interrupted, so the saga waits for it, unless
-  `SagaConfig(listener_dispatch="queued")` takes the calls off the steps' path (see
-  [custom listeners](../configuration.md#custom-listeners)).
+- **A listener cannot break a saga.** One that raises is logged and skipped. A slow
+  async one is cancelled after 5 seconds (`SagaConfig(listener_timeout=)`). The saga
+  waits for a synchronous listener, which cannot be interrupted;
+  [custom listeners](../configuration.md#custom-listeners) shows how to take the calls
+  off the steps' path.
 - **sagaz ships listeners** for logging (`LoggingSagaListener`), Prometheus metrics
   (`MetricsSagaListener`), tracing (`TracingSagaListener`) and the transactional outbox
   (`OutboxSagaListener`).

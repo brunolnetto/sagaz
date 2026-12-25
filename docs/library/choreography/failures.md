@@ -50,7 +50,7 @@ By default a handler that raised is not compensated, because its action never
 completed. Some handlers raise after their effect: a handler charges the card, then
 times out. Use `@compensate(..., when="started")` to undo such a handler too. Without a
 subclass, write `on(..., compensation_when="started")`. It works as the orchestrated
-[`@compensate(when="started")`](../tour/first-saga.md) does.
+[`@compensate(when="started")`](../first-saga-service.md#undo-a-step-that-failed-after-its-effect) does.
 
 This compensation must cope with an action that may not have happened. For instance, it
 refunds only a charge that it finds.

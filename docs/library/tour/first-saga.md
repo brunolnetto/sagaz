@@ -22,9 +22,9 @@ What to notice:
 - **A failed saga raises `SagaFailedError`,** after undoing what was done. Its `status`
   says how it ended (`rolled_back` here), `failed_step` where, and `__cause__` is your
   step's own exception.
-- **The failed step is not compensated:** it did not complete. Only `reserve_stock` was undone.
-  A step that can take effect and then fail (the card charged, the reply lost) can be
-  covered anyway: `@compensate("charge", when="started")`.
+- **The failed step is not compensated:** it did not complete. Only `reserve_stock` was
+  undone. For a step that can take effect and then fail, see
+  [Undo a step that failed after its effect](../first-saga-service.md#undo-a-step-that-failed-after-its-effect).
 
 ## Without a class
 

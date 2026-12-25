@@ -18,6 +18,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `docs/reference/choreography-options.md`, with a "Compatibility" section for events and
   states of older releases. The old URL still opens the guide's overview, which links to
   each task page.
+- **Documentation:** the tour, the quickstart, the examples, "Your first saga service",
+  "Waiting for a person" and the repository README are rewritten to the writing rules.
+  The README, which is also the PyPI page, is short: what sagaz does, a runnable example,
+  the features and links. "Your first saga service" persists runs on the saga log, as 3.0
+  does, and gains a section on `@compensate(when="started")`; the README no longer shows
+  `sagaz init` options and example categories that do not exist.
 
 ## [3.0.0] - 2026-12-25
 
