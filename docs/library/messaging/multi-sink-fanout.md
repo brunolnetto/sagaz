@@ -1,13 +1,14 @@
-# Multi-Sink Fan-out Pattern
+# Multi-sink fan-out
 
-## Overview
+This guide shows how to send a saga's events to several destinations at once, such as
+analytics, a search index, a cache and a broker. Each destination is a `SagaListener` on
+the saga.
 
-The Multi-Sink Fan-out pattern routes saga events to several destinations. It is **natively supported** in Sagaz through several `SagaListener`s on one saga. Sagaz calls them **one after another**, in list order, for each hook (`sagaz/core/listeners/_notify.py`): a slow sink delays the sinks after it and the saga step that triggered the hook.
-With `SagaConfig(listener_dispatch="queued")` the calls go through a bounded queue
-instead, still in order, and the step does not wait for them (see
-[custom listeners](../configuration.md#custom-listeners)).
-
-## Architecture
+Sagaz calls a saga's listeners **one after another**, in list order, for each hook. A
+slow sink delays the sinks after it and the step that triggered the hook. With
+`SagaConfig(listener_dispatch="queued")`, the calls go through a bounded queue instead.
+They stay in order, and the step does not wait for them: see
+[take listeners off the steps' path](../configuration.md#take-listeners-off-the-steps-path).
 
 ```
                           ┌─────────────────┐
@@ -31,9 +32,7 @@ instead, still in order, and the step does not wait for them (see
                     └─────────────────────────────┘
 ```
 
-## Implementation
-
-### Registering Multiple Listeners
+## Register the listeners
 
 ```python
 from sagaz import MetricsSagaListener, OutboxSagaListener, Saga, TracingSagaListener
@@ -65,15 +64,21 @@ saga = OrderSaga()
 saga.add_listener(AuditLogListener(audit_storage))
 ```
 
-`SagaConfig(extra_listeners=[...])` adds listeners to every saga instead. `OutboxSagaListener`
-inserts the event after the saga's state is saved, so a crash in between loses it; for
-events queued in the same transaction as the saga's state, use a `Publication` on the
-[unified saga log](../state/unified-saga-log.md).
+Three places take listeners:
 
-### Custom Sink Listener Template
+- a saga class's `listeners` attribute replaces the configured logging, metrics and
+  tracing listeners;
+- `saga.add_listener()` adds one to an instance and keeps the configured ones;
+- `SagaConfig(extra_listeners=[...])` adds listeners to every saga.
 
-Override only the hooks you need; their names and arguments are those of `SagaListener`
-(`sagaz/core/listeners/_base.py`):
+`OutboxSagaListener` inserts each event after the saga's state is recorded, so a crash in
+between loses the event. To queue events in the same transaction as the state, use a
+`Publication` on the [unified saga log](../state/unified-saga-log.md).
+
+## Write a sink listener
+
+Subclass `SagaListener` and override only the hooks you need. Their names and arguments
+are those of `SagaListener` (`sagaz/core/listeners/_base.py`):
 
 ```python
 from datetime import UTC, datetime
@@ -132,7 +137,7 @@ class CustomSinkListener(SagaListener):
 The other hooks are `on_step_enter`, `on_compensation_start`, `on_compensation_complete`
 and `on_compensation_failed`. The step hooks receive the saga name, not its id.
 
-## Common Sink Implementations
+## Examples of sinks
 
 ### Elasticsearch (Search)
 
@@ -207,47 +212,29 @@ class WebhookListener(SagaListener):
             )
 ```
 
-## Best Practices
+## Keep sinks fast and independent
 
-### 1. Listener Independence
+Sagaz logs and skips a listener that raises, so one failing sink stops neither the
+others nor the saga. Catch errors in a listener only to handle them, for example with a
+retry or a fallback.
 
-Each listener should be independent and not depend on others. Sagaz already logs and
-skips a listener that raises, so one failing sink does not stop the others or the saga.
-Catch errors yourself only to handle them (a retry, a fallback):
-
-```python
-# ✅ Good - each listener handles its own errors
-class ResilientListener(SagaListener):
-    async def on_saga_start(self, saga_name: str, saga_id: str, ctx: dict[str, Any]) -> None:
-        try:
-            await self._write_to_sink(...)
-        except Exception as e:
-            logger.error(f"Listener failed: {e}")
-```
-
-### 2. Async All the Way
-
-Listeners run one after another, not in parallel. Make their methods async anyway: an
-async call can be cut off by the listener timeout, a synchronous one cannot, and it
-blocks the event loop while it runs:
+Make listener methods async. The listener timeout can cancel an async call, but not a
+synchronous one, and a synchronous call blocks the event loop while it runs:
 
 ```python
-# ✅ Good - async: the listener timeout can cancel it
+# Async: the listener timeout can cancel it
 async def on_step_success(self, saga_name, step_name, ctx, result):
     await self.sink.write_async(...)
 
-# ❌ Bad - blocks the event loop, and no timeout applies
+# Synchronous: blocks the event loop, and no timeout applies
 def on_step_success(self, saga_name, step_name, ctx, result):
-    self.sink.write_sync(...)  # Blocks!
+    self.sink.write_sync(...)
 ```
 
-### 3. Configure Timeouts
-
-Each async listener call is cancelled, logged and skipped after
-`SagaConfig.listener_timeout` seconds (5 by default; `None` waits as long as it takes).
-Because listeners run one after another, a hook can hold up a step for up to the timeout
-times the number of slow listeners, unless `listener_dispatch="queued"` takes the calls
-off the steps' path:
+`SagaConfig.listener_timeout` cancels, logs and skips an async call after that many
+seconds (default 5; `None` waits as long as it takes). Listeners run one after another,
+so one hook can hold a step up for the timeout times the number of slow listeners.
+`listener_dispatch="queued"` takes the calls off the steps' path.
 
 ```python
 from sagaz import SagaConfig, configure
@@ -255,9 +242,7 @@ from sagaz import SagaConfig, configure
 configure(SagaConfig(listener_timeout=1.0))
 ```
 
-### 4. Monitor Listener Health
-
-Track listener performance:
+To measure each sink, wrap it in a listener that times the calls:
 
 ```python
 class MonitoredListener(SagaListener):
@@ -274,13 +259,13 @@ class MonitoredListener(SagaListener):
             listener_errors.labels(listener=self.name).inc()
             raise
         finally:
-            duration = time.monotonic() - start
-            listener_duration.labels(listener=self.name).observe(duration)
+            listener_duration.labels(listener=self.name).observe(time.monotonic() - start)
 ```
 
-## Alternative: Kafka Consumer Groups
+## Fan out through the broker instead
 
-For more decoupled fan-out, use multiple Kafka consumer groups:
+For sinks that must not touch the saga's process at all, publish the events once and
+give each sink its own Kafka consumer group:
 
 ```
 ┌─────────────┐     ┌─────────────┐
@@ -297,14 +282,5 @@ For more decoupled fan-out, use multiple Kafka consumer groups:
                                                                 └──▶ PagerDuty
 ```
 
-This approach:
-- Decouples sinks from saga execution
-- Enables independent scaling
-- Provides replay capability
-- Adds latency vs in-process listeners
-
-## Related Documentation
-
-- SagaListener API
-- [Fluss Analytics](https://github.com/brunolnetto/sagaz/blob/develop/project/archive/future/fluss-analytics.md)
-- [Dead Letter Queue](dead-letter-queue.md)
+Each sink then scales on its own and can replay the topic. The events arrive later than
+with listeners in the process.

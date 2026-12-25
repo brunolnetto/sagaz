@@ -1,23 +1,27 @@
 # Step charts: where every step is, and resuming compensation
 
-By default a saga's state machine tracks the saga only: `executing`, `compensating`,
-`rolled_back` and so on. With **step charts**
-([ADR-040](../../architecture/adr/adr-040-statechart-saga-lifecycle.md)), each step has a
-region of its own. The configuration the saga reports and persists then says where every
-step is, and an interrupted compensation can be finished by another process.
+This guide shows how to see where every step of a saga is, and how to finish a
+compensation that a dead process left half done.
 
-## Turning it on
+By default a saga's state machine tracks the saga only: `executing`, `compensating`,
+`rolled_back` and so on. With a **step chart**, each step has a region of its own in the
+state machine. The saga's configuration, which it reports and records, then says where
+every step is. Another process can then finish an interrupted compensation.
+[ADR-040](../../architecture/adr/adr-040-statechart-saga-lifecycle.md) explains the
+design.
+
+## Turn it on
 
 ```python
 saga = Saga("order", use_step_statechart=True)
 # or for every saga: configure(SagaConfig(..., use_step_statechart=True))
 ```
 
-With the flag off, sagas run exactly as before. The flag changes only the configuration;
-statuses, results, `current_state` and stored statuses are the same.
+The flag changes only the configuration. Statuses, results, `current_state` and stored
+statuses stay the same.
 
-The declarative (decorator) `Saga` takes the same flag, as an argument, a class attribute
-or from `SagaConfig`:
+A declarative `Saga` takes the flag as an argument, as a class attribute or from
+`SagaConfig`:
 
 ```python
 class OrderSaga(Saga):
@@ -25,7 +29,7 @@ class OrderSaga(Saga):
     use_step_statechart = True
 ```
 
-## What the configuration says
+## Read where each step is
 
 While the saga runs, `saga.state_configuration` holds the lifecycle and each step's state:
 
@@ -54,16 +58,21 @@ step_states(["reserve", "charge", "ship"], configuration)
 # {"reserve": "compensating", "charge": "compensated", "ship": "failed"}
 ```
 
-Snapshots (`ReplayConfig(enable_snapshots=True, ...)`) store the configuration. With the
-flag on and the `AFTER_EACH_STEP` strategy, a snapshot is also taken after each step's
-compensation. It is the checkpoint to resume from.
+Snapshots (`ReplayConfig(enable_snapshots=True, ...)`) store the configuration. With
+the flag on and the `AFTER_EACH_STEP` strategy, a snapshot is also taken after each
+step's compensation. It is the checkpoint to resume from.
 
-## Resuming a compensation
+## Resume a compensation {#resuming-a-compensation}
 
-A saga stores its configuration with the saga state (`SagaConfig.storage`): when each
-step starts, before its action is called, when it completes, and after each compensated
-step. If the process running the saga dies, another one can finish the compensation from
-that state:
+A saga records its configuration on its [saga log](../state/unified-saga-log.md) at
+these points:
+
+- when a step starts, before its action is called;
+- when a step completes;
+- after each compensated step.
+
+If the process running the saga dies, another process can finish the compensation from
+that record:
 
 ```python
 saga = OrderSaga(config=config)                      # the same step definitions
@@ -79,20 +88,22 @@ status = await saga.resume_compensation(saga_id)     # ROLLED_BACK, or FAILED
   succeeded are not run again, and no list of completed steps is needed.
 - **Locked steps:** tainted and pivot steps are left as they are.
 - **In-doubt steps:** a step that was **executing** when the run stopped is not
-  compensated, because whether its action took effect is unknown. It is logged, and
-  listed by `in_doubt_steps()`. If the step's start cannot be saved, the step fails
-  without running (unless `SagaConfig.tolerate_persistence_errors`), so a step that ran
-  is never stored as `pending`.
-- **Cost:** with the step chart, a run saves its state twice per step instead of once
-  per level. Measured on 10 sequential steps, that adds about 1 ms per step on SQLite
-  and on a local PostgreSQL, and nothing measurable in memory.
+  compensated, because nobody knows whether its action took effect. It is logged and
+  listed by `in_doubt_steps()`. A step whose compensation covers a start,
+  `@compensate(when="started")`, is the exception: it is undone.
+- **A start that cannot be recorded:** the step fails without running, so a step that
+  ran is never recorded as `pending`. `SagaConfig.tolerate_persistence_errors` turns
+  this off.
+- **Cost:** with the step chart, a run records its state twice per step instead of once
+  per level. On 10 sequential steps, that adds about 1 ms per step on SQLite and on a
+  local PostgreSQL, and nothing measurable in memory.
 - **Idempotency:** a step that was **compensating** has its compensation run again, so
   compensations should be idempotent.
-- **Event log:** the outcome is recorded in the saga log too.
-- **Forward re-execution:** resuming forward execution is `SagaReplay`'s job
-  ([saga replay](../state/saga-replay.md)).
+- **Saga log:** the outcome is recorded on the saga log too.
+- **Forward re-execution:** [saga replay](../state/saga-replay.md) resumes forward
+  execution.
 
-### Recovery worker
+### Let a recovery worker do it {#recovery-worker}
 
 A `RecoveryWorker` finds the sagas whose process died and finishes them, so nobody has
 to call `resume_compensation()` by hand:
@@ -104,21 +115,22 @@ worker = RecoveryWorker([OrderSaga, RefundSaga], config=config, interval=30)
 await worker.run()          # or: done = await worker.run_once()
 ```
 
-- **Where it looks:** a saga class on the unified layout (`storage_layout="unified"`) is
-  listed from its saga log; any other from `SagaConfig.storage`. The leases below live
-  in `SagaConfig.storage` in both layouts, so give the worker one with leases (SQLite,
-  PostgreSQL or Redis) when the sagas run in more than one process.
-- **Who runs a saga:** each run holds a lease in the saga storage, renewed every third
-  of `SagaConfig.run_lease` (60 s by default). The worker only takes a saga that is
-  executing or compensating and whose lease has expired, so a slow saga that is still
-  alive is never taken, and two workers never resume the same saga.
-- **What it does:** a forward run that `continue_resumed()` had started goes on;
-  anything else is compensated with `resume_compensation()`. Each pass returns a
-  `Recovered(saga_id, saga_name, outcome, detail)` per saga it took.
-- **Left alone:** sagas waiting for a person (`forward_recovery`), saga classes not
-  given to the worker, and every saga when the storage has no leases (a custom storage
-  without the slot operations). A saga class without `use_step_statechart` is reported
-  as `skipped`.
-- **Upgrades:** sagas started by a version before 2.9 hold no lease, so the worker may
-  take them while they run. Start the worker once every process runs 2.9.
+- **Where it looks:** it lists each saga class's sagas from the saga log the class
+  records on.
+- **Who runs a saga:** each run holds a lease in `SagaConfig.storage`, renewed every
+  third of `SagaConfig.run_lease` (60 s by default). The worker takes only a saga that is
+  executing or compensating and whose lease has expired. So it never takes a slow saga
+  that is still alive, and two workers never resume the same saga. When sagas run in
+  more than one process, give the worker a storage with leases: SQLite, PostgreSQL or
+  Redis.
+- **What it does:** a forward run that `continue_resumed()` had started goes on.
+  `resume_compensation()` compensates any other run. Each pass returns a
+  `Recovered(saga_id, saga_name, outcome, detail)` for each saga it took.
+- **What it leaves alone:**
+  - sagas waiting for a person (`forward_recovery`);
+  - saga classes not given to the worker;
+  - every saga, when the storage has no leases (a custom storage without the slot
+    operations).
+- **Without the step chart:** a saga class without `use_step_statechart` is reported as
+  `skipped`.
 - **Idempotency:** the compensation that was running when the process died runs again.

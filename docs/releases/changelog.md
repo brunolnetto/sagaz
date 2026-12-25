@@ -18,6 +18,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `docs/reference/choreography-options.md`, with a "Compatibility" section for events and
   states of older releases. The old URL still opens the guide's overview, which links to
   each task page.
+- **Documentation:** the library's how-to guides (configuration, diagrams, local
+  development, orchestration, messaging, state and integrations) are rewritten to the
+  writing rules: task headings, short sentences, no issue numbers or version history, and
+  option and metric tables replaced by links to the reference where it has them. Stale
+  statements are fixed: the configuration example now names a saga log,
+  `MetricsSagaListener` takes no `prefix`, replay lists failed sagas from the saga log,
+  and the step chart and recovery worker read the saga log, not the saga storage.
 
 ## [3.0.0] - 2026-12-25
 
