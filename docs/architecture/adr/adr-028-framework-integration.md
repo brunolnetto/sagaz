@@ -9,6 +9,16 @@
 **Prerequisites**: ADR-016 (Unified Storage)  
 **Enables**: Rapid adoption in web applications, production-grade resource management  
 
+> **Update (2026-12):** the detailed design below is the proposal of 2026-01-07; the
+> shipped modules use other names. `sagaz.integrations.fastapi` provides `sagaz_startup`,
+> `sagaz_shutdown`, `create_webhook_router` and `SagaContextManager`;
+> `sagaz.integrations.flask` provides `SagaFlask`; `sagaz.integrations.django` provides
+> `SagaDjangoMiddleware`, `sagaz_webhook_view`, `create_saga` and `run_saga_sync`.
+> `create_lifespan`, `SagaFactory`, `run_saga_background`, `SagaContextMiddleware`,
+> `atomic_saga_start`, `async_saga_factory` and `SagazExtension` do not exist. See
+> [Webhook status tracking](../../library/integrations/webhook-status-tracking.md) and the
+> FastAPI example in `sagaz/examples/software_technology/integrations/`.
+
 ---
 
 ## Context and Problem Statement

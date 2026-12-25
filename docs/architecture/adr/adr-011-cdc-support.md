@@ -151,6 +151,12 @@ AWS DMS and other cloud-native sources, Debezium Server with Redis or RabbitMQ s
 and a CLI command for CDC. The worker's environment configuration covers the
 deployment path.
 
+Later: since 2.11.0 the local templates `cdc_pg_logical` (logical replication, no
+Debezium) and `cdc` (Debezium) each have a demonstration (`sagaz demo run cdc_pg_logical`,
+`cdc_debezium`) that CI runs; see [Deployment topologies](../../infrastructure/topologies.md).
+Since 2.12.0 a logical replication stream survives a sink that is down for longer than
+`wal_sender_timeout` (#1045).
+
 ## Implementation Approach
 
 ### Phase 1: Schema Preparation

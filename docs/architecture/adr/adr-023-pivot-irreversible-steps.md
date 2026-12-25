@@ -4,6 +4,16 @@
 
 **Implemented** | Date: 2026-01-02 | Implementation Completed: 2026-01-07
 
+> **3.0.0 (2026-12):** `SagaResult`, the classic engine's return value (section 4 below),
+> was removed with the classic engine (`sagaz.core.saga.Saga`, `SagaStep`). `Saga.run()`
+> returns the final context; a failed run raises `SagaFailedError`, whose `status` is
+> `ROLLED_BACK`, `PARTIALLY_COMMITTED`, `FORWARD_RECOVERY` or `FAILED`. The status this
+> ADR calls `NEEDS_FORWARD_RECOVERY` shipped as `SagaStatus.FORWARD_RECOVERY`. Since
+> 2.7.0 a saga stopped for forward recovery is continued with `resume_forward()` or
+> settled with `resolve()`, and since 2.9.0 a person can be asked before a pivot. The
+> sections below record the design of 2026-01. Current guide:
+> [Pivots and forward recovery](../../library/orchestration/pivots-and-forward-recovery.md).
+
 ### Implementation Progress
 
 | Phase | Description | Status |

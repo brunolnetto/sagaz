@@ -2,7 +2,13 @@
 
 ## Status
 
-**Accepted** | Date: 2026-12-08 | Accepted: 2026-12-16 (delivered by epic #626) | Target: next minor after 2.6.0
+**Accepted** | Date: 2026-12-08 | Accepted: 2026-12-16 (delivered by epic #626) | Implemented: v2.7.0
+
+> **3.0.0 (2026-12):** `completion_events=` on `ChoreographyEngine`, `ChoreographyTracker`
+> and `PartitionedTrackers`, deprecated in 2.7.0 as section 5 planned, was removed (#758).
+> The completion events are declared only in the `Choreography` and reach engines and
+> trackers through `choreography=`; without one, no event completes a transaction. Current
+> guide: [A protocol shared by the participants](../../library/choreography.md#a-protocol-shared-by-the-participants).
 
 Extends [ADR-029](adr-029-saga-choreography.md). Design input for the epic #626 (children
 #755 to #758), and a dependency of #627 (map across services) and #672 (signed events).

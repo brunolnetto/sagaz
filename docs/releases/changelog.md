@@ -53,6 +53,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as uvicorn processes on Redis, restarts included (integration tests).
 - **Webhooks:** the FastAPI, Flask and Django integrations share one idempotency check
   (`missing_idempotency_key`) instead of three copies. Their 400 answer is unchanged.
+- **Docs:** the architecture pages and ADRs checked against 3.0. The ADRs keep their
+  decisions; where the code moved on (the event store backends, `SagaResult`, the classic
+  engine, `completion_events=`, the classic participant states and tracker records,
+  `consumer_inbox`), each has a dated note linking to the current page, ADR-033 is marked
+  superseded by ADR-041 for its storage, and ADR-045 is listed as implemented (#630).
 - **Choreography templates as microservices:** `local/choreography/` and its Kafka,
   RabbitMQ and Redpanda siblings run each service as a FastAPI app in its own container
   (`services/`, `uvicorn <service>:app`), each with its own saga log: a Redis database
