@@ -158,43 +158,7 @@ nav:
     - Components: architecture/components.md
     - Data flow: architecture/dataflow.md
     - Foundational decisions: architecture/decisions.md
-    - Architecture Decision Records:
-      - Index: architecture/adr/README.md
-      - "ADR-011 CDC (Change Data Capture) Support": architecture/adr/adr-011-cdc-support.md
-      - "ADR-012 Synchronous Orchestration Model": architecture/adr/adr-012-synchronous-orchestration-model.md
-      - "ADR-013 Fluss + Iceberg Analytics on the Unified Saga Log": architecture/adr/adr-013-fluss-iceberg-analytics.md
-      - "ADR-014 Schema Registry Integration": architecture/adr/adr-014-schema-registry.md
-      - "ADR-015 Unified Saga API": architecture/adr/adr-015-unified-saga-api.md
-      - "ADR-016 Unified Storage Layer": architecture/adr/adr-016-unified-storage-layer.md
-      - "ADR-017 Chaos Engineering Automation": architecture/adr/adr-017-chaos-engineering.md
-      - "ADR-018 Saga Versioning & Schema Evolution": architecture/adr/adr-018-saga-versioning.md
-      - "ADR-019 Dry-Run Simulation Mode": architecture/adr/adr-019-dry-run-mode.md
-      - "ADR-020 Multi-Tenant Isolation": architecture/adr/adr-020-multi-tenancy.md
-      - "ADR-021 Lightweight Context & Streaming Support": architecture/adr/adr-021-lightweight-context-streaming.md
-      - "ADR-022 Unified Execution Graph and Compensation Context": architecture/adr/adr-022-compensation-result-passing.md
-      - "ADR-023 Pivot/Irreversible Steps in DAG Sagas": architecture/adr/adr-023-pivot-irreversible-steps.md
-      - "ADR-024 Saga Replay & Time-Travel": architecture/adr/adr-024-saga-replay.md
-      - "ADR-025 Event-Driven Triggers & Auto-Discovery": architecture/adr/adr-025-event-driven-triggers.md
-      - "ADR-026 Industry Examples Expansion Strategy": architecture/adr/adr-026-industry-examples-expansion.md
-      - "ADR-027 Project-Centric CLI (Airflow/dbt-inspired)": architecture/adr/adr-027-project-cli.md
-      - "ADR-028 Web Framework Integration (FastAPI, Django, Flask)": architecture/adr/adr-028-framework-integration.md
-      - "ADR-029 Saga Choreography Pattern": architecture/adr/adr-029-saga-choreography.md
-      - "ADR-030 Dry-Run Parallel Execution Analysis": architecture/adr/adr-030-dry-run-parallel-analysis.md
-      - "ADR-031 Dry-Run Command Simplification": architecture/adr/adr-031-dry-run-simplification.md
-      - "ADR-032 CLI Command Organization by Progressive Risk": architecture/adr/adr-032-cli-command-organization.md
-      - "ADR-033 Event Sourcing Integration": architecture/adr/adr-033-event-sourcing-integration.md
-      - "ADR-034 Multi-Region Saga Coordination": architecture/adr/adr-034-multi-region-coordination.md
-      - "ADR-035 Saga Visualization UI": architecture/adr/adr-035-saga-visualization-ui.md
-      - "ADR-036 Saga Lifecycle Hooks & Observers": architecture/adr/adr-036-lifecycle-hooks-observers.md
-      - "ADR-037 Compliance & Data Governance": architecture/adr/adr-037-compliance-data-governance.md
-      - "ADR-038 DLQ Observability": architecture/adr/adr-038-dlq-observability.md
-      - "ADR-039 Gradio-Based Saga Asset Monitor": architecture/adr/adr-039-gradio-ui-monitor.md
-      - "ADR-040 StateChart for the Saga Lifecycle (Phases 1 to 3)": architecture/adr/adr-040-statechart-saga-lifecycle.md
-      - "ADR-041 Unified Saga Log": architecture/adr/adr-041-unified-saga-log.md
-      - "ADR-042 Environment Variable Management with .env Support": architecture/adr/adr-042-environment-variable-management.md
-      - "ADR-043 sqldim-Powered Analytics Pipeline for Saga OLTP & Visualization": architecture/adr/adr-043-sqldim-analytics-pipeline.md
-      - "ADR-044 Choreography blueprint and role scripts (the Choreographer)": architecture/adr/adr-044-choreography-blueprint-and-role-scripts.md
-      - "ADR-045 Forward recovery in a choreography": architecture/adr/adr-045-choreography-forward-recovery.md
+    - Architecture Decision Records: architecture/adr/README.md
     - Diagrams:
       - Outbox flow: architecture/diagrams/outbox-flow.md
       - Saga state machine: architecture/diagrams/saga-state-machine.md
@@ -323,7 +287,11 @@ extra:
 
 # Internal engineering material lives in project/, outside docs_dir, so it is never published.
 # Every page under docs/ is in the nav: validation.nav.omitted_files makes the strict build
-# fail on any other page.
+# fail on any other page. The ADRs are the exception: the ADR index lists them, so the
+# sidebar shows only the index.
+
+not_in_nav: |
+  /architecture/adr/adr-*.md
 
 validation:
   nav:
