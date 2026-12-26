@@ -1,6 +1,6 @@
 [project]
 name = "sagaz"
-version = "3.0.0"
+version = "3.0.1"
 description = "Production-ready Saga pattern with DAG support"
 readme = "README.md"
 license = "MIT"
