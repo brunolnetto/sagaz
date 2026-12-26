@@ -34,7 +34,7 @@ unbounded. Per-tenant and per-instance detail stays in storage, the CLI and the 
 ## Saga execution
 
 Recorded by `MetricsSagaListener(metrics=PrometheusMetrics())`, in process. The stall
-and attention gauges are set by `SagaStallMonitor`, from storage
+and attention gauges are set by `SagaStallMonitor`, from the saga log
 ([Stalled sagas](#stalled-sagas), [Sagas that wait for a person](#sagas-that-wait-for-a-person)).
 
 | Metric | Type | Labels | Meaning |
@@ -48,9 +48,9 @@ and attention gauges are set by `SagaStallMonitor`, from storage
 | `sagaz_saga_compensation_failures_total` | Counter | `saga_name`, `step_name` | Compensations that still raised after their retries |
 | `sagaz_step_retries_total` | Counter | `saga_name`, `step_name` | Retries of a step: attempts after one that failed. The engine counts them, whatever the listeners. A step that succeeds only after retries shows here before it fails. Not renamed by `prefix` |
 | `sagaz_saga_started_total` | Counter | `saga_name` | Saga runs started, once per run; resuming a compensation is not a start |
-| `sagaz_saga_max_idle_seconds` | Gauge | `saga_name`, `status` | Seconds since the least recently updated `executing` / `compensating` saga progressed |
-| `sagaz_saga_stalled` | Gauge | `saga_name`, `status` | Active sagas with no progress for longer than `stall_after` (300 s) |
-| `sagaz_saga_needs_attention` | Gauge | `saga_name`, `status` | Sagas `partially_committed` or in `forward_recovery`, waiting for a person |
+| `sagaz_saga_max_idle_seconds` | Gauge | `saga_name`, `status` | Seconds since the least recently updated `executing` / `compensating` orchestrated saga progressed: a status change or a step |
+| `sagaz_saga_stalled` | Gauge | `saga_name`, `status` | Active orchestrated sagas with no progress for longer than `stall_after` (300 s) |
+| `sagaz_saga_needs_attention` | Gauge | `saga_name`, `status` | Orchestrated sagas `partially_committed` or in `forward_recovery`, waiting for a person |
 
 `PrometheusMetrics(prefix=...)` replaces the `sagaz_saga` part of these names.
 
@@ -174,9 +174,9 @@ it is computed, and the alert that reads it. The thresholds and runbooks are in
 
 | Metric | Type | Labels (values) | Semantics | Computed | Alert |
 |---|---|---|---|---|---|
-| `sagaz_saga_max_idle_seconds` | gauge | `saga_name`; `status` (`executing`, `compensating`) | Seconds since the last recorded progress (`updated_at`) of the least recently updated saga in that status, per saga name. A series exists only while such a saga exists. | From storage, on poll | `SagaStuckExecution`, `SagaStuckInRunning` |
-| `sagaz_saga_stalled` | gauge | `saga_name`; `status` (`executing`, `compensating`) | Number of sagas in that status with no recorded progress for longer than `stall_after` (default 300 s), the same rule as the choreography tracker's `stalled` status. | From storage, on poll | none (dashboards) |
-| `sagaz_saga_needs_attention` | gauge | `saga_name`; `status` (`partially_committed`, `forward_recovery`) | Number of sagas in that status in the saga storage: they failed after a pivot and wait for a person ([Saga lifecycle](saga-lifecycle.md)). A series exists only while such a saga exists; a saga leaves it when its record leaves the storage. | From storage, on poll | none (dashboards; `SagaNeedsAttention` fires on `sagaz_saga_execution_total`) |
+| `sagaz_saga_max_idle_seconds` | gauge | `saga_name`; `status` (`executing`, `compensating`) | Seconds since the last recorded progress (a status change or a step) of the least recently updated orchestrated saga in that status, per saga name. A series exists only while such a saga exists. | From the saga log, on poll | `SagaStuckExecution`, `SagaStuckInRunning` |
+| `sagaz_saga_stalled` | gauge | `saga_name`; `status` (`executing`, `compensating`) | Number of sagas in that status with no recorded progress for longer than `stall_after` (default 300 s), the same rule as the choreography tracker's `stalled` status. | From the saga log, on poll | none (dashboards) |
+| `sagaz_saga_needs_attention` | gauge | `saga_name`; `status` (`partially_committed`, `forward_recovery`) | Number of orchestrated sagas in that status on the saga log: they failed after a pivot and wait for a person ([Saga lifecycle](saga-lifecycle.md)). A series exists only while such a saga exists. | From the saga log, on poll | none (dashboards; `SagaNeedsAttention` fires on `sagaz_saga_execution_total`) |
 | `sagaz_saga_started_total` | counter | `saga_name` | Sagas started: incremented once per run, when the saga starts executing (`MetricsSagaListener.on_saga_start`, the same call that increments `sagaz_saga_active_count`). See [Stalled sagas](#stalled-sagas) for resumed runs. | In process | `SagaNoActivity` |
 | `sagaz_storage_errors_total` | counter | `store` (`saga`, `outbox`, `snapshot`, `saga_log`); `backend` (`postgresql`, `sqlite`, `redis`, `memory`, `s3`, `filesystem`); `operation` (the storage method, e.g. `save`, `load`, `delete`, `list`, `update_step`, `claim`, `mark_sent`, `cleanup`); `kind` (`connection`, `timeout`, `serialization`, `transaction`, `concurrency`, `capacity`, `other`) | A storage call that raised to its caller, counted once per failed call after the backend's own retries. A miss (`NotFoundError`, or a `None` return) is not an error. | In process | `SagaStorageErrors` |
 | `sagaz_db_pool_available` | gauge | `backend` (`postgresql`); `pool` (`saga`, `outbox`, `snapshot`, `saga_log`, `shared`) | Connections that can still be acquired: maximum pool size minus connections in use, so 0 means the next acquire waits. | On scrape | `DatabasePoolExhausted` |
@@ -202,29 +202,32 @@ How to start the monitor, and what to do when its alerts fire, is in
 [Alerting](../operations/alerting.md#stalled-sagas).
 
 - **The poller** is `SagaStallMonitor` (`sagaz.observability.monitoring`). It is opt-in,
-  and runs in a process that owns the saga storage. Its gauges are process-wide, so run
-  one monitor per process.
+  and reads the saga log the sagas record on: `SagaStallMonitor(saga_log)`, with a
+  `SagaLogStore` or its URL. `stop()` closes a log it opened from a URL. Its gauges are
+  process-wide, so run one monitor per process.
 - **Tenants.** Each poll runs in `system_scope()`. On PostgreSQL that sets
   `app.tenant_id = '*'`, which the RLS policy admits, so the poll sees every tenant
   without a privileged role.
 - **Failures.** A failed poll is logged and keeps the last values. `stop()` removes the
   series.
-- **The query** is the storage's `saga_idle_summary(stall_after)`: one `GROUP BY
-  saga_name, status` over the `executing` and `compensating` sagas. It returns
-  `MIN(updated_at)` and a count older than `stall_after`, and leaves out sagaz's reserved
-  records.
-- **Indexes.** PostgreSQL and SQLite read it from a partial index, `idx_sagas_active` on
-  `(saga_name, status, updated_at) WHERE status IN ('executing', 'compensating')`. The
-  schema creates it idempotently. The memory storage computes the summary from its dicts.
-  Redis has no index by `updated_at`, so it cannot answer with one indexed query: the
-  monitor refuses a Redis storage with a `TypeError`.
-- **What is covered.** The saga records of a saga storage (`SagaConfig.storage`). Sagas
-  and choreographed transactions record their state on the saga log, and a saga storage
-  no longer receives saga state. The gauges therefore see only saga records that a 2.x
-  deployment left in the storage, and those records no longer move.
-- **What is not covered.** The saga log, and trackers. The log's `saga_transaction` row
-  moves its `updated_at` only on a status change, not on each step. Polling it would
-  report a long saga that keeps completing steps as stuck.
+- **A saga storage is refused.** `SagaStallMonitor(storage)` with a `SagaConfig.storage`
+  raises `TypeError`: a saga storage holds no saga state.
+- **The query** is the saga log's `saga_idle_summary(stall_after)`. Per saga name and
+  status, it returns the `executing` and `compensating` orchestrated transactions, their
+  oldest last write, and how many are older than `stall_after`. sagaz's reserved names are
+  left out.
+- **The last write** is the latest of the transaction's `updated_at` and its activities'
+  `started_at` and `ended_at`. A status change moves `updated_at`; each step start,
+  result and compensation moves an activity. So a long saga that keeps completing steps
+  is not stalled.
+- **Cost.** PostgreSQL and SQLite answer with one query over `saga_transaction`, plus
+  each active transaction's activities by primary key. PostgreSQL uses
+  `idx_saga_transaction_status`. The memory and Redis logs read through
+  `list_transactions` and `activities`, so their cost grows with the log. Redis has no
+  index by status.
+- **What is covered.** Orchestrated sagas on the saga log, on every backend.
+- **What is not covered.** Choreographed transactions: their tracker reports a stalled
+  one with `stall_after` ([Choreography options](choreography-options.md)).
 - **The started counter** is incremented by `PrometheusMetrics.saga_started`.
   `MetricsSagaListener.on_saga_start` calls it once per `run()`, after the saga is
   recorded and before its first step. A run refused because its `saga_id` exists is not
@@ -328,29 +331,21 @@ publish) and where a health-check probe fails. RabbitMQ's `declare_queue` also r
 
 `SagaNeedsAttention` fires on the increase of `sagaz_saga_execution_total{status=~
 "partially_committed|forward_recovery"}`: it says that one happened, not how many still
-wait. `sagaz_saga_needs_attention{saga_name, status}` says how many are in the saga
-storage now.
+wait. `sagaz_saga_needs_attention{saga_name, status}` says how many are on the saga log
+now.
 
-- **The poller** is the same `SagaStallMonitor`. Each poll also calls the storage's
-  `saga_attention_summary()`, in `system_scope()`, when the storage has it: memory,
-  SQLite, PostgreSQL. A storage without it keeps the stalled-saga gauges only.
-- **The query** is one `GROUP BY saga_name, status` with `COUNT(*)` over the
-  `partially_committed` and `forward_recovery` sagas. It leaves out sagaz's reserved
-  records.
-- **Indexes.** PostgreSQL and SQLite read it from a partial index, `idx_sagas_waiting` on
-  `(saga_name, status) WHERE status IN ('partially_committed', 'forward_recovery')`. The
-  schema creates it idempotently. The query repeats the statuses as literals, so the
-  planner can always use the index, and its cost grows with the waiting sagas, not with
-  the table. SQLite's planner may prefer `idx_sagas_status`, which is an index too. The
-  memory storage counts its dicts.
-- **What is covered.** The same as for [stalled sagas](#stalled-sagas): the saga records
-  of a saga storage, which only a 2.x deployment wrote. The saga log's `saga_transaction`
-  rows are not covered. On the log, the Iceberg collector's
-  `sagaz_flow_transactions{status}` counts them, as fresh as the export.
-- **A count, not a queue.** A `partially_committed` saga is ended and never resumed. It
-  counts until its record is deleted, for example by
-  `cleanup_completed_sagas(older_than, statuses=[SagaStatus.PARTIALLY_COMMITTED])` once a
-  person has dealt with it.
+- **The poller** is the same `SagaStallMonitor`. Each poll also calls the saga log's
+  `saga_attention_summary()`, in `system_scope()`.
+- **The query** counts, per saga name and status, the orchestrated transactions
+  `partially_committed` or in `forward_recovery`. It leaves out sagaz's reserved names.
+  PostgreSQL and SQLite run one `GROUP BY` over `saga_transaction`; the memory and Redis
+  logs list the transactions.
+- **What is covered.** Orchestrated sagas on the saga log. The Iceberg collector's
+  `sagaz_flow_transactions{status}` also counts choreographed ones, as fresh as the
+  export.
+- **A count, not a queue.** A saga in `forward_recovery` stops counting when it is
+  resumed or resolved. A `partially_committed` saga is ended and never resumed. It counts
+  as long as the log keeps its transaction, whether or not a person has dealt with it.
 - **Listing them.** `sagaz saga list --status <status>` and
   `sagaz choreography list --status partially_committed` list them, per tenant.
 

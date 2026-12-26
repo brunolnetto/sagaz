@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Stalled-saga gauges read the saga log (#630).** `SagaStallMonitor` polled
+  `SagaConfig.storage`, which holds no saga state since 3.0, so `sagaz_saga_max_idle_seconds`,
+  `sagaz_saga_stalled`, `sagaz_saga_needs_attention` and the alerts `SagaStuckExecution`
+  and `SagaStuckInRunning` never saw a 3.0 saga. It now takes the saga log the sagas
+  record on, `SagaStallMonitor(saga_log)` (a `SagaLogStore` or its URL), and every saga
+  log backend (memory, SQLite, PostgreSQL, Redis, and `EncryptedSagaLogStore`) answers
+  `saga_idle_summary` and `saga_attention_summary` with the same labels as before. A
+  saga's idle time is the time since its last status change or step. The gauges count
+  orchestrated sagas, as documented; choreographies keep the tracker's `stall_after`. A
+  saga storage passed to the monitor raises a `TypeError` that names `saga_log`.
+- **Webhook status of a saga run by another process (#630).** The status endpoint of the
+  FastAPI, Flask and Django integrations read a saga's outcome from the local listener,
+  then from `SagaConfig.storage`, so on another replica, or after a restart, a finished
+  saga stayed `triggered`. It now reads the outcome from the saga log
+  (`SagaConfig.saga_log`) when this process did not see the saga finish, and
+  `cleanup_webhook_status` keeps the record of a saga still running on the log. The
+  webhook records stay in the storage.
+
 ### Changed
 
 - **Documentation:** leftovers of the revision: a reference page for `RetryPolicy`

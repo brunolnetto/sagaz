@@ -30,7 +30,8 @@ endpoint what became of the sagas the call triggered.
 ┌──────────────────────────────────────────────────┐
 │  Saga Execution:                                  │
 │  • Sagas run asynchronously in background         │
-│  • The status endpoint reports their outcome      │
+│  • Their state is recorded on the saga log        │
+│  • The status endpoint reads it from there        │
 └───────────────────────────────────────────────────┘
 ```
 
@@ -224,11 +225,10 @@ that storage, under the reserved saga name `__sagaz_webhooks__`. Its saga id is
 replica on the same storage answers for it, whichever one received the webhook. Every
 saga storage backend works: memory, SQLite, PostgreSQL and Redis.
 
-The status endpoint looks up each saga's outcome in the saga storage, then in the
-memory of its own process. The storage no longer receives saga state, which is on the
-[saga log](../state/unified-saga-log.md). So in practice, only the process that ran a
-saga reports its outcome. A replica that did not run it shows the webhook as
-`triggered`.
+The status endpoint takes each saga's outcome from its own process if that process ran
+the saga. Otherwise it reads the outcome from the [saga log](../state/unified-saga-log.md)
+the sagas record on (`SagaConfig.saga_log`). So any process or replica on the same
+storage and saga log reports the outcome, whichever one ran the saga.
 
 **Without a storage**, the record is kept in the memory of the process that received the
 webhook, and a listener records the outcome of the sagas that process runs. The record
@@ -277,10 +277,9 @@ webhook is finished when:
 - it triggered no saga, which covers records left `queued` or `processing` by a process
   that stopped;
 - or each saga it triggered is `completed`, `failed`, `rolled_back` or
-  `partially_committed` in the storage, or not in the storage at all.
+  `partially_committed`, or is on neither the saga log nor the storage.
 
-It keeps a record whose sagas are still running in the storage. Since saga state is no
-longer in the storage, choose an age longer than your sagas can run.
+It keeps a record while one of its sagas is still running on the saga log.
 
 `cleanup_completed_sagas` does not remove these reserved records. `cleanup_webhook_status`
 finds them with `list_sagas(saga_name="__sagaz_webhooks__")` and removes them with

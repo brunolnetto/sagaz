@@ -1,33 +1,33 @@
-"""Stalled-saga and waiting-saga gauges, polled from saga storage (#734, #674).
+"""Stalled-saga and waiting-saga gauges, polled from the saga log (#734, #674, #630).
 
-A saga left ``executing`` or ``compensating`` by a crashed process is in storage, not
+A saga left ``executing`` or ``compensating`` by a crashed process is on the saga log, not
 in any process's ``sagaz_saga_active_count``. :class:`SagaStallMonitor` reads the
-active sagas' idle time from storage at a fixed interval and sets:
+active sagas' idle time from the saga log at a fixed interval and sets:
 
 - ``sagaz_saga_max_idle_seconds{saga_name, status}``: seconds since the least recently
-  updated saga of that name in that status progressed (its ``updated_at``);
+  written saga of that name in that status progressed (its last status change or step);
 - ``sagaz_saga_stalled{saga_name, status}``: how many of them have not progressed for
   longer than ``stall_after`` (default 300 s);
 - ``sagaz_saga_needs_attention{saga_name, status}``: how many sagas of that name are
-  ``partially_committed`` or ``forward_recovery``, waiting for a person (#674), when the
-  storage implements ``saga_attention_summary`` (memory, SQLite, PostgreSQL).
+  ``partially_committed`` or ``forward_recovery``, waiting for a person (#674).
 
-A series exists only while such a saga exists. Each poll is one aggregate query over an
-index of the active sagas, and one over an index of the waiting ones, run in
-``system_scope()`` so they span every tenant. Every replica that runs a monitor reports
-the same values: aggregate them with ``max``.
+They count orchestrated sagas; choreographed transactions have the tracker's
+``stall_after`` (``sagaz.core.storage.saga_log._summary``). A series exists only while
+such a saga exists. Each poll runs in ``system_scope()``, so it spans every tenant. Every
+replica that runs a monitor reports the same values: aggregate them with ``max``.
 
 The monitor is opt-in: start one per deployment, or per process next to
-``start_metrics_server``, with a storage that implements ``saga_idle_summary`` (the
-memory, SQLite and PostgreSQL saga storages do; Redis does not)::
+``start_metrics_server``, with the saga log the sagas record on (a ``SagaLogStore`` or
+its URL; every backend answers the summaries)::
 
-    monitor = SagaStallMonitor(storage)
+    monitor = SagaStallMonitor(saga_log)
     monitor.start()          # inside a running event loop
     ...
     await monitor.stop()
 
-or ``async with SagaStallMonitor(storage):``. The gauges are process-wide: run one
-monitor per process.
+or ``async with SagaStallMonitor(saga_log):``. The gauges are process-wide: run one
+monitor per process. A 2.x saga storage (``SagaConfig.storage``) is refused: since 3.0 it
+holds no saga state.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import sagaz.core._checks as _checks
 from sagaz.core.tenant import system_scope
@@ -46,7 +46,8 @@ if TYPE_CHECKING:
     import prometheus_client
 
     from sagaz.core.storage._saga_attention import SagaAttentionRow
-    from sagaz.core.storage._saga_idle import SagaIdleRow
+    from sagaz.core.storage._saga_idle import SagaIdleRow, SagaIdleSource
+    from sagaz.core.storage.saga_log import SagaLogStore
 
 logger = logging.getLogger(__name__)
 
@@ -84,35 +85,35 @@ except ImportError:  # pragma: no cover - prometheus-client is optional
 
 
 class SagaStallMonitor:
-    """Polls a saga storage and publishes the stalled-saga gauges.
+    """Polls a saga log and publishes the stalled-saga gauges.
 
     Args:
-        storage: A saga storage with ``saga_idle_summary`` (memory, SQLite,
-            PostgreSQL, or a wrapper that delegates to one).
+        saga_log: The saga log the sagas record on: a ``SagaLogStore`` (any backend, or
+            a wrapper such as ``EncryptedSagaLogStore``) or its URL. A log opened from a
+            URL is closed by :meth:`stop`.
         interval: Seconds between polls (default 30).
         stall_after: Seconds without progress after which a saga is stalled
             (default 300, the same rule as the choreography tracker's ``stall_after``).
 
     Raises:
-        TypeError: If *storage* cannot summarize its active sagas.
+        TypeError: If *saga_log* is a saga storage, or cannot summarize its sagas.
     """
 
     def __init__(
         self,
-        storage: object,
+        saga_log: object,
         *,
         interval: float = DEFAULT_INTERVAL,
         stall_after: float = DEFAULT_STALL_AFTER,
     ) -> None:
-        summary = getattr(storage, "saga_idle_summary", None)
-        if not callable(summary):
-            msg = (
-                f"{type(storage).__name__} cannot report stalled sagas: it has no "
-                "saga_idle_summary (the memory, SQLite and PostgreSQL saga storages have it)"
-            )
-            raise TypeError(msg)
-        self._summary: Callable[[float], Awaitable[list[SagaIdleRow]]] = summary
-        waiting = getattr(storage, "saga_attention_summary", None)
+        self._owned: SagaLogStore | None = None  # opened from a URL: stop() closes it
+        if isinstance(saga_log, str):
+            from sagaz.core.storage.saga_log import create_saga_log_store
+
+            saga_log = self._owned = create_saga_log_store(saga_log)
+        source = _source(saga_log)
+        self._summary: Callable[[float], Awaitable[list[SagaIdleRow]]] = source.saga_idle_summary
+        waiting = getattr(source, "saga_attention_summary", None)
         self._waiting: Callable[[], Awaitable[list[SagaAttentionRow]]] | None = (
             waiting if callable(waiting) else None
         )
@@ -190,6 +191,8 @@ class SagaStallMonitor:
         self._series = set()
         _drop((SAGA_NEEDS_ATTENTION,), self._waiting_series)
         self._waiting_series = set()
+        if self._owned is not None:
+            await self._owned.close()
 
     async def __aenter__(self) -> SagaStallMonitor:
         self.start()
@@ -197,6 +200,26 @@ class SagaStallMonitor:
 
     async def __aexit__(self, *exc: object) -> None:
         await self.stop()
+
+
+def _source(saga_log: object) -> SagaIdleSource:
+    """*saga_log*, if it can be polled."""
+    from sagaz.core.storage.interfaces import SagaStorage
+
+    if isinstance(saga_log, SagaStorage):
+        msg = (
+            f"SagaStallMonitor reads the saga log, not a saga storage ({type(saga_log).__name__}):"
+            " since 3.0 SagaConfig.storage holds no saga state. Pass the saga log the sagas"
+            " record on (SagaConfig.saga_log: a SagaLogStore or its URL)"
+        )
+        raise TypeError(msg)
+    if not callable(getattr(saga_log, "saga_idle_summary", None)):
+        msg = (
+            f"{type(saga_log).__name__} cannot report stalled sagas: pass a saga_log"
+            " (a SagaLogStore or its URL)"
+        )
+        raise TypeError(msg)
+    return cast("SagaIdleSource", saga_log)
 
 
 def _drop(gauges: tuple[prometheus_client.Gauge | None, ...], series: set[tuple[str, str]]) -> None:

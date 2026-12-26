@@ -16,13 +16,11 @@ A process exposes them on `/metrics` once it calls `start_metrics_server` (see t
 What each process emits:
 
 - **Saga execution**: `MetricsSagaListener(metrics=PrometheusMetrics())` on your sagas.
-- **Stalled sagas and sagas waiting for a person**: a `SagaStallMonitor` started in a
-  process that owns the saga storage
-  ([Stalled sagas](../reference/metrics.md#stalled-sagas)). The monitor polls
-  `SagaConfig.storage`, which holds only records left by a 2.x deployment: sagas record
-  on the [saga log](../library/state/unified-saga-log.md). So it does not see them.
-  List them with `sagaz saga list --saga-log-url URL --status executing`, or with
-  `compensating`, `forward_recovery` or `partially_committed`.
+- **Stalled sagas and sagas waiting for a person**: a `SagaStallMonitor` started on the
+  [saga log](../library/state/unified-saga-log.md) the sagas record on
+  ([Stalled sagas](../reference/metrics.md#stalled-sagas)). List them with `sagaz saga
+  list --saga-log-url URL --status executing`, or with `compensating`,
+  `forward_recovery` or `partially_committed`.
 - **Outbox, dead letter queue, CDC and brokers**: the outbox worker, which serves them
   on `/metrics` of `METRICS_PORT` (8000), with `/health/live` and `/health/ready`.
 - **Optimistic sending**: the process that runs your sagas, where events are committed.
