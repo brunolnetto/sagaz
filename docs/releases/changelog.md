@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Documentation:** the sidebar's Architecture tab lists the ADR index, not each ADR. The
+  index lists every ADR by number; ADR pages keep their URLs.
+
 ## [3.0.1] - 2026-12-25
 
 A patch for 3.0. The stalled-saga gauges and alerts, and the webhook status endpoint,
