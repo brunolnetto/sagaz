@@ -4,7 +4,7 @@ Where Sagaz is and where it goes next. The release ordering, entry conditions
 and gates live in the [release plan](https://github.com/brunolnetto/sagaz/blob/develop/project/planning/release-plan.md); this page
 summarizes it.
 
-> **Latest release**: v3.0.0 (2026-12-25) | **In development**: v3.1.0, not planned yet | **Next**: v3.2.0, not planned yet
+> **Latest release**: v3.0.1 (2026-12-25) | **In development**: v3.1.0, not planned yet | **Next**: v3.2.0, not planned yet
 
 ---
 
@@ -49,6 +49,7 @@ Sagaz competes with AWS Step Functions, Temporal, and Azure Durable Functions by
 | v2.11.0 | 12f | Deployment topologies | A template for every topology that needs a service, each with a demonstration that CI runs against it: CDC without Debezium, choreography on Kafka, RabbitMQ and Redpanda, participant state and the unified log in PostgreSQL, a schema registry, partitioned trackers |
 | v2.12.0 | 12g | Choreography map, signing & nesting | The map of a choreography across services, with drift and cycles; signed events; a saga as a node of another saga or of a participant; joins in the protocol; listeners off the hot path; trackers that receive only their share on Redis and RabbitMQ |
 | v3.0.0 | 13 | Removals | The saga log is the only record of a saga's state (memory, SQLite, PostgreSQL, Redis); classic persistence and what 2.x deprecated are removed; `sagaz migrate unify` moves a 2.x database |
+| v3.0.1 | 13b | Stall monitor on the saga log | `SagaStallMonitor` and the webhook status endpoint read the saga log; the documentation follows the writing rules |
 
 Details for each release are in the [changelog](changelog.md).
 

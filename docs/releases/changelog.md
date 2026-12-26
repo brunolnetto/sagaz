@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.1] - 2026-12-25
+
+A patch for 3.0. The stalled-saga gauges and alerts, and the webhook status endpoint,
+read the saga log, so they see 3.0 sagas again. The documentation is rewritten to new
+writing rules.
+
+**Before upgrading**
+
+- **Pass the saga log to `SagaStallMonitor`**: `SagaStallMonitor(saga_log)`, a
+  `SagaLogStore` or its URL. A saga storage now raises `TypeError`; in 3.0.0 it was
+  accepted but reported nothing.
+
 ### Fixed
 
 - **Stalled-saga gauges read the saga log (#630).** `SagaStallMonitor` polled
@@ -52,9 +64,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Documentation:** the operations, infrastructure and contributing pages are rewritten
   to the writing rules: shorter sentences, lists for long enumerations, no issue numbers
   or version history outside the measured-on notes and the alerting page's "Former
-  names". Stale 3.0 statements are corrected: the stalled-saga runbook says that
-  `SagaStallMonitor` reads only a saga storage, which holds only records left by 2.x, so
-  `SagaStuckExecution` and `SagaStuckInRunning` do not see sagas on the saga log; the topologies and
+  names". Stale 3.0 statements are corrected: the topologies and
   formations pages select the store with `saga_log=` and drop the classic layout; the
   PostgreSQL runbook's replica re-clone and PgBouncer `KILL` commands work as written.
 - **Documentation:** the library's how-to guides (configuration, diagrams, local
@@ -81,9 +91,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Documentation:** the metrics, configuration, saga log, webhook idempotency, execution
   guarantees and feature matrix references are rewritten to the writing rules. Version
   history moves to a "Compatibility" section at the end of a page or to this changelog,
-  and the outbox tuning examples become two tables that link to the benchmarking guide. The metrics reference now says that
-  `SagaStallMonitor` reads only saga records a 2.x deployment left in a saga storage, and
-  no longer claims that nothing records `SagaResolved`.
+  and the outbox tuning examples become two tables that link to the benchmarking guide. The metrics reference no longer claims
+  that nothing records `SagaResolved`.
 
 ## [3.0.0] - 2026-12-25
 
