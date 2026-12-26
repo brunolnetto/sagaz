@@ -2,14 +2,14 @@
 
 Scaling the tracker, its metrics, traces, listeners and analytics, and the measured
 performance of the choreography engine. How choreography works and how to write
-participants is in [Saga choreography](../library/choreography.md).
+participants is in [Saga choreography](../library/choreography/index.md).
 
 ## Scaling the tracker
 
 One tracker sees every event of every transaction. To spread that work, cut the
-correlation ids into partitions and run one tracker per partition (#741): each
-transaction has one owner, which receives its events in the order the bus delivers them
-and announces it to its listeners once. A single tracker stays the default, unchanged.
+correlation ids into partitions and run one tracker per partition. Each transaction then
+has one owner. The owner receives its events in the order the bus delivers them, and
+announces the transaction to its listeners once. A single tracker is the default.
 
 ```python
 from sagaz.choreography import (
@@ -34,33 +34,36 @@ tracker = ChoreographyTracker(PartitionedBus(bus, 2, 4), saga_log=log)
 assert partition_of("order-42", 4) in range(4)
 ```
 
-`partition_of(correlation_id, n)` is a CRC-32 of the id modulo `n`: the same in every
-process and every run. Events without a correlation id belong to partition 0 (a tracker
-ignores them). `PartitionedBus` is a view of a bus: what subscribes to it receives only
-its partition's events, whatever the event type; it publishes to the bus beneath, and
-has no lifecycle of its own (start and stop the bus itself). `PartitionedTrackers` takes
-the tracker's own arguments and gives them to each tracker, so they share a store and
-listeners; `retention_grace` and `max_transactions` apply to each tracker, so *n*
-trackers hold up to *n* times `max_transactions` ended transactions.
+- **`partition_of(correlation_id, n)`** is a CRC-32 of the id modulo `n`: the same in
+  every process and every run. Events without a correlation id belong to partition 0,
+  and a tracker ignores them.
+- **`PartitionedBus`** is a view of a bus. What subscribes to it receives only its
+  partition's events, whatever the event type. It publishes to the bus beneath, and has
+  no lifecycle of its own: start and stop the bus itself.
+- **`PartitionedTrackers`** gives the tracker's own arguments to each tracker, so they
+  share a store and listeners. `retention_grace` and `max_transactions` apply to each
+  tracker, so *n* trackers hold up to *n* times `max_transactions` ended transactions.
 
 | Bus | How the trackers split the work | Order per transaction | A key's owner |
 |---|---|---|---|
 | In-process `EventBus` | `PartitionedTrackers(bus, n)` | publish order | fixed |
 | Kafka | the trackers share a consumer group, for example `KafkaEventBusConfig(consumer_group="sagaz-trackers", consumer_name=<unique>)`, without a view. The bus keys each message by correlation id, so a transaction stays on one topic partition, and the group gives each partition to one tracker. More trackers than topic partitions sit idle | partition order | moves on a rebalance |
-| Redis Streams | with partitioned streams (#855): every bus has `RedisStreamsBusConfig(partitions=n)`, and each tracker reads only its stream, `read_partitions=(i,)`, in a consumer group of its own (`consumer_group=f"sagaz-tracker-{i}"`), without a view. Without them, each tracker reads every event through `PartitionedBus(bus, i, n)` | stream order: one stream per transaction, one consumer per group | fixed |
-| RabbitMQ | with a consistent-hash exchange (#855): each tracker consumes a queue of its own with `RabbitMQEventBusConfig(partitioned=True, queue_name=f"sagaz.tracker.{i}", prefetch_count=1)`, without a view; its queue is bound to `<exchange_name>.by-saga`, which hashes the `saga_id` header every message carries (broker plugin `rabbitmq_consistent_hash_exchange`). Without it, each tracker reads every event through `PartitionedBus(bus, i, n)` | queue order: `prefetch_count=1` handles one message at a time | fixed while the trackers' queues stay bound |
+| Redis Streams | with partitioned streams: every bus has `RedisStreamsBusConfig(partitions=n)`, and each tracker reads only its stream, `read_partitions=(i,)`, in a consumer group of its own (`consumer_group=f"sagaz-tracker-{i}"`), without a view. Without them, each tracker reads every event through `PartitionedBus(bus, i, n)` | stream order: one stream per transaction, one consumer per group | fixed |
+| RabbitMQ | with a consistent-hash exchange: each tracker consumes a queue of its own with `RabbitMQEventBusConfig(partitioned=True, queue_name=f"sagaz.tracker.{i}", prefetch_count=1)`, without a view; its queue is bound to `<exchange_name>.by-saga`, which hashes the `saga_id` header every message carries (broker plugin `rabbitmq_consistent_hash_exchange`). Without it, each tracker reads every event through `PartitionedBus(bus, i, n)` | queue order: `prefetch_count=1` handles one message at a time | fixed while the trackers' queues stay bound |
 
-A Redis consumer group shares its messages among its consumers in turn, not by key, so
-two trackers in one group would each get some events of the same transaction. With
-`partitions=n`, an event goes to the stream `<stream_name>.<i>`, `i` being
-`partition_of(saga_id, n)`: each tracker reads only its stream, so it receives only its
-share, while every participant reads them all (the default). Every service on the
-stream must use the same `partitions`. On RabbitMQ, `partitioned=True` binds a tracker's
-queue to a consistent-hash exchange fed by the topic exchange, so each transaction goes
-to one tracker's queue, whole and in order; give a partitioned tracker a queue name of its
-own (a queue once bound to the topic exchange stays bound). Without either, a group or a
-queue per tracker reads every event and drops the others': reading grows with the
-trackers, but the folds, the store writes and the listener calls are shared out.
+- **Redis Streams.** A consumer group shares its messages among its consumers in turn,
+  not by key. So two trackers in one group would each get some events of the same
+  transaction. With `partitions=n`, an event goes to the stream `<stream_name>.<i>`,
+  where `i` is `partition_of(saga_id, n)`. Each tracker reads only its stream, so it
+  receives only its share. Every participant reads them all, the default. Every service
+  on the stream must use the same `partitions`.
+- **RabbitMQ.** `partitioned=True` binds a tracker's queue to a consistent-hash exchange
+  fed by the topic exchange. So each transaction goes to one tracker's queue, whole and
+  in order. Give a partitioned tracker a queue name of its own: a queue once bound to the
+  topic exchange stays bound.
+- **Without either**, a group or a queue per tracker reads every event and drops the
+  others'. Reading grows with the trackers, but the folds, the store writes and the
+  listener calls are shared out.
 
 The guarantees, with several trackers:
 
@@ -78,7 +81,7 @@ The guarantees, with several trackers:
 
 | The tracker's state | Several trackers |
 |---|---|
-| The unified saga log (`saga_log=`) | **Safe**, also across rebalances. The status is a projection of the log, and the tracker moves the transaction row with a compare-and-set, recording a `TransactionStatusChanged` entry: of two trackers that fold the same change, the one whose write succeeds tells its listeners, and the other, refused with a `ConcurrencyError` or finding the row already moved, tells nobody. So `on_saga_complete` and `on_saga_failed` are announced at most once across trackers, and so is `on_saga_start` (#855): the tracker that sees a transaction's first event claims its start on the log (an insert-if-absent of a reserved activity, `__sagaz_tracker` / `sagaz:saga_start`), and only the one whose claim is stored announces it, a first event redelivered to a new owner included |
+| The unified saga log (`saga_log=`) | **Safe**, also across rebalances. The status is a projection of the log, and the tracker moves the transaction row with a compare-and-set, recording a `TransactionStatusChanged` entry: of two trackers that fold the same change, the one whose write succeeds tells its listeners, and the other, refused with a `ConcurrencyError` or finding the row already moved, tells nobody. So `on_saga_complete` and `on_saga_failed` are announced at most once across trackers, and so is `on_saga_start`: the tracker that sees a transaction's first event claims its start on the log (an insert-if-absent of a reserved activity, `__sagaz_tracker` / `sagaz:saga_start`), and only the one whose claim is stored announces it, a first event redelivered to a new owner included |
 | In memory (no `saga_log`) | Fixed owners only. On Kafka, a moved partition's new owner knows nothing of its transactions: it folds them from the next event it receives, and announces their start again |
 
 So on Kafka, keep the trackers' state in the unified saga log, or keep their number
@@ -87,9 +90,7 @@ fixed while they run.
 ## Analytics
 
 With `sagaz[analytics]`, the analytics pipeline reads the choreographed transactions from
-the saga log and reports on them. 3.0 removed the 2.x source, the tracker's records in a
-saga storage: `sagaz migrate unify` copies them onto the log
-([migrating to 3.0](../releases/migrating-to-3.0.md)).
+the saga log and reports on them.
 
 ```python
 from sagaz.analytics import SagaAnalyticsPipeline, SagaQueries
@@ -116,22 +117,24 @@ serves the same reports at `/api/v1/analytics/choreography*`.
 
 | Metric | Labels |
 |---|---|
-| `sagaz_choreography_events_total` | `participant`, `event_type`, `outcome` (`handled`, `failed`, `recovered`, `skipped`, `stopped`: [forward recovery](../library/choreography.md#forward-recovery-after-a-pivot), `duplicate`, `after_compensation`, `after_completion`, `late`: [late for an event-time deadline](../library/choreography.md#event-time-deadlines-and-allowed-lateness), `tenant_refused`) |
+| `sagaz_choreography_events_total` | `participant`, `event_type`, `outcome` (`handled`, `failed`, `recovered`, `skipped`, `stopped`: [forward recovery](../library/choreography/pivots.md#recover-forward-after-a-pivot), `duplicate`, `after_compensation`, `after_completion`, `late`: [late for an event-time deadline](../library/choreography/deadlines.md#measure-the-deadline-in-event-time), `tenant_refused`) |
 | `sagaz_choreography_arrival_delay_seconds` | `participant`, `event_type`, `outcome` (as above, without `duplicate`). Histogram of each delivery's `recorded_at − created_at`, observed once per delivery the participant acts on or refuses; a negative delay (clock skew) is observed as 0. See [Arrival delay](../reference/time-axes.md#arrival-delay) |
 | `sagaz_choreography_arrivals_skewed_total` | `participant`, `source` (the publisher). Deliveries recorded before their event time: the publisher's clock is ahead |
 | `sagaz_choreography_handler_seconds` | `participant`, `event_type` |
-| `sagaz_choreography_compensations_total` | `participant`, `outcome` (`undone`, `failed`, `kept` by a pivot; `undone_late`, `failed_late`, `kept_late`: [a handler that completed after its compensation](../library/choreography.md#a-handler-still-running-when-its-transaction-is-compensated)) |
-| `sagaz_choreography_events_without_lineage_total` | `participant`, `source` (the producer). Events delivered with a cause and no lineage leading to it: a producer older than 2.6.0, see [Pivots](../library/choreography.md#pivots) |
+| `sagaz_choreography_compensations_total` | `participant`, `outcome` (`undone`, `failed`, `kept` by a pivot; `undone_late`, `failed_late`, `kept_late`: [a handler that completed after its compensation](../library/choreography/failures.md#a-handler-still-running-when-its-transaction-is-compensated)) |
+| `sagaz_choreography_events_without_lineage_total` | `participant`, `source` (the producer). Events delivered with a cause and no lineage leading to it: an older producer, see [Compatibility](../reference/choreography-options.md#compatibility) |
 | `sagaz_choreography_deadlines_expired_total` | `participant`. Includes compensations a late event asked for |
 
 ## Tracing and listeners
 
 With `opentelemetry` installed, every handler and every compensation runs in a span,
 and each event carries the trace context of the span that published it. So a
-transaction is **one trace**, across participants and services: `begin()` opens it
-(a child of your current span, if any), each handler's span is a child of the span
-that published its event, and the events a handler emits continue from there. A
-failed handler's span is an error, and the compensation it causes is its child:
+transaction is **one trace**, across participants and services:
+
+- `begin()` opens it, as a child of your current span if there is one;
+- each handler's span is a child of the span that published its event;
+- the events a handler emits continue from there;
+- a failed handler's span is an error, and the compensation it causes is its child.
 
 ```text
 orders begin order.created
@@ -146,9 +149,9 @@ Spans are named `<participant> <operation> <event type>` and carry
 and `sagaz.tenant_id`. Their instrumentation scope is `sagaz.choreography`, and they
 go to the global tracer provider you configure.
 
-The listeners of orchestrated sagas work too, at two levels, because in a
-choreography no participant sees the whole transaction: each one knows its own
-steps, and only an observer of every event knows how the transaction ended.
+The listeners of orchestrated sagas work too, at two levels. In a choreography no
+participant sees the whole transaction: each one knows its own steps. Only an observer
+of every event knows how the transaction ended.
 
 ```python
 from sagaz.choreography.tracker import ChoreographyTracker
@@ -181,7 +184,7 @@ call that takes longer than `listener_timeout` seconds (an engine and tracker
 argument, default 5) is cancelled, logged and skipped. Keep listeners quick, and hand
 slow work (an HTTP call, a write to another system) to a queue of your own.
 
-The tracker can take its listeners off the observation path itself (#740):
+The tracker can take its listeners off the observation path itself:
 
 ```python
 tracker = ChoreographyTracker(bus, choreography=checkout,
@@ -224,7 +227,8 @@ participant's step and compensation hooks still run inline in its handler.
 
 On the in-memory `EventBus`, wildcard subscribers such as the tracker run before an
 event's handlers, so they see each event before its effects. Across services, events
-of one transaction can still arrive out of causal order ([#628]).
+of one transaction can still arrive out of causal order
+([Order is causal](../reference/time-axes.md#order-is-causal)).
 
 ## Performance
 
@@ -233,13 +237,11 @@ a p99 of 0.07 ms per delivery, including deduplication, tenant scoping and metri
 (`tests/integration/test_choreography_performance.py`, marker `performance`). Over a
 real broker, the broker's own latency dominates.
 
-The same file guards the tracker (#741). On a laptop, a tracker kept in memory observed
-5,000 to 14,000 events/s from run to run, and four partitioned trackers on one bus as
-many (each event is observed once, by its owner, never once per partition). It kept
-about 15 MiB per 10,000 transactions of two events. On the unified log it reads two log rows per
-event, however long the transaction: 1,201 for a chain of 601 events, where folding the
-whole transaction again for each event read 180,901 (#738). The tests assert counts and
-ratios, and time and memory bounds about ten times beyond these figures, so that a loaded CI
-runner does not fail them.
-
-[#628]: https://github.com/brunolnetto/sagaz/issues/628
+The same file guards the tracker. On a laptop, a tracker kept in memory observed 5,000
+to 14,000 events/s from run to run. Four partitioned trackers on one bus observed as
+many: each event is observed once, by its owner, never once per partition. A tracker
+kept about 15 MiB per 10,000 transactions of two events. On the unified log it reads two
+log rows per event, however long the transaction: 1,201 for a chain of 601 events.
+Folding the whole transaction again for each event would read 180,901. The tests assert
+counts and ratios, with time and memory bounds about ten times beyond these figures, so
+that a loaded CI runner does not fail them.

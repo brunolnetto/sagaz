@@ -154,8 +154,3 @@ from sagaz import DryRunResult, SimulationResult, ValidationResult
 - Issue: Dry-run estimation relies on hard-coded durations
 - User feedback: Nested commands confusing, estimates unrealistic
 
-## Timeline
-
-- **Phase 1** (Current): Remove estimation and flatten commands
-- **Phase 2** (Future): Consider historical execution-based profiling tool
-- **Phase 3** (Future): Explore ML-based duration prediction from code analysis

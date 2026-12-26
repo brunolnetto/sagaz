@@ -1,10 +1,8 @@
-# Webhook Status Tracking
+# Webhook status tracking
 
-## Overview
-
-All Sagaz web framework integrations (FastAPI, Flask, Django) provide automatic status tracking for webhook-triggered sagas. Each webhook invocation receives a unique **correlation ID** that can be used to query the status and outcome of triggered sagas.
-
-## Architecture
+This guide shows how to follow the sagas that a webhook starts. The FastAPI, Flask and
+Django integrations give each webhook call a **correlation ID**. You then ask a status
+endpoint what became of the sagas the call triggered.
 
 ```
 ┌─────────────┐
@@ -32,114 +30,14 @@ All Sagaz web framework integrations (FastAPI, Flask, Django) provide automatic 
 ┌──────────────────────────────────────────────────┐
 │  Saga Execution:                                  │
 │  • Sagas run asynchronously in background         │
-│  • Their state is saved in the saga storage       │
+│  • Their state is recorded on the saga log        │
 │  • The status endpoint reads it from there        │
 └───────────────────────────────────────────────────┘
 ```
 
-## Status Lifecycle
+## Call a webhook and check its status
 
-Webhook events progress through these statuses:
-
-1. **`queued`** - Event received, queued for processing
-2. **`processing`** - Event being processed to trigger sagas
-3. **`triggered`** - Sagas started in background (still running)
-4. **Final states:**
-   - **`completed`** - All triggered sagas succeeded
-   - **`completed_with_failures`** - Some sagas succeeded, some failed
-   - **`failed`** - All sagas failed or webhook processing error
-
-### Where the status is kept
-
-For each correlation ID, the integration records the webhook's status, its source, the
-IDs of the sagas it triggered and, if firing the event failed, the error. It does not copy
-the sagas' outcomes: the status endpoint reads each saga's state when it is called.
-
-**With saga storage configured** (`SagaConfig(storage=...)`, the same storage the sagas
-use), the record is saved in that storage, under the reserved saga name
-`__sagaz_webhooks__` (saga ID `__sagaz_webhooks__:<correlation_id>`), and each triggered
-saga's status is read live from the storage. So the status survives a restart, and any
-process or replica using the same storage answers it, whichever one received the webhook.
-This works with every saga storage backend (memory, SQLite, PostgreSQL, Redis), since it
-only saves and loads saga records. Like sagaz's other reserved records, these are not
-removed by `cleanup_completed_sagas`; remove them with `cleanup_webhook_status` (see
-[Retention](#retention)).
-
-A saga counts as `completed` when its stored status is `completed`, and as `failed` when it
-is `failed`, `rolled_back` or `partially_committed`; its error is the first step error
-stored with it. Any other status (still running, waiting) leaves the webhook `triggered`.
-
-**Without storage**, the record is kept in the memory of the process that received the
-webhook, and a listener records the outcome of the sagas that process runs. That fallback
-is per process: it is lost on restart and not shared between replicas or worker
-processes. It is bounded: it keeps the 10 000 most recently updated correlation IDs and
-evicts the oldest (a status request for an evicted ID answers 404). Change the bound per
-process:
-
-```python
-from sagaz.integrations.webhook_status import configure_webhook_status
-
-configure_webhook_status(max_entries=50_000)
-```
-
-If the storage cannot be written or read, the integration logs a warning and answers from
-this process's record.
-
-### Retention
-
-Run `cleanup_webhook_status` from your scheduler, next to the storage's other retention
-methods (`cleanup_completed_sagas`, `archive_sent_events`, `ConsumerInbox.cleanup_old_entries`). It deletes the
-webhook records last updated before the cutoff whose webhook is finished: firing the event
-failed, it triggered no saga (this covers records left `queued` or `processing` by a
-process that stopped), or each saga it triggered is `completed`, `failed`, `rolled_back` or
-`partially_committed`, or no longer in the storage. A record whose sagas are still running
-is kept. It returns how many records it deleted.
-
-```python
-from datetime import timedelta
-
-from sagaz.integrations.webhook_status import cleanup_webhook_status
-
-# The configured storage; records older than 7 days (the default, DEFAULT_WEBHOOK_RETENTION).
-await cleanup_webhook_status()
-
-# An explicit storage, and an age or a cutoff datetime.
-await cleanup_webhook_status(storage, older_than=timedelta(days=30))
-```
-
-It finds the records with `list_sagas(saga_name="__sagaz_webhooks__")` and removes them
-with `delete_saga_state`, so it works on every saga storage backend. Run it after
-`cleanup_completed_sagas`, or with a longer age: a record whose sagas were deleted counts
-as finished. The status of a deleted correlation ID answers 404. Without storage there is
-nothing to clean: the in-process records are bounded (below).
-
-`get_webhook_status(correlation_id)` (in each integration module) returns this process's
-record only; `await load_webhook_status(correlation_id)` (in
-`sagaz.integrations.webhook_status`) returns what the status endpoint uses, storage
-included.
-
-## Where the sagas run
-
-**FastAPI** processes the event in a background task of the request, on the server's
-event loop; the sagas it triggers keep running on that loop.
-
-**Flask and Django** views are synchronous. The integration runs sagaz on one event loop
-in a daemon thread it owns (`sagaz-integration-loop`), started at the first webhook: the
-view records the webhook as `queued`, hands the event to that loop and answers 202 at
-once, and the sagas the event triggers run there to completion after the response. Every
-WSGI thread of the process shares the loop (handing work to it is thread-safe), and so does
-the status endpoint, so storage clients bound to an event loop (such as asyncpg pools) are
-always used from the same one. In a process forked after the loop started (for example a
-preloading Gunicorn), the loop is started again in the child. At interpreter exit, running
-sagas get 10 seconds to finish, then they are cancelled; with saga storage, their state
-stays in it for recovery.
-
-Steps run on that loop, so a step that blocks (synchronous I/O) delays the other sagas of
-the process: make blocking steps `async` or run them in a thread.
-
-## API Usage
-
-### Trigger Webhook
+Post the event:
 
 ```bash
 curl -X POST http://localhost:8000/webhooks/order_created \
@@ -147,7 +45,8 @@ curl -X POST http://localhost:8000/webhooks/order_created \
   -d '{"order_id": "ORD-001", "amount": 99.99}'
 ```
 
-**Response** (202 Accepted):
+The integration answers 202 Accepted at once, with the correlation ID:
+
 ```json
 {
   "status": "accepted",
@@ -157,13 +56,14 @@ curl -X POST http://localhost:8000/webhooks/order_created \
 }
 ```
 
-### Check Status
+Ask for the status with that ID:
 
 ```bash
 curl http://localhost:8000/webhooks/order_created/status/abc-123-xyz-456
 ```
 
-**Response** (while running):
+While the sagas run:
+
 ```json
 {
   "correlation_id": "abc-123-xyz-456",
@@ -174,7 +74,8 @@ curl http://localhost:8000/webhooks/order_created/status/abc-123-xyz-456
 }
 ```
 
-**Response** (after completion):
+After they complete:
+
 ```json
 {
   "correlation_id": "abc-123-xyz-456",
@@ -188,7 +89,8 @@ curl http://localhost:8000/webhooks/order_created/status/abc-123-xyz-456
 }
 ```
 
-**Response** (after failure):
+After a failure, `saga_errors` gives each failed saga's error:
+
 ```json
 {
   "correlation_id": "def-456-uvw-789",
@@ -205,71 +107,24 @@ curl http://localhost:8000/webhooks/order_created/status/abc-123-xyz-456
 }
 ```
 
-## Idempotency Handling
+### The statuses
 
-When a saga is configured with an `idempotency_key`, multiple webhook invocations with the same key will NOT create duplicate sagas:
+1. **`queued`:** the event was received and waits to be processed.
+2. **`processing`:** the event is firing its triggers.
+3. **`triggered`:** sagas started and are still running.
+4. A final status:
+   - **`completed`:** every triggered saga succeeded;
+   - **`completed_with_failures`:** some sagas succeeded and some failed;
+   - **`failed`:** every saga failed, or processing the webhook failed.
 
-```python
-@trigger(
-    source="order_created",
-    idempotency_key="order_id",  # Deduplication based on order_id
-    max_concurrent=10,
-)
-def handle_order_created(self, event: dict) -> dict | None:
-    return {"order_id": event["order_id"], ...}
-```
+A saga counts as `completed` when its status is `completed`. It counts as `failed` when
+its status is `failed`, `rolled_back` or `partially_committed`, and its error is the
+first step error recorded with it. Any other status, such as running or waiting, leaves
+the webhook `triggered`.
 
-**Behavior:**
-- First webhook with `order_id="ORD-001"` → Creates saga with deterministic saga_id
-- Second webhook with `order_id="ORD-001"` → Returns existing saga_id, does NOT run again
-- Each webhook gets a unique correlation_id for tracking
-- Status endpoint immediately shows the existing saga's current/final state
+## Pass your own correlation ID
 
-**Example:**
-
-```bash
-# First request
-curl -X POST http://localhost:8000/webhooks/order_created \
-  -d '{"order_id": "ORD-001", "amount": 99.99}'
-# → Returns correlation_id: "aaa-111"
-# → Creates and runs saga
-
-# Check status
-curl http://localhost:8000/webhooks/order_created/status/aaa-111
-# → status: "completed" (after saga finishes)
-
-# Second request (SAME order_id)
-curl -X POST http://localhost:8000/webhooks/order_created \
-  -d '{"order_id": "ORD-001", "amount": 99.99}'
-# → Returns correlation_id: "bbb-222" (NEW correlation_id)
-# → Returns SAME saga_id (no duplicate saga created)
-
-# Check status
-curl http://localhost:8000/webhooks/order_created/status/bbb-222
-# → status: "completed" (immediately shows existing saga's status)
-# → saga_ids: ["<same-saga-id>"]
-```
-
-## Limits
-
-`@trigger(max_concurrent=N)` runs at most `N` of the trigger's sagas at once, and
-`@trigger(rate_limit=R)` starts at most `R` per second. Both hold across every process
-on the saga storage (PostgreSQL, SQLite, Redis); with the default in-memory storage they
-hold per process.
-
-- **Over `max_concurrent`**, an event is skipped and logged, not queued. A slot is given
-  back when its saga ends, however it ends, or when its process died and its lease (60 s)
-  expired.
-- **Over `rate_limit`**, an event waits for its turn, at most `rate_limit_max_wait`
-  seconds (default 60); past that it is refused and logged. The wait is in memory: an
-  event waiting when the process stops is lost, after the webhook already answered 202.
-- **An event whose saga already exists** (its `idempotency_key`) uses neither limit.
-- **If the storage fails**, the event starts no saga, and the failure is logged.
-- `0` or a negative value is refused when the trigger is declared.
-
-## Custom Correlation IDs
-
-Provide your own correlation ID for distributed tracing:
+Send `X-Correlation-ID` to use your own ID, for example one from distributed tracing:
 
 ```bash
 curl -X POST http://localhost:8000/webhooks/order_created \
@@ -277,13 +132,14 @@ curl -X POST http://localhost:8000/webhooks/order_created \
   -d '{"order_id": "ORD-001", "amount": 99.99}'
 ```
 
-The provided correlation ID (or the generated one) is:
-- Returned in the response
-- Used for status lookups
-- Visible to the sagas the webhook triggers: their steps and listeners read it with
-  `SagaContextManager.get("correlation_id")`
-- Written in the integration's log lines for the webhook (`Webhook <source>
-  (<correlation_id>) triggered sagas: [...]`)
+The correlation ID, yours or a generated one, is:
+
+- returned in the response;
+- the key of the status lookup;
+- visible to the triggered sagas: their steps and listeners read it with
+  `SagaContextManager.get("correlation_id")`;
+- written in the integration's log lines for the webhook:
+  `Webhook <source> (<correlation_id>) triggered sagas: [...]`.
 
 ```python
 from sagaz.integrations import SagaContextManager
@@ -297,12 +153,159 @@ class OrderSaga(Saga):
         ...
 ```
 
-It is not added to the saga's context or stored with the saga: a saga resumed later by
-recovery, outside the webhook, does not see it.
+It is not added to the saga's context or stored with the saga. A saga that recovery
+resumes later, outside the webhook, does not see it.
 
-## See Also
+## Start each saga once
 
-- Event Triggers Guide
-- Idempotency Patterns  
-- Distributed Tracing
-- Production Deployment
+Give the trigger an `idempotency_key`. Webhook calls with the same key then do not start
+duplicate sagas:
+
+```python
+@trigger(
+    source="order_created",
+    idempotency_key="order_id",
+    max_concurrent=10,
+)
+def handle_order_created(self, event: dict) -> dict | None:
+    return {"order_id": event["order_id"], ...}
+```
+
+- The first call with `order_id="ORD-001"` starts a saga with a deterministic saga id.
+- A second call with the same `order_id` returns the existing saga id and does not run
+  the saga again.
+- Each call gets its own correlation ID.
+- The status endpoint shows the existing saga's current or final state at once.
+
+```bash
+curl -X POST http://localhost:8000/webhooks/order_created \
+  -d '{"order_id": "ORD-001", "amount": 99.99}'
+# → correlation_id "aaa-111"; starts and runs the saga
+
+curl -X POST http://localhost:8000/webhooks/order_created \
+  -d '{"order_id": "ORD-001", "amount": 99.99}'
+# → correlation_id "bbb-222", the same saga id; no new saga
+
+curl http://localhost:8000/webhooks/order_created/status/bbb-222
+# → the existing saga's status, at once
+```
+
+## Limit how many sagas a trigger starts
+
+`@trigger(max_concurrent=N)` runs at most `N` of the trigger's sagas at once.
+`@trigger(rate_limit=R)` starts at most `R` per second. Both hold across every process
+that shares a PostgreSQL, SQLite or Redis saga storage. With the default in-memory
+storage, they hold per process.
+
+- **Over `max_concurrent`**, an event is skipped and logged, not queued. A slot comes
+  back when its saga ends, however it ends. It also comes back when its process died and
+  its lease (60 s) expired.
+- **Over `rate_limit`**, an event waits for its turn, at most `rate_limit_max_wait`
+  seconds (default 60). Past that, it is refused and logged. The wait is in memory: an
+  event still waiting when the process stops is lost, after the webhook already answered
+  202.
+- **An event whose saga already exists**, by its `idempotency_key`, uses neither limit.
+- **If the storage fails**, the event starts no saga, and the failure is logged.
+- `0` or a negative value is refused when the trigger is declared.
+
+## Where the status is kept {#where-the-status-is-kept}
+
+For each correlation ID, the integration records:
+
+- the webhook's status and source;
+- the ids of the sagas it triggered;
+- the error, if firing the event failed.
+
+It does not copy the sagas' outcomes: the status endpoint looks them up when it is
+called.
+
+**With a saga storage configured** (`SagaConfig(storage=...)`), the record is saved in
+that storage, under the reserved saga name `__sagaz_webhooks__`. Its saga id is
+`__sagaz_webhooks__:<correlation_id>`. The record survives a restart, and any process or
+replica on the same storage answers for it, whichever one received the webhook. Every
+saga storage backend works: memory, SQLite, PostgreSQL and Redis.
+
+The status endpoint takes each saga's outcome from its own process if that process ran
+the saga. Otherwise it reads the outcome from the [saga log](../state/unified-saga-log.md)
+the sagas record on (`SagaConfig.saga_log`). So any process or replica on the same
+storage and saga log reports the outcome, whichever one ran the saga.
+
+**Without a storage**, the record is kept in the memory of the process that received the
+webhook, and a listener records the outcome of the sagas that process runs. The record
+is lost on restart and not shared between replicas or worker processes. The process
+keeps the 10 000 most recently updated correlation IDs and evicts the oldest. A status
+request for an evicted ID answers 404. Change the bound per process:
+
+```python
+from sagaz.integrations.webhook_status import configure_webhook_status
+
+configure_webhook_status(max_entries=50_000)
+```
+
+If the storage cannot be written or read, the integration logs a warning and answers
+from the process's own record.
+
+Two functions read a record:
+
+- `get_webhook_status(correlation_id)`, in each integration module, returns the
+  process's own record only;
+- `await load_webhook_status(correlation_id)`, in `sagaz.integrations.webhook_status`,
+  returns what the status endpoint uses, storage included.
+
+## Delete old status records {#retention}
+
+Run `cleanup_webhook_status` from your scheduler, next to the other retention methods:
+`cleanup_completed_sagas`, `archive_sent_events` and
+`ConsumerInbox.cleanup_old_entries`. It returns how many records it deleted.
+
+```python
+from datetime import timedelta
+
+from sagaz.integrations.webhook_status import cleanup_webhook_status
+
+# The configured storage; records older than 7 days (DEFAULT_WEBHOOK_RETENTION).
+await cleanup_webhook_status()
+
+# An explicit storage, and an age or a cutoff datetime.
+await cleanup_webhook_status(storage, older_than=timedelta(days=30))
+```
+
+It deletes the records last updated before the cutoff whose webhook is finished. A
+webhook is finished when:
+
+- firing the event failed;
+- it triggered no saga, which covers records left `queued` or `processing` by a process
+  that stopped;
+- or each saga it triggered is `completed`, `failed`, `rolled_back` or
+  `partially_committed`, or is on neither the saga log nor the storage.
+
+It keeps a record while one of its sagas is still running on the saga log.
+
+`cleanup_completed_sagas` does not remove these reserved records. `cleanup_webhook_status`
+finds them with `list_sagas(saga_name="__sagaz_webhooks__")` and removes them with
+`delete_saga_state`, so it works on every saga storage backend. A deleted correlation ID
+answers 404. Without a storage, there is nothing to clean: the records in memory are
+bounded.
+
+## Know where the sagas run
+
+**FastAPI** processes the event in a background task of the request, on the server's
+event loop. The sagas it triggers keep running on that loop.
+
+**Flask and Django** views are synchronous, so the integration runs sagaz on its own
+event loop:
+
+- The loop runs in a daemon thread, `sagaz-integration-loop`, started at the first
+  webhook.
+- The view records the webhook as `queued`, hands the event to the loop and answers 202
+  at once. The triggered sagas run there to completion after the response.
+- Every WSGI thread of the process shares the loop, and so does the status endpoint.
+  Handing work to the loop is thread-safe. So storage clients bound to an event loop,
+  such as asyncpg pools, are always used from the same loop.
+- In a process forked after the loop started, such as a preloading Gunicorn worker, the
+  loop starts again in the child.
+- At interpreter exit, running sagas get 10 seconds to finish, then they are cancelled.
+  Their state stays on the saga log for recovery.
+
+Steps run on that loop, so a step that blocks on synchronous I/O delays the process's
+other sagas. Make blocking steps `async`, or run them in a thread.

@@ -1,6 +1,6 @@
 """Rows written before #720 read as they were written, after the upgrade (#723).
 
-docs/reference/saga-lifecycle.md, "Rows written before" and "Upgrading": old streams
+docs/reference/saga-lifecycle.md and lifecycle-reports.md, "Compatibility": old streams
 keep ``SagaRolledBack`` / ``rolled_back`` and ``SagaFailed`` / ``failed``, an old pivot
 notice keeps the kind ``business`` and reads as a notice by the read rule, the classic
 tracker's records are copied with their status, and ``migrate`` copies events as they are, which

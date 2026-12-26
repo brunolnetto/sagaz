@@ -1,22 +1,28 @@
 # Execution guarantees
 
-What a concrete Sagaz configuration guarantees: which record is authoritative, what
-commits atomically, how events are delivered and deduplicated, what survives a crash,
-and how tenants are isolated. The [feature matrix](feature-matrix.md) says which
-capabilities each mode has; this page says what you can rely on once they run.
+What each supported configuration guarantees:
+
+- which record is authoritative;
+- what commits atomically;
+- how events are delivered and deduplicated;
+- what survives a crash;
+- how tenants are isolated.
+
+The [feature matrix](feature-matrix.md) says which capabilities each mode has. This page
+says what you can rely on once they run.
 
 Legend: ✅ guaranteed · ⚠️ conditional (the condition is stated) · ❌ not guaranteed ·
 — does not apply. Every ✅ and ⚠️ cell cites a test that exercises the behavior.
 `scripts/check_feature_matrix.py` fails if a cited test disappears, or if a ✅ or ⚠️
-cell cites none. A script cannot tell whether the test proves the claim: that is a
-reviewer's job, as for the feature matrix.
+cell cites none. A script cannot tell whether the test proves the claim: a reviewer
+checks that, as for the feature matrix.
 
 ## Supported configurations
 
-Only these combinations are supported. Anything else is either refused when it is
-configured, or listed under [Where a guarantee is weaker](#where-a-guarantee-is-weaker).
-The services each one needs, and the templates that run them, are in
-[Deployment topologies](../infrastructure/topologies.md), and the roles they combine in
+Only these combinations are supported. Anything else is refused when it is configured,
+or listed under [Where a guarantee is weaker](#where-a-guarantee-is-weaker). The services
+each one needs, and the templates that run them, are in
+[Deployment topologies](../infrastructure/topologies.md). The roles they combine are in
 [Formations](../infrastructure/formations.md).
 
 | Coordination | Engine | Layout | State and history stores | Transport |
@@ -31,12 +37,12 @@ memory, Redis Streams, Kafka, RabbitMQ) is what the outbox worker publishes to. 
 `EventBusBroker` connects the two for the unified layout.
 
 Redis holds a saga log too (`redis://`, `rediss://` for TLS), with the contract of the
-SQL stores: one write stores the transaction, its events, activities, deadlines and outbox
-messages in one `MULTI`, or nothing, and a write that lost a race to another client is
+SQL stores. One write stores the transaction, its events, activities, deadlines and
+outbox messages in one `MULTI`, or nothing. A write that lost a race to another client is
 tried again (`tests/unit/core/test_saga_log_redis.py::TestConflicts::test_a_write_that_lost_a_race_is_tried_again`).
-How much of an acknowledged write survives a crash of the server is what its persistence
-settings make it: run it with AOF (`appendfsync always`, or `everysec` to lose at most
-about a second).
+The server's persistence settings decide how much of an acknowledged write survives a
+crash of the server. With AOF, `appendfsync always` loses nothing, and `everysec` loses
+at most about a second.
 
 ## Authoritative state and projections
 
@@ -54,17 +60,16 @@ Orchestration and choreography share the log's storage contract (one atomic `Log
 tenant scoping, per-transaction sequences, the outbox relay). They do not share a
 coordination model: a coordinator invokes orchestrated steps, while choreographed
 participants react to published events. Orchestrated lifecycle events are execution
-history, not business messages; only the events a `Publication` selects go to a broker
-([#687]). The statuses each style records after a pivot, which of them are ended, and the
-events that record them are defined in the [saga lifecycle](saga-lifecycle.md) reference
-([#673]).
+history, not business messages; only the events a `Publication` selects go to a broker.
+The [saga lifecycle](saga-lifecycle.md) reference defines the statuses each style records
+after a pivot, which of them are ended, and the events that record them.
 
 ## Outcomes after a pivot
 
 A saga that fails after a [pivot](../library/orchestration/pivots-and-forward-recovery.md) ends
-`partially_committed` or stops in `forward_recovery` ([#673]). The
+`partially_committed` or stops in `forward_recovery`. The
 [saga lifecycle](saga-lifecycle.md) reference defines the statuses, their events and
-their transitions; this is what holds for each.
+their transitions. This table says what holds for each.
 
 | | `partially_committed` (ended) | `forward_recovery` (open: waits for a person) |
 |---|---|---|
@@ -112,7 +117,7 @@ store. No configuration makes an effect outside the database happen exactly once
 | Optimistic publish | ⚠️ at least once: published right after the commit, and the worker publishes any event the optimistic attempt did not mark sent `tests/unit/core/test_patterns.py::TestOptimisticPublisherUnit::test_optimistic_publisher_publish_failure` | the worker's |
 | Unified orchestration (`Publication`) → outbox broker | ✅ at least once, from the log's outbox, through the same worker; a row the broker accepted but that was not marked sent goes out again with the same `event_id` `tests/integration/test_orchestration_outbox_postgresql.py::TestRelay::test_published_but_not_marked_sent_goes_out_again_with_the_same_id` | the worker's `tests/unit/core/test_orchestration_relay.py::TestRelay::test_a_failed_publication_is_retried_then_dead_lettered` |
 | Unified choreography relay → bus | ✅ at least once, from the log's outbox `tests/unit/test_choreography_unified.py::TestPieces::test_the_relay_polls_in_the_background` | the worker's, with `max_retries` 100 by default |
-| Kafka, Redis Streams, RabbitMQ bus → participant | ⚠️ at least once across a crash: the offset or acknowledgement is committed after the handlers return `tests/unit/test_kafka_bus.py::test_dispatch_handler_error_does_not_propagate`. A handler's exception is logged and the message is still acknowledged: retries and compensation are the engine's job, not the bus's. A message that cannot be deserialized is logged and skipped `tests/unit/test_kafka_bus.py::test_dispatch_malformed_value_is_skipped`. Redis Streams takes back an entry left pending once idle for `claim_min_idle_ms` (10 minutes; keep it above the delivery lease): a restart under the same consumer name `tests/integration/test_redis_streams_redelivery.py::test_a_restart_under_the_same_consumer_name_handles_what_was_left_pending` or another consumer of the group `tests/integration/test_redis_streams_redelivery.py::test_another_consumer_takes_entries_left_idle` handles it, a live consumer keeps its entries `tests/unit/test_redis_streams_redelivery.py::test_a_slow_live_consumer_keeps_its_entries`, and after `max_deliveries` (5) it is dead-lettered or logged, and acknowledged `tests/integration/test_redis_streams_redelivery.py::test_an_entry_over_max_deliveries_is_dead_lettered` ([choreography](../library/choreography.md#redelivery-on-redis-streams)) | the engine's handler retries `tests/unit/test_choreography_retries.py::test_a_failing_handler_is_retried_three_times_by_default` |
+| Kafka, Redis Streams, RabbitMQ bus → participant | ⚠️ at least once across a crash: the offset or acknowledgement is committed after the handlers return `tests/unit/test_kafka_bus.py::test_dispatch_handler_error_does_not_propagate`. A handler's exception is logged and the message is still acknowledged: retries and compensation are the engine's job, not the bus's. A message that cannot be deserialized is logged and skipped `tests/unit/test_kafka_bus.py::test_dispatch_malformed_value_is_skipped`. Redis Streams takes back an entry left pending once idle for `claim_min_idle_ms` (10 minutes; keep it above the delivery lease): a restart under the same consumer name `tests/integration/test_redis_streams_redelivery.py::test_a_restart_under_the_same_consumer_name_handles_what_was_left_pending` or another consumer of the group `tests/integration/test_redis_streams_redelivery.py::test_another_consumer_takes_entries_left_idle` handles it, a live consumer keeps its entries `tests/unit/test_redis_streams_redelivery.py::test_a_slow_live_consumer_keeps_its_entries`, and after `max_deliveries` (5) it is dead-lettered or logged, and acknowledged `tests/integration/test_redis_streams_redelivery.py::test_an_entry_over_max_deliveries_is_dead_lettered` ([choreography](choreography-options.md#redis-streams-redelivery)) | the engine's handler retries `tests/unit/test_choreography_retries.py::test_a_failing_handler_is_retried_three_times_by_default` |
 | In-memory `EventBus` → participant | — process-local, nothing survives the process | — |
 
 | Deduplication | Key and scope |
@@ -177,18 +182,17 @@ Events are ordered **within a transaction** by its sequence number, assigned whe
 they are written ✅ `tests/unit/core/test_saga_log.py::TestContract::test_sequences_are_per_transaction`.
 Concurrent writers never share one ✅ `tests/integration/test_saga_log_postgresql.py::test_concurrent_writers_never_share_a_sequence`.
 There is no order between transactions. Timestamps come from different machines' clocks
-and are not a causal order: use the sequence, or `causation_id`. Event time versus
-recording time is [#628]: a deadline is measured in processing time unless a participant
-opts into event time, where an event concluded before the deadline still counts when it
-arrives within the allowed lateness ✅ `tests/unit/test_choreography_lateness.py::TestEventTime::test_on_time_completion_arriving_within_the_lateness_completes`
+and are not a causal order: use the sequence, or `causation_id`. A deadline is measured
+in processing time, unless a participant opts into event time. With event time, an event
+concluded before the deadline still counts when it arrives within the allowed lateness ✅ `tests/unit/test_choreography_lateness.py::TestEventTime::test_on_time_completion_arriving_within_the_lateness_completes`
 ([time axes](time-axes.md#deadlines-and-allowed-lateness)). A publisher whose clock is
 behind does not change a transaction's reported order ✅ `tests/unit/test_choreography_time_axes.py::TestClockSkew::test_a_publisher_clock_behind_keeps_the_causal_order`;
 an event-time deadline trusts the publishers' clocks, so one ahead makes an on-time event
 look late ⚠️ `tests/unit/test_choreography_time_axes.py::TestLatenessEndToEnd::test_a_publisher_clock_ahead_makes_an_on_time_event_look_late`
 ([clock skew](time-axes.md#clock-skew)).
 
-One outbox worker, or one relay, publishes a saga's (or choreographed
-transaction's) events in the order they were written, and different sagas concurrently
+One outbox worker, or one relay, publishes the events of a saga or choreographed
+transaction in the order they were written, and different sagas concurrently
 `tests/unit/core/outbox/test_worker_order.py::test_a_saga_in_order_and_sagas_concurrently`,
 `tests/integration/test_outbox_order_postgresql.py::test_a_batch_is_claimed_and_published_in_the_order_written`.
 An event that fails and will be retried holds the saga's later events of its batch
@@ -211,7 +215,7 @@ these conditions:
 
 There is no ordering between different transactions. Participants still handle a
 `choreography.compensate` that overtakes a business event correctly (see
-[Saga choreography](../library/choreography.md#compensation)).
+[Saga choreography](../library/choreography/failures.md#what-happens-when-a-handler-still-fails)).
 
 ## Where a guarantee is weaker
 
@@ -246,7 +250,6 @@ proves the new behavior. Issues expected to change it: [#544], [#569], [#628], [
 [#569]: https://github.com/brunolnetto/sagaz/issues/569
 [#628]: https://github.com/brunolnetto/sagaz/issues/628
 [#632]: https://github.com/brunolnetto/sagaz/issues/632
-[#673]: https://github.com/brunolnetto/sagaz/issues/673
 [#676]: https://github.com/brunolnetto/sagaz/issues/676
 [#687]: https://github.com/brunolnetto/sagaz/issues/687
 [#749]: https://github.com/brunolnetto/sagaz/issues/749

@@ -1,16 +1,19 @@
 # The protocol of a choreography
 
-Without a shared declaration the contract between choreography participants is implicit
-([#626]; see [The contract between participants](../concepts/orchestration-and-choreography.md#the-contract-between-participants)).
-Sagaz lets you declare that contract
-once, as data, in a package every participating service imports. This page is the contract
-of those types ([#755], design in [ADR-044](../architecture/adr/adr-044-choreography-blueprint-and-role-scripts.md)).
+Without a shared declaration, the contract between choreography participants is
+implicit (see [The contract between participants](../concepts/orchestration-and-choreography.md#the-contract-between-participants)).
+Sagaz lets you declare that contract once, as data, in a package every participating
+service imports. [Share the protocol](../library/choreography/protocol.md) shows the
+steps, and [ADR-044](../architecture/adr/adr-044-choreography-blueprint-and-role-scripts.md)
+the design.
 
-What exists today is the **declaration**: the types, their checks, their serialized form
-and their identity; the [check of its graph](#checking-the-graph) ([#756]); its
-[enforcement](#enforcing-the-roles) by an engine built with `choreography=` ([#757]); and
-its [versioning](#versioning): the classes of change between two releases, the release
-diff, the stamp on events, and the removal of `completion_events=` ([#758]).
+This page is the reference for:
+
+- the **declaration**: the types, their checks, their serialized form and their identity;
+- the [check of its graph](#checking-the-graph);
+- its [enforcement](#enforcing-the-roles) by an engine built with `choreography=`;
+- its [versioning](#versioning): the classes of change, the release diff and the stamp
+  on events.
 
 ## Protocol and local policy
 
@@ -26,7 +29,7 @@ If a setting can break another participant, or the view of the whole, when it di
 is protocol. A `Choreography` holds the part of the protocol that a choreography chooses:
 its event types, its roles and its completion events. The envelope, deduplication and the
 control events are the same for every choreography, so the library applies them and they
-are not declared. Nothing of local policy, and no key ([#672]), is part of it.
+are not declared. Nothing of local policy, and no signing key, is part of it.
 
 ## The types
 
@@ -70,7 +73,7 @@ it is the participant's `name=`: state and lineage are kept under it.
 | `emits` | `frozenset[str]` | Event types emitted on the role's own initiative, outside any handler: the entry points | `begin()` |
 | `compensates` | `frozenset[str]` | Handled event types whose action has a compensation | `@compensate(event_type)` |
 | `pivots` | `frozenset[str]` | Handled event types whose handler is a point of no return | `@on_event(pivot=True)` |
-| `joins` | `frozenset[frozenset[str]]` | Sets of handled event types the participant joins: its handler runs once all of a set arrived ([#1034]). The types of a join emit the same types (the join's handler emits them), and `compensates` names a join by `join_key(types)` | `@on_all(types)` / `on_all()` |
+| `joins` | `frozenset[frozenset[str]]` | Sets of handled event types the participant joins: its handler runs once all of a set arrived. The types of a join emit the same types (the join's handler emits them), and `compensates` names a join by `join_key(types)` | `@on_all(types)` / `on_all()` |
 | `formerly` | `frozenset[str]` | Names the participant had before a rename | `ChoreographedSaga(formerly=)` |
 | `description` | `str` | Free text for people | |
 
@@ -144,14 +147,14 @@ The contract of a script:
 - The marked methods are abstract: the script itself cannot be instantiated, and a
   service that forgets one gets a `TypeError` when it instantiates its class.
 
-A script **is** a participant ([#757]): `RoleScript` is a `ChoreographedSaga`, so the
+A script **is** a participant: `RoleScript` is a `ChoreographedSaga`, so the
 service registers an instance of its class with an engine, as any participant. See
 [running a script](#running-a-script).
 
 ## What is checked on construction
 
 Every check raises `SagaDefinitionError` with a message naming the field, as the rest of
-sagaz does ([#731]).
+sagaz does.
 
 | Where | Refused |
 |---|---|
@@ -167,7 +170,7 @@ on demand, [below](#checking-the-graph).
 
 ## Checking the graph
 
-Whether the event graph is sound is checked on demand, not on construction ([#756]):
+Whether the event graph is sound is checked on demand, not on construction:
 
 ```python
 findings = checkout.check_graph(external_events={"payment.confirmed"})  # a tuple
@@ -196,7 +199,7 @@ One node per event type, and an edge `e → t` for each role whose handler of `e
 initiative (`Role.emits`, where `begin()` starts a transaction) and the external events.
 A handler that declares several types emits one of them, and every handler of an event
 runs (fan-out); a path follows any declared edge, so "reachable" means "on some path".
-A join's edges are followed only once **every** type it joins is reached ([#1034]).
+A join's edges are followed only once **every** type it joins is reached.
 
 An entry point that reaches part of a join, but not all of it, **converges** with the
 entry points that reach the rest: `choreography.convergent_entries` lists them. A
@@ -212,12 +215,12 @@ Findings come in this order (`GRAPH_RULES`), sorted by event within a rule:
 | `no_entry_point` | No role has `emits` and no event is external: no transaction can start | none |
 | `unproduced` | A handled event that no role emits and that is not external | the event / its handlers |
 | `unreachable` | A handled event that some role emits, but that no path from an entry point reaches | the event / its handlers and emitters |
-| `join_unreachable` | A join that some path reaches in part, but waits for a type no path from an entry point reaches: it would wait forever ([#1034]) | the join's types / the role |
+| `join_unreachable` | A join that some path reaches in part, but waits for a type no path from an entry point reaches: it would wait forever | the join's types / the role |
 | `unhandled` | An event a role emits, or an external one, that no role handles and that is not a completion event: a transaction that publishes it goes no further | the event / its emitters |
 | `completion_unreachable` | A completion event on no path from an entry point | the event / its emitters |
 | `cannot_complete` | A role's entry point (`Role.emits`) from which no completion event is reachable: such a transaction neither completes nor compensates unless a deadline expires | the entry point / the roles that begin with it |
 | `cycle` | Events that lead back to themselves (one finding per cycle; a handler that emits what it handles is one) | the events of the cycle / the roles whose handlers close it |
-| `emits_after_completion` | A handler of a completion event that may emit: participants do not act on a transaction's events after its completion ([#816]) | the completion event and what it emits / the role |
+| `emits_after_completion` | A handler of a completion event that may emit: participants do not act on a transaction's events after its completion | the completion event and what it emits / the role |
 | `compensated_pivot` | A role that pivots on an event and compensates it: a pivot's own action is never compensated, so the compensation never runs | the event / the role |
 
 Without an entry point nothing is reachable, so `unreachable` and `completion_unreachable`
@@ -228,21 +231,21 @@ What it does not report:
 - **A terminal handler** (an empty set) on an event that is not a completion event.
   Publishing nothing is declared, on purpose, and a side branch (a notification, an audit
   log) that ends while another branch completes is sound.
-- **A choice that leads nowhere.** When a handler may emit `a` or `b` and only `a`
-  leads to completion, the transaction can still complete; whether the case that emits
-  `b` ends the transaction through a failure is the handler's business.
+- **A choice that leads nowhere.** A handler may emit `a` or `b`, and only `a` leads to
+  completion. The transaction can still complete. Whether the case that emits `b` ends
+  the transaction through a failure is the handler's business.
 - **`cannot_complete` with an external producer that leads to completion.** What makes
   an external producer send its event is not declared, so it may continue any
   transaction (a payment provider's webhook, for example). If an external event reaches a
   completion event, no entry point is reported.
 
 A sound blueprint and a run that completes are different things: the graph says that a
-path exists, not that a run takes it. The [tracker](../library/choreography.md) still
+path exists, not that a run takes it. The [tracker](../library/choreography/status.md) still
 reports a transaction that stops as `stalled`.
 
 ## Enforcing the roles
 
-An engine enforces the blueprint when it is given one ([#757]):
+An engine enforces the blueprint when it is given one:
 
 ```python
 from sagaz.choreography import ChoreographyEngine, EventBus
@@ -251,7 +254,7 @@ engine = ChoreographyEngine(EventBus(), choreography=checkout)
 engine.register(Inventory())  # a RoleScript subclass, or a hand-written ChoreographedSaga
 ```
 
-Without `choreography=`, nothing below applies and an engine behaves as before.
+Without `choreography=`, an engine checks none of what follows.
 
 ### At `register()`
 
@@ -265,7 +268,7 @@ difference, before anything is subscribed (a participant it would replace stays)
 | Handlers | `@on_event` / `on()` event types | One the role does not handle (a wildcard `"*"` included), or one it handles and the participant does not |
 | Compensations | `@compensate` / `on(compensation=)` | Missing or extra, against `Role.compensates` |
 | Pivots | `pivot=True` | Missing or extra, against `Role.pivots` |
-| Joins | `@on_all` / `on_all()` | Missing or extra, against `Role.joins` ([#1034]) |
+| Joins | `@on_all` / `on_all()` | Missing or extra, against `Role.joins` |
 | Emitted types | `emits=` of a handler | Different from the role's set for that event. Leaving `emits=` out is fine: the role's applies |
 
 ```text
@@ -280,16 +283,20 @@ and a script are checked by the same code; the engine has none specific to scrip
 ### Convergent entry points
 
 A correlation id runs once per tenant: a second `begin()` with it raises
-`SagaAlreadyExistsError` ([#562]). When two entry points converge on a join (an order and
-its payment, begun by two services), both must begin the same transaction. Bound to a
-blueprint, a convergent entry point claims the pair (correlation id, its event type), so
-each of them begins it once; an alternative entry point (one that completes on its own)
-still claims the correlation id alone. Without a blueprint nothing changes. The tracker
-lists every participant that began the transaction in `ctx["initiators"]`, and
-`on_saga_start` is called once.
+`SagaAlreadyExistsError`. When two entry points converge on a join (an order and its
+payment, begun by two services), both must begin the same transaction:
 
-The completion events are the blueprint's (which events end a transaction is protocol;
-[`completion_events=` is gone](#completion_events-is-gone)).
+- Bound to a blueprint, a convergent entry point claims the pair (correlation id, its
+  event type). So each of them begins the transaction once.
+- An alternative entry point, one that completes on its own, still claims the
+  correlation id alone.
+- Without a blueprint, every entry point claims the correlation id alone.
+
+The tracker lists every participant that began the transaction in `ctx["initiators"]`,
+and `on_saga_start` is called once.
+
+The completion events are the blueprint's: which events end a transaction is protocol
+([Completion events](#completion-events)).
 
 ### When it emits
 
@@ -302,7 +309,7 @@ A participant bound to a role emits only what the role declares:
 Anything else raises `ContractViolationError` (a `SagaError`; `participant`,
 `event_type` and `violation` attributes) and nothing is published. In a handler it is a
 handler failure: retried, then compensated. Without `choreography=`, an `emit()` of a type
-a handler did not declare in `emits=` only logs a warning, as before.
+a handler did not declare in `emits=` only logs a warning.
 
 A handler whose event declares emitted types must emit **one of them**. One that returns
 without emitting fails with `ContractViolationError`, as any handler failure: retried,
@@ -349,20 +356,28 @@ The [table above](#protocol-and-local-policy) decides what is enforced:
 | Local policy: retries, timeouts | The engine (`default_max_retries`, `default_timeout`), or a hand-written handler | Never; a script cannot set them |
 | Local policy: state, listeners | The engine (`state=`, `saga_log=`, `listeners=`) | Never |
 
-A script holds no local policy, and it is **refused** rather than ignored, where it is
-written: a script method marked `@on_event` or `@compensate` (they carry retries and
-timeouts), in the shared script or a service's subclass, and a script that binds a role
-(`role=`) and sets `deadline_policy`, `max_tracked_transactions` or `retry_policy`. A
-service's subclass may set those three: they are its own policy. A script's handlers use
-the engine's retry defaults.
+A script holds no local policy. Local policy written in a script is **refused**, not
+ignored:
+
+- a script method marked `@on_event` or `@compensate`, in the shared script or in a
+  service's subclass: those decorators carry retries and timeouts;
+- a script that binds a role (`role=`) and sets `deadline_policy`,
+  `max_tracked_transactions` or `retry_policy`.
+
+A service's subclass may set those three: they are its own policy. A script's handlers
+use the engine's retry defaults.
 
 ### Not covered yet
 
-The script binding is tested on the in-memory bus with a participant state in memory,
-in SQLite and in PostgreSQL: a retry emits the next event once, a failure after a pivot
-ends `partially_committed` and keeps what led to it, and new objects over the same
-database compensate from the ledger. The unified saga log (`saga_log=`), several
-replicas of one role, and a pivot followed by a restart are not.
+The script binding is tested on the in-memory bus, with the participant state in memory
+and on the saga log (SQLite, and PostgreSQL in the integration tests). The tests check
+that:
+
+- a retry emits the next event once;
+- a failure after a pivot ends `partially_committed` and keeps what led to it;
+- a restarted service, with new objects over the same saga log, compensates from it.
+
+Several replicas of one role, and a pivot followed by a restart, are not tested.
 
 ## Versioning
 
@@ -395,11 +410,15 @@ checkout.check_release(previous)  # raises ChoreographyReleaseError if unsound
 diff = checkout.release_diff(previous)  # the same, as data
 ```
 
-- `release_diff(previous, *, external_events=())` returns a `ReleaseDiff`: `name`,
-  `previous` and `current` (the versions), `changes` (a tuple of `ProtocolChange`, the
-  major ones first), `findings` (the [graph findings](#checking-the-graph) the release
-  adds), `required` (the class of the largest change, `None` for none), `declared` (the
-  class of the version bump, `None` for the same version), `problems` and `ok`.
+- `release_diff(previous, *, external_events=())` returns a `ReleaseDiff`, with these
+  fields:
+  - `name`, and `previous` and `current`, the versions;
+  - `changes`: a tuple of `ProtocolChange`, the major ones first;
+  - `findings`: the [graph findings](#checking-the-graph) the release adds;
+  - `required`: the class of the largest change, `None` for none;
+  - `declared`: the class of the version bump, `None` for the same version;
+  - `problems` and `ok`.
+
   `str(diff)` is a report, one line per change and per problem.
 - A `ProtocolChange` has `level` (`"patch"`, `"minor"` or `"major"`), `kind` (a key of
   `CHANGE_KINDS`, in `sagaz.choreography.protocol`, which maps each kind to its class),
@@ -409,8 +428,8 @@ diff = checkout.release_diff(previous)  # the same, as data
   `diff` attribute holds the `ReleaseDiff`) unless the release is sound:
   - the version does not go back;
   - the bump declares **at least** the class of the largest change. Declaring more is
-    sound (a major bump for a minor change forces a lockstep rollout, nothing worse); the
-    same version is sound only for no change, since two builds with one `version` and
+    sound: a major bump for a minor change forces a lockstep rollout, nothing worse;
+  - the same version is sound only for no change. Two builds with one `version` and
     different digests are a defect;
   - it adds no graph finding. A finding the previous release already had is not
     reported again; `external_events` is passed to both checks.
@@ -446,8 +465,8 @@ blueprint's `stamp`, `"<name>@<version>"` (for example `checkout@1.2.0`), in the
   `choreography.pivoted` and `choreography.compensated`). The announcement of an engine's
   participants (`choreography.participant`) is not stamped.
 - The stamp is the **publisher's**: `caused_by()` does not copy it from the cause.
-- Without a blueprint there is no stamp, and an event from an older producer has none: it
-  is handled as before.
+- Without a blueprint there is no stamp, and an event from an older producer has none.
+  An unstamped event is handled without the check below.
 - `Event.to_dict()` gains the `choreography` key only when it is set, so the envelope of
   an engine without a blueprint does not change; `Event.from_dict()` reads an envelope
   without it as unstamped. The Redis Streams bus carries it as a field, the other buses in
@@ -463,13 +482,12 @@ rollout would turn a warning into an outage. A different minor or patch is a nor
 rollout and is not reported.
 
 **With a schema registry.** The choreography envelope has the field `choreography`,
-nullable with a null default, as `trace_context`, `lineage` and `deadline`: data written
-without it reads as unstamped (BACKWARD), and a reader of the older envelope skips it
-(FORWARD). Avro writes only the fields of its schema, so an envelope without the field
-would drop the stamp silently: with Avro, `SchemaRegistrySerializer` refuses
-(`SchemaError`) an event field the choreography envelope does not have, rather than lose
-it. Producers that stamp events need a sagaz whose envelope has the field, which this one
-does.
+nullable with a null default, like `trace_context`, `lineage` and `deadline`. Data
+written without it reads as unstamped (BACKWARD), and a reader of the older envelope
+skips it (FORWARD). Avro writes only the fields of its schema, so an envelope without the
+field would drop the stamp silently. So, with Avro, `SchemaRegistrySerializer` refuses
+an event field the choreography envelope does not have (`SchemaError`), rather than lose
+it.
 
 ### Mixed versions
 
@@ -484,19 +502,18 @@ A major change runs the new choreography **in parallel, under a new name** (for 
 completion events and deadlines. The two names are never compared, by `release_diff()` or by the stamp check,
 so the new one starts at its own version.
 
-### `completion_events=` is gone
+### Completion events
 
-Which events end a transaction is protocol, so it is read from the blueprint:
+Which events end a transaction is protocol, so the engine and the tracker read them from
+the blueprint:
 
 ```python
 engine = ChoreographyEngine(bus, choreography=checkout)
 tracker = ChoreographyTracker(bus, choreography=checkout)
 ```
 
-`completion_events=` on `ChoreographyEngine` and `ChoreographyTracker`, deprecated since
-2.7.0, is gone in 3.0: without a blueprint, no event completes a transaction.
-`tracker.choreography` is the tracker's blueprint, as `engine.choreography` is the
-engine's.
+Without a blueprint, no event completes a transaction. `tracker.choreography` is the
+tracker's blueprint, as `engine.choreography` is the engine's.
 
 ## Identity and serialization
 
@@ -528,8 +545,8 @@ engine's.
   }
   ```
 
-  A role with joins adds `"joins"`, a sorted list of sorted lists; a role without keeps
-  the layout above, so its digest is the one an earlier sagaz computes.
+  A role with joins adds `"joins"`, a sorted list of sorted lists. A role without joins
+  keeps the layout above, so its digest does not change.
   `from_dict()` runs the constructor's checks, and refuses another `kind`, a `schema` it
   does not read and an unknown key. `from_dict(to_dict(c)) == c`.
 - **`canonical_bytes()` and `digest`.** The bytes are the JSON of `to_dict()` with sorted
@@ -537,35 +554,26 @@ engine's.
   UTF-8. `digest` is `"sha256:"` and the hex SHA-256 of those bytes. It depends only on
   the content, not on input order, the process or the Python version, and any field that
   differs, a `description` included, changes it. Two builds with the same `version` and
-  different digests are a defect, which the map of [#627] reports as drift.
+  different digests are a defect, which the
+  [map](../library/choreography/status.md#map-a-choreography-across-services) reports as
+  drift.
 
 `schema` is the version of this layout, not of the choreography: a change to the layout
 raises it, and an older sagaz then refuses the data rather than misreading it.
 
-## What builds on it
+## Where else the blueprint is used
 
-| Issue | Builds on |
-|---|---|
-| [#756] validation | Done: `check_graph()` and `validate()`, [above](#checking-the-graph) |
-| [#757] enforcement | Done: [`choreography=`](#enforcing-the-roles) on the engine, checked at `register()` and on every emission; `RoleScript` runs as a participant |
-| [#758] versioning | Done: [the classes, the release diff, the stamp and the deprecation](#versioning) |
-| [#627] map | Manifests carry the participant, `version` and `digest`; `to_dict()` is the declared view; the stamp says which version published an event |
-| [#629] join | Joins and convergent entry points are declared in the blueprint; `Role.emits` already marks entry points |
-| [#672] signed events | The stamp is in `Event.to_dict()`, so the canonical bytes of [#724] can include it; `canonical_bytes()` follows the same canonical encoding; `Role.formerly` gives the key registry its aliases; `Role.emitted` says which business event types a source may publish |
+- **The map** across services: manifests carry the participant, `version` and `digest`,
+  `to_dict()` is the declared view, and the stamp says which version published an event
+  ([Map a choreography across services](../library/choreography/status.md#map-a-choreography-across-services)).
+- **Joins** and convergent entry points are declared in the blueprint
+  ([Wait for several events: joins](../library/choreography/index.md#wait-for-several-events-joins)).
+- **Signed events:** the stamp is in `Event.to_dict()`, so the signed canonical bytes
+  include it. `canonical_bytes()` follows the same canonical encoding. `Role.formerly`
+  gives the key registry its aliases, and `Role.emitted` says which business event types
+  a source may publish ([Sign events](../library/choreography/security.md#sign-events)).
 
-An engine without `choreography=` checks nothing, and no event completes its
-transactions ([`completion_events=` is gone](#completion_events-is-gone)).
+## Compatibility
 
-[#562]: https://github.com/brunolnetto/sagaz/issues/562
-[#626]: https://github.com/brunolnetto/sagaz/issues/626
-[#627]: https://github.com/brunolnetto/sagaz/issues/627
-[#629]: https://github.com/brunolnetto/sagaz/issues/629
-[#672]: https://github.com/brunolnetto/sagaz/issues/672
-[#724]: https://github.com/brunolnetto/sagaz/issues/724
-[#731]: https://github.com/brunolnetto/sagaz/issues/731
-[#755]: https://github.com/brunolnetto/sagaz/issues/755
-[#756]: https://github.com/brunolnetto/sagaz/issues/756
-[#757]: https://github.com/brunolnetto/sagaz/issues/757
-[#758]: https://github.com/brunolnetto/sagaz/issues/758
-[#816]: https://github.com/brunolnetto/sagaz/issues/816
-[#1034]: https://github.com/brunolnetto/sagaz/issues/1034
+- `completion_events=` on `ChoreographyEngine` and `ChoreographyTracker` was removed in
+  3.0. Pass `choreography=` instead.

@@ -2,7 +2,7 @@
 
 This project uses **MkDocs with Material theme** for ReadTheDocs documentation.
 
-## 🔒 What is published
+## What is published
 
 Only `docs/` is published. Internal engineering material (plans, policies, investigations, the
 archive) lives in the root `project/` directory, outside `docs_dir`, so MkDocs never sees it.
@@ -11,7 +11,7 @@ Every page under `docs/` is in the `nav` of `mkdocs.yml`.
 `validation.nav.omitted_files: warn` makes the strict build fail on any other page, so an
 internal page added under `docs/` by mistake fails CI instead of being published.
 
-## 📦 Local Development
+## Local Development
 
 ### Install dependencies
 
@@ -44,7 +44,7 @@ mkdocs build --strict
 grep -r "archive" site/ | grep -v "GLACIER_DEEP_ARCHIVE"
 ```
 
-## 🚀 ReadTheDocs Setup
+## ReadTheDocs Setup
 
 1. **Connect Repository**
    - Go to https://readthedocs.org/dashboard/
@@ -62,7 +62,7 @@ grep -r "archive" site/ | grep -v "GLACIER_DEEP_ARCHIVE"
    - ReadTheDocs will auto-build and deploy
    - Documentation will be available at: https://sagaz.readthedocs.io
 
-## ✔️ What CI checks
+## What CI checks
 
 The `Lint & Format` job of `.github/workflows/quality-gates.yml` runs, on every pull
 request:
@@ -81,7 +81,7 @@ request:
 The unit tests under `tests/unit/docs/` run the tour and example scripts and compare their
 output (below).
 
-## ✍️ A tour page, or an example
+## A tour page, or an example
 
 The pages under `docs/library/tour/` and `docs/library/examples/` show code that runs. The code is a
 file, included in the page with its recorded output, and `tests/unit/docs/` runs it:
@@ -108,7 +108,68 @@ Keep a tour script to about twenty lines and one idea. A scenario that combines 
 features belongs in `docs/library/examples/`. `docs/library/examples/shipped.md` lists the examples of
 `sagaz/examples/`; the test fails when one is added without a row there.
 
-## 📝 Adding New Documentation
+## Writing
+
+These rules apply to every published page except the changelog. An ADR keeps its
+decision and context as written; only its template sections follow them.
+
+### Four kinds of page
+
+Each page is one of four kinds, and its kind decides what goes in it:
+
+| Kind | Where | It answers | It does not contain |
+|---|---|---|---|
+| Tutorial | `library/tour/`, `library/quickstart.md` | "Show me, step by step" | options, edge cases, history |
+| How-to guide | `library/` (outside the tour) | "How do I do X?" | every option, the theory behind it |
+| Reference | `reference/` | "What exactly is X?" (all fields, defaults, guarantees) | instructions, motivation |
+| Explanation | `concepts/`, `architecture/` | "Why does it work like this?" | step-by-step instructions |
+
+A topic has one home per kind. When another page needs it, that page says it in one
+sentence and links to the home; it does not explain it again. A guide that grows past
+about 2,500 words of prose is usually several guides: split it by task.
+
+### Sentences
+
+- One idea per sentence. Aim for 25 words or fewer; above 35, split.
+- Put the subject and the verb first. Lead with what the reader does or what happens,
+  then the condition: "Call `resume()` after the step is fixed", not "Once the step has
+  been fixed and the saga is in `forward_recovery`, `resume()` can be called".
+- Active voice and the present tense. Address the reader as "you" in tutorials and
+  guides.
+- No nested parentheses, and at most one parenthesis per sentence. A list inside a
+  sentence with more than three items becomes a bulleted list.
+- Define a term the first time a page uses it, or link to its definition. Use the same
+  word for the same thing throughout (a "participant" is not also a "service" or a
+  "role" in the same paragraph unless the difference matters).
+- Cut words that add nothing: "simply", "just", "basically", "in order to", "note that",
+  "it is important to".
+
+### Current behaviour only
+
+Tutorials, guides and explanations describe what the current version does. They do not
+mention issue numbers, the version that introduced or removed something, or how it used
+to work. That history belongs in:
+
+- the changelog, for every change;
+- the migration guides, for what a user has to change;
+- a short "Compatibility" section at the end of a reference page, when a reader of that
+  reference still meets old data or old clients (for example events written by an older
+  version);
+- the ADRs, for why a decision was taken.
+
+### Code and examples
+
+An example runs as shown (see [A tour page, or an example](#a-tour-page-or-an-example)).
+Show the smallest code that makes the point, and say in prose what to notice in it;
+do not repeat the code line by line.
+
+### Checking a page
+
+`python scripts/doc_prose_report.py [paths]` prints, per page, the words of prose, the
+average sentence length and the sentences over 35 words, so you can see a page's
+weak spots before and after an edit. It is a report, not a gate.
+
+## Adding New Documentation
 
 1. Create markdown file in the `docs/` domain it belongs to (see below)
 2. Add entry to `mkdocs.yml` under `nav:` section
@@ -126,7 +187,7 @@ nav:
     - My New Guide: library/my-new-guide.md
 ```
 
-## 🔄 Migration to Sphinx (Future)
+## Migration to Sphinx (Future)
 
 When ready to migrate to Sphinx:
 
@@ -136,7 +197,7 @@ When ready to migrate to Sphinx:
 4. Update `.readthedocs.yml` to use Sphinx instead of MkDocs
 5. Convert markdown extensions to Sphinx equivalents
 
-## 📚 Documentation Structure
+## Documentation Structure
 
 A page has one responsibility, and its domain says which:
 
@@ -182,6 +243,6 @@ A page has one responsibility, and its domain says which:
 - **Links:** relative paths between pages under `docs/`. A link to a file outside `docs/`
   is an absolute GitHub URL (`https://github.com/brunolnetto/sagaz/blob/develop/...`).
 
-## ✅ What's excluded
+## What's excluded
 
 - `project/` (repository root) - internal engineering material, outside `docs_dir`

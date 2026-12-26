@@ -200,24 +200,24 @@ def from_file(cls, file_path: str, substitute_env: bool = True):
 
 ### Positive
 
-✅ **Security**: Credentials never committed to version control  
-✅ **Flexibility**: Same codebase works across environments  
-✅ **DX**: Clear `.env.template` guides users  
-✅ **Container-friendly**: Works seamlessly with Docker/K8s secrets  
-✅ **Testability**: Easy to override in tests  
-✅ **Documentation**: Self-documenting via .env.template  
+- ✅ **Security**: Credentials never committed to version control
+- ✅ **Flexibility**: Same codebase works across environments
+- ✅ **DX**: Clear `.env.template` guides users
+- ✅ **Container-friendly**: Works seamlessly with Docker/K8s secrets
+- ✅ **Testability**: Easy to override in tests
+- ✅ **Documentation**: Self-documenting via .env.template
 
 ### Negative
 
-⚠️ **Complexity**: Three-tier system requires understanding  
-⚠️ **Dependency**: Adds `python-dotenv` dependency  
-⚠️ **Migration**: Existing users need to adapt configurations  
+- ⚠️ **Complexity**: Three-tier system requires understanding
+- ⚠️ **Dependency**: Adds `python-dotenv` dependency
+- ⚠️ **Migration**: Existing users need to adapt configurations
 
 ### Neutral
 
-📝 `.env` files must be manually created (copy from template)  
-📝 Containers should use native secret management, not .env files  
-📝 Substitution only works with SagaConfig.from_file(), not raw YAML  
+- 📝 `.env` files must be manually created (copy from template)
+- 📝 Containers should use native secret management, not .env files
+- 📝 Substitution only works with SagaConfig.from_file(), not raw YAML
 
 ## Examples
 
@@ -333,13 +333,6 @@ DATABASE_URL = "postgresql://..."  # Don't commit this!
 ### Alternative 4: JSON with Comments
 
 **Rejected:** JSON doesn't support comments well, YAML is standard.
-
-## Future Enhancements
-
-1. **Validation**: Check required variables at startup
-2. **Rotation**: Support for credential rotation hooks
-3. **Encryption**: Encrypted .env files for local use
-4. **Migration**: Tool to migrate old configs to new format
 
 ## References
 

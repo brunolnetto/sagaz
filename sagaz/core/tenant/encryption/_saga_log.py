@@ -20,6 +20,8 @@ from sagaz.core.tenant.encryption._keys import KeyProvider
 if TYPE_CHECKING:
     from collections.abc import Collection
 
+    from sagaz.core.storage._saga_attention import SagaAttentionRow
+    from sagaz.core.storage._saga_idle import SagaIdleRow
     from sagaz.core.storage.interfaces import OutboxStorage
     from sagaz.core.storage.saga_log._model import (
         Activity,
@@ -236,6 +238,12 @@ class EncryptedSagaLogStore(SagaLogStore):
         self, owner: str, transaction_id: str, at: datetime
     ) -> Deadline | None:
         return await self.inner.resume_deadline(owner, transaction_id, at)
+
+    async def saga_idle_summary(self, stall_after: float) -> list[SagaIdleRow]:
+        return await self.inner.saga_idle_summary(stall_after)  # plaintext columns only
+
+    async def saga_attention_summary(self) -> list[SagaAttentionRow]:
+        return await self.inner.saga_attention_summary()
 
     async def load_cursor(self, name: str) -> str | None:
         return await self.inner.load_cursor(name)

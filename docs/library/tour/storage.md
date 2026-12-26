@@ -1,9 +1,9 @@
 # Storage
 
 Until now each saga lived in an in-memory saga log, lost with the process. Give sagaz
-a saga log in a database, and every saga's state is recorded as it runs: you can look
-a saga up later, from another process, and the protections of
-[Running once](run-once.md) hold across your whole service.
+a saga log in a database, and it records every saga's state as it runs. You can then
+look a saga up later, from another process. The protections of
+[Running once](run-once.md) then hold across your whole service.
 
 ```python title="storage.py"
 --8<-- "docs/library/tour/code/storage.py"

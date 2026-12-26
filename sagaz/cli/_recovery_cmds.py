@@ -1,15 +1,15 @@
 """``sagaz saga resume | pending | resolve | compensate``: decide on a saga stopped for forward recovery.
 
 Next to ``sagaz saga list --status forward_recovery`` (#674), which lists the sagas that
-wait (docs/reference/saga-lifecycle.md, "Forward recovery: resume and resolve"):
+wait (docs/reference/forward-recovery.md):
 
 - ``pending`` lists the steps a resume would run, and ``resume`` runs them, in the same
   run (#717). Both run the saga's code: ``--saga module:attr`` names the saga class (built
   with no arguments), an instance, or a factory that returns one; its configuration gives
   the storage.
 - ``resolve`` settles the saga as ``completed`` or ``partially_committed`` without running
-  a step (#835). It needs no code: ``--storage-url`` or ``--saga-log-url`` names where the
-  saga is stored, or ``--saga`` uses the saga's configured stores.
+  a step (#835). It needs no code: ``--saga-log-url`` names the saga log the saga is
+  recorded on, or ``--saga`` uses the saga's configured stores.
 - ``compensate`` undoes a saga stopped before any pivot completed (#974). It runs the
   saga's compensations, so it takes ``--saga``.
 

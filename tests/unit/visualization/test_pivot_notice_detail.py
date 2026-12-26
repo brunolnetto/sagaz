@@ -2,7 +2,7 @@
 
 A participant records ``choreography.pivoted`` as an activity, so a compensation can
 read back what stays done; it is not a step. Its log entry is a pivot notice by event
-type, whatever kind it was written with (docs/reference/saga-lifecycle.md).
+type, whatever kind it was written with (docs/reference/lifecycle-reports.md).
 """
 
 from __future__ import annotations

@@ -1,23 +1,17 @@
 # Quickstart Guide
 
-Get Sagaz running in 5 minutes.
+In five minutes you write a saga, run it, watch it fail and keep its state in a database.
 
-## Installation
+## 1. Install sagaz
 
 ```bash
 pip install sagaz
 ```
 
-Or with extras:
+## 2. Define a saga
 
-```bash
-pip install sagaz[postgres,rabbitmq]  # For production
-pip install sagaz[postgres,kafka]     # With Kafka
-```
-
-## Basic Usage (Declarative API)
-
-### 1. Define a Saga
+A saga is a class. Each `@action` is a step, and the `@compensate` with the same name
+undoes it:
 
 ```python
 from sagaz import Saga, action, compensate
@@ -46,7 +40,9 @@ class OrderSaga(Saga):
         pass
 ```
 
-### 2. Execute the Saga
+## 3. Run it
+
+Pass the saga its context. Each step's returned dict is merged into it:
 
 ```python
 saga = OrderSaga()
@@ -59,14 +55,10 @@ if "payment_id" in result:
     print(f"Order processed: {result['payment_id']}")
 ```
 
-### 3. When a Saga Fails
+## 4. Handle a failure
 
-A step that raises is retried (`max_retries`, default 3, with exponential backoff),
-each attempt under its `timeout_seconds`. A `PermanentError`, or an error with
-`retryable = False`, is not retried; `@action(retry=RetryPolicy(...))` sets a step's own
-policy ([retries, timeouts and deadlines](tour/retries-timeouts-deadlines.md)). When the
-step still fails, the completed steps are compensated in reverse order, and `run()`
-raises one exception, `SagaFailedError`:
+A step that raises is retried, 3 times by default. When it still fails, sagaz compensates
+the completed steps in reverse order. Then `run()` raises `SagaFailedError`:
 
 ```python
 from sagaz import SagaFailedError, SagaStatus
@@ -82,15 +74,15 @@ except SagaFailedError as e:
     # SagaStatus.ROLLED_BACK: everything was undone.
 ```
 
-`run()` may also raise before any step runs (`SagaAlreadyExistsError`,
-`SagaDefinitionError`, `SagaPersistenceError`, `ValueError`): the [errors
-reference](../reference/errors.md) lists every exception and what it carries.
+[Retries, timeouts and deadlines](tour/retries-timeouts-deadlines.md) shows how to tune
+the retries. The [errors reference](../reference/errors.md) lists every exception `run()`
+can raise.
 
-### 4. Keep the Saga's State
+## 5. Keep the saga's state
 
 Each run records its steps, context and outcome on the
-[saga log](state/unified-saga-log.md). Without `saga_log`, that log is in memory and is
-lost when the process exits. To keep it, give the config a store:
+[saga log](state/unified-saga-log.md). By default that log is in memory and is lost when
+the process exits. To keep it, give the config a store:
 
 ```python
 from sagaz import SagaConfig
@@ -109,16 +101,15 @@ run up from the command line:
 sagaz saga show ORD-123 --saga-log-url sqlite://sagaz.db
 ```
 
-`configure(SagaConfig(saga_log=...))` sets the config of every saga. A run whose process
-died is finished by a [`RecoveryWorker`](orchestration/step-statechart.md#recovery-worker).
+To give every saga this config, call `configure(SagaConfig(saga_log=...))` once at
+startup. A [`RecoveryWorker`](orchestration/step-statechart.md#recovery-worker) finishes a
+run whose process died.
 
----
+## 6. Publish events through an outbox {#with-transactional-outbox}
 
-## With Transactional Outbox
-
-An `OutboxWorker` publishes the events stored in the outbox to the broker, at least once:
-a crash after publishing and before marking the row sent publishes it again. The PostgreSQL outbox storage creates its schema when it is initialized;
-there is no DDL to run.
+An `OutboxWorker` publishes the events stored in the outbox to a broker. It publishes at
+least once: after a crash between publishing and marking the row sent, it publishes the
+row again.
 
 ```python
 from sagaz.core.outbox import OutboxConfig, OutboxWorker, RabbitMQBroker
@@ -143,14 +134,10 @@ worker = OutboxWorker(storage, broker, config)
 await worker.start()  # Runs until stopped
 ```
 
-See [optimistic sending](messaging/optimistic-sending.md) for publishing right after the
-commit, the [unified saga log](state/unified-saga-log.md) for an outbox written with the
-log, and the [configuration reference](../reference/configuration.md) for the worker's
-variables.
+You run no DDL: `initialize()` creates the schema. Connect the broker yourself before you
+start the worker.
 
----
-
-## Next Steps
+## Next steps
 
 | Topic | Link |
 |-------|------|
@@ -158,8 +145,9 @@ variables.
 | Run a saga in a service | [Your first saga service](first-saga-service.md) |
 | Pick the feature you need | [Which feature do I need?](index.md) |
 | Storage, broker and observability settings | [Configuration](configuration.md) |
-| Step hooks and listeners | [Listeners](tour/listeners.md) |
+| Publish right after the commit | [Optimistic sending](messaging/optimistic-sending.md) |
+| Write the outbox with the saga log | [Unified saga log](state/unified-saga-log.md) |
+| The outbox worker's variables | [Configuration reference](../reference/configuration.md) |
 | Mermaid diagrams of a saga | [Diagrams](diagrams.md) |
 | Kubernetes deployment | [Kubernetes](../infrastructure/deployment/kubernetes.md) |
 | The services each deployment needs | [Deployment topologies](../infrastructure/topologies.md) |
-| Architecture | [Overview](../architecture/overview.md) |

@@ -26,7 +26,7 @@ data:
               team: platform
             annotations:
               summary: "A {{ $labels.status }} saga of {{ $labels.saga_name }} has made no progress for over 1 hour"
-              description: "The oldest {{ $labels.status }} saga of {{ $labels.saga_name }} last progressed {{ $value | humanizeDuration }} ago. Its process may have crashed, or a step may hang. Find it in saga storage (status and updated_at), then resume or compensate it."
+              description: "The oldest {{ $labels.status }} saga of {{ $labels.saga_name }} last progressed {{ $value | humanizeDuration }} ago. Its process may have crashed, or a step may hang. Find it on the saga log (sagaz saga list --saga-log-url URL --status {{ $labels.status }}), then resume or compensate it."
               runbook_url: "https://sagaz.readthedocs.io/en/latest/operations/alerting/#stalled-sagas"
 
           # Critical: Compensation execution failures

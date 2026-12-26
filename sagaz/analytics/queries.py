@@ -18,7 +18,7 @@ Usage::
 
 from __future__ import annotations
 
-#: The status columns every flow summary has, in this order (docs/reference/saga-lifecycle.md,
+#: The status columns every flow summary has, in this order (docs/reference/lifecycle-reports.md,
 #: "Status columns"). ``forward_recovery`` has not ended: it is in neither part of the rate.
 _STATUS_COUNTS = """\
             COUNT(*) FILTER (WHERE status = 'completed')                AS completed,

@@ -1,6 +1,6 @@
-"""``sagaz_saga_needs_attention``: sagas waiting for a person, polled from storage (#674).
+"""``sagaz_saga_needs_attention``: sagas waiting for a person, polled from the log (#674).
 
-``SagaStallMonitor`` sets it from the storage's ``saga_attention_summary``, in the same
+``SagaStallMonitor`` sets it from the saga log's ``saga_attention_summary``, in the same
 poll as the stalled-saga gauges (docs/reference/metrics.md, "Sagas that wait for a person").
 """
 
@@ -14,9 +14,13 @@ from prometheus_client import REGISTRY
 
 from sagaz.core.storage._saga_attention import SagaAttentionRow
 from sagaz.core.storage._saga_idle import SagaIdleRow
-from sagaz.core.storage.backends.memory.saga import InMemorySagaStorage
+from sagaz.core.storage.saga_log import (
+    Coordination,
+    InMemorySagaLogStore,
+    LogWrite,
+    Transaction,
+)
 from sagaz.core.tenant import is_system_scope, tenant_scope
-from sagaz.core.types import SagaStatus
 from sagaz.observability.monitoring import SagaStallMonitor
 
 WAITING = "sagaz_saga_needs_attention"
@@ -83,17 +87,18 @@ async def test_a_storage_without_the_summary_keeps_the_stall_gauges_only():
     await monitor.stop()
 
 
-async def test_it_counts_a_real_storage_across_tenants():
-    storage = InMemorySagaStorage()
+async def test_it_counts_a_real_saga_log_across_tenants():
+    log = InMemorySagaLogStore()
     for tenant, saga_id, status in (
-        ("default", "o-1", SagaStatus.PARTIALLY_COMMITTED),
-        ("acme", "o-1", SagaStatus.PARTIALLY_COMMITTED),
-        ("acme", "o-2", SagaStatus.FORWARD_RECOVERY),
-        ("acme", "o-3", SagaStatus.COMPLETED),
+        ("default", "o-1", "partially_committed"),
+        ("acme", "o-1", "partially_committed"),
+        ("acme", "o-2", "forward_recovery"),
+        ("acme", "o-3", "completed"),
     ):
+        t = Transaction(saga_id, "attention_test_real", Coordination.ORCHESTRATED, status=status)
         with tenant_scope(tenant):
-            await storage.save_saga_state(saga_id, "attention_test_real", status, [], {})
-    monitor = SagaStallMonitor(storage)
+            await log.write(LogWrite(transaction=t))
+    monitor = SagaStallMonitor(log)
     await monitor.poll()
     assert gauge("attention_test_real", "partially_committed") == 2
     assert gauge("attention_test_real", "forward_recovery") == 1

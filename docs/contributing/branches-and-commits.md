@@ -197,7 +197,7 @@ every pull request:
 
 Bot pull requests (Dependabot, Renovate) skip these checks.
 
-If validation fails, the workflow will fail and block merging until issues are fixed.
+A failed validation blocks the merge until you fix it.
 
 ## GitHub Branch Protection Rules
 
@@ -207,11 +207,12 @@ checks pass. The rules are applied by
 the source of truth, and explained in
 [branch-protection.md](https://github.com/brunolnetto/sagaz/blob/develop/project/engineering/branch-protection.md):
 
-- **Required status checks** on both branches: `Unit Tests`,
-  `Coverage Gate (codebase-stats)`, `Integration Tests`, `Lint & Format (Python 3.13)`,
-  `Security Checks`, `CodeQL Analysis`, `Code Complexity`, `Validate Commit Messages`,
-  `Validate Branch Name`, `Validate PR Title Format`, `Validate PR Description` and
-  `Require Issue Reference`.
+- **Required status checks** on both branches:
+  - tests: `Unit Tests`, `Coverage Gate (codebase-stats)`, `Integration Tests`;
+  - quality: `Lint & Format (Python 3.13)`, `Security Checks`, `CodeQL Analysis`,
+    `Code Complexity`;
+  - conventions: `Validate Commit Messages`, `Validate Branch Name`,
+    `Validate PR Title Format`, `Validate PR Description`, `Require Issue Reference`.
 - **Branch up to date before merging:** required on `develop`, not on `main` (a
   promotion from `develop` is never up to date with `main`).
 - **Pull request reviews:** not required. **Force pushes and deletion:** blocked.

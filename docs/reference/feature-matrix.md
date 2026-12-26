@@ -1,17 +1,18 @@
-# Feature × Saga Mode Matrix
+# Feature × mode matrix
 
 Which capability each saga mode has: orchestrated (a coordinator runs the steps) or
-choreographed (participants react to events). Each cell is backed by a test
-(`scripts/check_feature_matrix.py` fails if a cited test disappears). Gaps link to their
-issue. What each configuration guarantees once it runs (atomicity, delivery,
-deduplication, recovery, tenant isolation) is in [Execution guarantees](execution-guarantees.md).
+choreographed (participants react to events). Each cell is backed by a test, and
+`scripts/check_feature_matrix.py` fails if a cited test disappears. Gaps link to their
+issue. [Execution guarantees](execution-guarantees.md) says what each configuration
+guarantees once it runs: atomicity, delivery, deduplication, recovery and tenant
+isolation.
 
-> **Audited**: 2026-12-25 | **Version**: v3.0.0 | **Revision**: `05e33f0b9ad57dd505048ea7f7631cb086ffed6d`
+> **Audited**: 2026-12-25 | **Version**: v3.0.1 | **Revision**: `8729bb642f5aa625fdcec39324ca7dae2e3cc0c4`
 
 The audit is a person's review of each cell against that revision of `develop`: the
 claim, the code and the cited test. A script can check that the cited tests exist and
-that this header names the released version; it cannot check that a claim is true. See
-[Keeping this current](#keeping-this-current).
+that this header names the released version. It cannot check that a claim is true
+([Keeping this current](#keeping-this-current)).
 
 ## Modes
 
@@ -83,10 +84,10 @@ Legend: ✅ supported · ⚠️ partial · ❌ missing · — does not apply to 
 | Triggers and web framework helpers | ✅ `tests/unit/core/triggers/test_triggers.py` | — `@on_event` and `begin()` are its triggers |
 | Storage for its state | the saga log: memory, SQLite, PostgreSQL, Redis `tests/unit/core/test_saga_durability.py` | memory, or the saga log (SQLite, PostgreSQL, Redis); 3.0 refuses the SQLite and PostgreSQL participant states `tests/unit/test_choreography_state.py::TestFactory::test_a_classic_state_url_points_at_the_saga_log` |
 
-## Saga log backends and the 3.0 migration
+## Saga log backends and migration from 2.x
 
-3.0 keeps a saga's state only in the saga log ([ADR-041](../architecture/adr/adr-041-unified-saga-log.md));
-the classic layout is refused at configuration time
+A saga's state lives only in the saga log ([ADR-041](../architecture/adr/adr-041-unified-saga-log.md)).
+The classic layout is refused when it is configured
 `tests/unit/core/test_unified_orchestration.py::TestSettings::test_layouts`.
 `sagaz migrate unify` copies a 2.x database into the log; the
 [3.0 migration guide](../releases/migrating-to-3.0.md) is the runbook.
@@ -111,14 +112,6 @@ the classic layout is refused at configuration time
 | Settled actions (`choreography_settled`) are not undone again | ✅ `tests/unit/core/test_unify_choreography.py::TestSettled::test_an_action_settled_under_2x_is_not_undone_again` |
 | Running it again after 3.0 wrote keeps what 3.0 wrote | ✅ a deadline 3.0 ended is not put back `tests/unit/core/test_unify_choreography.py::TestARerunAfter3Wrote::test_a_deadline_3_0_ended_is_not_put_back`; a stop and deadline 3.0 resumed are kept `tests/unit/core/test_unify_choreography.py::TestARerunAfter3Wrote::test_a_stop_and_its_deadline_3_0_resumed_are_kept`; on PostgreSQL `tests/integration/test_cutover_drill_postgresql.py::test_backup_unify_interrupted_finish_with_3_0_restore_and_unify_again` |
 
-## Classic engine (removed in 3.0)
-
-`sagaz.core.saga.Saga` (`await add_step()`, `execute() -> SagaResult`), the imperative
-engine that came before `sagaz.Saga`, was deprecated in 2.6.0 and is removed in 3.0, with
-`SagaOrchestrator.execute_saga` ([#544]). `sagaz.Saga` has everything it had:
-[Migrating from the classic Saga](../releases/migrating-from-the-classic-saga.md) maps one
-to the other (`tests/unit/core/test_one_public_saga.py::test_the_classic_saga_package_is_gone`).
-
 ## Intrinsic to a mode, or a gap
 
 Intrinsic (each mode keeps its own):
@@ -129,9 +122,7 @@ Intrinsic (each mode keeps its own):
 - **Orchestration** routes steps to regions and has step hooks: a participant already
   runs where it is deployed, and its handler is the hook.
 
-Gaps, with their issue: see the ❌/⚠️ cells. v2.6.0 ("Mode Parity") closed the parity
-gaps of the first audit but one, forward recovery for a choreography, which v2.7.0 closes.
-The bugs the first audit found (#549–#559) were fixed in v2.4.0.
+Gaps are the ❌ and ⚠️ cells, with their issue where one is open.
 
 ## Inconsistencies across modes
 
@@ -157,6 +148,15 @@ The mode is one axis; these also change what a feature guarantees:
 - **Crash recovery point.** What survives a crash mid-step, mid-level or mid-compensation,
   and what resumes it.
 
+## Compatibility
+
+`sagaz.core.saga.Saga` (`await add_step()`, `execute() -> SagaResult`) was the imperative
+engine before `sagaz.Saga`. It was deprecated in 2.6.0 and is removed in 3.0, with
+`SagaOrchestrator.execute_saga` ([#544]).
+`sagaz.Saga` has everything it had:
+[Migrating from the classic Saga](../releases/migrating-from-the-classic-saga.md) maps one
+to the other (`tests/unit/core/test_one_public_saga.py::test_the_classic_saga_package_is_gone`).
+
 ## Keeping this current
 
 Cite a test for every ✅ and ⚠️ cell. `python scripts/check_feature_matrix.py` fails
@@ -175,23 +175,8 @@ when a cited test file, class or function no longer exists, and runs in CI.
    commit id. It does not check that a claim is true: that is step 1.
 
 [#544]: https://github.com/brunolnetto/sagaz/issues/544
-[#560]: https://github.com/brunolnetto/sagaz/issues/560
-[#561]: https://github.com/brunolnetto/sagaz/issues/561
-[#562]: https://github.com/brunolnetto/sagaz/issues/562
-[#563]: https://github.com/brunolnetto/sagaz/issues/563
-[#564]: https://github.com/brunolnetto/sagaz/issues/564
-[#565]: https://github.com/brunolnetto/sagaz/issues/565
-[#566]: https://github.com/brunolnetto/sagaz/issues/566
-[#567]: https://github.com/brunolnetto/sagaz/issues/567
-[#568]: https://github.com/brunolnetto/sagaz/issues/568
-[#569]: https://github.com/brunolnetto/sagaz/issues/569
-[#570]: https://github.com/brunolnetto/sagaz/issues/570
-[#571]: https://github.com/brunolnetto/sagaz/issues/571
 [#572]: https://github.com/brunolnetto/sagaz/issues/572
 [#660]: https://github.com/brunolnetto/sagaz/issues/660
-[#665]: https://github.com/brunolnetto/sagaz/issues/665
 [#673]: https://github.com/brunolnetto/sagaz/issues/673
-[#906]: https://github.com/brunolnetto/sagaz/issues/906
-[#907]: https://github.com/brunolnetto/sagaz/issues/907
 [#749]: https://github.com/brunolnetto/sagaz/issues/749
 [#750]: https://github.com/brunolnetto/sagaz/issues/750

@@ -8,15 +8,19 @@
 > and `PartitionedTrackers`, deprecated in 2.7.0 as section 5 planned, was removed (#758).
 > The completion events are declared only in the `Choreography` and reach engines and
 > trackers through `choreography=`; without one, no event completes a transaction. Current
-> guide: [A protocol shared by the participants](../../library/choreography.md#a-protocol-shared-by-the-participants).
+> guide: [A protocol shared by the participants](../../library/choreography/protocol.md).
 
 Extends [ADR-029](adr-029-saga-choreography.md). Design input for the epic #626 (children
 #755 to #758), and a dependency of #627 (map across services) and #672 (signed events).
 
-Decisions confirmed by the owner on 2026-12-08: role scripts are skeletons without business
-logic (option a), every event carries the choreography name and version (the event stamp,
-section 4), a script method receives the `Event`, and removing a `formerly` entry is a
-**major** change. The remaining answers to the former open questions (payload schemas, one
+Decisions confirmed by the owner on 2026-12-08:
+
+- role scripts are skeletons without business logic (option a);
+- every event carries the choreography name and version (the event stamp, section 4);
+- a script method receives the `Event`;
+- removing a `formerly` entry is a **major** change.
+
+The remaining answers to the former open questions (payload schemas, one
 version per engine, `Role.formerly`, a method that returns `None`) were adopted on the same
 date and are recorded in the sections below.
 
@@ -222,9 +226,9 @@ to per-handler declarations, and ran against a **SQLite participant state** (URL
 | A terminal handler returns `None` | Fine; the transaction completes |
 
 One finding is about the engine, not about scripts: `ChoreographyEngine.stop()` closes the
-relay but **not** a participant state that the engine built from a URL, so the aiosqlite
-connection keeps the process alive after the work is done (25 s and killed in the spike,
-0.9 s once the state was closed explicitly). A service that builds the state itself closes
+relay but **not** a participant state that the engine built from a URL. So the aiosqlite
+connection keeps the process alive after the work is done: 25 s and killed in the spike,
+0.9 s once the state was closed explicitly. A service that builds the state itself closes
 it; a service that passes a URL currently cannot. This is outside this ADR and is #767.
 
 **Not validated, and so not promised by this ADR:**
@@ -380,8 +384,8 @@ causation chain stays as the last line.
   already tolerates fields added later, so the change is wire-compatible in memory. On the
   Avro envelope it is added to `_FIELDS["choreography"]` as nullable with a null default,
   the precedent of `trace_context` and `lineage`. Tested with fastavro (2026-12-08): data
-  written without the field is read by the new schema with `None` (BACKWARD), data written
-  with it is read by the old schema, which ignores it (FORWARD), and the JSON Schema
+  written without the field is read by the new schema with `None` (BACKWARD). Data written
+  with it is read by the old schema, which ignores it (FORWARD). The JSON Schema
   envelope does not restrict extra keys. **One trap:** an envelope schema that does not yet
   carry the field **silently drops** the stamp at serialization, with no error. Producers
   that stamp events must therefore not be deployed before the serializer's envelope
@@ -392,10 +396,10 @@ causation chain stays as the last line.
   mapping. It stays a **later phase**, after #755 and #757, and applies only to services
   that publish through the Kafka bus with a registry, which is the only wiring of the
   registry in choreography today. **A prior gap it exposes:** the Kafka bus passes every
-  event, control events included, through the serializer, and `choreography.compensate`,
-  `.compensated` and `.pivoted` have no schema, so with the default `on_missing="error"` a
-  registry-backed Kafka deployment fails to serialize them (checked on the serializer with
-  confluent installed; the bus was read, not run against a broker). The check must exclude
+  event, control events included, through the serializer. `choreography.compensate`,
+  `.compensated` and `.pivoted` have no schema. So with the default `on_missing="error"`, a
+  registry-backed Kafka deployment fails to serialize them. This was checked on the
+  serializer with confluent installed; the bus was read, not run against a broker. The check must exclude
   control events only after they are given schemas or `on_missing="json"` is documented for
   them; this is #768.
 - The shared package is code that every service executes. Pinning and verifying the
@@ -447,9 +451,9 @@ causation chain stays as the last line.
    PostgreSQL). Split it into a child of its own only if it grows beyond M.
 4. **#758**: the rules of section 4, the event stamp and the mismatch warning, the
    `completion_events=` deprecation and the release diff. It also covers removing a `formerly`
-   entry as a major change, the migration of a major through a new choreography name, and
-   the optional, null-default stamp in schemas, with a test that an envelope without the field
-   does not silently drop it for a stamping producer. The stamp must land before #724 freezes
+   entry as a major change, and the migration of a major through a new choreography name.
+   It covers the optional, null-default stamp in schemas too, with a test that an envelope
+   without the field does not silently drop it for a stamping producer. The stamp must land before #724 freezes
    the canonical form.
 5. Dependants: #752 (manifests carry name, version, digest), #753 (drift rules), #724
    (canonical bytes include the envelope field), #727 (source authorization).

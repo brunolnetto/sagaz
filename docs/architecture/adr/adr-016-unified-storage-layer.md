@@ -182,19 +182,6 @@ See **[Unified Storage Implementation Plan](https://github.com/brunolnetto/sagaz
 - API designs and code examples
 - Risk assessment and success criteria
 
-### Timeline Summary
-
-| Phase | Focus | Duration |
-|-------|-------|----------|
-| 1 | Core Infrastructure | Week 1-2 |
-| 2 | Interface Refactoring | Week 2-3 |
-| 3 | Backend Reorganization + Redis Outbox | Week 3-4 |
-| 4 | Transfer Layer | Week 4-5 |
-| 5 | SQLite Backend (Optional) | Week 5-6 |
-| 6 | Factory & Documentation | Week 6 |
-
-**Total**: 5-6 weeks
-
 ## Related Decisions
 
 - **ADR-007: Pluggable Storage and Brokers** - Established the plugin architecture we're now unifying

@@ -2,7 +2,7 @@
 
 **Last Updated**: 2026-12-25
 
-This directory contains Architecture Decision Records (ADRs) documenting significant technical decisions for Sagaz.
+Each Architecture Decision Record (ADR) documents one significant technical decision for Sagaz: its context, what was decided and why.
 
 ---
 
@@ -115,6 +115,11 @@ where `NNN` is the next free three-digit number. Examples:
 
 [Related documents, external links]
 ```
+
+Keep to these sections. Leave out sections that do not bear on the decision, such as
+industry trends, pain points, use cases, success metrics or implementation phases: the
+changelog and the pull requests record what shipped and when. The writing rules are in
+[Documentation](../../contributing/documentation.md#writing).
 
 ---
 

@@ -8,7 +8,7 @@ a run up. Reach for the rest when the need comes up:
 |---|---|---|
 | Publish events reliably when a saga's steps run | Transactional outbox and its worker | [Optimistic sending](messaging/optimistic-sending.md) |
 | Stream the outbox from the database log instead of polling | CDC (PostgreSQL logical replication, Debezium) | [CDC](integrations/cdc.md) |
-| Coordinate services by events, with no orchestrator | Choreography | [Choreography](choreography.md) |
+| Coordinate services by events, with no orchestrator | Choreography | [Choreography](choreography/index.md) |
 | Wait for an approval or a webhook, for minutes or days | Choreography with a deadline | [Waiting for a person](waiting-for-a-person.md) |
 | Keep an audit trail of every event of a run | The saga log's events, read as a stream | [Event sourcing](state/event-sourcing.md) |
 | Know where a saga's state, events and outbox are kept | Unified saga log | [Unified saga log](state/unified-saga-log.md) |

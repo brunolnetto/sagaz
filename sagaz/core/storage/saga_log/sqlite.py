@@ -27,6 +27,7 @@ from sagaz.core.storage.saga_log._model import (
     SnapshotKind,
     Transaction,
 )
+from sagaz.core.storage.saga_log._sql_summary import SQLiteSummaryMixin
 from sagaz.core.storage.saga_log._sqlite_deadline import (
     SQLiteDeadlineMixin,
     migrate_deadlines,
@@ -135,7 +136,9 @@ def _tenant_clause() -> tuple[str, tuple[str, ...]]:
     return ("1 = 1", ()) if tenant is None else ("tenant_id = ?", (tenant,))
 
 
-class SQLiteSagaLogStore(SQLiteDeadlineMixin, SQLiteDeliveryMixin, SQLiteExportMixin, SagaLogStore):
+class SQLiteSagaLogStore(
+    SQLiteDeadlineMixin, SQLiteDeliveryMixin, SQLiteExportMixin, SQLiteSummaryMixin, SagaLogStore
+):
     def __init__(self, db_path: str = ":memory:") -> None:
         if aiosqlite is None:  # pragma: no cover - the driver is installed in tests
             msg = "aiosqlite"

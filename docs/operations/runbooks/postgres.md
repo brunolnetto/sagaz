@@ -1,20 +1,21 @@
 # PostgreSQL runbook
 
-Day-to-day operation of the high-availability PostgreSQL setup: retention,
-monitoring, common operations, troubleshooting and tuning. The topology, services and
-PgBouncer pools are described in
-[High-availability PostgreSQL](../../infrastructure/deployment/ha-postgres.md).
+Day-to-day operation of the high-availability PostgreSQL setup. The topology, services
+and PgBouncer pools are in
+[High-availability PostgreSQL](../../infrastructure/deployment/ha-postgres.md). Run the
+`docker-compose` commands from `sagaz/deployment/resources/local/postgres/`.
 
 ## Retention
 
-The sagaz storage backends create their own tables (the template creates none, see
-[Tables and retention](../../infrastructure/deployment/ha-postgres.md#tables-and-retention)),
-and the tables are not partitioned. Keep them small with the storage's retention
-methods, run from your own scheduler (a cron job, a Kubernetes CronJob running the
-worker image):
+The sagaz storage backends create their own tables, and the tables are not partitioned
+([Tables and retention](../../infrastructure/deployment/ha-postgres.md#tables-and-retention)).
+Keep them small with the storage's retention methods. Run them from your own scheduler,
+such as a cron job or a Kubernetes CronJob running the worker image. The saga log's
+history is never deleted: see
+[Saga log maintenance](../saga-log-maintenance.md#retention).
 
 ```python
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 from sagaz.core.outbox import ConsumerInbox
 from sagaz.core.storage.backends.postgresql.outbox import PostgreSQLOutboxStorage
@@ -33,14 +34,13 @@ await ConsumerInbox(log, "order-service").cleanup_old_entries(older_than_days=90
 await log.close()
 
 async with PostgreSQLSagaStorage(database_url) as sagas:
-    await sagas.cleanup_completed_sagas(older_than=datetime.now(UTC) - timedelta(days=90))
     # webhook status records (FastAPI/Flask/Django integrations), see webhook-status-tracking
     await cleanup_webhook_status(sagas, older_than=timedelta(days=90))
 ```
 
 ---
 
-## 📊 Monitoring & Health Checks
+## Monitoring & Health Checks
 
 ### PgBouncer Monitoring
 
@@ -93,7 +93,7 @@ kubectl logs -n sagaz -l app=pgbouncer,pool-type=write  # Write pool
 
 ---
 
-## 🛠️ Common Operations
+## Common Operations
 
 ### Add/Remove Read Replicas
 
@@ -132,7 +132,7 @@ docker-compose exec postgres-primary psql -U postgres -d sagaz -c "DROP TABLE re
 
 ---
 
-## 🚨 Troubleshooting
+## Troubleshooting
 
 ### Replica Not Syncing
 
@@ -149,9 +149,10 @@ docker-compose logs postgres-replica | grep -i error
 # 3. Restart replica
 docker-compose restart postgres-replica
 
-# 4. If still broken, re-clone from primary
+# 4. If still broken, re-clone from the primary: an empty volume starts with pg_basebackup
 docker-compose stop postgres-replica
-docker volume rm local-postgres_postgres_replica_data
+docker-compose rm -f postgres-replica
+docker volume rm "$(basename "$PWD")_postgres_replica_data"
 docker-compose up -d postgres-replica
 ```
 
@@ -164,34 +165,34 @@ docker-compose up -d postgres-replica
 # 1. Check pool status
 psql -h localhost -p 6432 -U postgres -d pgbouncer -c "SHOW POOLS;"
 
-# 2. Kill idle connections
+# 2. Find the clients that hold connections, and fix or stop that application
 psql -h localhost -p 6432 -U postgres -d pgbouncer -c "SHOW CLIENTS;"
-# Note client IDs, then:
-psql -h localhost -p 6432 -U postgres -d pgbouncer -c "KILL <client_id>;"
+# Last resort: drop every client and server connection of the database
+psql -h localhost -p 6432 -U postgres -d pgbouncer -c "KILL sagaz;"
+psql -h localhost -p 6432 -U postgres -d pgbouncer -c "RESUME sagaz;"
 
-# 3. Increase pool size (edit docker-compose.yaml)
-# DEFAULT_POOL_SIZE: 50  # was 25
+# 3. Raise DEFAULT_POOL_SIZE of pgbouncer-rw in docker-compose.yaml (25), then:
 docker-compose up -d pgbouncer-rw
 ```
 
 ### Out of Disk Space
 
-**Solution:**
-```bash
-# 1. Find the largest tables
-docker-compose exec postgres-primary psql -U postgres -d sagaz -c \
-  "SELECT relname, pg_size_pretty(pg_total_relation_size(relid))
-   FROM pg_statio_user_tables ORDER BY pg_total_relation_size(relid) DESC LIMIT 10;"
-```
+1. Find the largest tables:
 
-2. Run the [retention methods](#retention) with shorter periods (`archive_sent_events`,
-   `cleanup_old_entries`, `cleanup_completed_sagas`).
-3. `VACUUM` reclaims the space for reuse; `VACUUM FULL` returns it to the file system,
+    ```bash
+    docker-compose exec postgres-primary psql -U postgres -d sagaz -c \
+      "SELECT relname, pg_size_pretty(pg_total_relation_size(relid))
+       FROM pg_statio_user_tables ORDER BY pg_total_relation_size(relid) DESC LIMIT 10;"
+    ```
+
+2. Run the [retention methods](#retention) with shorter periods: `archive_sent_events`,
+   `cleanup_old_entries`, `cleanup_webhook_status`.
+3. `VACUUM` reclaims the space for reuse. `VACUUM FULL` returns it to the file system,
    but locks the table while it runs.
 
 ---
 
-## 📈 Performance Tuning
+## Performance Tuning
 
 ### Recommended Settings (postgresql.conf)
 
@@ -223,17 +224,13 @@ autovacuum_naptime = 10s
 ### Index Optimization
 
 ```sql
--- Add custom indexes if needed
-CREATE INDEX CONCURRENTLY idx_sagas_name_updated ON sagas (saga_name, updated_at DESC)
-  WHERE status IN ('executing', 'compensating');
-
 -- Rebuild bloated indexes
 REINDEX INDEX CONCURRENTLY idx_outbox_pending;
 ```
 
 ---
 
-## 🎯 Performance Targets
+## Performance Targets
 
 | Metric | Target | Notes |
 |--------|--------|-------|
@@ -244,7 +241,7 @@ REINDEX INDEX CONCURRENTLY idx_outbox_pending;
 
 ---
 
-## ✅ Deployment Checklist
+## Deployment Checklist
 
 ### Before Production
 
@@ -254,7 +251,7 @@ REINDEX INDEX CONCURRENTLY idx_outbox_pending;
 - [ ] Set up monitoring alerts (replication lag, pool saturation)
 - [ ] Test failover scenarios
 - [ ] Load test with realistic traffic
-- [ ] Schedule the retention methods (outbox archive, inbox, finished sagas)
+- [ ] Schedule the retention methods (outbox archive, inbox, webhook status)
 - [ ] Configure external volumes (K8s persistent storage)
 - [ ] Set up log aggregation (ELK/Loki)
 - [ ] Document runbook for operations team
