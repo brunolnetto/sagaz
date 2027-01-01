@@ -18,6 +18,7 @@ describes the vocabulary the kernel has so far. It is for contributors.
 | 2a | [#1117](https://github.com/brunolnetto/sagaz/issues/1117) | The types, the canonical serialization, derived ids and the conformance harness |
 | 2b | [#1118](https://github.com/brunolnetto/sagaz/issues/1118) | The orchestration transitions of ADR-046 section 3: `step()` and its conformance corpus |
 | 2b | [#1118](https://github.com/brunolnetto/sagaz/issues/1118) | The asyncio shell behind an opt-in switch, and its side-by-side comparison with the 3.x engine |
+| 2c | [#1121](https://github.com/brunolnetto/sagaz/issues/1121) | The step chart's transition table, and the configuration `step()` writes |
 
 The kernel imports only itself and pure standard-library modules, and
 `scripts/check_side_effects.py` counts no clock, id, sleep or scheduling site in it.
@@ -109,7 +110,7 @@ compensation has nothing to undo, writes only the last status: the transaction's
 
 ### Settled for #1118
 
-**The `WriteLog` shape.** `WriteLog.log_write` is plain JSON with up to four keys, each
+**The `WriteLog` shape.** `WriteLog.log_write` is plain JSON with up to five keys, each
 present only when the transition writes it:
 
 - `transaction`: the transaction to insert: `flow`, `status`, `started_at`, `context`;
@@ -118,7 +119,9 @@ present only when the transition writes it:
 - `events`: the lifecycle events, in order: `event_id`, `event_type`, `occurred_at`,
   `payload` (with `saga_name` and `metadata.attempt`, as the 3.x recorder writes it);
 - `activities`: the step activities: `name`, `status`, `attempt`, `result`, `error`,
-  `ended_at`, `duration_ms`.
+  `ended_at`, `duration_ms`;
+- `configuration`: the step chart's configuration, on the step chart only (see
+  [The step chart](#the-step-chart)). It is not a row: the shell keeps it on the saga.
 
 Instants are ISO 8601 strings in UTC, durations in milliseconds as the log stores them.
 The asyncio shell builds a `LogWrite` from it: it adds the transaction id, the
@@ -138,9 +141,46 @@ the kernel applies `context_update` in that transition. It comes with hooks on a
 
 **Left to later issues.** Timers and the id counter are not yet recorded as log events,
 so the state cannot be rebuilt from the log alone
-([#1119](https://github.com/brunolnetto/sagaz/issues/1119)); the kernel does not write
-the step chart's configuration
-([#1121](https://github.com/brunolnetto/sagaz/issues/1121)).
+([#1119](https://github.com/brunolnetto/sagaz/issues/1119)).
+
+## The step chart
+
+ADR-046 section 10, answer 2: the kernel owns the transition table of the step chart
+(ADR-040, [#1121](https://github.com/brunolnetto/sagaz/issues/1121)).
+`sagaz/kernel/_step_chart.py` holds the chart as data: the step states, the step and saga
+events with their sources and targets, the guards by name, the persisted state values
+(`step_state_value`) and the functions that read a configuration (`lifecycle_state`,
+`step_states`, `validate_configuration`). `sagaz.core.execution.step_statechart` builds
+the python-statemachine chart from that table, for validation, diagrams and the 3.x
+engine; its names and import path do not change. A test compares the chart built from
+the table with the chart 3.x built before (`tests/unit/kernel/step_chart_reference.json`).
+
+With `SagaPlan.step_chart` (the saga's `use_step_statechart`) the kernel does what the
+3.x engine does on the chart:
+
+- **Each step is stored `executing` before its action runs** (#967): the transition that
+  starts a step writes its activity as `executing`, with `ended_at` null.
+- **Each transition that changes the configuration writes it**, as `configuration` in
+  the `WriteLog`. `chart_configuration(plan, state)` computes it from the state: each
+  step's region is driven from `pending` by the chart events its status stands for
+  (`executing`, `waiting` and `asking` are `start`; `failed`, `cancelled` and `skipped`
+  add `fail`; `completed` adds `succeed`, and `taint` for a tainted step; the
+  compensation statuses add `compensate`, then `compensated` or `compensation_failed`).
+  An event the region has no transition for leaves it where it is. An ended saga is flat:
+  `completed`, `rolled_back` (`partially_committed` too) or `failed` (`forward_recovery`
+  too, as `fail_unrecoverable`).
+
+No chart runs on the kernel path: the shell binds `saga._state_chart` to each written
+configuration the way a stored chart is restored, so no guard or callback of the chart
+calls into the saga, and `state_configuration`, `get_step_states()` and
+`in_doubt_steps()` read what they read on the 3.x engine.
+
+`tests/unit/kernel/test_step_chart.py` runs every input sequence of the corpus with
+`step_chart` on, and checks that each configuration the kernel writes is one the
+python-statemachine chart reaches from the previous one by its own transitions. An
+operator's resume starts a fresh chart that adopts the completed steps, as 3.x's
+`resume_forward` does; an operator's resolution moves a stopped saga from one ended
+configuration to another, which no chart does.
 
 ## The asyncio shell
 
@@ -162,14 +202,16 @@ tasks and the pauses come from `sagaz/core/decorators/_loop.py`, which the 3.x e
 uses too.
 
 **What it does not run yet.** A saga that uses one of these runs on the 3.x engine
-whatever the switch says (`shell_refusal`): `allow_rerun` and `run_from_snapshot`, the
-step chart (#1121), step hooks (#1120), idempotency keys, regions, replay snapshots and
-publication through the outbox.
+whatever the switch says (`shell_refusal`): `allow_rerun` and `run_from_snapshot`, step
+hooks (#1120), idempotency keys, regions, replay snapshots and publication through the
+outbox. The step chart runs on the shell since #1121.
 
 **The gate.** `tests/unit/kernel_shell/test_side_by_side.py` runs 21 sagas on both engines,
 each on its own in-memory saga log, and compares the outcome, the listener calls of each
 step and the saga-log rows through `canonical_value`. Ids, times, durations, `sequence`,
-`recorded_at`, `version` and `updated_at` are left out.
+`recorded_at`, `version` and `updated_at` are left out. It runs 20 of them on the step
+chart too, and compares the chart's last configuration and the states each step and the
+lifecycle pass through.
 
 **Known divergences.**
 
@@ -187,6 +229,14 @@ step and the saga-log rows through `canonical_value`. Ids, times, durations, `se
   so the listener calls of different steps interleave differently.
 - The shell takes a snapshot of the run's summary at the same event counts as 3.x, but
   reads the stream back to build it, so a snapshot costs one read of the stream.
+- The kernel moves the step chart once per transition, so it passes over configurations
+  the 3.x engine shows between two events: a step `compensated` in the transition that
+  ends the saga, the steps of a level one at a time. The states are the same, in the same
+  order. At `on_step_enter` the kernel's step is already `executing`.
+- On the step chart, the 3.x chart refuses to compensate a reached pivot and its tainted
+  ancestors, so under `COMPENSATE_PIVOT` their compensations fail with
+  `TransitionNotAllowed` and the saga fails. The kernel compensates them, as without the
+  chart; their regions stay `completed` and `tainted`.
 - The changes a step makes to the context in place are not recorded; the kernel sees only
   what it returns (hooks and context on a copy come with #1120).
 
