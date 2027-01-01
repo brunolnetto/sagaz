@@ -8,8 +8,9 @@ the standard library (``tests/unit/test_import_layering.py``), and
 Phase 1 holds the helpers the engines already shared; the modules they came from
 delegate here, so their import paths keep working. Phase 2 (#1117) adds the kernel's
 vocabulary: the plan, the state, the input events, the commands, the ``step()``
-signature, derived ids and the canonical JSON. These names are experimental and
-internal: they are not part of ``sagaz.__all__`` and may change in any 3.x release.
+signature, derived ids and the canonical JSON; #1118 adds ``step()``, the orchestration
+transitions. These names are experimental and internal: they are not part of
+``sagaz.__all__`` and may change in any 3.x release.
 """
 
 from sagaz.kernel._backoff import delay
@@ -26,6 +27,7 @@ from sagaz.kernel._codec import (
 from sagaz.kernel._commands import (
     AskRecovery,
     CallHook,
+    CancelCompensation,
     CancelStep,
     CancelTimer,
     Command,
@@ -58,18 +60,22 @@ from sagaz.kernel._levels import (
     levels,
     reverse_dependencies,
 )
+from sagaz.kernel._orchestration import step
 from sagaz.kernel._retry import is_permanent, retry_after, wait
 from sagaz.kernel._schema import KernelValue
 from sagaz.kernel._step import Step, Transition, check_now
 from sagaz.kernel._values import (
     EPOCH,
     KERNEL_VERSION,
+    CompensationPlan,
     Failure,
     KernelState,
     PlanStep,
+    RecoveryPlan,
     RetryPlan,
     SagaPlan,
     StepState,
+    Stop,
     empty_state,
 )
 
@@ -80,10 +86,12 @@ __all__ = [
     "SAGAZ_NAMESPACE",
     "AskRecovery",
     "CallHook",
+    "CancelCompensation",
     "CancelStep",
     "CancelTimer",
     "Command",
     "CompensationFailed",
+    "CompensationPlan",
     "CompensationSucceeded",
     "CycleError",
     "Failure",
@@ -96,6 +104,7 @@ __all__ = [
     "PlanStep",
     "Recovered",
     "RecoveryDecided",
+    "RecoveryPlan",
     "RetryPlan",
     "RunCompensation",
     "RunStep",
@@ -107,6 +116,7 @@ __all__ = [
     "StepFailed",
     "StepState",
     "StepSucceeded",
+    "Stop",
     "TimerFired",
     "Transition",
     "WriteLog",
@@ -134,6 +144,7 @@ __all__ = [
     "processing_due",
     "retry_after",
     "reverse_dependencies",
+    "step",
     "to_canonical",
     "to_micros",
     "utc",

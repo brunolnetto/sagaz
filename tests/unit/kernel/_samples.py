@@ -16,8 +16,11 @@ PLAN = k.SagaPlan(
             "reserve",
             timeout=timedelta(seconds=30),
             retry=k.RetryPlan(2, timedelta(seconds=1), timedelta(seconds=10), 1, timedelta(5)),
+            compensation=k.CompensationPlan(
+                timedelta(seconds=30), 3, timedelta(seconds=1), timedelta(seconds=60), "started"
+            ),
         ),
-        k.PlanStep("charge", depends_on=("reserve",), pivot=True, compensable=False),
+        k.PlanStep("charge", depends_on=("reserve",), pivot=True, recovery=k.RecoveryPlan(2, True)),
     ),
     failure_strategy="fail_fast_grace",
     grace=timedelta(seconds=2),
@@ -32,12 +35,15 @@ STATE = k.KernelState(
     context={"hold": "h9", "amount": 12.5, "items": [1, {"sku": "a"}], "ok": True, "n": None},
     steps={
         "reserve": k.StepState("completed", 0, T0, pivot=False, tainted=True),
-        "charge": k.StepState("executing", 1, T0 + timedelta(microseconds=1)),
+        "charge": k.StepState("executing", 1, T0 + timedelta(microseconds=1), failure=ERROR),
     },
     level=1,
-    timers=frozenset({"timeout:charge:1", "deadline"}),
+    timers={"timeout:charge:1": T0 + timedelta(seconds=31), "deadline": T0 + timedelta(minutes=5)},
     failure=ERROR,
     next_id=7,
+    started_at=T0,
+    stop=k.Stop("charge", "manual_intervention", 3, False),
+    finished=("reserve",),
 )
 
 EVENTS: list[k.KernelEvent] = [
@@ -46,8 +52,8 @@ EVENTS: list[k.KernelEvent] = [
     k.StepFailed("charge", 0, "CardDeclined", "declined", True, timedelta(milliseconds=1500)),
     k.StepCancelled("reserve", 0),
     k.TimerFired("timeout:reserve:0"),
-    k.CompensationSucceeded("reserve"),
-    k.CompensationFailed("reserve", "IOError", "down"),
+    k.CompensationSucceeded("reserve", 1),
+    k.CompensationFailed("reserve", "IOError", "down", 1),
     k.RecoveryDecided("charge", "retry_with_alternate", {"carrier": "b"}),
     k.OperatorResumed(("charge",), {"note": "x"}, "ops", "ok"),
     k.OperatorResolved("rolled_back", "ops", "done", None),
@@ -59,6 +65,7 @@ COMMANDS: list[k.Command] = [
     k.RunStep("reserve", 0),
     k.CancelStep("reserve", 0),
     k.RunCompensation("reserve", 0),
+    k.CancelCompensation("reserve", 0),
     k.AskRecovery("charge", ERROR),
     k.ScheduleTimer("timeout:reserve:0", T0 + timedelta(seconds=30)),
     k.CancelTimer("timeout:reserve:0"),

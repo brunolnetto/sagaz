@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Contributing:** the orchestration kernel (phase 2b of ADR-046, #1118):
+  `sagaz.kernel.step(plan, state, event, now)` decides an orchestrated saga's levels,
+  retries and timeouts as timers, the three failure strategies, the saga deadline,
+  compensation levels, pivots and forward recovery, the operators' answers to a stop and a
+  nested saga as a step. Each transition returns one `WriteLog` with the saga-log rows the
+  3.x engine writes, then its effect commands. A corpus of 23 scenarios under
+  `tests/conformance/orchestration/` runs through the harness. It is experimental and
+  internal; `Saga` does not use it yet, so nothing changes for users.
+
 ## [3.1.0] - 2027-01-01
 
 Steps within a level now start and compensate in one fixed order, the order the steps are

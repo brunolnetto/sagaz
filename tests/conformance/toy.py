@@ -39,7 +39,7 @@ def _run(plan: k.SagaPlan, state: k.KernelState, index: int, now: datetime) -> k
     commands: list[k.Command] = [log, k.RunStep(spec.id, 0)]
     if spec.timeout is not None:
         key = f"timeout:{spec.id}:0"
-        state = replace(state, timers=state.timers | {key})
+        state = replace(state, timers={**state.timers, key: now + spec.timeout})
         commands.append(k.ScheduleTimer(key, now + spec.timeout))
     return state, tuple(commands)
 
@@ -48,7 +48,8 @@ def _cancel_timer(state: k.KernelState, step: str) -> tuple[k.KernelState, tuple
     key = f"timeout:{step}:0"
     if key not in state.timers:
         return state, ()
-    return replace(state, timers=state.timers - {key}), (k.CancelTimer(key),)
+    timers = {name: due for name, due in state.timers.items() if name != key}
+    return replace(state, timers=timers), (k.CancelTimer(key),)
 
 
 def _start(
@@ -106,7 +107,8 @@ def _timer(
 ) -> k.Transition:
     assert isinstance(event, k.TimerFired)
     _, step, attempt = event.key.split(":")
-    state = replace(state, timers=state.timers - {event.key})  # fired: nothing to cancel
+    timers = {key: due for key, due in state.timers.items() if key != event.key}
+    state = replace(state, timers=timers)  # fired: nothing to cancel
     state, commands = _fail(state, k.Failure(step, int(attempt), "TimeoutError", event.key))
     return state, ((k.CancelStep(step, int(attempt)),) + commands if commands else ())
 
