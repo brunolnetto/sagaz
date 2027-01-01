@@ -46,10 +46,14 @@ ALLOWED = {
 #: The standard-library modules ``sagaz.kernel`` may import (ADR-046, #1116). Each one only
 #: computes: no I/O, no clock, no ids, no randomness, no event loop. ``datetime`` is here
 #: for its types and arithmetic (``datetime``, ``timedelta``); calling ``datetime.now`` is
-#: a clock site, which ``tests/unit/kernel/test_purity.py`` refuses. Left out on purpose:
-#: ``asyncio``, ``time``, ``uuid``, ``random``, ``secrets``, ``os``, ``logging`` (I/O
-#: through handlers), ``threading``, ``contextvars`` (ambient state), and every ``sagaz``
-#: package outside ``sagaz.kernel``, storage and brokers included.
+#: a clock site, which ``tests/unit/kernel/test_purity.py`` refuses. ``json`` is here for
+#: the canonical JSON of section 6 (#1117): ``dumps``/``loads`` on values, no file I/O.
+#: ``uuid`` is here for ``uuid5``, the derived ids of section 5 (#1117): a hash of its
+#: inputs; ``uuid1`` and ``uuid4`` are id sites, which ``check_side_effects`` counts and
+#: ``test_purity.py`` refuses by name too. Left out on purpose: ``asyncio``, ``time``,
+#: ``random``, ``secrets``, ``os``, ``logging`` (I/O through handlers), ``threading``,
+#: ``contextvars`` (ambient state), and every ``sagaz`` package outside ``sagaz.kernel``,
+#: storage and brokers included.
 KERNEL_STDLIB = frozenset(
     {
         "__future__",
@@ -60,17 +64,18 @@ KERNEL_STDLIB = frozenset(
         "enum",
         "functools",
         "itertools",
+        "json",
         "math",
         "operator",
         "types",
         "typing",
+        "uuid",
     }
 )
 #: Imports the kernel must never take, checked against ``KERNEL_STDLIB`` too.
 KERNEL_FORBIDDEN = (
     "asyncio",
     "time",
-    "uuid",
     "random",
     "secrets",
     "os",

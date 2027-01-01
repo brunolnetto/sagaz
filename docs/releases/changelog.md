@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Contributing:** the saga kernel's vocabulary (phase 2a of ADR-046, #1117), in
+  `sagaz/kernel/`: `SagaPlan`, `KernelState`, the input events and the commands of the
+  ADR's section 3, the `step(plan, state, event, now)` signature, ids derived with
+  `uuid5` from the transaction, the participant and a counter, and canonical bytes for
+  every value, with aware UTC datetimes and durations in integer microseconds. A
+  conformance harness (`tests/conformance/`) checks replay, restart and two hash seeds,
+  driven by a toy kernel until the real one lands. These names are experimental and
+  internal; `Saga` does not use them, so nothing changes for users. See
+  [The saga kernel](../architecture/kernel.md). `canonical_value` moved into the kernel;
+  `sagaz.core.storage.canonical` re-exports it.
+
 ### Changed
 
 - **Decorated steps follow the order they are written in, not the alphabetical order of
