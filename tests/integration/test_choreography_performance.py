@@ -16,6 +16,7 @@ Run with:
 from __future__ import annotations
 
 import asyncio
+import gc
 import statistics
 import time
 from dataclasses import dataclass
@@ -300,12 +301,19 @@ async def test_event_chain_latency() -> None:
     await engine.start()
 
     latencies_ms: list[float] = []
+    # As timeit does: a collection of the whole test session's heap is not the chain's
+    # latency, and with 50 runs its p99 is the slowest one.
+    gc.collect()
+    gc.disable()
     t0 = time.perf_counter()
-    for _ in range(iterations):
-        trace.clear()
-        t1 = time.perf_counter()
-        await bus.publish(Event("chain.trigger", {"run": 1}))
-        latencies_ms.append((time.perf_counter() - t1) * 1000)
+    try:
+        for _ in range(iterations):
+            trace.clear()
+            t1 = time.perf_counter()
+            await bus.publish(Event("chain.trigger", {"run": 1}))
+            latencies_ms.append((time.perf_counter() - t1) * 1000)
+    finally:
+        gc.enable()
 
     result = BenchResult(
         total=iterations,
