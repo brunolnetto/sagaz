@@ -22,7 +22,8 @@ What to notice:
 - **Compensation follows the dependencies backwards.** If `send_itinerary` failed, both
   bookings would be undone.
 - **The order within a level is fixed.** Steps that run at the same time start in the
-  order of `get_steps()`, here `book_flight` then `book_hotel`, and their compensations
+  order of `get_steps()`, which is the order the methods are written in, here
+  `book_flight` then `book_hotel`, and their compensations
   start in that order too, in every process and every run
   ([ordering](../../reference/execution-guarantees.md#ordering)).
 

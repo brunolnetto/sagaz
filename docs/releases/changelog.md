@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Decorated steps follow the order they are written in, not the alphabetical order of
+  their method names (#1127).** `get_steps()`, the order of the steps within a level, the
+  diagrams and the step lists of snapshots change order for a saga class whose step
+  methods are not already written in alphabetical order. A base class's steps come first;
+  a subclass that overrides a step keeps the step's place, and its new steps come after
+  the inherited ones; with several bases, the steps follow the reversed MRO. `@trigger`
+  methods register in the same order, so triggers of one source fire in it too.
 - **Contributing:** CI counts the library's clock reads, id minting, sleeps and asyncio
   scheduling per package, and fails when a count differs from
   `scripts/side_effects_baseline.json` (phase 0 of ADR-046, #1115). See the side-effect
@@ -24,7 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   processes and between runs of the same saga: logs, events, outbox rows and
   compensations that share a resource saw a different order on a replay or a second
   replica. A level now lists its steps in the order of `get_steps()` (the `add_step()`
-  order, or the method-name order of decorated steps), and a compensation level no longer
+  order, or the order decorated steps are written in, #1127), and a compensation level no longer
   follows the order the steps completed in. Which steps share a level is unchanged. A
   reported dependency cycle is the same in every run too.
 - **A logical replication change no longer waits up to 10 s for a missed server wakeup
