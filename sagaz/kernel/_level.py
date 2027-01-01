@@ -16,10 +16,11 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from sagaz.kernel._commands import CancelStep, Notify
+from sagaz.kernel._commands import CancelStep
 from sagaz.kernel._compensation import begin_compensation
 from sagaz.kernel._events import StepFailed
 from sagaz.kernel._graph import RUNNING, ancestors, forward_levels
+from sagaz.kernel._hooks import call_hook, notify_failure
 from sagaz.kernel._outcome import stop_saga
 from sagaz.kernel._tx import Tx
 from sagaz.kernel._values import Failure
@@ -98,6 +99,7 @@ def cancel_running(tx: Tx, names: list[str]) -> None:
             tx.emit(CancelStep(name, current.attempt))
             tx.cancel_timer(f"timeout:{name}:{current.attempt}")
         tx.update(name, status="cancelled")
+        call_hook(tx, "on_exit", name)  # 3.x runs it when the cancelled step ends
         tx.set(finished=(*tx.state.finished, name))
 
 
@@ -125,7 +127,7 @@ def record_failure(tx: Tx, step: str, failure: Failure) -> None:
     payload = {"step_name": step, "error_type": failure.error_type}
     tx.event("StepFailed", {**payload, "error_message": failure.message}, step)
     tx.activity(step, "failed", error=f"{failure.error_type}: {failure.message}")
-    tx.emit(Notify("on_step_failure", step))
+    notify_failure(tx, step)
 
 
 def saga_error(tx: Tx) -> Failure:

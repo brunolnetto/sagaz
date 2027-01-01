@@ -16,6 +16,7 @@ from sagaz.kernel._backoff import delay
 from sagaz.kernel._commands import CancelCompensation, Notify, RunCompensation
 from sagaz.kernel._events import CompensationFailed, CompensationSucceeded
 from sagaz.kernel._graph import compensable, compensation_order
+from sagaz.kernel._hooks import call_hook
 from sagaz.kernel._outcome import finish
 from sagaz.kernel._tx import Tx
 from sagaz.kernel._values import CompensationPlan, StepState
@@ -49,6 +50,7 @@ def advance(tx: Tx) -> None:
         if pending:
             for name in pending:
                 tx.emit(Notify("on_compensation_start", name))
+                call_hook(tx, "on_compensate", name)
                 _run(tx, name, 0)
             return
     finish(tx)

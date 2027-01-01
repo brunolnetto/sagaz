@@ -16,6 +16,7 @@ from datetime import timedelta
 from sagaz.kernel._commands import AskRecovery, Notify, RunStep
 from sagaz.kernel._events import StepFailed, StepSucceeded
 from sagaz.kernel._graph import after_reached_pivot, ancestors, forward_levels
+from sagaz.kernel._hooks import call_hook, notify_success
 from sagaz.kernel._level import fail_step, settle_level
 from sagaz.kernel._outcome import complete
 from sagaz.kernel._retry import wait
@@ -60,6 +61,7 @@ def start_step(tx: Tx, step: str) -> None:
     if tx.plan.step_chart:  # stored executing before its action runs (#967)
         tx.activity(step, "executing")
     tx.emit(Notify("on_step_enter", step))
+    call_hook(tx, "on_enter", step)
     run_attempt(tx, step)
 
 
@@ -97,7 +99,7 @@ def on_succeeded(tx: Tx, event: StepSucceeded) -> None:
     payload = {"step_name": step, "step_result": result, "duration_ms": duration}
     tx.event("StepExecuted", payload, step)
     tx.activity(step, "completed", result=result, duration_ms=duration)
-    tx.emit(Notify("on_step_success", step, result))
+    notify_success(tx, step, result)
     settle_level(tx, open_level)
 
 

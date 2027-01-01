@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-import inspect
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
+from sagaz.core.decorators._on_copy import call_on_copy
+from sagaz.core.events import json_safe
 from sagaz.core.regions._protocol import ACTION, COMPENSATION
 
 if TYPE_CHECKING:
@@ -41,10 +43,10 @@ class _RegionRoutingMixin:
         assert fn is not None
         coordinator = self._coordinator() if step.region is not None else None
         if coordinator is None or step.region is None:
-            return await _call(fn, self.saga._context)
+            return await self._call_local(fn)
         target = coordinator.target(step.region)
         if target == coordinator.home:
-            return await _call(fn, self.saga._context)
+            return await self._call_local(fn)
         return await coordinator.run(
             target,
             saga_name=self.saga.saga_name or type(self.saga).__name__,
@@ -58,13 +60,19 @@ class _RegionRoutingMixin:
     async def _run_compensation(self, step_id: str, fallback: Any) -> Any:
         step = self.saga._step_registry.get(step_id)
         if step is None or step.region is None or step.compensation_fn is None:
-            return await _call(fallback, self.saga._context)
+            return await self._call_local(fallback)
         return await self._run_step(step, COMPENSATION)
 
+    async def _call_local(self, fn: Callable[..., object]) -> object:
+        """Call a step or compensation here, on a copy of the context (#536, #1120)."""
+        return await call_on_copy(fn, self.saga._context, self._merge_changes)
 
-async def _call(fn: Any, context: object) -> Any:
-    """Call a step or compensation; a plain (sync) function works too (#536)."""
-    result = fn(context)
-    if inspect.isawaitable(result):
-        result = await result
-    return result
+    def _merge_changes(self, changes: dict[str, Any]) -> None:
+        """Merge what a function changed in its copy, into the context the log writes too."""
+        if not changes:
+            return
+        self.saga._context.update(changes)
+        recorder = getattr(self, "_recorder", None)
+        keep = getattr(recorder.store if recorder else None, "keep_changes", None)
+        if keep is not None:  # the unified log writes the context when the run ends
+            keep(self.saga._saga_id, json_safe(changes))

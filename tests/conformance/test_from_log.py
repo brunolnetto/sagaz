@@ -135,3 +135,18 @@ def test_the_journal_rows_read_datetimes_too():
     assert k.read_log(typed) == k.read_log(rows)
     with pytest.raises(k.LogMismatchError, match="a datetime or an ISO string"):
         k.read_log([{**rows[0], "occurred_at": 0}, rows[1]])
+
+
+def test_a_hook_s_changes_are_journaled_and_rebuilt():
+    """``HookReturned`` writes no 3.x row; its journal row carries ``context_update``."""
+    scenario = _scenario("hooks_success")
+    trace = harness.run(k.step, scenario.plan, scenario.inputs)
+    rows = log_rows(trace)
+    hooks = [
+        r["payload"]["input"]
+        for r in rows
+        if r["event_type"] == k.RECORD and r["payload"]["input"]["type"] == "HookReturned"
+    ]
+    assert any(h["context_update"] for h in hooks)
+    rebuilt = k.state_from_log(scenario.plan, rows)
+    assert rebuilt == k.from_canonical(trace[-1].state, k.KernelState)

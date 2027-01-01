@@ -20,7 +20,13 @@ PLAN = k.SagaPlan(
                 timedelta(seconds=30), 3, timedelta(seconds=1), timedelta(seconds=60), "started"
             ),
         ),
-        k.PlanStep("charge", depends_on=("reserve",), pivot=True, recovery=k.RecoveryPlan(2, True)),
+        k.PlanStep(
+            "charge",
+            depends_on=("reserve",),
+            pivot=True,
+            recovery=k.RecoveryPlan(2, True),
+            hooks=("on_enter", "on_exit"),
+        ),
     ),
     failure_strategy="fail_fast_grace",
     grace=timedelta(seconds=2),
@@ -57,6 +63,7 @@ EVENTS: list[k.KernelEvent] = [
     k.RecoveryDecided("charge", "retry_with_alternate", {"carrier": "b"}),
     k.OperatorResumed(("charge",), {"note": "x"}, "ops", "ok"),
     k.OperatorResolved("rolled_back", "ops", "done", None),
+    k.HookReturned("on_enter", "reserve", {"seen": True}),
     k.Recovered(),
 ]
 

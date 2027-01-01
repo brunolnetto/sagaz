@@ -24,6 +24,7 @@ from sagaz.kernel._compensation import (
 from sagaz.kernel._events import (
     CompensationFailed,
     CompensationSucceeded,
+    HookReturned,
     KernelEvent,
     OperatorResolved,
     OperatorResumed,
@@ -42,6 +43,7 @@ from sagaz.kernel._forward import (
     running_attempt,
     timed_out,
 )
+from sagaz.kernel._hooks import on_hook_returned
 from sagaz.kernel._journal import record_input
 from sagaz.kernel._level import on_deadline, on_grace_over
 from sagaz.kernel._recovery import on_decided, on_resolved, on_resumed
@@ -130,4 +132,5 @@ _HANDLERS: dict[type[KernelEvent], Callable[[Tx, Any], None]] = {
     RecoveryDecided: on_decided,
     OperatorResumed: on_resumed,
     OperatorResolved: on_resolved,
+    HookReturned: on_hook_returned,
 }

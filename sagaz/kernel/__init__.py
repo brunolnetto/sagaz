@@ -43,6 +43,7 @@ from sagaz.kernel._commands import (
 from sagaz.kernel._events import (
     CompensationFailed,
     CompensationSucceeded,
+    HookReturned,
     KernelEvent,
     OperatorResolved,
     OperatorResumed,
@@ -109,6 +110,7 @@ __all__ = [
     "CompensationSucceeded",
     "CycleError",
     "Failure",
+    "HookReturned",
     "KernelEvent",
     "KernelState",
     "KernelValue",

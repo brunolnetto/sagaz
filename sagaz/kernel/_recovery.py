@@ -20,10 +20,10 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from sagaz.kernel._commands import Notify
 from sagaz.kernel._events import OperatorResolved, OperatorResumed, RecoveryDecided
 from sagaz.kernel._forward import open_level, run_attempt
 from sagaz.kernel._graph import after_reached_pivot
+from sagaz.kernel._hooks import notify_failure
 from sagaz.kernel._level import fail_step, settle_level
 from sagaz.kernel._tx import Tx
 from sagaz.kernel._values import Failure, StepState, Stop
@@ -79,7 +79,7 @@ def _skip(tx: Tx, step: str, failure: Failure) -> None:
     tx.event("StepFailed", {"step_name": step, "error_type": "StepSkippedError",
                             "error_message": message}, step)  # fmt: skip
     tx.activity(step, "failed", error=f"StepSkippedError: {message}")
-    tx.emit(Notify("on_step_failure", step))
+    notify_failure(tx, step)
     settle_level(tx, open_level)
 
 
