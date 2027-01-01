@@ -23,9 +23,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-import sagaz.core._backoff as _backoff
 import sagaz.core._checks as _checks
 from sagaz.core.exceptions import SagaDefinitionError
+from sagaz.kernel import _retry
 
 if TYPE_CHECKING:
     import prometheus_client
@@ -106,23 +106,21 @@ class RetryPolicy:
 
     def is_permanent(self, error: BaseException) -> bool:
         """Whether *error* must not be retried."""
-        permanent: tuple[type[BaseException], ...] = (PermanentError, *self.permanent)
-        return isinstance(error, permanent) or getattr(error, "retryable", True) is False
+        return _retry.is_permanent(error, (PermanentError, *self.permanent))
 
     def wait(self, retry: int, error: BaseException, base: float, max_delay: float) -> float:
         """The seconds before retry number *retry* (0 for the first), after *error*.
 
         *base* and *max_delay* are the saga's; this policy's own take precedence.
         """
-        base = base if self.base is None else self.base
-        cap = max_delay if self.max_delay is None else self.max_delay
-        after = getattr(error, "retry_after", None)
-        if isinstance(after, int | float) and not isinstance(after, bool) and after >= 0:
-            return min(float(after), cap)
-        if self.fast_retries is not None and retry >= self.fast_retries:
-            assert self.slow_interval is not None  # checked in __post_init__
-            return min(self.slow_interval, cap)
-        return _backoff.delay(base, retry, cap)
+        return _retry.wait(
+            retry,
+            base if self.base is None else self.base,
+            max_delay if self.max_delay is None else self.max_delay,
+            after=_retry.retry_after(error),
+            fast_retries=self.fast_retries,
+            slow_interval=self.slow_interval,
+        )
 
 
 #: A step without a policy: permanent errors and ``retry_after`` still count.
