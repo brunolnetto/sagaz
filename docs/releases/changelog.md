@@ -12,6 +12,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Documentation:** the sidebar's Architecture tab lists the ADR index, not each ADR. The
   index lists every ADR by number; ADR pages keep their URLs.
 
+### Fixed
+
+- **A logical replication change no longer waits up to 10 s for a missed server wakeup
+  (#1059).** PostgreSQL 16 and later can leave its WAL sender asleep when a commit lands
+  just before it waits; the change then stayed unsent until psycopg2's next status
+  update, every `feedback_interval` (10 s). `PgLogicalSource` now sends a status update
+  after `wakeup_interval` seconds without data (1 s by default), which wakes the sender.
+  PostgreSQL fixes the race upstream in a release after 16.16.
+
 ## [3.0.1] - 2026-12-25
 
 A patch for 3.0. The stalled-saga gauges and alerts, and the webhook status endpoint,
