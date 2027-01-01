@@ -46,6 +46,9 @@ class FakeServer:
     create_error: Exception | None = None
     connections: list[Any] = field(default_factory=list)
     lsn: int = 0x1000
+    #: A WAL sender that missed the wakeup for a commit (#1059): it streams
+    #: nothing until the client sends it a message.
+    asleep: bool = False
 
     def connect(self, dsn: str, replication: bool) -> FakeConnection:
         if self.connect_error is not None:
@@ -164,6 +167,8 @@ class FakeReplicationCursor:
     def read_message(self) -> Message | None:
         if self.server.read_error is not None:
             raise self.server.read_error
+        if self.server.asleep:
+            return None
         if not self._queue and self._next_txn < len(self.server.txns):
             self._queue = list(self.server.txns[self._next_txn].messages)
             self._next_txn += 1
@@ -180,6 +185,7 @@ class FakeReplicationCursor:
         force: bool = False,
     ) -> None:
         slot = self.started["slot_name"]
+        self.server.asleep = False
         self.server.feedback.append(flush_lsn)
         self.server.slots[slot] = max(self.server.slots[slot], flush_lsn)
 

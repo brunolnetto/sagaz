@@ -77,7 +77,12 @@ def slot():
 
 
 def _source(dsn: str, slot: str, **kwargs) -> PgLogicalSource:
-    options = {"publication": f"{slot}_pub", "max_batch_delay": 0.01, "poll_interval": 0.02}
+    options = {
+        "publication": f"{slot}_pub",
+        "max_batch_delay": 0.01,
+        "poll_interval": 0.02,
+        "wakeup_interval": 0.05,  # bounds a missed WAL sender wakeup (#1059)
+    }
     options.update(kwargs)
     return PgLogicalSource(dsn, slot=slot, **options)
 
@@ -88,12 +93,57 @@ def _event(saga_id: str, **kwargs) -> OutboxEvent:
     )
 
 
-async def _collect(source: PgLogicalSource, count: int, timeout: float = 10.0) -> list:
+async def _wal_lsn(dsn: str) -> str:
+    conn = await asyncpg.connect(dsn)
+    try:
+        return await conn.fetchval("SELECT pg_current_wal_flush_lsn()::text")
+    finally:
+        await conn.close()
+
+
+_SLOT_STATE = """
+    SELECT s.restart_lsn::text, s.confirmed_flush_lsn::text, s.active, r.state,
+           r.sent_lsn::text, r.flush_lsn::text AS reported_flush_lsn, a.wait_event,
+           pg_current_wal_flush_lsn()::text AS wal_flush
+    FROM pg_replication_slots s
+    LEFT JOIN pg_stat_replication r ON r.pid = s.active_pid
+    LEFT JOIN pg_stat_activity a ON a.pid = s.active_pid
+    WHERE s.slot_name = $1
+"""
+
+
+async def _slot_state(dsn: str, slot: str) -> str:
+    """The slot and its WAL sender, to tell a missed wakeup from a late slot (#1059)."""
+    try:
+        conn = await asyncpg.connect(dsn)
+        try:
+            row = await conn.fetchrow(_SLOT_STATE, slot)
+        finally:
+            await conn.close()
+    except Exception as exc:  # diagnostics only
+        return f"slot state unavailable: {exc!r}"
+    return f"slot {slot}: {dict(row) if row else 'missing'}"
+
+
+async def _collect(
+    source: PgLogicalSource, count: int, timeout: float = 10.0, inserted: tuple = ()
+) -> list:
+    """``count`` changes from ``source``; on timeout, fail with the slot's state.
+
+    ``inserted`` holds the WAL flush LSNs read after the test's inserts.
+    """
     changes: list = []
     iterator = source.changes()
-    async with asyncio.timeout(timeout):
-        while len(changes) < count:
-            changes += await anext(iterator)
+    try:
+        async with asyncio.timeout(timeout):
+            while len(changes) < count:
+                changes += await anext(iterator)
+    except TimeoutError:
+        state = await _slot_state(source.dsn, source.slot)
+        pytest.fail(
+            f"{len(changes)} of {count} changes within {timeout} s; "
+            f"WAL flush LSN after each insert: {list(inserted)}; {state}"
+        )
     return changes
 
 
@@ -112,11 +162,14 @@ class TestPgLogicalSource:
         try:
             acme = _event("saga-acme", routing_key="orders", headers={"h": "1"})
             umbrella = _event("saga-umbrella", partition_key="p1")
+            inserted = []
             with tenant_scope("acme"):
                 await outbox.insert(acme)
+            inserted.append(await _wal_lsn(admin_dsn))
             with tenant_scope("umbrella"):
                 await outbox.insert(umbrella)
-            changes = await _collect(source, 2)
+            inserted.append(await _wal_lsn(admin_dsn))
+            changes = await _collect(source, 2, inserted=tuple(inserted))
         finally:
             await source.stop()
             await source.drop_slot(drop_publication=True)

@@ -73,11 +73,14 @@ class TestLifecycle:
         assert server.open_connections == 0
 
     async def test_start_replication_options(self, server):
-        source = make_source(server, slot="mine", publication="pub", feedback_interval=3.0)
+        source = make_source(
+            server, slot="mine", publication="pub", feedback_interval=3.0, wakeup_interval=0.5
+        )
         await source.start()
         cursor_kwargs = None
         await until(lambda: source.running)
         cursor_kwargs = source._stream.cursor.started
+        assert source._stream.wakeup_interval == 0.5
         await source.stop()
         assert cursor_kwargs == {
             "slot_name": "mine",
