@@ -72,15 +72,16 @@ class TestRefused:
         [
             (lambda: _simple(region="eu"), "idempotency key or a region"),
             (lambda: _simple(idempotency_key="k"), "idempotency key or a region"),
-            (
-                lambda: Saga(name="x", config=SagaConfig(use_step_statechart=True)),
-                "step chart",
-            ),
         ],
     )
     def test_it_names_the_feature(self, build, reason):
         saga = build()
         assert reason in (shell_refusal(ExecutionEngine(saga)) or "")
+
+    def test_the_step_chart_is_not_refused(self):
+        """The kernel writes the step chart's configuration (#1121)."""
+        saga = Saga(name="x", config=SagaConfig(use_step_statechart=True))
+        assert shell_refusal(ExecutionEngine(saga)) is None
 
     def test_a_rerun_is_refused(self):
         engine = ExecutionEngine(_simple())

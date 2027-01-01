@@ -1,6 +1,6 @@
 """The asyncio shell's runs rebuilt from the saga log they wrote (ADR-046 section 10, #1119).
 
-Each side-by-side saga runs on the shell, with the real clock and real task scheduling,
+Each side-by-side saga (on the step chart too) runs on the shell, with the real clock and real task scheduling,
 on a saga log; the transitions the shell went through are captured. The transaction's
 rows must then rebuild the shell's last state field by field and replay into the same
 commands byte for byte (assertion 3 of section 6), on the in-memory and the SQLite log.
@@ -22,13 +22,14 @@ from sagaz.core.storage.event_store._summary import build_projection
 from sagaz.core.storage.saga_log import InMemorySagaLogStore, SagaLogStore
 from sagaz.core.storage.saga_log.event_store import SagaLogEventStore
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
-from tests.unit.kernel_shell._scenarios import SCENARIOS
+from tests.unit.kernel_shell._scenarios import CHART_SCENARIOS, SCENARIOS
 
+_ALL = {**SCENARIOS, **CHART_SCENARIOS}
 Captured = list[tuple[k.SagaPlan, k.KernelState, tuple[k.Command, ...]]]
 
 
 async def _run(name: str, log: SagaLogStore, monkeypatch: pytest.MonkeyPatch) -> Captured:
-    build, settings = SCENARIOS[name]
+    build, settings = _ALL[name]
     monkeypatch.setenv(SWITCH, "1")
     captured: Captured = []
     original = k.step
@@ -60,7 +61,7 @@ async def _assert_rebuilds(captured: Captured, log: SagaLogStore) -> None:
     assert replayed == [k.commands_to_canonical(c) for _, _, c in captured]
 
 
-@pytest.mark.parametrize("name", sorted(SCENARIOS))
+@pytest.mark.parametrize("name", sorted(_ALL))
 async def test_the_log_rebuilds_the_shell_state(name, monkeypatch):
     log = InMemorySagaLogStore()
     await _assert_rebuilds(await _run(name, log, monkeypatch), log)

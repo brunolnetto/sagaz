@@ -37,10 +37,14 @@ def _time(value: object) -> datetime:
     return datetime.fromisoformat(value)
 
 
+def _maybe_time(value: object) -> datetime | None:
+    return None if value is None else _time(value)
+
+
 def to_log_write(
     rows: Mapping[str, JSON], transaction_id: str, participant: str, tenant_id: str
 ) -> LogWrite:
-    """The ``LogWrite`` of a transition's rows."""
+    """The ``LogWrite`` of a transition's rows (the chart's ``configuration`` is not a row)."""
     data = cast("dict[str, Any]", thaw(rows))
     batch = LogWrite()
     if "transaction" in data:
@@ -97,7 +101,7 @@ def _activity(row: dict[str, Any], transaction_id: str, participant: str) -> Act
         attempt=row["attempt"],
         result=row["result"],
         error=row["error"],
-        ended_at=_time(row["ended_at"]),
+        ended_at=_maybe_time(row["ended_at"]),
         duration_ms=row["duration_ms"],
     )
 
