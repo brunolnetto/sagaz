@@ -1,0 +1,214 @@
+{
+  "name": "two steps succeed",
+  "plan": {
+    "name": "order",
+    "failure_strategy": "fail_fast",
+    "grace": null,
+    "deadline": null,
+    "steps": [
+      {
+        "id": "reserve",
+        "depends_on": [],
+        "pivot": false,
+        "compensable": true,
+        "timeout": 30000000,
+        "retry": null
+      },
+      {
+        "id": "charge",
+        "depends_on": [
+          "reserve"
+        ],
+        "pivot": false,
+        "compensable": true,
+        "timeout": 30000000,
+        "retry": null
+      }
+    ]
+  },
+  "steps": [
+    {
+      "now": "2027-01-01T00:00:00+00:00",
+      "event": {
+        "type": "Start",
+        "transaction_id": "tx-1",
+        "context": {
+          "order": "o-1",
+          "amount": 12.5
+        }
+      },
+      "state": {
+        "context": {
+          "amount": 12.5,
+          "order": "o-1"
+        },
+        "failure": null,
+        "kernel": 1,
+        "last_now": "2027-01-01T00:00:00+00:00",
+        "level": 0,
+        "next_id": 1,
+        "status": "executing",
+        "steps": {
+          "reserve": {
+            "attempt": 0,
+            "pivot": false,
+            "started_at": "2027-01-01T00:00:00+00:00",
+            "status": "executing",
+            "tainted": false
+          }
+        },
+        "timers": [
+          "timeout:reserve:0"
+        ],
+        "transaction_id": "tx-1",
+        "version": 1
+      },
+      "commands": [
+        {
+          "log_write": {
+            "event_id": "ea0c05d6-1063-510c-a86a-0bceed767091",
+            "status": "executing",
+            "step": "reserve"
+          },
+          "type": "WriteLog"
+        },
+        {
+          "attempt": 0,
+          "step": "reserve",
+          "type": "RunStep"
+        },
+        {
+          "due_at": "2027-01-01T00:00:30+00:00",
+          "key": "timeout:reserve:0",
+          "type": "ScheduleTimer"
+        }
+      ]
+    },
+    {
+      "now": "2027-01-01T00:00:01.250000+00:00",
+      "event": {
+        "type": "StepSucceeded",
+        "step": "reserve",
+        "attempt": 0,
+        "result": {
+          "hold": "h9"
+        }
+      },
+      "state": {
+        "context": {
+          "amount": 12.5,
+          "hold": "h9",
+          "order": "o-1"
+        },
+        "failure": null,
+        "kernel": 1,
+        "last_now": "2027-01-01T00:00:01.250000+00:00",
+        "level": 1,
+        "next_id": 2,
+        "status": "executing",
+        "steps": {
+          "charge": {
+            "attempt": 0,
+            "pivot": false,
+            "started_at": "2027-01-01T00:00:01.250000+00:00",
+            "status": "executing",
+            "tainted": false
+          },
+          "reserve": {
+            "attempt": 0,
+            "pivot": false,
+            "started_at": "2027-01-01T00:00:00+00:00",
+            "status": "completed",
+            "tainted": false
+          }
+        },
+        "timers": [
+          "timeout:charge:0"
+        ],
+        "transaction_id": "tx-1",
+        "version": 2
+      },
+      "commands": [
+        {
+          "key": "timeout:reserve:0",
+          "type": "CancelTimer"
+        },
+        {
+          "log_write": {
+            "event_id": "c36c82dc-0642-52b2-b6c8-f48eba7a1ca0",
+            "status": "executing",
+            "step": "charge"
+          },
+          "type": "WriteLog"
+        },
+        {
+          "attempt": 0,
+          "step": "charge",
+          "type": "RunStep"
+        },
+        {
+          "due_at": "2027-01-01T00:00:31.250000+00:00",
+          "key": "timeout:charge:0",
+          "type": "ScheduleTimer"
+        }
+      ]
+    },
+    {
+      "now": "2027-01-01T00:00:02+00:00",
+      "event": {
+        "type": "StepSucceeded",
+        "step": "charge",
+        "attempt": 0,
+        "result": {
+          "receipt": "r1"
+        }
+      },
+      "state": {
+        "context": {
+          "amount": 12.5,
+          "hold": "h9",
+          "order": "o-1",
+          "receipt": "r1"
+        },
+        "failure": null,
+        "kernel": 1,
+        "last_now": "2027-01-01T00:00:02+00:00",
+        "level": 1,
+        "next_id": 3,
+        "status": "completed",
+        "steps": {
+          "charge": {
+            "attempt": 0,
+            "pivot": false,
+            "started_at": "2027-01-01T00:00:01.250000+00:00",
+            "status": "completed",
+            "tainted": false
+          },
+          "reserve": {
+            "attempt": 0,
+            "pivot": false,
+            "started_at": "2027-01-01T00:00:00+00:00",
+            "status": "completed",
+            "tainted": false
+          }
+        },
+        "timers": [],
+        "transaction_id": "tx-1",
+        "version": 3
+      },
+      "commands": [
+        {
+          "key": "timeout:charge:0",
+          "type": "CancelTimer"
+        },
+        {
+          "log_write": {
+            "event_id": "620fbf93-5ec5-56dd-adf8-754bfec0bd5d",
+            "status": "completed"
+          },
+          "type": "WriteLog"
+        }
+      ]
+    }
+  ]
+}

@@ -159,6 +159,7 @@ nav:
     - Data flow: architecture/dataflow.md
     - Foundational decisions: architecture/decisions.md
     - Architecture Decision Records: architecture/adr/README.md
+    - Saga kernel (experimental): architecture/kernel.md
     - Diagrams:
       - Outbox flow: architecture/diagrams/outbox-flow.md
       - Saga state machine: architecture/diagrams/saga-state-machine.md
