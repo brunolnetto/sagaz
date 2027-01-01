@@ -201,6 +201,19 @@ a dead-lettered one does not. ⚠️ Nothing orders two workers on one outbox, s
 relays of several engines on one saga log: each claims events on its own, possibly of the
 same transaction.
 
+An orchestrated saga runs its steps in levels built from `depends_on`, and compensates
+them in levels built from the same dependencies reversed. Within a level, steps start,
+and their compensations start, in the order of `get_steps()`: the order of the
+`add_step()` calls, or, for a class with decorated steps, the order the methods are
+written in: a base class's steps first, an overridden step in its base's place, then the
+subclass's new steps ✅ `tests/unit/core/test_decorated_source_order.py::test_an_override_keeps_its_position_and_a_new_step_comes_last`.
+The order is the same in every process and every run, whatever
+`PYTHONHASHSEED` is ✅ `tests/unit/core/execution/test_level_order.py::test_levels_do_not_depend_on_the_hash_seed`.
+A compensation level follows that order, not the order in which the steps completed
+✅ `tests/unit/core/execution/test_level_order.py::test_a_compensation_level_is_in_declaration_order_not_execution_order`.
+⚠️ The steps of a level run concurrently: this is the order they start in, and the order of
+what they write before their first `await`, not the order they finish in.
+
 ## Ordering per choreography bus
 
 Within one transaction, the buses deliver events in the order they were published, under

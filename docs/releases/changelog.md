@@ -7,6 +7,75 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.1.0] - 2027-01-01
+
+Steps within a level now start and compensate in one fixed order, the order the steps are
+written in, in every process. The first pieces of the deterministic saga kernel of
+ADR-046 land under `sagaz/kernel/`; `Saga` does not use them yet. A logical replication
+change no longer waits up to 10 s for a missed PostgreSQL wakeup.
+
+**Before upgrading**
+
+- **Decorated steps follow their source order.** For a saga class whose step methods are
+  not written in alphabetical order, `get_steps()`, the order within a level, diagrams,
+  snapshot step lists and the firing order of `@trigger` methods of one source change
+  (#1127).
+- **Compensations within a level follow declaration order**, not the order the steps
+  completed in (#1113).
+
+### Added
+
+- **Contributing:** the saga kernel's vocabulary (phase 2a of ADR-046, #1117), in
+  `sagaz/kernel/`: `SagaPlan`, `KernelState`, the input events and the commands of the
+  ADR's section 3, the `step(plan, state, event, now)` signature, ids derived with
+  `uuid5` from the transaction, the participant and a counter, and canonical bytes for
+  every value, with aware UTC datetimes and durations in integer microseconds. A
+  conformance harness (`tests/conformance/`) checks replay, restart and two hash seeds,
+  driven by a toy kernel until the real one lands. These names are experimental and
+  internal; `Saga` does not use them, so nothing changes for users. See
+  [The saga kernel](../architecture/kernel.md). `canonical_value` moved into the kernel;
+  `sagaz.core.storage.canonical` re-exports it.
+
+### Changed
+
+- **Decorated steps follow the order they are written in, not the alphabetical order of
+  their method names (#1127).** `get_steps()`, the order of the steps within a level, the
+  diagrams and the step lists of snapshots change order for a saga class whose step
+  methods are not already written in alphabetical order. A base class's steps come first;
+  a subclass that overrides a step keeps the step's place, and its new steps come after
+  the inherited ones; with several bases, the steps follow the reversed MRO. `@trigger`
+  methods register in the same order, so triggers of one source fire in it too.
+- **Contributing:** CI counts the library's clock reads, id minting, sleeps and asyncio
+  scheduling per package, and fails when a count differs from
+  `scripts/side_effects_baseline.json` (phase 0 of ADR-046, #1115). See the side-effect
+  ratchet in the engineering policies.
+- **Contributing:** the pure helpers both engines share live in `sagaz/kernel/` (phase 1
+  of ADR-046, #1116): step and compensation levels, backoff, retry classification and
+  the lateness judgement, which takes the instant as an argument. The modules they came
+  from delegate to them, so no import path or behaviour changes. A test holds the kernel
+  to zero side-effect sites, and the import layering test lets it import only itself and
+  pure standard-library modules.
+- **Documentation:** the sidebar's Architecture tab lists the ADR index, not each ADR. The
+  index lists every ADR by number; ADR pages keep their URLs.
+
+### Fixed
+
+- **The order of steps within a level no longer depends on `PYTHONHASHSEED` (#1113).**
+  The execution and compensation levels were built by iterating a set of step names, so
+  the steps of one level started, and were compensated, in an order that changed between
+  processes and between runs of the same saga: logs, events, outbox rows and
+  compensations that share a resource saw a different order on a replay or a second
+  replica. A level now lists its steps in the order of `get_steps()` (the `add_step()`
+  order, or the order decorated steps are written in, #1127), and a compensation level no longer
+  follows the order the steps completed in. Which steps share a level is unchanged. A
+  reported dependency cycle is the same in every run too.
+- **A logical replication change no longer waits up to 10 s for a missed server wakeup
+  (#1059).** PostgreSQL 16 and later can leave its WAL sender asleep when a commit lands
+  just before it waits; the change then stayed unsent until psycopg2's next status
+  update, every `feedback_interval` (10 s). `PgLogicalSource` now sends a status update
+  after `wakeup_interval` seconds without data (1 s by default), which wakes the sender.
+  PostgreSQL fixes the race upstream in a release after 16.16.
+
 ## [3.0.1] - 2026-12-25
 
 A patch for 3.0. The stalled-saga gauges and alerts, and the webhook status endpoint,

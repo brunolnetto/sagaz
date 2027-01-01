@@ -28,6 +28,7 @@ sagaz/
 │   ├── tenant/          # tenant scoping and per-tenant encryption
 │   ├── regions/         # region-assigned steps and regional workers
 │   └── events.py        # the saga lifecycle events (ADR-033)
+├── kernel/              # the pure saga kernel of ADR-046 (experimental, internal)
 ├── choreography/        # participants, engine, buses, state, tracker, relay, protocol
 ├── versioning/          # saga versions and context migration
 ├── projections/         # read models rebuilt from saga events

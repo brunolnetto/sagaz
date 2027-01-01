@@ -27,6 +27,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from sagaz.kernel import _lateness
+
 #: A deadline measured on the owner's clock, from when it recorded the transaction.
 PROCESSING_TIME = "processing"
 #: A deadline measured from the first event's ``created_at``, with an allowed lateness.
@@ -57,7 +59,7 @@ class SharedDeadline:
         times travel with the events), or was recorded at or after the allowed lateness
         (on the clock of the participant that recorded it).
         """
-        return event_time >= self.event_due_at or recorded_at >= self.due_at
+        return _lateness.is_late(event_time, recorded_at, self.event_due_at, self.due_at)
 
     def to_dict(self) -> dict[str, str]:
         """The envelope's ``deadline`` field."""

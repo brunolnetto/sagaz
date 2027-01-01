@@ -116,9 +116,10 @@ format: ## Format code with ruff
 format-check: ## Check formatting without changing files
 	$(RUFF) format --check sagaz/ tests/
 
-typecheck: ## Type-check with mypy; check the typing budget (it can only go down)
+typecheck: ## Type-check with mypy; check the typing budget and side-effect ratchet (only go down)
 	$(MYPY) sagaz/ --ignore-missing-imports
 	$(PYTHON) scripts/check_typing_budget.py
+	$(PYTHON) scripts/check_side_effects.py
 
 # With a coverage.json (make coverage FORMAT=json), the gate also reports coverage and
 # requires 95%, as CI does; without one, it checks sizes, complexity and maintainability.

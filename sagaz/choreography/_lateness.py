@@ -36,6 +36,7 @@ from sagaz.choreography._shared_deadline import EVENT_TIME, PROCESSING_TIME, Sha
 from sagaz.choreography.events import COMPENSATE, Event
 from sagaz.choreography.state._base import ParticipantState
 from sagaz.core.exceptions import SagaDefinitionError
+from sagaz.kernel import _lateness as _kernel
 
 logger = logging.getLogger("sagaz.choreography")
 
@@ -99,9 +100,8 @@ class DeadlinePolicy:
         time only, is the deadline events' ``created_at`` is judged against.
         """
         if self.axis == EVENT_TIME:
-            event_due_at = first.created_at + timedelta(seconds=seconds)
-            return event_due_at + self.lateness, event_due_at
-        return utcnow() + timedelta(seconds=seconds), None
+            return _kernel.event_due(first.created_at, seconds, self.lateness)
+        return _kernel.processing_due(utcnow(), seconds), None  # the clock read stays here
 
 
 #: ``ChoreographedSaga.deadline_policy`` when its class declares none (#818): told apart
