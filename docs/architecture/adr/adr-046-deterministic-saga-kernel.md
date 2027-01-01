@@ -2,7 +2,7 @@
 
 ## Status
 
-**Proposed** | Date: 2027-01-01 | Priority: Medium | Target: 3.x (additive; no change to the public API or the storage format)
+**Accepted** | Date: 2027-01-01 | Accepted: 2027-01-01 | Priority: Medium | Target: 3.x (additive; no change to the public API or the storage format)
 
 Design of [#1110](https://github.com/brunolnetto/sagaz/issues/1110). This ADR decides the
 shape of the kernel, where each side effect goes, the conformance test and the migration

@@ -52,11 +52,17 @@ and compensation re-entry, [#190](https://github.com/brunolnetto/sagaz/issues/19
 
 ---
 
+## ✅ Accepted (Implementation Pending)
+
+| ADR | Title | Target | Tracked in |
+|-----|-------|--------|------------|
+| [ADR-046](adr-046-deterministic-saga-kernel.md) | A pure deterministic saga kernel under an asyncio shell and an embedding shell | 3.x | [#1110](https://github.com/brunolnetto/sagaz/issues/1110) |
+
+---
+
 ## 📋 Proposed (Future Releases)
 
-| ADR | Title | Target | Date |
-|-----|-------|--------|------|
-| [ADR-046](adr-046-deterministic-saga-kernel.md) | A pure deterministic saga kernel under an asyncio shell and an embedding shell | 3.x | 2027-01 |
+None at the moment.
 
 ---
 
@@ -65,7 +71,7 @@ and compensation re-entry, [#190](https://github.com/brunolnetto/sagaz/issues/19
 | Status | Description |
 |--------|-------------|
 | **Proposed** | Under discussion, not yet approved |
-| **Accepted** | Approved and implemented |
+| **Accepted** | Approved. Listed under Implemented once its code ships, under Implementation Pending until then |
 | **Deferred** | Postponed for future consideration |
 | **Superseded** | Replaced by a newer ADR |
 | **Rejected** | Considered and rejected |
