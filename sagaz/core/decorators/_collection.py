@@ -7,6 +7,7 @@ decorated methods from a saga class.
 from collections.abc import Awaitable, Iterator
 from typing import TYPE_CHECKING, Any, Protocol
 
+from sagaz.core.decorators._members import declared_names
 from sagaz.core.decorators._steps import (
     CompensationMetadata,
     ForwardRecoveryMetadata,
@@ -69,12 +70,11 @@ class DecoratorCollectionManager:
 
         A decorator states the intent: a step method may be private (``_charge``). The
         marker is looked up on the class, so no property of the instance is evaluated;
-        only dunder names are skipped.
+        only dunder names are skipped. They come in the order they are written in, base
+        classes first (#1127).
         """
         cls = type(self.saga)
-        for name in dir(cls):
-            if name.startswith("__") and name.endswith("__"):
-                continue
+        for name in declared_names(cls):
             if hasattr(getattr(cls, name, None), marker):
                 yield getattr(self.saga, name)
 

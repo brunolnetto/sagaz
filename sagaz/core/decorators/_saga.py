@@ -8,6 +8,7 @@ from sagaz.core.decorators._collection import DecoratorCollectionManager
 from sagaz.core.decorators._deadline import Deadline, deadline_seconds
 from sagaz.core.decorators._execution import ExecutionEngine
 from sagaz.core.decorators._forward import recovery_handler
+from sagaz.core.decorators._members import declared_names
 from sagaz.core.decorators._ordering import _DecoratorOrderingMixin
 from sagaz.core.decorators._pivot import _DecoratorPivotMixin
 from sagaz.core.decorators._recovery_api import _DecoratorRecoveryApiMixin
@@ -91,8 +92,9 @@ class Saga(
         # Import inside method to avoid circular imports
         from sagaz.core.triggers.registry import TriggerRegistry
 
-        for name, method in inspect.getmembers(cls, predicate=inspect.isfunction):
-            if hasattr(method, "_trigger_metadata"):
+        for name in declared_names(cls):  # in the order they are written in (#1127)
+            method = getattr(cls, name, None)
+            if inspect.isfunction(method) and hasattr(method, "_trigger_metadata"):
                 TriggerRegistry.register(cls, name, method._trigger_metadata)
 
     def __init__(
