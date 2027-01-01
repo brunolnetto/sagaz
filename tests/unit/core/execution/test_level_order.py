@@ -115,7 +115,7 @@ def test_a_forward_level_is_in_add_step_order():
 
 
 def test_a_decorated_forward_level_follows_the_steps_list():
-    """A decorated saga collects its steps by method name; a level keeps that order."""
+    """A decorated saga collects its steps in source order (#1127); a level keeps it."""
 
     class Declared(Saga):
         @step(name="zulu")
@@ -138,8 +138,8 @@ def test_a_decorated_forward_level_follows_the_steps_list():
     levels = [[s.step_id for s in level] for level in saga.get_execution_order()]
     declared = [s.step_id for s in saga.get_steps()]
 
-    assert levels[0] == [name for name in declared if name != "end"]
-    assert levels[1] == ["end"]
+    assert declared == ["zulu", "alpha", "mike", "end"]
+    assert levels == [["zulu", "alpha", "mike"], ["end"]]
 
 
 def test_the_reported_cycle_is_stable():
