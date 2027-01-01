@@ -1,7 +1,11 @@
-"""Ordering/validation mixin for ``SagaExecutionGraph`` (topological levels, cycles)."""
+"""Ordering/validation mixin for ``SagaExecutionGraph`` (topological levels, cycles).
+
+The level arithmetic is the kernel's (:mod:`sagaz.kernel._levels`, ADR-046).
+"""
 
 from sagaz.core.execution.graph._exceptions import CircularDependencyError, MissingDependencyError
 from sagaz.core.execution.graph._types import CompensationNode
+from sagaz.kernel import _levels
 
 
 class _GraphOrderingMixin:
@@ -22,37 +26,29 @@ class _GraphOrderingMixin:
         - If step B depends on step A (A must run before B)
         - Then B's compensation must run BEFORE A's compensation
 
+        Steps compensate in declaration order within a level: the order the compensations
+        were registered, not the order the steps finished in (#1113).
+
         Returns:
             List of levels, each level is a list of step IDs
 
         Raises:
             CircularDependencyError: If circular dependencies exist
         """
-        to_compensate = self._get_steps_to_compensate()
-        if not to_compensate:
-            return []
+        try:
+            return _levels.compensation_levels(
+                list(self.nodes), self._depends_on(), self.executed_steps
+            )
+        except _levels.CycleError as exc:
+            deps = self._build_reverse_dependencies(exc.remaining)
+            raise CircularDependencyError(self._find_cycle(deps, exc.remaining)) from None
 
-        comp_deps = self._build_reverse_dependencies(to_compensate)
-        return self._topological_sort_levels(comp_deps, to_compensate)
-
-    def _get_steps_to_compensate(self) -> list[str]:
-        """Get executed steps that have compensation registered, in declaration order.
-
-        Declaration order is the order the compensations were registered, not the
-        order the steps finished in: steps of one level may finish in any order (#1113).
-        """
-        executed = set(self.executed_steps)
-        return [step_id for step_id in self.nodes if step_id in executed]
+    def _depends_on(self) -> dict[str, list[str]]:
+        return {step_id: node.depends_on for step_id, node in self.nodes.items()}
 
     def _build_reverse_dependencies(self, steps: list[str]) -> dict[str, set[str]]:
         """Build reverse dependency graph for compensation ordering."""
-        comp_deps: dict[str, set[str]] = {}
-        for step_id in steps:
-            dependents = [
-                other_id for other_id in steps if step_id in self.nodes[other_id].depends_on
-            ]
-            comp_deps[step_id] = set(dependents)
-        return comp_deps
+        return _levels.reverse_dependencies(steps, self._depends_on())
 
     def _topological_sort_levels(
         self, deps: dict[str, set[str]], order: list[str]
@@ -62,71 +58,14 @@ class _GraphOrderingMixin:
         *order* is the declaration order: every level lists its steps in that order,
         never in the iteration order of a set, which depends on ``PYTHONHASHSEED`` (#1113).
         """
-        levels: list[list[str]] = []
-        in_degree = {step: len(d) for step, d in deps.items()}
-        remaining = list(order)
-
-        while remaining:
-            current_level = self._get_zero_in_degree_nodes(remaining, in_degree)
-            if not current_level:
-                raise CircularDependencyError(self._find_cycle(deps, remaining))
-            levels.append(current_level)
-            self._update_in_degrees(current_level, remaining, deps, in_degree)
-
-        return levels
-
-    def _get_zero_in_degree_nodes(
-        self, remaining: list[str], in_degree: dict[str, int]
-    ) -> list[str]:
-        """Get nodes with zero in-degree from remaining set."""
-        return [s for s in remaining if in_degree.get(s, 0) == 0]
-
-    def _update_in_degrees(
-        self,
-        processed: list[str],
-        remaining: list[str],
-        deps: dict[str, set[str]],
-        in_degree: dict[str, int],
-    ) -> None:
-        """Remove processed nodes and update in-degrees."""
-        for step in processed:
-            remaining.remove(step)
-            for other in remaining:
-                if step in deps.get(other, set()):
-                    in_degree[other] -= 1
+        try:
+            return _levels.levels(order, deps)
+        except _levels.CycleError as exc:
+            raise CircularDependencyError(self._find_cycle(deps, exc.remaining)) from None
 
     def _find_cycle(self, deps: dict[str, set[str]], nodes: list[str]) -> list[str]:
         """Find a cycle in the dependency graph for error reporting."""
-        # Simple cycle detection for error message
-        visited: set[str] = set()
-        path: list[str] = []
-
-        def dfs(node: str) -> list[str] | None:
-            """Depth-first search; returns closed cycle path or ``None``."""
-            if node in path:
-                cycle_start = path.index(node)
-                return [*path[cycle_start:], node]
-            if node in visited:
-                return None
-
-            visited.add(node)
-            path.append(node)
-
-            node_deps = deps.get(node, set())
-            for dep in (n for n in nodes if n in node_deps):  # declaration order
-                result = dfs(dep)
-                if result:
-                    return result
-
-            path.pop()
-            return None
-
-        for node in nodes:
-            result = dfs(node)
-            if result:
-                return result
-
-        return nodes[:3]  # Fallback: return first few nodes
+        return _levels.find_cycle(deps, nodes)
 
     def validate(self) -> None:
         """

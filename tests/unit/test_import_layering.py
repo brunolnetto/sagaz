@@ -5,6 +5,9 @@
 under ``TYPE_CHECKING`` or lazily in a function, except for the optional integrations
 listed in ``ALLOWED``. And no module of ``sagaz`` may take part in a module-level import
 cycle, counting ``from package import submodule`` as an import of the package too.
+
+``sagaz.kernel`` (ADR-046, #1116) sits below ``sagaz.core``: it imports only itself and
+the pure modules of the standard library in ``KERNEL_STDLIB``, anywhere in a module.
 """
 
 from __future__ import annotations
@@ -20,6 +23,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2] / "sagaz"
 CORE = ROOT / "core"
+KERNEL = ROOT / "kernel"
 UPPER = ("sagaz.choreography", "sagaz.projections", "sagaz.observability", "sagaz.storage")
 
 #: Upward imports ``sagaz.core`` keeps, by (module, imported module). Each one is lazy
@@ -38,6 +42,47 @@ ALLOWED = {
     # to_mermaid() renders with observability's Mermaid generator.
     ("sagaz.core.decorators._visualization", "sagaz.observability.visualization.mermaid"): "",
 }
+
+#: The standard-library modules ``sagaz.kernel`` may import (ADR-046, #1116). Each one only
+#: computes: no I/O, no clock, no ids, no randomness, no event loop. ``datetime`` is here
+#: for its types and arithmetic (``datetime``, ``timedelta``); calling ``datetime.now`` is
+#: a clock site, which ``tests/unit/kernel/test_purity.py`` refuses. Left out on purpose:
+#: ``asyncio``, ``time``, ``uuid``, ``random``, ``secrets``, ``os``, ``logging`` (I/O
+#: through handlers), ``threading``, ``contextvars`` (ambient state), and every ``sagaz``
+#: package outside ``sagaz.kernel``, storage and brokers included.
+KERNEL_STDLIB = frozenset(
+    {
+        "__future__",
+        "abc",
+        "collections",
+        "dataclasses",
+        "datetime",
+        "enum",
+        "functools",
+        "itertools",
+        "math",
+        "operator",
+        "types",
+        "typing",
+    }
+)
+#: Imports the kernel must never take, checked against ``KERNEL_STDLIB`` too.
+KERNEL_FORBIDDEN = (
+    "asyncio",
+    "time",
+    "uuid",
+    "random",
+    "secrets",
+    "os",
+    "logging",
+    "threading",
+    "contextvars",
+    "sagaz.core",
+    "sagaz.core.storage",
+    "sagaz.core.outbox.brokers",
+    "sagaz.choreography.buses",
+    "sagaz.storage",
+)
 
 
 @dataclass(frozen=True)
@@ -205,3 +250,25 @@ def test_cycle_leaf_imports_first_in_a_fresh_interpreter(leaf):
         [sys.executable, "-c", f"import {leaf}"], capture_output=True, text=True, timeout=120
     )
     assert result.returncode == 0, result.stderr
+
+
+def _kernel_may_import(target: str) -> bool:
+    return (
+        target == "sagaz.kernel"
+        or target.startswith("sagaz.kernel.")
+        or target.split(".")[0] in KERNEL_STDLIB
+    )
+
+
+def test_kernel_imports_only_itself_and_pure_standard_modules():
+    found = [i for path in sorted(KERNEL.rglob("*.py")) for i in imports(path)]
+    assert found, "sagaz/kernel has no imports to check: did it move?"
+    unexpected = [
+        f"{i.module}:{i.line} imports {i.target}" for i in found if not _kernel_may_import(i.target)
+    ]
+    assert unexpected == [], "sagaz.kernel may import only itself and KERNEL_STDLIB"
+
+
+@pytest.mark.parametrize("target", KERNEL_FORBIDDEN)
+def test_kernel_allow_list_refuses(target):
+    assert not _kernel_may_import(target)

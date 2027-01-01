@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   scheduling per package, and fails when a count differs from
   `scripts/side_effects_baseline.json` (phase 0 of ADR-046, #1115). See the side-effect
   ratchet in the engineering policies.
+- **Contributing:** the pure helpers both engines share live in `sagaz/kernel/` (phase 1
+  of ADR-046, #1116): step and compensation levels, backoff, retry classification and
+  the lateness judgement, which takes the instant as an argument. The modules they came
+  from delegate to them, so no import path or behaviour changes. A test holds the kernel
+  to zero side-effect sites, and the import layering test lets it import only itself and
+  pure standard-library modules.
 - **Documentation:** the sidebar's Architecture tab lists the ADR index, not each ADR. The
   index lists every ADR by number; ADR pages keep their URLs.
 
