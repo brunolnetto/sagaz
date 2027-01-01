@@ -491,10 +491,9 @@ The risks of phases 2 and 3:
   today; in the kernel it arrives after `CancelStep` and is stale. The side-by-side run
   must cover it.
 - **Hooks that mutate the context.** `on_enter` and similar hooks receive the live
-  context and may change it in place. As commands, they run on a copy. The shell
-  returns the copy's difference in the event, or the hook API gains a return value.
-  Parallel steps that communicate through the shared dict while they run lose that
-  channel. It was never documented.
+  context and may change it in place. As commands, they run on a copy, and the shell
+  returns the copy's difference (section 10, answer 7). Parallel steps that communicate
+  through the shared dict while they run lose that channel. It was never documented.
 - **Fewer writes.** One `WriteLog` per transition replaces several writes per step. The
   rows are the same. Listeners and metrics that count writes see fewer of them.
 - **Tenant caps fixed at start.** `capped_timeout` and `capped_retries` read the
@@ -503,6 +502,61 @@ The risks of phases 2 and 3:
   current ones.
 - **Size gates.** Modules of at most 400 lines and complexity of at most 10 apply to the
   kernel as to the rest.
+
+### 10. Answers to the design questions
+
+The maintainer chose these answers on 2027-01-01. Each one lists the options rejected
+and why.
+
+1. **Cancellation is advisory.** `CancelStep` asks the host to stop a step. The only
+   guarantee is the stale-completion rule: a completion that arrives after `CancelStep`
+   is recorded and not carried on. A step's effect may still happen after the kernel
+   cancelled it; the compensation handles it, as sagas already assume. The asyncio shell
+   keeps cancelling the coroutine, as an optimization the kernel does not depend on.
+   *Rejected:* making the host confirm a cancellation with `StepCancelled` before the
+   kernel goes on, because a host that cannot cancel would block the saga. *Rejected:*
+   letting each shell declare whether it can cancel, because it would split the semantics
+   and make the conformance test depend on the shell.
+2. **The kernel owns the step chart's transition table.** It writes the same
+   configuration values ADR-040 stores today, so the storage format does not change.
+   python-statemachine stays for validation and diagrams. A test generates the chart from
+   the kernel's table and compares it with the current chart, so the two cannot drift
+   apart. *Rejected:* the kernel calling python-statemachine synchronously, because the
+   kernel's purity would then depend on an external library's internal state.
+   *Rejected:* leaving the charts in the shell, because the embedding replay would then
+   not cover them.
+3. **The kernel's state is a fold of the log.** Every field follows from log events:
+   timers (see 4), the grace window and the id counter of section 5 are recorded as
+   events where no existing row carries them. These are new event types in the existing
+   format; readers that do not know them skip them. *Rejected:* a snapshot of the kernel
+   state in a reserved key, because it is a second source that must agree with the log.
+   *Rejected:* deriving the missing fields from deadlines and start times, because a later
+   change of a rule would change the past and break byte-for-byte replay.
+4. **Timers are log events.** `ScheduleTimer` and `CancelTimer` are recorded in the
+   transition's `WriteLog`, and each `TimerFired` the kernel consumes is recorded too, so
+   a replay from the log sees the timer and the step's completion in the order the
+   original run saw them (assertion 3 of section 6). The cost is one write per timer that
+   fires. *Rejected:* deriving a firing from the deadline and the next event, because it
+   is ambiguous exactly when a timeout races a completion at the same instant.
+5. **Triggers and tenant quotas stay in the asyncio shell.** An embedding host schedules
+   its own `Start` events and applies its own limits. They may become kernel ports later,
+   if a second host needs them. *Rejected:* making them kernel ports now, because it adds
+   scope that no host needs (SOSE does not).
+6. **A nested saga is a step.** The parent emits `RunStep(child)`. The shell runs the
+   child as a saga of its own, with its own log as today, and returns `StepSucceeded` or
+   `StepFailed`. The conformance test applies to each saga on its own; replaying a parent
+   with its children needs the children's logs too. *Rejected:* driving the child inline
+   in the parent's state, because the child could no longer be resumed or observed as a
+   saga of its own, and the storage format would change.
+7. **Hooks run on a copy.** A hook receives a copy of the context. The shell returns the
+   copy's difference in the hook's outcome event, and the kernel applies it in the next
+   transition. Existing hooks keep working, and their effect becomes recorded and
+   replayable. A return-value API (`return {"key": value}`) is added as the preferred
+   form, and changing the context in place is deprecated with a `DeprecationWarning`, for
+   removal in 4.0. Parallel steps that communicated through the shared dict while they run
+   lose that channel. It was never documented, and the changelog will list it as a
+   behaviour change. *Rejected:* keeping in-place changes only in the asyncio shell,
+   because hooks would then sit outside replay and conformance.
 
 ## Consequences
 
@@ -560,22 +614,8 @@ on user code and is a new programming model, not a 3.x change. *Rejected.*
 
 ## Open questions
 
-1. **Cancellation on the host.** The asyncio shell can cancel a running step; a host may
-   not be able to. Should `CancelStep` be advisory, with the stale completion rule as the
-   only guarantee?
-2. **The step chart.** The phase 2 and 3 step charts (ADR-040) run on python-statemachine
-   with async callbacks into the saga. Does the kernel own the transition table and write
-   the same configuration values, with the library kept for visualization only?
-3. **Rebuilding the state from the log.** Does every kernel field follow from the log's
-   rows, including timers and the grace window? If not, which reserved snapshot key
-   holds the rest?
-4. **Timers in the log.** `TimerFired` is not a log event today. Replay from the log
-   (assertion 3) needs it recorded, or derived from deadlines and activities.
-5. **Triggers and tenancy.** Triggers (ADR-025) turn broker and cron input into `Start`
-   events, and quota slots hold a transaction back. Both stay in the asyncio shell. Does
-   an embedding host need either, or does it schedule its own starts?
-6. **Nested sagas.** A saga as a node runs a child kernel. Does the parent's kernel drive
-   the child's transitions inline, or exchange events with it as with any step?
+None. The design questions raised with this proposal are answered in section 10 of
+Decision.
 
 ## References
 
