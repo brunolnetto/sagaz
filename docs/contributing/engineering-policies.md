@@ -138,12 +138,41 @@ Detect and signal errors as early as possible.
 
 ---
 
+## Side-effect ratchet
+
+ADR-046 moves the saga engine towards a deterministic kernel, whose decisions do not read
+the clock, mint ids, sleep or schedule tasks themselves. Until the kernel lands, the
+number of such sites can only go down.
+
+`scripts/check_side_effects.py` parses `sagaz/` with `ast`, without `sagaz/examples` and
+`sagaz/demonstrations`, and counts the call sites per package and per file in five
+categories: `clock` (`datetime.now`, `time.monotonic`, `loop.time()`...), `ids` (`uuid4`,
+`secrets.*`, `random.*`...), `indirect` (calls to helpers such as `_now()`, and
+`field(default_factory=_now)`), `sleep` (`asyncio.sleep`, `asyncio.wait_for`,
+`asyncio.timeout`, `loop.call_later`...) and `sched` (`asyncio.gather`, `create_task`,
+`asyncio.Queue`...). `scripts/side_effects_baseline.json` records the counts, and the
+`Lint & Format` job fails when they differ:
+
+- a count went up: the check prints the sites of the files that gained one. Inject the
+  clock, id source or scheduler instead; if the site belongs outside the engine, raise the
+  baseline with `--update` and say why in the PR;
+- a count went down: lower the baseline with `--update`, so the gain is kept;
+- sites moved between files: refresh the baseline with `--update`.
+
+| Command | Does |
+|---|---|
+| `python scripts/check_side_effects.py` | Checks the counts against the baseline |
+| `python scripts/check_side_effects.py --update` | Rewrites the baseline |
+| `python scripts/check_side_effects.py --report` | Prints the counts per package as a table |
+
+---
+
 ## Enforcement
 
 | Mechanism | Scope |
 |-----------|-------|
 | PR review | Design and behaviour validation |
-| CI checks | Code quality: ruff check and format, mypy, the typing budget and suppression comments (`quality-gates.yml`); cyclomatic complexity ≤ 10 per function, ≤ 400 lines and maintainability index ≥ 20 per module (`Code Complexity`); coverage ≥ 95% from the unit tests and ≥ 98% from the unit and integration tests together (`test-gates.yml`) |
+| CI checks | Code quality: ruff check and format, mypy, the typing budget, the side-effect ratchet and suppression comments (`quality-gates.yml`); cyclomatic complexity ≤ 10 per function, ≤ 400 lines and maintainability index ≥ 20 per module (`Code Complexity`); coverage ≥ 95% from the unit tests and ≥ 98% from the unit and integration tests together (`test-gates.yml`) |
 | Integration tests | Behaviour validation via BDD scenarios |
 | Architecture docs | Domain consistency (ADRs) |
 
