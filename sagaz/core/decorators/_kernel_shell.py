@@ -22,12 +22,13 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from collections.abc import Coroutine
-from typing import TYPE_CHECKING, Any
+from collections.abc import Coroutine, Sequence
+from typing import TYPE_CHECKING, Any, cast
 
 from sagaz import kernel as k
 from sagaz.core import _checks
 from sagaz.core.decorators._context import public_context
+from sagaz.core.decorators._kernel_chart import mirror_chart
 from sagaz.core.decorators._kernel_effects import (
     Outcomes,
     ask_recovery,
@@ -89,6 +90,7 @@ class KernelShell:
         saga._saga_id = saga_id or initial_context.get("saga_id") or new_run_id()
         saga._context = {**initial_context, "saga_id": saga._saga_id}
         saga._node_pivots = set()
+        saga._state_chart = None  # the step chart's, once the kernel writes one (#1121)
         if not saga._steps:
             msg = f"{self.engine._get_saga_name()!r} has no steps: declare one with @action or add_step()"
             raise SagaDefinitionError(msg)
@@ -138,6 +140,8 @@ class KernelShell:
         write, *effects = commands
         assert isinstance(write, k.WriteLog)
         await self._write(write)
+        if "configuration" in write.log_write:
+            await mirror_chart(self.saga, cast("Sequence[str]", write.log_write["configuration"]))
         self.state = state
         self._mirror(before, event)
         for command in effects:

@@ -83,7 +83,9 @@ class SagaPlan(KernelValue):
     ``failure_strategy`` is a ``ParallelFailureStrategy`` value; ``grace`` is the window of
     ``FAIL_FAST_WITH_GRACE``; ``deadline`` is the saga deadline of ``within()``.
     ``participant`` names who runs the steps: the log's ``source`` and ``participant``,
-    and the participant of every derived id (section 5; added).
+    and the participant of every derived id (section 5; added). ``step_chart``: the saga
+    runs on the step chart (ADR-040): each step is stored ``executing`` before its action
+    runs, and each write carries the chart's configuration when it changes (#1121).
     """
 
     name: str
@@ -92,6 +94,7 @@ class SagaPlan(KernelValue):
     grace: timedelta | None = None
     deadline: timedelta | None = None
     participant: str = "orchestrator"
+    step_chart: bool = False
 
 
 @dataclass(frozen=True)

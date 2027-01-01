@@ -5,7 +5,7 @@ rows the 3.x engine writes for what happened (lifecycle events, activities, the
 transaction's insert or status change) and the effect commands. :meth:`Tx.result` then
 returns the state and the commands, led by exactly one ``WriteLog`` (ADR-046 section 8).
 
-``WriteLog.log_write`` is plain JSON with up to four keys (``docs/architecture/kernel.md``):
+``WriteLog.log_write`` is plain JSON with up to five keys (``docs/architecture/kernel.md``):
 
 - ``transaction``: the transaction to insert (``flow``, ``status``, ``started_at``,
   ``context``);
@@ -14,7 +14,9 @@ returns the state and the commands, led by exactly one ``WriteLog`` (ADR-046 sec
 - ``events``: the lifecycle events (``event_id``, ``event_type``, ``occurred_at``,
   ``payload``), in order;
 - ``activities``: the step activities (``name``, ``status``, ``attempt``, ``result``,
-  ``error``, ``ended_at``, ``duration_ms``).
+  ``error``, ``ended_at``, ``duration_ms``); ``ended_at`` is null for ``executing``;
+- ``configuration``: the step chart's configuration, under ``SagaPlan.step_chart``, when
+  the transition changes it (#1121).
 
 A transition that writes no row returns ``WriteLog({})``. Instants are ISO 8601 strings in
 UTC; the shell adds what it owns: the tenant, the event kind and the store's numbering.
@@ -27,6 +29,7 @@ from datetime import datetime, timedelta
 from typing import Any
 
 from sagaz.kernel._canonical import JSON, thaw, to_micros
+from sagaz.kernel._chart_config import chart_configuration
 from sagaz.kernel._commands import CancelTimer, Command, ScheduleTimer, WriteLog
 from sagaz.kernel._ids import derive_id
 from sagaz.kernel._values import KernelState, PlanStep, SagaPlan, StepState
@@ -45,6 +48,7 @@ class Tx:
 
     def __init__(self, plan: SagaPlan, state: KernelState, now: datetime) -> None:
         self.plan, self.state, self.now = plan, replace(state, last_now=now), now
+        self._before = state
         self._steps = {spec.id: spec for spec in plan.steps}
         self._log: dict[str, Any] = {}
         self._commands: list[Command] = []
@@ -122,7 +126,7 @@ class Tx:
             "attempt": self.log_attempt(step),
             "result": fields.get("result"),
             "error": fields.get("error"),
-            "ended_at": self.now.isoformat(),
+            "ended_at": None if status == "executing" else self.now.isoformat(),
             "duration_ms": fields.get("duration_ms"),
         }
         self._log.setdefault("activities", []).append(row)
@@ -149,4 +153,8 @@ class Tx:
         self.set(status=status, version=expected + 1)
 
     def result(self) -> tuple[KernelState, tuple[Command, ...]]:
+        if self.plan.step_chart:
+            configuration = chart_configuration(self.plan, self.state)
+            if configuration != chart_configuration(self.plan, self._before):
+                self._log["configuration"] = list(configuration)
         return self.state, (WriteLog(self._log), *self._commands)

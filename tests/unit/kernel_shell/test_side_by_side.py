@@ -9,7 +9,12 @@ gathers a transition's rows into one write, so the transaction's ``version`` cou
 fewer status changes.
 
 Listener calls are compared step by step: each step's calls, and the saga's own, in
-order. How the calls of a parallel level's steps interleave is not compared: the kernel
+order. On the step chart (#1121) every configuration the chart takes is noted: after each
+event the 3.x engine sends it, and each one the kernel writes. The kernel moves the chart
+once per transition, so it may pass over a configuration the 3.x engine shows between
+two events (a step ``compensated`` in the transition that ends the saga, the steps of a
+level one at a time): each step's states, and the lifecycle's, must be the 3.x engine's
+in the same order, some left out; the last configuration must be the same. How the calls of a parallel level's steps interleave is not compared: the kernel
 starts a level's compensations in declaration order before any of them runs, where 3.x
 runs each one's start, compensation and end in turn when nothing in between yields.
 """
@@ -21,11 +26,19 @@ from typing import Any
 import pytest
 
 from sagaz import SagaConfig
+from sagaz.core.decorators import _kernel_shell
 from sagaz.core.decorators._kernel_plan import SWITCH
 from sagaz.core.decorators._kernel_shell import KernelShell
+from sagaz.core.decorators._step_chart import _EngineStepChartMixin
+from sagaz.core.execution.step_statechart import configuration_values
 from sagaz.core.storage.saga_log import InMemorySagaLogStore
-from sagaz.kernel import canonical_value
-from tests.unit.kernel_shell._scenarios import SCENARIOS
+from sagaz.kernel import canonical_value, lifecycle_state, step_states
+from tests.unit.kernel_shell._scenarios import CHART_SCENARIOS, SCENARIOS
+
+_ALL = {**SCENARIOS, **CHART_SCENARIOS}
+#: The 3.x engine's methods that send the chart an event.
+_SENDS = ("_chart_open", "_chart_step", "_chart_succeeded", "_chart_failed",
+          "_chart_compensation_done")  # fmt: skip
 
 _LISTENED = (
     "on_saga_start",
@@ -110,7 +123,7 @@ def _outcome(result: object) -> object:
 
 
 async def _run(name: str, shell: bool, monkeypatch: pytest.MonkeyPatch) -> tuple[object, ...]:
-    build, settings = SCENARIOS[name]
+    build, settings = _ALL[name]
     monkeypatch.setenv(SWITCH, "1" if shell else "0")
     runs: list[str] = []
     original = KernelShell.run
@@ -120,6 +133,7 @@ async def _run(name: str, shell: bool, monkeypatch: pytest.MonkeyPatch) -> tuple
         return await original(self, *args)
 
     monkeypatch.setattr(KernelShell, "run", counted)
+    charts = _watch_charts(shell, monkeypatch)
     log, recorder = InMemorySagaLogStore(), Recorder()
     config = SagaConfig(saga_log=log, extra_listeners=[recorder], **settings)
     saga = build(config)
@@ -128,16 +142,70 @@ async def _run(name: str, shell: bool, monkeypatch: pytest.MonkeyPatch) -> tuple
     except Exception as error:
         result = error
     assert runs == ([name] if shell else []), "the run took the engine asked for"
-    return _outcome(result), await _rows(log, "tx-1"), recorder.calls
+    rows = await _rows(log, "tx-1")
+    return _outcome(result), rows, recorder.calls, charts, saga.state_configuration
 
 
-@pytest.mark.parametrize("name", sorted(SCENARIOS))
+def _watch_charts(shell: bool, monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
+    """Each configuration the run's chart takes, in order."""
+    seen: list[list[str]] = []
+    if shell:
+        mirror = _kernel_shell.mirror_chart
+
+        async def mirrored(saga: Any, configuration: Any) -> None:
+            await mirror(saga, configuration)
+            seen.append(list(configuration))
+
+        monkeypatch.setattr(_kernel_shell, "mirror_chart", mirrored)
+        return seen
+    for method in _SENDS:
+        monkeypatch.setattr(_EngineStepChartMixin, method, _noting(method, seen))
+    return seen
+
+
+def _noting(method: str, seen: list[list[str]]) -> Any:
+    original = getattr(_EngineStepChartMixin, method)
+
+    async def send(self: Any, *args: Any) -> None:
+        await original(self, *args)
+        chart = self.saga._state_chart
+        if chart is not None and (not seen or seen[-1] != configuration_values(chart)):
+            seen.append(configuration_values(chart))
+
+    return send
+
+
+def _paths(charts: list[list[str]], names: list[str]) -> dict[str, list[str]]:
+    """The lifecycle's states and each step's, as the configurations show them in turn."""
+    paths: dict[str, list[str]] = {}
+    for configuration in charts:
+        shown = {"": lifecycle_state(configuration), **step_states(names, configuration)}
+        for key, state in shown.items():
+            path = paths.setdefault(key, [])
+            if not path or path[-1] != state:
+                path.append(state)
+    return paths
+
+
+def _within(short: list[str], long: list[str]) -> bool:
+    remaining = iter(long)
+    return all(state in remaining for state in short)
+
+
+@pytest.mark.parametrize("name", sorted(_ALL))
 async def test_the_shell_writes_the_rows_the_engine_writes(name, monkeypatch):
     old = await _run(name, False, monkeypatch)
     new = await _run(name, True, monkeypatch)
     assert new[0] == old[0], "the outcome"
     assert new[1] == old[1], "the saga-log rows"
     assert _by_step(new[2]) == _by_step(old[2]), "the listener calls"
+    assert new[4] == old[4], "the last step chart configuration"
+    assert bool(new[3]) == bool(old[3]) == (name in CHART_SCENARIOS), "the chart moved"
+    names = [step.step_id for step in _ALL[name][0](SagaConfig())._steps]
+    kernel, engine = _paths(new[3], names), _paths(old[3], names)
+    assert set(kernel) == set(engine), "the chart's regions"
+    for key, path in kernel.items():
+        assert _within(path, engine[key]), f"{key or 'the lifecycle'}: {path} {engine[key]}"
 
 
 def _by_step(calls: list[tuple[str, ...]]) -> dict[str, list[tuple[str, ...]]]:
