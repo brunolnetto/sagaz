@@ -107,8 +107,10 @@ class TestThePlan:
         a, b = plan.steps
         assert (plan.failure_strategy, plan.participant) == ("wait_all", "me")
         assert (a.retry.max_retries, a.retry.base.total_seconds()) == (2, 0.25)
-        assert a.compensation is not None and b.compensation is None
-        assert b.pivot and b.depends_on == ("a",)
+        assert a.compensation is not None
+        assert b.compensation is None
+        assert b.pivot
+        assert b.depends_on == ("a",)
 
 
 class TestItsOwnPaths:
