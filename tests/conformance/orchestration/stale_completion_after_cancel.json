@@ -1,0 +1,58 @@
+{
+  "name": "a completion after CancelStep is stale (section 10, answer 1)",
+  "plan": {
+    "deadline": null,
+    "failure_strategy": "fail_fast",
+    "grace": null,
+    "name": "order",
+    "participant": "orchestrator",
+    "steps": [
+      {"compensation": {"base": 1000000, "max_delay": 10000000, "max_retries": 0, "timeout": 30000000, "when": "completed"}, "depends_on": [], "id": "reserve", "pivot": false, "recovery": null, "retry": {"base": 1000000, "fast_retries": null, "max_delay": 10000000, "max_retries": 2, "slow_interval": null, "timeout_permanent": false}, "timeout": 2000000},
+      {"compensation": {"base": 1000000, "max_delay": 10000000, "max_retries": 0, "timeout": 30000000, "when": "completed"}, "depends_on": ["reserve"], "id": "charge", "pivot": false, "recovery": null, "retry": {"base": 1000000, "fast_retries": null, "max_delay": 10000000, "max_retries": 2, "slow_interval": null, "timeout_permanent": false}, "timeout": 30000000}
+    ]
+  },
+  "steps": [
+    {
+      "now": "2027-01-01T00:00:00+00:00",
+      "event": {"context": {"order": "o-1", "saga_id": "tx-1"}, "transaction_id": "tx-1", "type": "Start"},
+      "state": {"compensate_pivots": false, "compensation_failed": false, "context": {"order": "o-1", "saga_id": "tx-1"}, "failure": null, "finished": [], "kernel": 2, "last_now": "2027-01-01T00:00:00+00:00", "level": 0, "next_id": 1, "started_at": "2027-01-01T00:00:00+00:00", "status": "executing", "steps": {"reserve": {"attempt": 0, "base": 0, "compensation_attempt": 0, "failure": null, "pivot": false, "recoveries": 0, "runs": 0, "started_at": "2027-01-01T00:00:00+00:00", "status": "executing", "tainted": false}}, "stop": null, "timers": {"timeout:reserve:0": "2027-01-01T00:00:02+00:00"}, "transaction_id": "tx-1", "version": 1},
+      "commands": [{"log_write": {"events": [{"event_id": "3b3ef6fc-3067-5ea6-9651-496895bcc694", "event_type": "SagaStarted", "occurred_at": "2027-01-01T00:00:00+00:00", "payload": {"initial_context": {"order": "o-1", "saga_id": "tx-1"}, "metadata": {}, "saga_name": "order"}}], "transaction": {"context": {"order": "o-1", "saga_id": "tx-1"}, "flow": "order", "started_at": "2027-01-01T00:00:00+00:00", "status": "executing"}}, "type": "WriteLog"}, {"data": null, "listener_event": "on_saga_start", "step": null, "type": "Notify"}, {"data": null, "listener_event": "on_step_enter", "step": "reserve", "type": "Notify"}, {"attempt": 0, "step": "reserve", "type": "RunStep"}, {"due_at": "2027-01-01T00:00:02+00:00", "key": "timeout:reserve:0", "type": "ScheduleTimer"}]
+    },
+    {
+      "now": "2027-01-01T00:00:02+00:00",
+      "event": {"key": "timeout:reserve:0", "type": "TimerFired"},
+      "state": {"compensate_pivots": false, "compensation_failed": false, "context": {"order": "o-1", "saga_id": "tx-1"}, "failure": null, "finished": [], "kernel": 2, "last_now": "2027-01-01T00:00:02+00:00", "level": 0, "next_id": 1, "started_at": "2027-01-01T00:00:00+00:00", "status": "executing", "steps": {"reserve": {"attempt": 0, "base": 0, "compensation_attempt": 0, "failure": null, "pivot": false, "recoveries": 0, "runs": 0, "started_at": "2027-01-01T00:00:00+00:00", "status": "waiting", "tainted": false}}, "stop": null, "timers": {"retry:reserve:1": "2027-01-01T00:00:03+00:00"}, "transaction_id": "tx-1", "version": 1},
+      "commands": [{"log_write": {}, "type": "WriteLog"}, {"attempt": 0, "step": "reserve", "type": "CancelStep"}, {"due_at": "2027-01-01T00:00:03+00:00", "key": "retry:reserve:1", "type": "ScheduleTimer"}]
+    },
+    {
+      "now": "2027-01-01T00:00:02+00:00",
+      "event": {"attempt": 0, "pivoted": false, "result": {"hold": "late"}, "step": "reserve", "type": "StepSucceeded"},
+      "state": {"compensate_pivots": false, "compensation_failed": false, "context": {"order": "o-1", "saga_id": "tx-1"}, "failure": null, "finished": [], "kernel": 2, "last_now": "2027-01-01T00:00:02+00:00", "level": 0, "next_id": 1, "started_at": "2027-01-01T00:00:00+00:00", "status": "executing", "steps": {"reserve": {"attempt": 0, "base": 0, "compensation_attempt": 0, "failure": null, "pivot": false, "recoveries": 0, "runs": 0, "started_at": "2027-01-01T00:00:00+00:00", "status": "waiting", "tainted": false}}, "stop": null, "timers": {"retry:reserve:1": "2027-01-01T00:00:03+00:00"}, "transaction_id": "tx-1", "version": 1},
+      "commands": [{"log_write": {}, "type": "WriteLog"}]
+    },
+    {
+      "now": "2027-01-01T00:00:03+00:00",
+      "event": {"key": "retry:reserve:1", "type": "TimerFired"},
+      "state": {"compensate_pivots": false, "compensation_failed": false, "context": {"order": "o-1", "saga_id": "tx-1"}, "failure": null, "finished": [], "kernel": 2, "last_now": "2027-01-01T00:00:03+00:00", "level": 0, "next_id": 1, "started_at": "2027-01-01T00:00:00+00:00", "status": "executing", "steps": {"reserve": {"attempt": 1, "base": 0, "compensation_attempt": 0, "failure": null, "pivot": false, "recoveries": 0, "runs": 0, "started_at": "2027-01-01T00:00:00+00:00", "status": "executing", "tainted": false}}, "stop": null, "timers": {"timeout:reserve:1": "2027-01-01T00:00:05+00:00"}, "transaction_id": "tx-1", "version": 1},
+      "commands": [{"log_write": {}, "type": "WriteLog"}, {"attempt": 1, "step": "reserve", "type": "RunStep"}, {"due_at": "2027-01-01T00:00:05+00:00", "key": "timeout:reserve:1", "type": "ScheduleTimer"}]
+    },
+    {
+      "now": "2027-01-01T00:00:03+00:00",
+      "event": {"key": "timeout:reserve:0", "type": "TimerFired"},
+      "state": {"compensate_pivots": false, "compensation_failed": false, "context": {"order": "o-1", "saga_id": "tx-1"}, "failure": null, "finished": [], "kernel": 2, "last_now": "2027-01-01T00:00:03+00:00", "level": 0, "next_id": 1, "started_at": "2027-01-01T00:00:00+00:00", "status": "executing", "steps": {"reserve": {"attempt": 1, "base": 0, "compensation_attempt": 0, "failure": null, "pivot": false, "recoveries": 0, "runs": 0, "started_at": "2027-01-01T00:00:00+00:00", "status": "executing", "tainted": false}}, "stop": null, "timers": {"timeout:reserve:1": "2027-01-01T00:00:05+00:00"}, "transaction_id": "tx-1", "version": 1},
+      "commands": [{"log_write": {}, "type": "WriteLog"}]
+    },
+    {
+      "now": "2027-01-01T00:00:04+00:00",
+      "event": {"attempt": 1, "pivoted": false, "result": {"hold": "h9"}, "step": "reserve", "type": "StepSucceeded"},
+      "state": {"compensate_pivots": false, "compensation_failed": false, "context": {"hold": "h9", "order": "o-1", "saga_id": "tx-1"}, "failure": null, "finished": ["reserve"], "kernel": 2, "last_now": "2027-01-01T00:00:04+00:00", "level": 1, "next_id": 2, "started_at": "2027-01-01T00:00:00+00:00", "status": "executing", "steps": {"charge": {"attempt": 0, "base": 0, "compensation_attempt": 0, "failure": null, "pivot": false, "recoveries": 0, "runs": 0, "started_at": "2027-01-01T00:00:04+00:00", "status": "executing", "tainted": false}, "reserve": {"attempt": 1, "base": 0, "compensation_attempt": 0, "failure": null, "pivot": false, "recoveries": 0, "runs": 0, "started_at": "2027-01-01T00:00:00+00:00", "status": "completed", "tainted": false}}, "stop": null, "timers": {"timeout:charge:0": "2027-01-01T00:00:34+00:00"}, "transaction_id": "tx-1", "version": 1},
+      "commands": [{"log_write": {"activities": [{"attempt": 2, "duration_ms": 4000.0, "ended_at": "2027-01-01T00:00:04+00:00", "error": null, "name": "reserve", "result": {"hold": "h9"}, "status": "completed"}], "events": [{"event_id": "c7e1542a-c14c-5921-bb10-a23e4f214d9f", "event_type": "StepExecuted", "occurred_at": "2027-01-01T00:00:04+00:00", "payload": {"duration_ms": 4000.0, "metadata": {"attempt": 2}, "saga_name": "order", "step_name": "reserve", "step_result": {"hold": "h9"}}}]}, "type": "WriteLog"}, {"key": "timeout:reserve:1", "type": "CancelTimer"}, {"data": {"hold": "h9"}, "listener_event": "on_step_success", "step": "reserve", "type": "Notify"}, {"data": null, "listener_event": "on_step_enter", "step": "charge", "type": "Notify"}, {"attempt": 0, "step": "charge", "type": "RunStep"}, {"due_at": "2027-01-01T00:00:34+00:00", "key": "timeout:charge:0", "type": "ScheduleTimer"}]
+    },
+    {
+      "now": "2027-01-01T00:00:05+00:00",
+      "event": {"attempt": 0, "pivoted": false, "result": null, "step": "charge", "type": "StepSucceeded"},
+      "state": {"compensate_pivots": false, "compensation_failed": false, "context": {"hold": "h9", "order": "o-1", "saga_id": "tx-1"}, "failure": null, "finished": ["reserve", "charge"], "kernel": 2, "last_now": "2027-01-01T00:00:05+00:00", "level": 2, "next_id": 4, "started_at": "2027-01-01T00:00:00+00:00", "status": "completed", "steps": {"charge": {"attempt": 0, "base": 0, "compensation_attempt": 0, "failure": null, "pivot": false, "recoveries": 0, "runs": 0, "started_at": "2027-01-01T00:00:04+00:00", "status": "completed", "tainted": false}, "reserve": {"attempt": 1, "base": 0, "compensation_attempt": 0, "failure": null, "pivot": false, "recoveries": 0, "runs": 0, "started_at": "2027-01-01T00:00:00+00:00", "status": "completed", "tainted": false}}, "stop": null, "timers": {}, "transaction_id": "tx-1", "version": 2},
+      "commands": [{"log_write": {"activities": [{"attempt": 1, "duration_ms": 1000.0, "ended_at": "2027-01-01T00:00:05+00:00", "error": null, "name": "charge", "result": null, "status": "completed"}], "events": [{"event_id": "a3df31f5-6ae5-539c-b21c-37864790afc0", "event_type": "StepExecuted", "occurred_at": "2027-01-01T00:00:05+00:00", "payload": {"duration_ms": 1000.0, "metadata": {"attempt": 1}, "saga_name": "order", "step_name": "charge", "step_result": null}}, {"event_id": "7a0a230b-7f46-5464-add6-5f907924be13", "event_type": "SagaCompleted", "occurred_at": "2027-01-01T00:00:05+00:00", "payload": {"duration_ms": 5000.0, "metadata": {}, "saga_name": "order"}}], "status": {"context": {"hold": "h9", "order": "o-1", "saga_id": "tx-1"}, "ended_at": "2027-01-01T00:00:05+00:00", "expected_version": 1, "status": "completed"}}, "type": "WriteLog"}, {"key": "timeout:charge:0", "type": "CancelTimer"}, {"data": null, "listener_event": "on_step_success", "step": "charge", "type": "Notify"}, {"data": null, "listener_event": "on_saga_complete", "step": null, "type": "Notify"}]
+    }
+  ]
+}

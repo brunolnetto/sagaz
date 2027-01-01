@@ -46,10 +46,13 @@ def test_the_canonical_form_is_sorted_compact_utf8():
     assert data == '{"context":{"a":"ü","b":1},"transaction_id":"tx-é","type":"Start"}'.encode()
 
 
-def test_the_state_carries_its_version_and_sorted_timers():
+def test_the_state_carries_its_version_and_its_timers_due_times():
     body = json.loads(k.to_canonical(STATE))
-    assert body["kernel"] == k.KERNEL_VERSION == 1
-    assert body["timers"] == ["deadline", "timeout:charge:1"]
+    assert body["kernel"] == k.KERNEL_VERSION == 2
+    assert body["timers"] == {
+        "deadline": "2027-01-01T00:05:00+00:00",
+        "timeout:charge:1": "2027-01-01T00:00:31+00:00",
+    }
     assert body["last_now"] == "2027-01-01T00:00:00+00:00"
 
 
@@ -130,7 +133,7 @@ def test_decoding_refuses_malformed_data(data, kind, match):
 
 def test_decoding_refuses_another_state_version():
     body = json.loads(k.to_canonical(STATE))
-    body["kernel"] = 2
+    body["kernel"] = k.KERNEL_VERSION + 1
     with pytest.raises(ValueError, match="version"):
         k.from_canonical(json.dumps(body).encode(), k.KernelState)
 

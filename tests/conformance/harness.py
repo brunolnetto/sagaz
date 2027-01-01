@@ -23,7 +23,9 @@ A kernel is named ``module:factory``; the factory returns a fresh ``step`` funct
     python -m tests.conformance.harness record MODULE:FACTORY SCENARIO.json...
 
 ``record`` rewrites each scenario's expected states and commands from the kernel: use it
-to write a scenario, then read the result before committing it.
+to write a scenario, then read the result before committing it. It writes one line per
+plan step, and per input one line for each of its ``now``, event, state and commands, so
+a change shows as a change of those lines (:func:`render`).
 """
 
 from __future__ import annotations
@@ -193,7 +195,41 @@ def record(make: Factory, path: Path) -> None:
     for line, entry in zip(data["steps"], trace, strict=True):
         line["state"] = json.loads(entry.state)
         line["commands"] = json.loads(entry.commands)
-    path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    path.write_text(render(data), encoding="utf-8")
+
+
+def _line(value: object) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(", ", ": "))
+
+
+def _items(rows: Sequence[str], indent: str) -> list[str]:
+    return [f"{indent}{row}{',' if i < len(rows) - 1 else ''}" for i, row in enumerate(rows)]
+
+
+def render(data: dict[str, Any]) -> str:
+    """A scenario as ``record`` writes it: a plan step per line, an input in four lines."""
+    plan = {key: value for key, value in data["plan"].items() if key != "steps"}
+    steps = [_line(spec) for spec in data["plan"]["steps"]]
+    inputs = []
+    for line in data["steps"]:
+        fields = [f'"{key}": {_line(line[key])}' for key in ("now", "event", "state", "commands")]
+        inputs.append("{\n" + "\n".join(_items(fields, "      ")) + "\n    }")
+    head = [f'"{key}": {_line(value)}' for key, value in sorted(plan.items())]
+    plan_text = "\n".join(
+        [
+            "{",
+            *_items(
+                [*head, '"steps": [\n' + "\n".join(_items(steps, "      ")) + "\n    ]"], "    "
+            ),
+            "  }",
+        ]
+    )
+    body = [
+        f'"name": {_line(data["name"])}',
+        f'"plan": {plan_text}',
+        '"steps": [\n' + "\n".join(_items(inputs, "    ")) + "\n  ]",
+    ]
+    return "{\n" + "\n".join(_items(body, "  ")) + "\n}\n"
 
 
 def main(argv: Sequence[str]) -> int:

@@ -29,11 +29,16 @@ class Start(KernelEvent):
 
 @dataclass(frozen=True)
 class StepSucceeded(KernelEvent):
-    """Attempt *attempt* of *step* returned *result*."""
+    """Attempt *attempt* of *step* returned *result*.
+
+    ``pivoted`` (added): the step ran a saga of its own that reached its pivot (a nested
+    saga, section 10 answer 6), so the step is a pivot for this saga.
+    """
 
     step: str
     attempt: int
     result: JSON = None
+    pivoted: bool = False
 
 
 @dataclass(frozen=True)
@@ -46,6 +51,13 @@ class StepFailed(KernelEvent):
     message: str
     permanent: bool
     retry_after: timedelta | None = None
+    #: The error is a ``TimeoutError``; its row reads "timed out after ...s" (added).
+    timeout: bool = False
+    #: A nested saga reached its pivot before it failed (added, section 10 answer 6).
+    pivoted: bool = False
+    #: A nested saga's final status: ``forward_recovery`` stops this saga too, ``failed``
+    #: makes it fail after compensating (added).
+    node_status: str | None = None
 
 
 @dataclass(frozen=True)
@@ -65,23 +77,29 @@ class TimerFired(KernelEvent):
 
 @dataclass(frozen=True)
 class CompensationSucceeded(KernelEvent):
-    """The compensation of *step* returned."""
+    """Attempt *attempt* of the compensation of *step* returned (``attempt`` added)."""
 
     step: str
+    attempt: int = 0
 
 
 @dataclass(frozen=True)
 class CompensationFailed(KernelEvent):
-    """The compensation of *step* raised (``error_type`` and ``message`` added)."""
+    """Attempt *attempt* of the compensation of *step* raised (fields after ``step`` added)."""
 
     step: str
     error_type: str
     message: str
+    attempt: int = 0
 
 
 @dataclass(frozen=True)
 class RecoveryDecided(KernelEvent):
-    """The ``@forward_recovery`` handler of *step* chose *action* (a ``RecoveryAction`` value)."""
+    """The ``@forward_recovery`` handler of *step* chose *action* (a ``RecoveryAction`` value).
+
+    *action* ``""`` is no usable answer: *data* is then ``{"reason": "handler_error"}`` or
+    ``{"reason": "invalid_answer"}``. For a retry, a JSON object *data* updates the context.
+    """
 
     step: str
     action: str

@@ -15,7 +15,7 @@ describes the vocabulary the kernel has so far. It is for contributors.
 |---|---|---|
 | 1 | [#1116](https://github.com/brunolnetto/sagaz/issues/1116) | The pure helpers both engines share: step and compensation levels, backoff, retry classification, the lateness judgement |
 | 2a | [#1117](https://github.com/brunolnetto/sagaz/issues/1117) | The types, the canonical serialization, derived ids and the conformance harness |
-| 2b | [#1118](https://github.com/brunolnetto/sagaz/issues/1118) | The orchestration transitions of ADR-046 section 3 |
+| 2b | [#1118](https://github.com/brunolnetto/sagaz/issues/1118) | The orchestration transitions of ADR-046 section 3: `step()` and its conformance corpus |
 
 The kernel imports only itself and pure standard-library modules, and
 `scripts/check_side_effects.py` counts no clock, id, sleep or scheduling site in it.
@@ -28,9 +28,10 @@ step(plan: SagaPlan, state: KernelState, event: KernelEvent, now: datetime
      ) -> tuple[KernelState, tuple[Command, ...]]
 ```
 
-`Step` is this signature as a `Protocol`. A step function is synchronous and reads only
-its four arguments. `now` is an aware datetime; `check_now(state, now)` converts it to UTC
-and refuses a naive value or one earlier than `state.last_now`.
+`Step` is this signature as a `Protocol`, and `sagaz.kernel.step` is the orchestration
+kernel (#1118). A step function is synchronous and reads only its four arguments. `now`
+is an aware datetime; `check_now(state, now)` converts it to UTC and refuses a naive
+value or one earlier than `state.last_now`.
 
 ## The values
 
@@ -40,14 +41,20 @@ field of the wrong type when it is built.
 
 | Kind | Names |
 |---|---|
-| Plan | `SagaPlan`, `PlanStep`, `RetryPlan` |
-| State | `KernelState`, `StepState`, `Failure`; `empty_state()` is the state before `Start` |
+| Plan | `SagaPlan`, `PlanStep`, `RetryPlan`, `CompensationPlan`, `RecoveryPlan` |
+| State | `KernelState`, `StepState`, `Failure`, `Stop`; `empty_state()` is the state before `Start` |
 | Input events (`KernelEvent`) | `Start`, `StepSucceeded`, `StepFailed`, `StepCancelled`, `TimerFired`, `CompensationSucceeded`, `CompensationFailed`, `RecoveryDecided`, `OperatorResumed`, `OperatorResolved`, `Recovered` |
-| Commands (`Command`) | `WriteLog`, `RunStep`, `CancelStep`, `RunCompensation`, `AskRecovery`, `ScheduleTimer`, `CancelTimer`, `CallHook`, `Notify` |
+| Commands (`Command`) | `WriteLog`, `RunStep`, `CancelStep`, `RunCompensation`, `CancelCompensation`, `AskRecovery`, `ScheduleTimer`, `CancelTimer`, `CallHook`, `Notify` |
 
 These are the orchestration names of ADR-046 section 3. The choreography events of
 section 4 (`Delivered`, `HandlerSucceeded`, `HandlerFailed`) and the `RunHandler` command
 come with the participant kernel (phase 3).
+
+#1118 added to the shapes of #1117 what the transitions read: a step's compensation and
+forward recovery settings, the plan's `participant`, the timers' due times
+(`KernelState.timers` maps each key to its instant, so `Recovered` can schedule it again),
+and the fields the outcome rows need (`started_at`, `stop`, `finished`...). The state's
+shape is version 2.
 
 ## Canonical bytes
 
@@ -68,6 +75,71 @@ JSON with sorted keys, no spaces, UTF-8, and no NaN or infinity.
 or command. `canonical_value` moved from `sagaz.core.storage.canonical` into the kernel;
 the old path re-exports it.
 
+## The orchestration transitions
+
+`step(plan, state, event, now)` folds one input. Its commands start with exactly one
+`WriteLog`, then the effect commands in emission order, as ADR-046 section 2 requires: the
+shell commits the write, then runs the effects. A transition that writes no row returns
+`WriteLog({})`, and the shell skips it. An input the state does not expect changes
+nothing but `last_now`: a completion of an attempt that no longer runs (it is *stale*,
+section 10 answer 1), a timer that was cancelled or already fired, an answer to a saga
+that is not stopped.
+
+| Flow | Inputs | What the kernel does |
+|---|---|---|
+| Start | `Start` | Inserts the transaction, writes `SagaStarted`, schedules `deadline` if the plan has one, starts the first level |
+| A level | `StepSucceeded` | Merges a JSON-object result into the context, taints a pivot's ancestors, writes `StepExecuted`; once no step of the level is at work, opens the next one, or completes |
+| Retries | `StepFailed`, `TimerFired("retry:<step>:<n>")` | A failure that is not permanent, with retries left, waits `RetryPolicy.wait` on a `retry:` timer; the next attempt gets a new number |
+| Timeouts | `TimerFired("timeout:<step>:<n>")` | `CancelStep`, then the attempt counts as failed with a `TimeoutError` |
+| Failure strategies | `StepFailed`, `TimerFired("grace:<level>")` | `fail_fast` cancels the level's other steps at once, `wait_all` waits for them, `fail_fast_grace` schedules `grace:<level>` and cancels what still runs when it fires |
+| Deadline | `TimerFired("deadline")` | Cancels every step at work; the saga fails with a `SagaTimeoutError` |
+| Compensation | `CompensationSucceeded`, `CompensationFailed`, `compensation-timeout:` and `compensation-retry:` timers | `CompensationStarted`, then the compensation levels in reverse dependency order, declaration order inside; tainted steps and reached pivots stay done |
+| Outcome | | `SagaCompleted`, `SagaRolledBack`, `SagaPartiallyCommitted` (a reached pivot stays done), `SagaFailed` (a compensation failed) or `SagaStoppedForRecovery` |
+| Forward recovery | `AskRecovery` out, `RecoveryDecided` in | `retry`/`retry_alt` start a new cycle of attempts, `skip` records a `StepSkippedError` and goes on, `compensate` undoes the pivots too, `manual` and everything else stops the saga in `forward_recovery` |
+| Operators | `OperatorResumed`, `OperatorResolved` | The first answer to a stop wins; a second one is refused |
+| Nested saga | `StepSucceeded(pivoted=True)`, `StepFailed(node_status=...)` | The child is a step (section 10, answer 6): a child that reached its pivot makes the step a pivot; a stopped child stops the parent; a child that failed to compensate makes the parent fail |
+| Restart | `Recovered` | Runs again the attempts, questions and compensations at work, and schedules every timer again, in `(due_at, key)` order |
+
+The rows are those the 3.x engine writes for the same run, gathered into one write per
+transition. So a transition that moves the status twice, such as a failure whose
+compensation has nothing to undo, writes only the last status: the transaction's
+`version` counts fewer changes than the 3.x engine's.
+
+### Settled for #1118
+
+**The `WriteLog` shape.** `WriteLog.log_write` is plain JSON with up to four keys, each
+present only when the transition writes it:
+
+- `transaction`: the transaction to insert: `flow`, `status`, `started_at`, `context`;
+- `status`: the status change: `status`, `expected_version`, `ended_at` (set for an end),
+  `context` (`null` keeps the stored one);
+- `events`: the lifecycle events, in order: `event_id`, `event_type`, `occurred_at`,
+  `payload` (with `saga_name` and `metadata.attempt`, as the 3.x recorder writes it);
+- `activities`: the step activities: `name`, `status`, `attempt`, `result`, `error`,
+  `ended_at`, `duration_ms`.
+
+Instants are ISO 8601 strings in UTC, durations in milliseconds as the log stores them.
+The asyncio shell builds a `LogWrite` from it: it adds the transaction id, the
+participant as `source`, `initiator` and `participant`, the event kind `lifecycle`, the
+event version and the tenant, and leaves `sequence`, `recorded_at` and `updated_at` to
+the store.
+
+**The participant string.** Orchestration passes `SagaPlan.participant` to
+`derive_id`: the saga log participant, `"orchestrator"` unless `Meta.participant` names
+the service. Event ids are `derive_id(transaction_id, participant, next_id)`.
+
+**The hook outcome event.** The event that returns a hook's changes (section 10,
+answer 7) is `HookReturned(hook, step, context_update)`, after `CallHook(hook, step)`;
+the kernel applies `context_update` in that transition. It comes with hooks on a copy
+([#1120](https://github.com/brunolnetto/sagaz/issues/1120)); this kernel emits no
+`CallHook` yet.
+
+**Left to later issues.** Timers and the id counter are not yet recorded as log events,
+so the state cannot be rebuilt from the log alone
+([#1119](https://github.com/brunolnetto/sagaz/issues/1119)); the kernel does not write
+the step chart's configuration
+([#1121](https://github.com/brunolnetto/sagaz/issues/1121)).
+
 ## Derived ids
 
 `derive_id(transaction_id, participant, counter)` is `uuid5` over the three values, in the
@@ -87,11 +159,13 @@ that hold without a shell:
    its own interpreter.
 
 A scenario is a JSON file: a plan and a list of steps, each with `now`, `event`, and the
-expected `state` and `commands`. A toy kernel and its scenarios
+expected `state` and `commands`, one line each. A toy kernel and its scenarios
 (`tests/conformance/toy/`) prove the harness works, including kernels that break each
-assertion on purpose. To write a scenario, list its inputs, then let the kernel fill in
-the expected values, and read them before committing:
+assertion on purpose. The orchestration kernel's corpus is
+`tests/conformance/orchestration/`, one scenario per flow of the table above. To write a
+scenario, list its inputs, then let the kernel fill in the expected values, and read them
+before committing:
 
 ```bash
-python -m tests.conformance.harness record tests.conformance.toy:sequential path/to/scenario.json
+python -m tests.conformance.harness record tests.conformance.kernels:orchestration path/to/scenario.json
 ```
