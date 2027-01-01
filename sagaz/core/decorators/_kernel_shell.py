@@ -6,13 +6,16 @@ instant. Of each transition it first writes the ``WriteLog`` on the saga log, th
 effect commands:
 
 - ``RunStep``, ``RunCompensation`` and ``AskRecovery`` start tasks that await the user's
-  functions on the live context; each task's outcome is the next event;
+  functions (steps and compensations on a copy of the context); each task's outcome is the
+  next event, led by a ``HookReturned`` with what the function changed in its copy (#1120);
 - ``ScheduleTimer`` starts a task that pauses until the timer is due; ``CancelTimer``
   cancels it;
 - ``CancelStep`` and ``CancelCompensation`` cancel the task and wait until it stopped, as
   3.x does. Cancellation is advisory: an outcome that arrives anyway is stale, and the
   kernel ignores it;
-- ``Notify`` calls the listeners, with the live context and errors.
+- ``Notify`` calls the listeners, with the live context and errors;
+- ``CallHook`` calls the step's hook on a copy of the context, and applies what it changed
+  or returned as ``HookReturned`` before the next command runs.
 
 The run ends when the kernel's state ends (or stops for a person); the shell then returns
 the context, or raises the ``SagaFailedError`` 3.x raises.
@@ -29,6 +32,7 @@ from sagaz import kernel as k
 from sagaz.core import _checks
 from sagaz.core.decorators._context import public_context
 from sagaz.core.decorators._kernel_effects import (
+    Events,
     Outcomes,
     ask_recovery,
     run_compensation,
@@ -38,6 +42,7 @@ from sagaz.core.decorators._kernel_effects import (
 from sagaz.core.decorators._kernel_log import to_log_write
 from sagaz.core.decorators._kernel_plan import build_plan
 from sagaz.core.decorators._loop import alarm, new_run_id, pause, spawn, wait, wall_now
+from sagaz.core.decorators._on_copy import run_hook
 from sagaz.core.decorators._run_lease import (
     DEFAULT_RUN_LEASE,
     RunLease,
@@ -75,8 +80,8 @@ class KernelShell:
     def __init__(self, engine: ExecutionEngine) -> None:
         self.engine, self.saga = engine, engine.saga
         self.outcomes = Outcomes()
-        self._tasks: dict[asyncio.Task[k.KernelEvent | None], str] = {}
-        self._by_key: dict[str, asyncio.Task[k.KernelEvent | None]] = {}
+        self._tasks: dict[asyncio.Task[Events | None], str] = {}
+        self._by_key: dict[str, asyncio.Task[Events | None]] = {}
         self._deadline_passed = False
         self._failure: SagaFailedError | None = None
         self._store: SagaLogEventStore | None = None
@@ -125,8 +130,7 @@ class KernelShell:
         done, _ = await wait(self._tasks, return_when=asyncio.FIRST_COMPLETED)
         for task in [t for t in self._tasks if t in done]:  # the order the tasks started in
             self._forget(task)
-            event = None if task.cancelled() else task.result()
-            if event is not None:
+            for event in () if task.cancelled() else task.result() or ():
                 await self._apply(event)
 
     async def _apply(self, event: k.KernelEvent) -> None:
@@ -238,6 +242,8 @@ class KernelShell:
             await self._cancel_work(command)
         elif isinstance(command, k.Notify):
             await self._notify(command)
+        elif isinstance(command, k.CallHook):
+            await self._call_hook(command)
 
     def _schedule(self, command: k.ScheduleTimer) -> None:
         delay = max((command.due_at - self.state.last_now).total_seconds(), 0.0)
@@ -246,17 +252,17 @@ class KernelShell:
             count_retry(self.engine._get_saga_name(), rest.rpartition(":")[0])
         self._start(f"timer:{command.key}", _timer(command.key, delay))
 
-    def _start(self, key: str, coroutine: Coroutine[Any, Any, k.KernelEvent | None]) -> None:
+    def _start(self, key: str, coroutine: Coroutine[Any, Any, Events | None]) -> None:
         task = spawn(coroutine)
         self._tasks[task] = key
         self._by_key[key] = task
 
-    def _forget(self, task: asyncio.Task[k.KernelEvent | None]) -> None:
+    def _forget(self, task: asyncio.Task[Events | None]) -> None:
         key = self._tasks.pop(task, None)
         if key is not None and self._by_key.get(key) is task:
             del self._by_key[key]
 
-    def _cancel(self, key: str) -> asyncio.Task[k.KernelEvent | None] | None:
+    def _cancel(self, key: str) -> asyncio.Task[Events | None] | None:
         task = self._by_key.get(key)
         if task is not None:
             self._forget(task)
@@ -272,8 +278,7 @@ class KernelShell:
         if task is None:
             return
         with contextlib.suppress(asyncio.CancelledError):
-            late = await task
-            if late is not None:  # finished anyway: stale, the kernel records and ignores it
+            for late in await task or ():  # finished anyway: stale, the kernel ignores it
                 await self._apply(late)
 
     async def _stop_all(self) -> None:
@@ -307,6 +312,22 @@ class KernelShell:
         elif event == "on_compensation_failed":
             args.append(self.outcomes.compensation_errors.get(step, TimeoutError()))
         await self.engine._notify_listeners(event, *args)
+
+    async def _call_hook(self, command: k.CallHook) -> None:
+        """Run the hook on a copy; what it changed or returned goes to the kernel (#1120)."""
+        step, hook = command.step, command.hook
+        assert step is not None
+        args: list[object] = []
+        if hook == "on_success":
+            args.append(self.outcomes.results.get((step, self.state.steps[step].attempt)))
+        elif hook == "on_failure":
+            current = self.state.steps[step]
+            args.append(step_error(self.outcomes, current, step, self._timeout(step)))
+        fn = getattr(self.saga._step_registry[step], hook)
+        update = await run_hook(fn, self.saga._context, step, *args)
+        if update:
+            self.saga._context.update(update)
+            await self._apply(k.HookReturned(hook, step, json_safe(update)))
 
     def _timeout(self, step: str) -> str:
         spec = next(s for s in self.plan.steps if s.id == step)
@@ -364,10 +385,10 @@ def _is_failed_node(error: BaseException | None) -> bool:
     return isinstance(error, NodeFailedError) and error.outcome.status is SagaStatus.FAILED
 
 
-async def _timer(key: str, delay: float) -> k.KernelEvent:
+async def _timer(key: str, delay: float) -> Events:
     """A timer: a backoff wait sleeps, as 3.x's does; a timeout or a deadline does not."""
     if key.startswith(("retry:", "compensation-retry:")):
         await pause(delay)
     else:
         await alarm(delay)
-    return k.TimerFired(key)
+    return (k.TimerFired(key),)

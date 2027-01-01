@@ -131,6 +131,7 @@ async def _run(name: str, shell: bool, monkeypatch: pytest.MonkeyPatch) -> tuple
     return _outcome(result), await _rows(log, "tx-1"), recorder.calls
 
 
+@pytest.mark.filterwarnings("ignore:hook .* changed the context in place:DeprecationWarning")
 @pytest.mark.parametrize("name", sorted(SCENARIOS))
 async def test_the_shell_writes_the_rows_the_engine_writes(name, monkeypatch):
     old = await _run(name, False, monkeypatch)

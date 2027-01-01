@@ -7,8 +7,8 @@
     "name": "order",
     "participant": "orchestrator",
     "steps": [
-      {"compensation": {"base": 1000000, "max_delay": 10000000, "max_retries": 0, "timeout": 30000000, "when": "completed"}, "depends_on": [], "id": "reserve", "pivot": false, "recovery": null, "retry": {"base": 1000000, "fast_retries": null, "max_delay": 10000000, "max_retries": 2, "slow_interval": null, "timeout_permanent": false}, "timeout": 2000000},
-      {"compensation": {"base": 1000000, "max_delay": 10000000, "max_retries": 0, "timeout": 30000000, "when": "completed"}, "depends_on": ["reserve"], "id": "charge", "pivot": false, "recovery": null, "retry": {"base": 1000000, "fast_retries": null, "max_delay": 10000000, "max_retries": 2, "slow_interval": null, "timeout_permanent": false}, "timeout": 30000000}
+      {"compensation": {"base": 1000000, "max_delay": 10000000, "max_retries": 0, "timeout": 30000000, "when": "completed"}, "depends_on": [], "hooks": [], "id": "reserve", "pivot": false, "recovery": null, "retry": {"base": 1000000, "fast_retries": null, "max_delay": 10000000, "max_retries": 2, "slow_interval": null, "timeout_permanent": false}, "timeout": 2000000},
+      {"compensation": {"base": 1000000, "max_delay": 10000000, "max_retries": 0, "timeout": 30000000, "when": "completed"}, "depends_on": ["reserve"], "hooks": [], "id": "charge", "pivot": false, "recovery": null, "retry": {"base": 1000000, "fast_retries": null, "max_delay": 10000000, "max_retries": 2, "slow_interval": null, "timeout_permanent": false}, "timeout": 30000000}
     ]
   },
   "steps": [

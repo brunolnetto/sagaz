@@ -7,8 +7,8 @@
     "name": "order",
     "participant": "orchestrator",
     "steps": [
-      {"compensation": null, "depends_on": [], "id": "reserve", "pivot": false, "recovery": null, "retry": null, "timeout": 30000000},
-      {"compensation": null, "depends_on": ["reserve"], "id": "charge", "pivot": false, "recovery": null, "retry": null, "timeout": 30000000}
+      {"compensation": null, "depends_on": [], "hooks": [], "id": "reserve", "pivot": false, "recovery": null, "retry": null, "timeout": 30000000},
+      {"compensation": null, "depends_on": ["reserve"], "hooks": [], "id": "charge", "pivot": false, "recovery": null, "retry": null, "timeout": 30000000}
     ]
   },
   "steps": [

@@ -44,6 +44,8 @@ FLOWS = {
     "nested_saga_pivoted",
     "nested_saga_stopped",
     "recovered",
+    "hooks_success",
+    "hooks_failure",
 }
 
 

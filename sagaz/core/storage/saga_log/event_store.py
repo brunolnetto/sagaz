@@ -177,6 +177,11 @@ class SagaLogEventStore(SagaEventStore):
         """
         self._contexts[saga_id] = dict(context)
 
+    def keep_changes(self, saga_id: str, changes: dict[str, Any]) -> None:
+        """Add what a step or a hook changed to the context written at the end (#1120)."""
+        if saga_id in self._contexts:
+            self._contexts[saga_id].update(changes)
+
     async def step_started(self, saga_id: str, step_name: str, attempt: int = 1) -> None:
         """Store *step_name* as ``executing`` before its action runs (#967).
 

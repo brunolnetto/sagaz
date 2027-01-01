@@ -18,6 +18,7 @@ describes the vocabulary the kernel has so far. It is for contributors.
 | 2a | [#1117](https://github.com/brunolnetto/sagaz/issues/1117) | The types, the canonical serialization, derived ids and the conformance harness |
 | 2b | [#1118](https://github.com/brunolnetto/sagaz/issues/1118) | The orchestration transitions of ADR-046 section 3: `step()` and its conformance corpus |
 | 2b | [#1118](https://github.com/brunolnetto/sagaz/issues/1118) | The asyncio shell behind an opt-in switch, and its side-by-side comparison with the 3.x engine |
+| 2 | [#1120](https://github.com/brunolnetto/sagaz/issues/1120) | Hooks, steps and compensations on a copy of the context: `CallHook` and `HookReturned` |
 
 The kernel imports only itself and pure standard-library modules, and
 `scripts/check_side_effects.py` counts no clock, id, sleep or scheduling site in it.
@@ -45,7 +46,7 @@ field of the wrong type when it is built.
 |---|---|
 | Plan | `SagaPlan`, `PlanStep`, `RetryPlan`, `CompensationPlan`, `RecoveryPlan` |
 | State | `KernelState`, `StepState`, `Failure`, `Stop`; `empty_state()` is the state before `Start` |
-| Input events (`KernelEvent`) | `Start`, `StepSucceeded`, `StepFailed`, `StepCancelled`, `TimerFired`, `CompensationSucceeded`, `CompensationFailed`, `RecoveryDecided`, `OperatorResumed`, `OperatorResolved`, `Recovered` |
+| Input events (`KernelEvent`) | `Start`, `StepSucceeded`, `StepFailed`, `StepCancelled`, `TimerFired`, `CompensationSucceeded`, `CompensationFailed`, `RecoveryDecided`, `OperatorResumed`, `OperatorResolved`, `Recovered`, `HookReturned` |
 | Commands (`Command`) | `WriteLog`, `RunStep`, `CancelStep`, `RunCompensation`, `CancelCompensation`, `AskRecovery`, `ScheduleTimer`, `CancelTimer`, `CallHook`, `Notify` |
 
 These are the orchestration names of ADR-046 section 3. The choreography events of
@@ -100,6 +101,7 @@ that is not stopped.
 | Forward recovery | `AskRecovery` out, `RecoveryDecided` in | `retry`/`retry_alt` start a new cycle of attempts, `skip` records a `StepSkippedError` and goes on, `compensate` undoes the pivots too, `manual` and everything else stops the saga in `forward_recovery` |
 | Operators | `OperatorResumed`, `OperatorResolved` | The first answer to a stop wins; a second one is refused |
 | Nested saga | `StepSucceeded(pivoted=True)`, `StepFailed(node_status=...)` | The child is a step (section 10, answer 6): a child that reached its pivot makes the step a pivot; a stopped child stops the parent; a child that failed to compensate makes the parent fail |
+| Hooks | `CallHook` out, `HookReturned` in | See [Hooks on a copy](#hooks-on-a-copy) |
 | Restart | `Recovered` | Runs again the attempts, questions and compensations at work, and schedules every timer again, in `(due_at, key)` order |
 
 The rows are those the 3.x engine writes for the same run, gathered into one write per
@@ -131,16 +133,45 @@ the store.
 the service. Event ids are `derive_id(transaction_id, participant, next_id)`.
 
 **The hook outcome event.** The event that returns a hook's changes (section 10,
-answer 7) is `HookReturned(hook, step, context_update)`, after `CallHook(hook, step)`;
-the kernel applies `context_update` in that transition. It comes with hooks on a copy
-([#1120](https://github.com/brunolnetto/sagaz/issues/1120)); this kernel emits no
-`CallHook` yet.
+answer 7) is `HookReturned(hook, step, context_update)`; see
+[Hooks on a copy](#hooks-on-a-copy).
 
 **Left to later issues.** Timers and the id counter are not yet recorded as log events,
 so the state cannot be rebuilt from the log alone
 ([#1119](https://github.com/brunolnetto/sagaz/issues/1119)); the kernel does not write
 the step chart's configuration
 ([#1121](https://github.com/brunolnetto/sagaz/issues/1121)).
+
+### Hooks on a copy
+
+Section 10, answer 7, as [#1120](https://github.com/brunolnetto/sagaz/issues/1120) does
+it. A plan step lists its hooks (`PlanStep.hooks`), and the kernel emits
+`CallHook(hook, step)` where the 3.x engine calls each one:
+
+| Hook | Emitted |
+|---|---|
+| `on_enter` | After `Notify("on_step_enter")`, before the step's first `RunStep` |
+| `on_success`, `on_exit` | Around `Notify("on_step_success")` |
+| `on_failure`, `on_exit` | Around `Notify("on_step_failure")`, for a skipped step too |
+| `on_exit` | When a step at work is cancelled (a failed sibling, a grace, the deadline) |
+| `on_compensate` | After `Notify("on_compensation_start")`, before the first `RunCompensation` |
+
+The shell calls the hook on a copy of the context and returns what it changed in place,
+and the dict it returned, as `HookReturned(hook, step, context_update)`; the kernel merges
+`context_update` into the context. The shell runs the effect commands in their emission
+order and applies the `HookReturned` before the next command, so a step started after
+`on_enter` sees its changes. A step's action and its compensation run on a copy too: the
+shell reports what they changed in place as `HookReturned("action", step, ...)` or
+`HookReturned("compensation", step, ...)` just before their outcome event.
+
+A hook can return after the transition that ended or stopped the saga, as `on_success` of
+the last step does. Its changes then write the same status again, with the context, since
+the 3.x engine writes the context after its last hook. So the transaction's `version`
+counts one more change.
+
+`HookReturned` writes no other saga-log row yet: the changes reach the log in the context
+an end or a stop writes. Rebuilding the state from the log
+([#1119](https://github.com/brunolnetto/sagaz/issues/1119)) needs a row for it.
 
 ## The asyncio shell
 
@@ -151,8 +182,9 @@ the step chart's configuration
 The shell resolves the saga's settings into a `SagaPlan` when the run starts
 (`_kernel_plan.py`), then feeds the kernel one event at a time, at the wall clock clamped
 to the state's last instant. Of each transition it first writes the `WriteLog`
-(`_kernel_log.py`), then runs the commands: steps, compensations and forward recovery
-handlers run as tasks on the live context (`_kernel_effects.py`), and timers as tasks
+(`_kernel_log.py`), then runs the commands: steps and compensations run as tasks on a
+copy of the context, forward recovery handlers on the live one (`_kernel_effects.py`),
+hooks inline on a copy, and timers as tasks
 that wait: a backoff wait sleeps, as 3.x's does, and a timeout or the deadline fires from
 the loop, as `asyncio.wait_for`'s does. A cancelled step is awaited until it stopped. The
 shell keeps the live context, the reached pivots and the taint as the 3.x engine does,
@@ -163,10 +195,10 @@ uses too.
 
 **What it does not run yet.** A saga that uses one of these runs on the 3.x engine
 whatever the switch says (`shell_refusal`): `allow_rerun` and `run_from_snapshot`, the
-step chart (#1121), step hooks (#1120), idempotency keys, regions, replay snapshots and
+step chart (#1121), idempotency keys, regions, replay snapshots and
 publication through the outbox.
 
-**The gate.** `tests/unit/kernel_shell/test_side_by_side.py` runs 21 sagas on both engines,
+**The gate.** `tests/unit/kernel_shell/test_side_by_side.py` runs 26 sagas on both engines,
 each on its own in-memory saga log, and compares the outcome, the listener calls of each
 step and the saga-log rows through `canonical_value`. Ids, times, durations, `sequence`,
 `recorded_at`, `version` and `updated_at` are left out.
@@ -187,8 +219,8 @@ step and the saga-log rows through `canonical_value`. Ids, times, durations, `se
   so the listener calls of different steps interleave differently.
 - The shell takes a snapshot of the run's summary at the same event counts as 3.x, but
   reads the stream back to build it, so a snapshot costs one read of the stream.
-- The changes a step makes to the context in place are not recorded; the kernel sees only
-  what it returns (hooks and context on a copy come with #1120).
+- A stale completion's in-place changes are merged, though the kernel ignores its result:
+  `HookReturned` carries no attempt. The 3.x engine merges them too, when the step returns.
 
 ## Derived ids
 

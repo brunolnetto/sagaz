@@ -74,6 +74,8 @@ class PlanStep(KernelValue):
     retry: RetryPlan | None = None
     compensation: CompensationPlan | None = None
     recovery: RecoveryPlan | None = None
+    #: The step's hooks (``on_enter``...): the kernel emits a ``CallHook`` for each (#1120).
+    hooks: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
