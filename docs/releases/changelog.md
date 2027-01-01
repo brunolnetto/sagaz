@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.1.0] - 2027-01-01
+
+Steps within a level now start and compensate in one fixed order, the order the steps are
+written in, in every process. The first pieces of the deterministic saga kernel of
+ADR-046 land under `sagaz/kernel/`; `Saga` does not use them yet. A logical replication
+change no longer waits up to 10 s for a missed PostgreSQL wakeup.
+
+**Before upgrading**
+
+- **Decorated steps follow their source order.** For a saga class whose step methods are
+  not written in alphabetical order, `get_steps()`, the order within a level, diagrams,
+  snapshot step lists and the firing order of `@trigger` methods of one source change
+  (#1127).
+- **Compensations within a level follow declaration order**, not the order the steps
+  completed in (#1113).
+
 ### Added
 
 - **Contributing:** the saga kernel's vocabulary (phase 2a of ADR-046, #1117), in
