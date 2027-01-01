@@ -138,3 +138,14 @@ def step_error(outcomes: Outcomes, current: k.StepState, name: str, timeout: str
         timed_out.__cause__ = live or TimeoutError()
         return timed_out
     return live if isinstance(live, Exception) else RuntimeError(failure.message)
+
+
+def hook_args(
+    outcomes: Outcomes, hook: str, name: str, current: k.StepState, timeout: str
+) -> tuple[object, ...]:
+    """What *hook* gets after the context and the step: the result, or the error (#1120)."""
+    if hook == "on_success":
+        return (outcomes.results.get((name, current.attempt)),)
+    if hook == "on_failure":
+        return (step_error(outcomes, current, name, timeout),)
+    return ()

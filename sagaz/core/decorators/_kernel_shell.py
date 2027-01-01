@@ -25,16 +25,18 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from collections.abc import Coroutine
-from typing import TYPE_CHECKING, Any
+from collections.abc import Coroutine, Sequence
+from typing import TYPE_CHECKING, Any, cast
 
 from sagaz import kernel as k
 from sagaz.core import _checks
 from sagaz.core.decorators._context import public_context
+from sagaz.core.decorators._kernel_chart import mirror_chart
 from sagaz.core.decorators._kernel_effects import (
     Events,
     Outcomes,
     ask_recovery,
+    hook_args,
     run_compensation,
     run_step,
     step_error,
@@ -94,6 +96,7 @@ class KernelShell:
         saga._saga_id = saga_id or initial_context.get("saga_id") or new_run_id()
         saga._context = {**initial_context, "saga_id": saga._saga_id}
         saga._node_pivots = set()
+        saga._state_chart = None  # the step chart's, once the kernel writes one (#1121)
         if not saga._steps:
             msg = f"{self.engine._get_saga_name()!r} has no steps: declare one with @action or add_step()"
             raise SagaDefinitionError(msg)
@@ -142,6 +145,8 @@ class KernelShell:
         write, *effects = commands
         assert isinstance(write, k.WriteLog)
         await self._write(write)
+        if "configuration" in write.log_write:
+            await mirror_chart(self.saga, cast("Sequence[str]", write.log_write["configuration"]))
         self.state = state
         self._mirror(before, event)
         for command in effects:
@@ -317,12 +322,8 @@ class KernelShell:
         """Run the hook on a copy; what it changed or returned goes to the kernel (#1120)."""
         step, hook = command.step, command.hook
         assert step is not None
-        args: list[object] = []
-        if hook == "on_success":
-            args.append(self.outcomes.results.get((step, self.state.steps[step].attempt)))
-        elif hook == "on_failure":
-            current = self.state.steps[step]
-            args.append(step_error(self.outcomes, current, step, self._timeout(step)))
+        current = self.state.steps[step]
+        args = hook_args(self.outcomes, hook, step, current, self._timeout(step))
         fn = getattr(self.saga._step_registry[step], hook)
         update = await run_hook(fn, self.saga._context, step, *args)
         if update:

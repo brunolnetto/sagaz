@@ -9,13 +9,15 @@ Phase 1 holds the helpers the engines already shared; the modules they came from
 delegate here, so their import paths keep working. Phase 2 (#1117) adds the kernel's
 vocabulary: the plan, the state, the input events, the commands, the ``step()``
 signature, derived ids and the canonical JSON; #1118 adds ``step()``, the orchestration
-transitions. These names are experimental and internal: they are not part of
+transitions; #1121 the step chart's transition table and the configuration ``step()``
+writes. These names are experimental and internal: they are not part of
 ``sagaz.__all__`` and may change in any 3.x release.
 """
 
 from sagaz.kernel._backoff import delay
 from sagaz.kernel._canonical import JSON, dumps, freeze, from_micros, loads, to_micros, utc
 from sagaz.kernel._canonical_value import canonical_value
+from sagaz.kernel._chart_config import chart_configuration
 from sagaz.kernel._codec import (
     commands_from_canonical,
     commands_to_canonical,
@@ -65,6 +67,14 @@ from sagaz.kernel._orchestration import step
 from sagaz.kernel._retry import is_permanent, retry_after, wait
 from sagaz.kernel._schema import KernelValue
 from sagaz.kernel._step import Step, Transition, check_now
+from sagaz.kernel._step_chart import (
+    Region,
+    chart_regions,
+    lifecycle_state,
+    step_state_value,
+    step_states,
+    validate_configuration,
+)
 from sagaz.kernel._values import (
     EPOCH,
     KERNEL_VERSION,
@@ -107,6 +117,7 @@ __all__ = [
     "Recovered",
     "RecoveryDecided",
     "RecoveryPlan",
+    "Region",
     "RetryPlan",
     "RunCompensation",
     "RunStep",
@@ -123,6 +134,8 @@ __all__ = [
     "Transition",
     "WriteLog",
     "canonical_value",
+    "chart_configuration",
+    "chart_regions",
     "check_now",
     "commands_from_canonical",
     "commands_to_canonical",
@@ -141,14 +154,18 @@ __all__ = [
     "is_late",
     "is_permanent",
     "levels",
+    "lifecycle_state",
     "loads",
     "mint_id",
     "processing_due",
     "retry_after",
     "reverse_dependencies",
     "step",
+    "step_state_value",
+    "step_states",
     "to_canonical",
     "to_micros",
     "utc",
+    "validate_configuration",
     "wait",
 ]

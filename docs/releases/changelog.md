@@ -25,8 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Contributing:** the kernel shell runs sagas with step hooks (#1120). The kernel emits
   `CallHook` where the 3.x engine calls a hook; the shell calls it on a copy of the
   context and returns its changes as `HookReturned`, as it does for what a step or a
-  compensation changed in place. The side-by-side test runs 26 sagas, 5 of them with
-  hooks, and the corpus has 25 scenarios.
+  compensation changed in place. The side-by-side test runs 5 sagas with hooks, on the
+  step chart too, and the corpus has 2 hook scenarios.
 - **Contributing:** the orchestration kernel (phase 2b of ADR-046, #1118):
   `sagaz.kernel.step(plan, state, event, now)` decides an orchestrated saga's levels,
   retries and timeouts as timers, the three failure strategies, the saga deadline,
@@ -37,10 +37,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   internal; `Saga` does not use it yet, so nothing changes for users.
 - **Contributing:** the asyncio shell of the kernel, behind an experimental switch
   (`SAGAZ_EXPERIMENTAL_KERNEL=1`, #1118). It runs `Saga.run()` on `sagaz.kernel.step()`;
-  a saga that uses idempotency keys, regions, the step chart, replay snapshots,
+  a saga that uses idempotency keys, regions, replay snapshots,
   publication or a rerun still runs on the 3.x engine. A side-by-side test runs 21 sagas
   on both engines and compares their saga-log rows. The switch is off by default and is
   not public API. See `docs/architecture/kernel.md` for the known divergences.
+- **Contributing:** the kernel owns the step chart's transition table (ADR-046 section 10,
+  #1121). `sagaz.core.execution.step_statechart` builds the chart from
+  `sagaz/kernel/_step_chart.py`; the chart, its state values and its import path are
+  unchanged. On the step chart, `sagaz.kernel.step()` stores each step `executing` before
+  its action runs and writes the chart's configuration with each transition that changes
+  it, so the experimental shell now runs sagas with `use_step_statechart`.
 
 ### Deprecated
 

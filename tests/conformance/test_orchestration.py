@@ -44,6 +44,12 @@ FLOWS = {
     "nested_saga_pivoted",
     "nested_saga_stopped",
     "recovered",
+    # On the step chart: executing rows and the chart's configuration (#1121).
+    "step_chart_sequential_success",
+    "step_chart_sequential_second_fails",
+    "step_chart_parallel_fail_fast",
+    "step_chart_pivot_partially_committed",
+    "step_chart_recovery_skip",
     "hooks_success",
     "hooks_failure",
 }

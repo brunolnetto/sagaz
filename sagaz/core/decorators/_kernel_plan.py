@@ -47,8 +47,6 @@ def shell_refusal(engine: ExecutionEngine) -> str | None:
     saga, config = engine.saga, engine.saga._config
     if engine.allow_rerun or engine.adopted:
         return "allow_rerun and run_from_snapshot"
-    if saga.use_step_statechart:
-        return "the step chart (#1121)"
     if _replay_config(config) is not None:
         return "replay snapshots"
     if getattr(getattr(type(saga), "Meta", None), "publish", None) or getattr(
@@ -145,4 +143,5 @@ def build_plan(engine: ExecutionEngine, participant: str) -> k.SagaPlan:
         grace=_seconds(grace),
         deadline=None if deadline is None else _seconds(deadline),
         participant=participant,
+        step_chart=bool(saga.use_step_statechart),
     )

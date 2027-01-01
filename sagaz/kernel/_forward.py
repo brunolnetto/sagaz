@@ -58,6 +58,8 @@ def start_step(tx: Tx, step: str) -> None:
     previous = tx.get(step)
     attempt = 0 if previous is None else previous.attempt + 1
     tx.put(step, StepState("executing", attempt, tx.now, base=attempt))
+    if tx.plan.step_chart:  # stored executing before its action runs (#967)
+        tx.activity(step, "executing")
     tx.emit(Notify("on_step_enter", step))
     call_hook(tx, "on_enter", step)
     run_attempt(tx, step)
