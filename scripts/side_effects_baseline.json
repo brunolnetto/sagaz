@@ -1,0 +1,597 @@
+{
+  "about": "Side-effect sites per package and per file (ADR-046, phase 0). Written by `python scripts/check_side_effects.py --update`; do not edit by hand.",
+  "files": {
+    "sagaz/choreography/_attempts.py": {
+      "sleep": 2
+    },
+    "sagaz/choreography/_begin.py": {
+      "ids": 1
+    },
+    "sagaz/choreography/_deadlines.py": {
+      "clock": 1
+    },
+    "sagaz/choreography/_dispatch.py": {
+      "clock": 2
+    },
+    "sagaz/choreography/_identity.py": {
+      "ids": 1
+    },
+    "sagaz/choreography/_lateness.py": {
+      "clock": 3,
+      "indirect": 2
+    },
+    "sagaz/choreography/_manifests.py": {
+      "ids": 1,
+      "sched": 2,
+      "sleep": 2
+    },
+    "sagaz/choreography/_observed.py": {
+      "clock": 1,
+      "indirect": 2
+    },
+    "sagaz/choreography/_operating.py": {
+      "sched": 1,
+      "sleep": 1
+    },
+    "sagaz/choreography/_recovering.py": {
+      "ids": 1
+    },
+    "sagaz/choreography/_recovery.py": {
+      "sleep": 1
+    },
+    "sagaz/choreography/_transaction.py": {
+      "clock": 1
+    },
+    "sagaz/choreography/buses/kafka.py": {
+      "sched": 1,
+      "sleep": 1
+    },
+    "sagaz/choreography/buses/redis_streams.py": {
+      "clock": 2,
+      "ids": 1,
+      "sched": 2,
+      "sleep": 2
+    },
+    "sagaz/choreography/map.py": {
+      "clock": 1
+    },
+    "sagaz/choreography/registry.py": {
+      "clock": 1,
+      "indirect": 5
+    },
+    "sagaz/choreography/saga.py": {
+      "ids": 1
+    },
+    "sagaz/choreography/signing.py": {
+      "ids": 1
+    },
+    "sagaz/choreography/state/_log_stops.py": {
+      "clock": 1
+    },
+    "sagaz/choreography/state/_stop.py": {
+      "clock": 1,
+      "indirect": 1
+    },
+    "sagaz/choreography/state/memory.py": {
+      "clock": 2
+    },
+    "sagaz/choreography/state/saga_log.py": {
+      "clock": 1
+    },
+    "sagaz/choreography/tracker.py": {
+      "ids": 1
+    },
+    "sagaz/cli/_benchmark.py": {
+      "clock": 4,
+      "ids": 1,
+      "sched": 1
+    },
+    "sagaz/cli/_monitor_cmd.py": {
+      "ids": 1
+    },
+    "sagaz/cli/region.py": {
+      "clock": 1,
+      "ids": 1,
+      "sleep": 1
+    },
+    "sagaz/core/_aead.py": {
+      "ids": 1
+    },
+    "sagaz/core/_bus.py": {
+      "clock": 1,
+      "ids": 1
+    },
+    "sagaz/core/_cancellation.py": {
+      "sched": 2
+    },
+    "sagaz/core/_poller.py": {
+      "sched": 2,
+      "sleep": 2
+    },
+    "sagaz/core/compliance/_audit.py": {
+      "clock": 1
+    },
+    "sagaz/core/context/_context.py": {
+      "ids": 1
+    },
+    "sagaz/core/context/_storage.py": {
+      "clock": 2,
+      "ids": 2
+    },
+    "sagaz/core/decorators/_attempts.py": {
+      "sleep": 4
+    },
+    "sagaz/core/decorators/_compensating.py": {
+      "sched": 1
+    },
+    "sagaz/core/decorators/_deadline.py": {
+      "sleep": 1
+    },
+    "sagaz/core/decorators/_event_sourcing.py": {
+      "clock": 2
+    },
+    "sagaz/core/decorators/_execution.py": {
+      "clock": 1,
+      "ids": 1
+    },
+    "sagaz/core/decorators/_forward.py": {
+      "ids": 1,
+      "sleep": 1
+    },
+    "sagaz/core/decorators/_parallel.py": {
+      "sched": 5
+    },
+    "sagaz/core/decorators/_resume.py": {
+      "clock": 3
+    },
+    "sagaz/core/decorators/_run_lease.py": {
+      "ids": 1,
+      "sched": 3,
+      "sleep": 1
+    },
+    "sagaz/core/decorators/_step_ledger.py": {
+      "clock": 6
+    },
+    "sagaz/core/events.py": {
+      "clock": 1,
+      "ids": 1,
+      "indirect": 4
+    },
+    "sagaz/core/execution/graph/_compensation_runner.py": {
+      "clock": 3,
+      "sched": 1,
+      "sleep": 3
+    },
+    "sagaz/core/execution/graph/_types.py": {
+      "clock": 1,
+      "indirect": 1
+    },
+    "sagaz/core/execution/orchestrator.py": {
+      "ids": 1
+    },
+    "sagaz/core/listeners/_metrics.py": {
+      "clock": 7
+    },
+    "sagaz/core/listeners/_notify.py": {
+      "sleep": 1
+    },
+    "sagaz/core/listeners/_queue.py": {
+      "sched": 1,
+      "sleep": 1
+    },
+    "sagaz/core/outbox/_worker_cdc.py": {
+      "clock": 2,
+      "sched": 6,
+      "sleep": 1
+    },
+    "sagaz/core/outbox/_worker_failures.py": {
+      "clock": 1
+    },
+    "sagaz/core/outbox/_worker_health.py": {
+      "clock": 1,
+      "sched": 2,
+      "sleep": 1
+    },
+    "sagaz/core/outbox/_worker_http.py": {
+      "sleep": 2
+    },
+    "sagaz/core/outbox/_worker_metrics.py": {
+      "clock": 1
+    },
+    "sagaz/core/outbox/_worker_order.py": {
+      "sched": 1
+    },
+    "sagaz/core/outbox/brokers/base.py": {
+      "sleep": 2
+    },
+    "sagaz/core/outbox/consumer_inbox.py": {
+      "clock": 4
+    },
+    "sagaz/core/outbox/optimistic_publisher.py": {
+      "sleep": 1
+    },
+    "sagaz/core/outbox/state_machine.py": {
+      "clock": 2
+    },
+    "sagaz/core/outbox/types.py": {
+      "clock": 2,
+      "ids": 2
+    },
+    "sagaz/core/outbox/worker.py": {
+      "clock": 1,
+      "ids": 1,
+      "sched": 1,
+      "sleep": 2
+    },
+    "sagaz/core/recovery_worker.py": {
+      "clock": 1,
+      "ids": 1,
+      "sleep": 1
+    },
+    "sagaz/core/regions/coordinator.py": {
+      "clock": 2,
+      "ids": 2
+    },
+    "sagaz/core/regions/worker.py": {
+      "ids": 1,
+      "sched": 1,
+      "sleep": 1
+    },
+    "sagaz/core/replay/_models.py": {
+      "clock": 5,
+      "ids": 1
+    },
+    "sagaz/core/replay/saga_replay.py": {
+      "ids": 2
+    },
+    "sagaz/core/storage/backends/_filesystem_snapshot_maintenance.py": {
+      "clock": 1
+    },
+    "sagaz/core/storage/backends/memory/outbox.py": {
+      "clock": 5
+    },
+    "sagaz/core/storage/backends/memory/saga.py": {
+      "clock": 5
+    },
+    "sagaz/core/storage/backends/memory_snapshot.py": {
+      "clock": 1
+    },
+    "sagaz/core/storage/backends/postgresql/_outbox_dlq.py": {
+      "clock": 1
+    },
+    "sagaz/core/storage/backends/postgresql/_outbox_maintenance.py": {
+      "clock": 3
+    },
+    "sagaz/core/storage/backends/postgresql/_saga_maintenance.py": {
+      "clock": 2
+    },
+    "sagaz/core/storage/backends/postgresql/outbox.py": {
+      "clock": 1
+    },
+    "sagaz/core/storage/backends/postgresql/snapshot.py": {
+      "clock": 1
+    },
+    "sagaz/core/storage/backends/redis/_outbox_backlog.py": {
+      "clock": 1
+    },
+    "sagaz/core/storage/backends/redis/_outbox_claiming.py": {
+      "clock": 1
+    },
+    "sagaz/core/storage/backends/redis/_outbox_dlq.py": {
+      "clock": 1
+    },
+    "sagaz/core/storage/backends/redis/_outbox_serialization.py": {
+      "clock": 1
+    },
+    "sagaz/core/storage/backends/redis/_outbox_stats.py": {
+      "clock": 3
+    },
+    "sagaz/core/storage/backends/redis/_saga_maintenance.py": {
+      "clock": 2
+    },
+    "sagaz/core/storage/backends/redis/outbox.py": {
+      "clock": 1
+    },
+    "sagaz/core/storage/backends/redis/saga.py": {
+      "clock": 5
+    },
+    "sagaz/core/storage/backends/redis/snapshot.py": {
+      "clock": 1
+    },
+    "sagaz/core/storage/backends/s3/snapshot.py": {
+      "clock": 1
+    },
+    "sagaz/core/storage/backends/sqlite/_outbox_dlq.py": {
+      "clock": 1
+    },
+    "sagaz/core/storage/backends/sqlite/_outbox_rows.py": {
+      "clock": 1
+    },
+    "sagaz/core/storage/backends/sqlite/_saga_maintenance.py": {
+      "clock": 1
+    },
+    "sagaz/core/storage/backends/sqlite/_trigger_slots.py": {
+      "clock": 3
+    },
+    "sagaz/core/storage/backends/sqlite/outbox.py": {
+      "clock": 7
+    },
+    "sagaz/core/storage/backends/sqlite/saga.py": {
+      "clock": 2
+    },
+    "sagaz/core/storage/core/connection.py": {
+      "clock": 4,
+      "sleep": 1
+    },
+    "sagaz/core/storage/core/health.py": {
+      "clock": 4,
+      "sleep": 1
+    },
+    "sagaz/core/storage/event_store/_base.py": {
+      "clock": 1,
+      "indirect": 1
+    },
+    "sagaz/core/storage/interfaces/_trigger_slots.py": {
+      "clock": 4
+    },
+    "sagaz/core/storage/saga_log/_memory_delivery.py": {
+      "clock": 3
+    },
+    "sagaz/core/storage/saga_log/_migrate_rows.py": {
+      "clock": 2
+    },
+    "sagaz/core/storage/saga_log/_model.py": {
+      "clock": 1,
+      "ids": 1,
+      "indirect": 5
+    },
+    "sagaz/core/storage/saga_log/_pg_delivery.py": {
+      "clock": 3
+    },
+    "sagaz/core/storage/saga_log/_pg_export.py": {
+      "clock": 1
+    },
+    "sagaz/core/storage/saga_log/_redis_claims.py": {
+      "clock": 2,
+      "indirect": 2
+    },
+    "sagaz/core/storage/saga_log/_redis_write.py": {
+      "clock": 2
+    },
+    "sagaz/core/storage/saga_log/_sql_summary.py": {
+      "clock": 1
+    },
+    "sagaz/core/storage/saga_log/_sqlite_delivery.py": {
+      "clock": 2
+    },
+    "sagaz/core/storage/saga_log/_sqlite_export.py": {
+      "clock": 1
+    },
+    "sagaz/core/storage/saga_log/_summary.py": {
+      "clock": 1
+    },
+    "sagaz/core/storage/saga_log/event_store.py": {
+      "clock": 1
+    },
+    "sagaz/core/storage/saga_log/export.py": {
+      "clock": 1
+    },
+    "sagaz/core/storage/saga_log/memory.py": {
+      "clock": 2
+    },
+    "sagaz/core/storage/saga_log/postgresql.py": {
+      "clock": 2,
+      "ids": 1
+    },
+    "sagaz/core/storage/saga_log/sqlite.py": {
+      "clock": 4,
+      "ids": 1
+    },
+    "sagaz/core/storage/transfer/_models.py": {
+      "clock": 2
+    },
+    "sagaz/core/storage/transfer/service.py": {
+      "clock": 2,
+      "sleep": 1
+    },
+    "sagaz/core/strategies/fail_fast.py": {
+      "sched": 3
+    },
+    "sagaz/core/strategies/fail_fast_grace.py": {
+      "sched": 3,
+      "sleep": 1
+    },
+    "sagaz/core/strategies/wait_all.py": {
+      "sched": 2
+    },
+    "sagaz/core/tenant/encryption/_keys.py": {
+      "clock": 1
+    },
+    "sagaz/core/triggers/_limits.py": {
+      "ids": 1,
+      "sched": 1,
+      "sleep": 2
+    },
+    "sagaz/core/triggers/engine.py": {
+      "ids": 1,
+      "sched": 2
+    },
+    "sagaz/core/triggers/sources/broker.py": {
+      "ids": 1,
+      "sched": 1
+    },
+    "sagaz/core/triggers/sources/cron.py": {
+      "clock": 1,
+      "sched": 1,
+      "sleep": 1
+    },
+    "sagaz/deployment/resources/local/cdc/register_connector.py": {
+      "clock": 2,
+      "sleep": 1
+    },
+    "sagaz/integrations/_base.py": {
+      "ids": 1
+    },
+    "sagaz/integrations/_webhook_loop.py": {
+      "sched": 2
+    },
+    "sagaz/integrations/_webhook_retention.py": {
+      "clock": 1
+    },
+    "sagaz/integrations/cdc/_events.py": {
+      "clock": 1
+    },
+    "sagaz/integrations/cdc/_pg_stream.py": {
+      "clock": 6
+    },
+    "sagaz/integrations/cdc/debezium_connect.py": {
+      "clock": 2,
+      "sleep": 1
+    },
+    "sagaz/integrations/cdc/pg_logical.py": {
+      "clock": 2,
+      "sched": 1,
+      "sleep": 1
+    },
+    "sagaz/integrations/fluss.py": {
+      "sleep": 2
+    },
+    "sagaz/integrations/iceberg_metrics.py": {
+      "clock": 1
+    },
+    "sagaz/observability/monitoring/logging.py": {
+      "clock": 1
+    },
+    "sagaz/observability/monitoring/saga_stall.py": {
+      "sched": 1,
+      "sleep": 1
+    },
+    "sagaz/testing/chaos.py": {
+      "ids": 4,
+      "sleep": 1
+    },
+    "sagaz/versioning/registry.py": {
+      "clock": 1
+    },
+    "sagaz/visualization/_server_hub.py": {
+      "sched": 1
+    },
+    "sagaz/visualization/auth.py": {
+      "clock": 2,
+      "ids": 2
+    },
+    "sagaz/visualization/events.py": {
+      "clock": 1,
+      "ids": 1
+    }
+  },
+  "packages": {
+    "choreography": {
+      "clock": 17,
+      "ids": 8,
+      "indirect": 10,
+      "sched": 6,
+      "sleep": 9
+    },
+    "cli": {
+      "clock": 5,
+      "ids": 3,
+      "sched": 1,
+      "sleep": 1
+    },
+    "core (top-level modules)": {
+      "clock": 3,
+      "ids": 4,
+      "indirect": 4,
+      "sched": 4,
+      "sleep": 3
+    },
+    "core/compliance": {
+      "clock": 1
+    },
+    "core/context": {
+      "clock": 2,
+      "ids": 3
+    },
+    "core/decorators": {
+      "clock": 12,
+      "ids": 3,
+      "sched": 9,
+      "sleep": 7
+    },
+    "core/execution": {
+      "clock": 4,
+      "ids": 1,
+      "indirect": 1,
+      "sched": 1,
+      "sleep": 3
+    },
+    "core/listeners": {
+      "clock": 7,
+      "sched": 1,
+      "sleep": 2
+    },
+    "core/outbox": {
+      "clock": 14,
+      "ids": 3,
+      "sched": 10,
+      "sleep": 9
+    },
+    "core/regions": {
+      "clock": 2,
+      "ids": 3,
+      "sched": 1,
+      "sleep": 1
+    },
+    "core/replay": {
+      "clock": 5,
+      "ids": 3
+    },
+    "core/storage": {
+      "clock": 98,
+      "ids": 3,
+      "indirect": 8,
+      "sleep": 3
+    },
+    "core/strategies": {
+      "sched": 8,
+      "sleep": 1
+    },
+    "core/tenant": {
+      "clock": 1
+    },
+    "core/triggers": {
+      "clock": 1,
+      "ids": 3,
+      "sched": 5,
+      "sleep": 3
+    },
+    "deployment": {
+      "clock": 2,
+      "sleep": 1
+    },
+    "integrations": {
+      "clock": 13,
+      "ids": 1,
+      "sched": 3,
+      "sleep": 4
+    },
+    "observability": {
+      "clock": 1,
+      "sched": 1,
+      "sleep": 1
+    },
+    "testing": {
+      "ids": 4,
+      "sleep": 1
+    },
+    "versioning": {
+      "clock": 1
+    },
+    "visualization": {
+      "clock": 3,
+      "ids": 3,
+      "sched": 1
+    }
+  }
+}

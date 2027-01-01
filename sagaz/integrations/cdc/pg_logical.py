@@ -88,6 +88,9 @@ class PgLogicalSource:
             locally, against ~54 ms with 50 ms, without lowering throughput.
         feedback_interval: seconds between status updates to the server, which
             also keep the connection alive.
+        wakeup_interval: seconds without data after which the reader sends the
+            server a status update. It bounds the delay of a change whose commit
+            the server's WAL sender missed (a PostgreSQL 16+ race, #1059).
         queue_size: transactions buffered between the reader thread and the
             event loop; the thread waits when it is full.
         poll_interval: seconds the reader thread waits for data per iteration,
@@ -111,6 +114,7 @@ class PgLogicalSource:
         batch_size: int = 500,
         max_batch_delay: float = 0.005,
         feedback_interval: float = 10.0,
+        wakeup_interval: float = 1.0,
         queue_size: int = 64,
         poll_interval: float = 0.1,
         connection_factory: ConnectionFactory | None = None,
@@ -127,6 +131,7 @@ class PgLogicalSource:
         self.batch_size = batch_size
         self.max_batch_delay = max_batch_delay
         self.feedback_interval = feedback_interval
+        self.wakeup_interval = wakeup_interval
         self.queue_size = queue_size
         self.poll_interval = poll_interval
         self._factory = connection_factory or default_connection_factory
@@ -168,6 +173,7 @@ class PgLogicalSource:
             stopping=stopping,
             poll_interval=self.poll_interval,
             keepalive_interval=self.feedback_interval,
+            wakeup_interval=self.wakeup_interval,
             **({"mapper": self._row_mapper} if self._row_mapper else {}),
         )
         self._thread = threading.Thread(

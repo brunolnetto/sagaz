@@ -93,6 +93,7 @@ class ReplicationStream:
         poll_interval: float = 0.1,
         mapper: Callable[[dict[str, Any]], Any] = event_from_row,
         keepalive_interval: float = 10.0,
+        wakeup_interval: float = 1.0,
     ) -> None:
         self.cursor = cursor
         self.table = table
@@ -102,7 +103,8 @@ class ReplicationStream:
         self.stopping = stopping
         self.poll_interval = poll_interval
         self.keepalive_interval = keepalive_interval
-        self._last_reply = time.monotonic()
+        self.wakeup_interval = wakeup_interval
+        self._last_reply = self._last_message = time.monotonic()
         self.decoder = PgOutputDecoder()
         self.skipped_rows = 0
         self._commit_time: datetime | None = None
@@ -114,8 +116,10 @@ class ReplicationStream:
             self.send_feedback()
             message = self.cursor.read_message()
             if message is None:
+                self.wake_server()
                 select.select([self.cursor], [], [], self.poll_interval)
                 continue
+            self._last_message = time.monotonic()
             if not self.handle(message.payload):
                 break
         self.send_feedback()
@@ -139,6 +143,21 @@ class ReplicationStream:
         if time.monotonic() - self._last_reply >= self.keepalive_interval:
             self.cursor.send_feedback(force=True)
             self._last_reply = time.monotonic()
+
+    def wake_server(self) -> None:
+        """Send a status update once the stream has been quiet for ``wakeup_interval``.
+
+        PostgreSQL 16 and later can miss waking the WAL sender for a commit that lands
+        just before it goes to sleep (upstream fix "Fix lost wakeups in logical WAL
+        senders", not in 16.16 or earlier): the change then waits for the next message
+        from the client, the status update psycopg2 sends every ``status_interval``
+        (10 s by default). A message from the client wakes the sender, so a quiet stream
+        sends one this often (#1059).
+        """
+        now = time.monotonic()
+        if now - max(self._last_reply, self._last_message) >= self.wakeup_interval:
+            self.cursor.send_feedback(force=True)
+            self._last_reply = now
 
     def handle(self, payload: bytes) -> bool:
         """Process one message; False if ``emit`` reported the stream is stopping."""
