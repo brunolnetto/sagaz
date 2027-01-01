@@ -23,7 +23,7 @@ services:
 
   # Single node in KRaft mode, as local/kafka/docker-compose.yaml.
   kafka:
-    image: confluentinc/cp-kafka:8.4.1
+    image: confluentinc/cp-kafka:8.4.2
     hostname: kafka
     container_name: sagaz-cdc-kafka
     ports:
