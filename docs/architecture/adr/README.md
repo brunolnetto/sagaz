@@ -1,6 +1,6 @@
 # Architecture Decision Records
 
-**Last Updated**: 2026-12-25
+**Last Updated**: 2027-01-01
 
 Each Architecture Decision Record (ADR) documents one significant technical decision for Sagaz: its context, what was decided and why.
 
@@ -52,6 +52,14 @@ and compensation re-entry, [#190](https://github.com/brunolnetto/sagaz/issues/19
 
 ---
 
+## ✅ Accepted (Implementation Pending)
+
+| ADR | Title | Target | Tracked in |
+|-----|-------|--------|------------|
+| [ADR-046](adr-046-deterministic-saga-kernel.md) | A pure deterministic saga kernel under an asyncio shell and an embedding shell | 3.x | [#1110](https://github.com/brunolnetto/sagaz/issues/1110) |
+
+---
+
 ## 📋 Proposed (Future Releases)
 
 None at the moment.
@@ -63,7 +71,7 @@ None at the moment.
 | Status | Description |
 |--------|-------------|
 | **Proposed** | Under discussion, not yet approved |
-| **Accepted** | Approved and implemented |
+| **Accepted** | Approved. Listed under Implemented once its code ships, under Implementation Pending until then |
 | **Deferred** | Postponed for future consideration |
 | **Superseded** | Replaced by a newer ADR |
 | **Rejected** | Considered and rejected |
