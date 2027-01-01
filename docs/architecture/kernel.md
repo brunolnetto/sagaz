@@ -7,7 +7,8 @@ describes the vocabulary the kernel has so far. It is for contributors.
 !!! warning "Internal and unstable"
     Nothing under `sagaz.kernel` is part of the public API. The names are not in
     `sagaz.__all__`, and they may change or disappear in any 3.x release until the
-    kernel drives `Saga.run()`. `Saga` does not use them yet.
+    kernel drives `Saga.run()`. `Saga` uses them only behind the experimental switch
+    described in [The asyncio shell](#the-asyncio-shell).
 
 ## What is there
 
@@ -16,6 +17,7 @@ describes the vocabulary the kernel has so far. It is for contributors.
 | 1 | [#1116](https://github.com/brunolnetto/sagaz/issues/1116) | The pure helpers both engines share: step and compensation levels, backoff, retry classification, the lateness judgement |
 | 2a | [#1117](https://github.com/brunolnetto/sagaz/issues/1117) | The types, the canonical serialization, derived ids and the conformance harness |
 | 2b | [#1118](https://github.com/brunolnetto/sagaz/issues/1118) | The orchestration transitions of ADR-046 section 3: `step()` and its conformance corpus |
+| 2b | [#1118](https://github.com/brunolnetto/sagaz/issues/1118) | The asyncio shell behind an opt-in switch, and its side-by-side comparison with the 3.x engine |
 
 The kernel imports only itself and pure standard-library modules, and
 `scripts/check_side_effects.py` counts no clock, id, sleep or scheduling site in it.
@@ -139,6 +141,54 @@ so the state cannot be rebuilt from the log alone
 ([#1119](https://github.com/brunolnetto/sagaz/issues/1119)); the kernel does not write
 the step chart's configuration
 ([#1121](https://github.com/brunolnetto/sagaz/issues/1121)).
+
+## The asyncio shell
+
+`sagaz/core/decorators/_kernel_shell.py` runs `Saga.run()` on `step()`. It is
+**experimental and off by default**: `SAGAZ_EXPERIMENTAL_KERNEL=1` in the environment, or
+`_kernel_shell = True` on a saga class, switches it on. The switch is not public API.
+
+The shell resolves the saga's settings into a `SagaPlan` when the run starts
+(`_kernel_plan.py`), then feeds the kernel one event at a time, at the wall clock clamped
+to the state's last instant. Of each transition it first writes the `WriteLog`
+(`_kernel_log.py`), then runs the commands: steps, compensations and forward recovery
+handlers run as tasks on the live context (`_kernel_effects.py`), and timers as tasks
+that wait: a backoff wait sleeps, as 3.x's does, and a timeout or the deadline fires from
+the loop, as `asyncio.wait_for`'s does. A cancelled step is awaited until it stopped. The
+shell keeps the live context, the reached pivots and the taint as the 3.x engine does,
+calls the listeners with the live results and errors, and raises the same
+`SagaFailedError`. The clock, the run's id, the
+tasks and the pauses come from `sagaz/core/decorators/_loop.py`, which the 3.x engine
+uses too.
+
+**What it does not run yet.** A saga that uses one of these runs on the 3.x engine
+whatever the switch says (`shell_refusal`): `allow_rerun` and `run_from_snapshot`, the
+step chart (#1121), step hooks (#1120), idempotency keys, regions, replay snapshots and
+publication through the outbox.
+
+**The gate.** `tests/unit/kernel_shell/test_side_by_side.py` runs 21 sagas on both engines,
+each on its own in-memory saga log, and compares the outcome, the listener calls of each
+step and the saga-log rows through `canonical_value`. Ids, times, durations, `sequence`,
+`recorded_at`, `version` and `updated_at` are left out.
+
+**Known divergences.**
+
+- A step that completes after it was cancelled (a timeout, a failed sibling) is stale: the
+  kernel ignores it. The 3.x engine could count it when the completion won the race.
+- The kernel writes a transition's rows in one write, so the transaction's `version`
+  counts fewer status changes.
+- A result a step must not return (`result_problem`) is a failure of the step for the
+  kernel; the 3.x engine compensates the step itself too.
+- Cancelling the task that runs `Saga.run()` stops the shell without compensating; the
+  3.x engine compensates, then raises `CancelledError` (#969).
+- A write the saga log refuses stops the run when recording is required, during
+  compensation too; the 3.x engine goes on compensating after a failed write.
+- A parallel level's compensations start in declaration order before any of them runs,
+  so the listener calls of different steps interleave differently.
+- The shell takes a snapshot of the run's summary at the same event counts as 3.x, but
+  reads the stream back to build it, so a snapshot costs one read of the stream.
+- The changes a step makes to the context in place are not recorded; the kernel sees only
+  what it returns (hooks and context on a copy come with #1120).
 
 ## Derived ids
 

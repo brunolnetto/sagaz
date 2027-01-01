@@ -19,6 +19,7 @@ import asyncio
 from collections.abc import Coroutine, Sequence
 from typing import Any
 
+from sagaz.core.decorators._loop import spawn, wait
 from sagaz.core.exceptions import SagaDefinitionError
 from sagaz.core.types import ParallelFailureStrategy
 
@@ -61,14 +62,14 @@ async def run_level(
 
     Raises the error of the first step, in the order given, that failed.
     """
-    tasks = [asyncio.ensure_future(step) for step in steps]
+    tasks = [spawn(step) for step in steps]
     try:
         if strategy is ParallelFailureStrategy.WAIT_ALL:
-            await asyncio.wait(tasks)
+            await wait(tasks)
         else:
-            _, running = await asyncio.wait(tasks, return_when=asyncio.FIRST_EXCEPTION)
+            _, running = await wait(tasks, return_when=asyncio.FIRST_EXCEPTION)
             if running and strategy is ParallelFailureStrategy.FAIL_FAST_WITH_GRACE:
-                await asyncio.wait(running, timeout=grace)
+                await wait(running, timeout=grace)
     finally:  # a failure, the end of the grace period, or the saga itself being cancelled
         await _cancel(tasks)
     for task in tasks:
@@ -82,4 +83,4 @@ async def _cancel(tasks: Sequence[asyncio.Future[None]]) -> None:
     for task in running:
         task.cancel()
     if running:
-        await asyncio.wait(running)
+        await wait(running)
