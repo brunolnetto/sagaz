@@ -198,6 +198,51 @@ def test_keepalive_answers_once_per_interval(cursor, server, monkeypatch):
     assert server.feedback == [0]
 
 
+def test_a_quiet_stream_wakes_the_server_once_per_interval(cursor, server, monkeypatch):
+    stream, _ = make_stream(cursor)
+    stream.wakeup_interval = 1
+    stream._last_reply = stream._last_message = 1000.0
+    clock = [1000.0]
+    monkeypatch.setattr("sagaz.integrations.cdc._pg_stream.time.monotonic", lambda: clock[0])
+    stream.wake_server()
+    assert server.feedback == []
+    clock[0] += 1
+    stream.wake_server()
+    stream.wake_server()
+    assert server.feedback == [0]
+    stream._last_message = clock[0] + 0.5  # data arrived: the server is awake
+    clock[0] += 1
+    stream.wake_server()
+    assert server.feedback == [0]
+
+
+def _run_until_emitted(stream, emitted, wait):
+    def emit(changes):
+        emitted.append(changes)
+        stream.stopping.set()
+        return True
+
+    stream.emit = emit
+    thread = threading.Thread(target=stream.run, daemon=True)
+    thread.start()
+    thread.join(wait)
+    stream.stopping.set()
+    thread.join(5)
+
+
+@pytest.mark.parametrize(("wakeup_interval", "delivered"), [(0.01, True), (3600, False)])
+def test_a_wal_sender_that_missed_a_wakeup_is_woken(cursor, server, wakeup_interval, delivered):
+    """PostgreSQL 16+ can leave a committed change unsent until the client speaks (#1059)."""
+    server.insert_outbox("late")
+    server.asleep = True
+    stream, emitted = make_stream(cursor)
+    stream.wakeup_interval = wakeup_interval
+    _run_until_emitted(stream, emitted, wait=2 if delivered else 0.3)
+    assert [[c.event.saga_id for c in batch] for batch in emitted] == (
+        [["late"]] if delivered else []
+    )
+
+
 def test_matches_table():
     rel = Relation(1, "public", "saga_outbox", "d", ())
     assert matches_table(rel, "saga_outbox")
