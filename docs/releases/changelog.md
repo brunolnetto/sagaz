@@ -7,8 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+**Before upgrading**
+
+- **Steps, compensations and hooks run on a copy of the context (#1120).** Parallel steps
+  of one level no longer see what another changes in its `ctx` in place while it runs: a
+  change counts once its step returns or raises. This channel was never documented. What a
+  function changes in place is merged into the context when it returns or raises, not
+  when it is cancelled, and a key it deletes stays. The context the saga log stores at
+  the end, or at a stop for forward recovery, now includes what hooks and steps changed in
+  place, not only the steps' results.
+
 ### Added
 
+- **Hooks can return their changes (#1120).** A step hook (`on_enter`, `on_success`,
+  `on_failure`, `on_exit`, `on_compensate`) that returns a dict updates the context with
+  it. See [Step hooks](../library/tour/listeners.md#changing-the-context-from-a-hook).
+- **Contributing:** the kernel shell runs sagas with step hooks (#1120). The kernel emits
+  `CallHook` where the 3.x engine calls a hook; the shell calls it on a copy of the
+  context and returns its changes as `HookReturned`, as it does for what a step or a
+  compensation changed in place. The side-by-side test runs 5 sagas with hooks, on the
+  step chart too, and the corpus has 2 hook scenarios.
 - **Contributing:** the orchestration kernel (phase 2b of ADR-046, #1118):
   `sagaz.kernel.step(plan, state, event, now)` decides an orchestrated saga's levels,
   retries and timeouts as timers, the three failure strategies, the saga deadline,
@@ -19,7 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   internal; `Saga` does not use it yet, so nothing changes for users.
 - **Contributing:** the asyncio shell of the kernel, behind an experimental switch
   (`SAGAZ_EXPERIMENTAL_KERNEL=1`, #1118). It runs `Saga.run()` on `sagaz.kernel.step()`;
-  a saga that uses hooks, idempotency keys, regions, replay snapshots,
+  a saga that uses idempotency keys, regions, replay snapshots,
   publication or a rerun still runs on the 3.x engine. A side-by-side test runs 21 sagas
   on both engines and compares their saga-log rows. The switch is off by default and is
   not public API. See `docs/architecture/kernel.md` for the known divergences.
@@ -29,6 +47,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unchanged. On the step chart, `sagaz.kernel.step()` stores each step `executing` before
   its action runs and writes the chart's configuration with each transition that changes
   it, so the experimental shell now runs sagas with `use_step_statechart`.
+
+### Deprecated
+
+- **A hook that changes its `ctx` in place (#1120).** It still works, and raises a
+  `DeprecationWarning` when it changes a key; in-place changes in hooks stop working in
+  4.0. Return the changes as a dict instead.
 
 ## [3.1.0] - 2027-01-01
 

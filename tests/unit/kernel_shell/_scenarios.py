@@ -221,6 +221,92 @@ def retry_policy(config: SagaConfig) -> Saga:
     return saga
 
 
+# -- hooks and the context on a copy (#1120) ------------------------------------------------
+
+
+def trail(hook: str):
+    """A hook that returns the context's ``trail`` with its own call added."""
+
+    def call(ctx: dict[str, Any], step: str, *rest: Any) -> dict[str, Any]:
+        return {"trail": [*ctx.get("trail", []), f"{hook}:{step}"]}
+
+    return call
+
+
+def in_place(key: str):
+    """A hook that changes the context in place, the deprecated way."""
+
+    async def call(ctx: dict[str, Any], step: str, *rest: Any) -> None:
+        ctx[key] = step
+
+    return call
+
+
+def writes(key: str, result: dict[str, Any] | None = None, error: Exception | None = None):
+    """A step or a compensation that writes *key* in place, then returns or raises."""
+
+    async def action(ctx: dict[str, Any]) -> dict[str, Any] | None:
+        ctx[key] = True
+        if error is not None:
+            raise error
+        return result
+
+    return action
+
+
+def hook(saga: Saga, step: str, **hooks: Any) -> None:
+    definition = saga._step_registry[step]
+    for name, fn in hooks.items():
+        setattr(definition, name, fn)
+
+
+def _traced(saga: Saga, *steps: str) -> Saga:
+    for step in steps:
+        names = ("on_enter", "on_success", "on_failure", "on_exit", "on_compensate")
+        hook(saga, step, **{name: trail(name) for name in names})
+    return saga
+
+
+def hooks_success(config: SagaConfig) -> Saga:
+    saga = _saga(config)
+    saga.add_step("reserve", writes("held", {"hold": "h9"}), undo)
+    saga.add_step("charge", ok({"charge": "c1"}), undo, depends_on=["reserve"])
+    hook(saga, "charge", on_enter=in_place("entered"))
+    return _traced(saga, "reserve", "charge")
+
+
+def hooks_failure(config: SagaConfig) -> Saga:
+    saga = _saga(config)
+    saga.add_step("reserve", ok({"hold": "h9"}), writes("released"))
+    saga.add_step("charge", writes("tried", error=DeclinedError("declined")), undo,
+                  depends_on=["reserve"])  # fmt: skip
+    _traced(saga, "reserve", "charge")
+    hook(saga, "charge", on_exit=in_place("left"))
+    return saga
+
+
+def hooks_parallel(config: SagaConfig) -> Saga:
+    """``b`` is slow and cancelled when ``c`` fails; ``on_exit`` still runs for it."""
+    saga = _saga(config)
+    saga.add_step("a", ok({"a": 1}), undo)
+    saga.add_step("b", ok({"b": 2}, pause=0.3), undo, depends_on=["a"])
+    saga.add_step("c", fails(DeclinedError("c broke"), pause=0.01), undo, depends_on=["a"])
+    hook(saga, "b", on_exit=lambda ctx, step: {"b_left": True})
+    hook(saga, "c", on_failure=lambda ctx, step, error: {"c_error": type(error).__name__})
+    return saga
+
+
+def hooks_recovery_skip(config: SagaConfig) -> Saga:
+    saga = _recovering(config, answers(RecoveryAction.SKIP), fails(DeclinedError("no truck")))
+    return _traced(saga, "ship", "notify")
+
+
+def hooks_recovery_manual(config: SagaConfig) -> Saga:
+    handler = answers(RecoveryAction.MANUAL_INTERVENTION)
+    saga = _recovering(config, handler, fails(DeclinedError("no truck")))
+    return _traced(saga, "ship")
+
+
 _FAST = {"failure_strategy": "FAIL_FAST"}
 _WAIT = {"failure_strategy": "WAIT_ALL"}
 _GRACE = {"failure_strategy": "FAIL_FAST_WITH_GRACE", "failure_grace_period": 0.1}
@@ -248,6 +334,11 @@ SCENARIOS: dict[str, tuple[Build, dict[str, Any]]] = {
     "recovery_manual": (recovery_manual, {}),
     "recovery_retries_run_out": (recovery_retries_run_out, {}),
     "retry_policy": (retry_policy, {}),
+    "hooks_success": (hooks_success, {}),
+    "hooks_failure": (hooks_failure, {}),
+    "hooks_parallel": (hooks_parallel, _FAST),
+    "hooks_recovery_skip": (hooks_recovery_skip, {}),
+    "hooks_recovery_manual": (hooks_recovery_manual, {}),
 }
 
 #: Left out on the step chart: its chart refuses to compensate a reached pivot and its

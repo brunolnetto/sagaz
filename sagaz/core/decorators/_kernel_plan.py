@@ -58,8 +58,6 @@ def shell_refusal(engine: ExecutionEngine) -> str | None:
 
 def _step_refusal(steps: list[SagaStepDefinition]) -> str | None:
     for step in steps:
-        if any(getattr(step, hook) is not None for hook in _HOOKS):
-            return f"step {step.step_id!r} has hooks (#1120)"
         if step.idempotency_key is not None or step.region is not None:
             return f"step {step.step_id!r} has an idempotency key or a region"
     return None
@@ -131,6 +129,7 @@ def build_plan(engine: ExecutionEngine, participant: str) -> k.SagaPlan:
             retry=_retry(engine, step),
             compensation=_compensation(saga, step),
             recovery=_recovery(saga, step),
+            hooks=tuple(hook for hook in _HOOKS if getattr(step, hook, None) is not None),
         )
         for step in saga._steps
     )

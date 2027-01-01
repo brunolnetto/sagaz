@@ -127,5 +127,19 @@ class OperatorResolved(KernelEvent):
 
 
 @dataclass(frozen=True)
+class HookReturned(KernelEvent):
+    """What a function run on a copy of the context changed (section 10, answer 7; #1120).
+
+    *hook* is the hook a ``CallHook`` named (``on_enter``...), or ``action`` and
+    ``compensation`` for the changes a step's action or compensation made to its copy in
+    place, reported just before its outcome. *context_update* updates the context.
+    """
+
+    hook: str
+    step: str | None = None
+    context_update: Mapping[str, JSON] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class Recovered(KernelEvent):
     """The shell restarted: the kernel re-emits what is outstanding (section 2)."""

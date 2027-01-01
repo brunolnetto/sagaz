@@ -50,6 +50,8 @@ FLOWS = {
     "step_chart_parallel_fail_fast",
     "step_chart_pivot_partially_committed",
     "step_chart_recovery_skip",
+    "hooks_success",
+    "hooks_failure",
 }
 
 

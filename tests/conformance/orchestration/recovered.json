@@ -8,9 +8,9 @@
     "participant": "orchestrator",
     "step_chart": false,
     "steps": [
-      {"compensation": {"base": 1000000, "max_delay": 10000000, "max_retries": 0, "timeout": 30000000, "when": "completed"}, "depends_on": [], "id": "a", "pivot": false, "recovery": null, "retry": null, "timeout": 30000000},
-      {"compensation": {"base": 1000000, "max_delay": 10000000, "max_retries": 0, "timeout": 30000000, "when": "completed"}, "depends_on": ["a"], "id": "b", "pivot": false, "recovery": null, "retry": null, "timeout": 30000000},
-      {"compensation": {"base": 1000000, "max_delay": 10000000, "max_retries": 0, "timeout": 30000000, "when": "completed"}, "depends_on": ["a"], "id": "c", "pivot": false, "recovery": null, "retry": null, "timeout": 30000000}
+      {"compensation": {"base": 1000000, "max_delay": 10000000, "max_retries": 0, "timeout": 30000000, "when": "completed"}, "depends_on": [], "hooks": [], "id": "a", "pivot": false, "recovery": null, "retry": null, "timeout": 30000000},
+      {"compensation": {"base": 1000000, "max_delay": 10000000, "max_retries": 0, "timeout": 30000000, "when": "completed"}, "depends_on": ["a"], "hooks": [], "id": "b", "pivot": false, "recovery": null, "retry": null, "timeout": 30000000},
+      {"compensation": {"base": 1000000, "max_delay": 10000000, "max_retries": 0, "timeout": 30000000, "when": "completed"}, "depends_on": ["a"], "hooks": [], "id": "c", "pivot": false, "recovery": null, "retry": null, "timeout": 30000000}
     ]
   },
   "steps": [

@@ -88,10 +88,13 @@ class TestRefused:
         engine.allow_rerun = True
         assert shell_refusal(engine)
 
-    def test_hooks_are_refused(self):
+    def test_hooks_run_on_the_shell(self):
         saga = _simple()
         saga._steps[0].on_success = lambda *a: None
-        assert "hooks" in (shell_refusal(ExecutionEngine(saga)) or "")
+        saga._steps[0].on_exit = lambda *a: None
+        engine = ExecutionEngine(saga)
+        assert shell_refusal(engine) is None
+        assert build_plan(engine, "me").steps[0].hooks == ("on_success", "on_exit")
 
     async def test_it_falls_back_to_the_engine(self, shell_runs):
         saga = _simple(idempotency_key="k")
