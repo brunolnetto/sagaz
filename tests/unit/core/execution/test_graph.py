@@ -856,7 +856,7 @@ class TestGraphMissingBranches:
         graph = SagaExecutionGraph()
         # Diamond: b->a, c->a (both depend on a, no cycle)
         deps = {"b": {"a"}, "c": {"a"}}
-        nodes = {"a", "b", "c"}
+        nodes = ["a", "b", "c"]
         result = graph._find_cycle(deps, nodes)
         # Should NOT return a cycle
         assert isinstance(result, list)
@@ -868,7 +868,7 @@ class TestGraphMissingBranches:
         graph = SagaExecutionGraph()
         # "b" depends on "external" which is NOT in nodes
         deps = {"b": {"external"}}
-        nodes = {"b"}
+        nodes = ["b"]
         result = graph._find_cycle(deps, nodes)
         assert isinstance(result, list)
 
