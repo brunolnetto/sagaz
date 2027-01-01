@@ -31,7 +31,7 @@ x-environment: &environment
 services:
   # The event bus.
   kafka:
-    image: confluentinc/cp-kafka:8.4.1
+    image: confluentinc/cp-kafka:8.4.2
     hostname: kafka
     container_name: sagaz-choreography-kafka
     ports:
