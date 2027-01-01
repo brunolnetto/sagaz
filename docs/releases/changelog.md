@@ -23,6 +23,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   publication or a rerun still runs on the 3.x engine. A side-by-side test runs 21 sagas
   on both engines and compares their saga-log rows. The switch is off by default and is
   not public API. See `docs/architecture/kernel.md` for the known divergences.
+- **Contributing:** the kernel's state is a fold of the saga log (phase 2 of ADR-046,
+  #1119). Each kernel transition writes a `KernelStep` lifecycle event with its input, the
+  id counter and the timers it scheduled or cancelled; `sagaz.kernel.state_from_log`
+  rebuilds the state from the rows, with its timeouts, retry backoffs, grace window and
+  deadline, and `replay_log` replays the original commands byte for byte. No table,
+  column or event kind is added: the 3.x readers skip the new event type, and logs
+  written before still load. Only sagas run with `SAGAZ_EXPERIMENTAL_KERNEL=1` write it.
 
 ## [3.1.0] - 2027-01-01
 

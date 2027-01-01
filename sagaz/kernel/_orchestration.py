@@ -1,10 +1,11 @@
 """``step(plan, state, event, now)``: the orchestration kernel (ADR-046 section 3, #1118).
 
 Each call is one transition. It returns the new state and the commands, led by exactly one
-``WriteLog`` with the transition's saga-log rows (``{}`` when it writes none), then the
-effect commands in emission order. An event the state does not expect, such as a stale
-completion or a timer that was cancelled, is recorded in the trace and changes nothing
-but ``last_now``.
+``WriteLog`` with the transition's saga-log rows, then the effect commands in emission
+order. Once the transaction exists, the rows start with the transition's journal row
+(``sagaz.kernel._journal``, #1119); before ``Start`` the write is ``{}``. An event the
+state does not expect, such as a stale completion or a timer that was cancelled, is
+journaled and changes nothing else but ``last_now``.
 """
 
 from __future__ import annotations
@@ -41,6 +42,7 @@ from sagaz.kernel._forward import (
     running_attempt,
     timed_out,
 )
+from sagaz.kernel._journal import record_input
 from sagaz.kernel._level import on_deadline, on_grace_over
 from sagaz.kernel._recovery import on_decided, on_resolved, on_resumed
 from sagaz.kernel._step import Transition, check_now
@@ -54,6 +56,7 @@ def step(plan: SagaPlan, state: KernelState, event: KernelEvent, now: datetime) 
     handler = _HANDLERS.get(type(event))
     if handler is not None:
         handler(tx, event)
+    record_input(tx, event)
     return tx.result()
 
 

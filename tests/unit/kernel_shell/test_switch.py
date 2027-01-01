@@ -146,7 +146,7 @@ class TestItsOwnPaths:
 
 class _Broken(InMemorySagaLogStore):
     async def write(self, batch: Any) -> None:
-        if batch.events and batch.events[0].event_type == "StepExecuted":
+        if any(e.event_type == "StepExecuted" for e in batch.events):
             msg = "disk full"
             raise OSError(msg)
         await super().write(batch)

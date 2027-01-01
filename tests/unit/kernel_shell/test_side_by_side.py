@@ -24,7 +24,7 @@ from sagaz import SagaConfig
 from sagaz.core.decorators._kernel_plan import SWITCH
 from sagaz.core.decorators._kernel_shell import KernelShell
 from sagaz.core.storage.saga_log import InMemorySagaLogStore
-from sagaz.kernel import canonical_value
+from sagaz.kernel import RECORD, canonical_value
 from tests.unit.kernel_shell._scenarios import SCENARIOS
 
 _LISTENED = (
@@ -71,6 +71,7 @@ async def _rows(log: InMemorySagaLogStore, saga_id: str) -> object:
             "payload": {k: v for k, v in e.payload.items() if k != "duration_ms"},
         }
         for e in await log.events(saga_id)
+        if e.event_type != RECORD
     ]
     activities = [
         {
