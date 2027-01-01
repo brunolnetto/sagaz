@@ -119,7 +119,7 @@
       "ids": 2
     },
     "sagaz/core/decorators/_attempts.py": {
-      "sleep": 4
+      "sleep": 2
     },
     "sagaz/core/decorators/_compensating.py": {
       "sched": 1
@@ -131,15 +131,17 @@
       "clock": 2
     },
     "sagaz/core/decorators/_execution.py": {
-      "clock": 1,
-      "ids": 1
+      "clock": 1
     },
     "sagaz/core/decorators/_forward.py": {
       "ids": 1,
       "sleep": 1
     },
-    "sagaz/core/decorators/_parallel.py": {
-      "sched": 5
+    "sagaz/core/decorators/_loop.py": {
+      "clock": 1,
+      "ids": 1,
+      "sched": 2,
+      "sleep": 2
     },
     "sagaz/core/decorators/_resume.py": {
       "clock": 3
@@ -150,7 +152,7 @@
       "sleep": 1
     },
     "sagaz/core/decorators/_step_ledger.py": {
-      "clock": 6
+      "clock": 3
     },
     "sagaz/core/events.py": {
       "clock": 1,
@@ -514,9 +516,9 @@
       "ids": 3
     },
     "core/decorators": {
-      "clock": 12,
+      "clock": 10,
       "ids": 3,
-      "sched": 9,
+      "sched": 6,
       "sleep": 7
     },
     "core/execution": {

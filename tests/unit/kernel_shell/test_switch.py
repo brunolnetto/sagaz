@@ -1,0 +1,162 @@
+"""The experimental switch of the kernel shell, what it refuses, and its own paths (#1118)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+
+from sagaz import Saga, SagaConfig
+from sagaz.core.decorators._execution import ExecutionEngine
+from sagaz.core.decorators._kernel_plan import SWITCH, build_plan, shell_refusal, shell_wanted
+from sagaz.core.decorators._kernel_shell import KernelShell
+from sagaz.core.exceptions import (
+    SagaAlreadyExistsError,
+    SagaDefinitionError,
+    SagaFailedError,
+    SagaPersistenceError,
+)
+from sagaz.core.retry import RetryPolicy
+from sagaz.core.storage.saga_log import InMemorySagaLogStore
+from tests.unit.kernel_shell._scenarios import DeclinedError, fails, ok, undo
+
+
+@pytest.fixture
+def shell_runs(monkeypatch):
+    """The sagas the shell ran, by name."""
+    ran: list[str] = []
+    original = KernelShell.run
+
+    async def counted(self: KernelShell, *args: Any) -> Any:
+        ran.append(self.engine._get_saga_name())
+        return await original(self, *args)
+
+    monkeypatch.setattr(KernelShell, "run", counted)
+    monkeypatch.setenv(SWITCH, "1")
+    return ran
+
+
+def _simple(config: SagaConfig | None = None, **step: Any) -> Saga:
+    saga = Saga(name="order", config=config or SagaConfig(saga_log=InMemorySagaLogStore()))
+    saga.add_step("a", ok({"a": 1}), undo, **step)
+    return saga
+
+
+class TestTheSwitch:
+    def test_the_environment_switches_it_on(self, monkeypatch):
+        monkeypatch.setenv(SWITCH, "yes")
+        assert shell_wanted(_simple())
+        monkeypatch.setenv(SWITCH, "0")
+        assert not shell_wanted(_simple())
+
+    def test_a_class_attribute_wins_over_the_environment(self, monkeypatch):
+        class Chosen(Saga):
+            _kernel_shell = False
+
+        monkeypatch.setenv(SWITCH, "1")
+        assert not shell_wanted(Chosen(name="x"))
+        Chosen._kernel_shell = True
+        monkeypatch.setenv(SWITCH, "0")
+        assert shell_wanted(Chosen(name="x"))
+
+    async def test_a_supported_saga_runs_on_the_shell(self, shell_runs):
+        assert await _simple().run({}, saga_id="s-1") == {"saga_id": "s-1", "a": 1}
+        assert shell_runs == ["order"]
+
+
+class TestRefused:
+    """A saga with a feature the shell does not drive yet runs on the 3.x engine."""
+
+    @pytest.mark.parametrize(
+        ("build", "reason"),
+        [
+            (lambda: _simple(region="eu"), "idempotency key or a region"),
+            (lambda: _simple(idempotency_key="k"), "idempotency key or a region"),
+            (
+                lambda: Saga(name="x", config=SagaConfig(use_step_statechart=True)),
+                "step chart",
+            ),
+        ],
+    )
+    def test_it_names_the_feature(self, build, reason):
+        saga = build()
+        assert reason in (shell_refusal(ExecutionEngine(saga)) or "")
+
+    def test_a_rerun_is_refused(self):
+        engine = ExecutionEngine(_simple())
+        engine.allow_rerun = True
+        assert shell_refusal(engine)
+
+    def test_hooks_are_refused(self):
+        saga = _simple()
+        saga._steps[0].on_success = lambda *a: None
+        assert "hooks" in (shell_refusal(ExecutionEngine(saga)) or "")
+
+    async def test_it_falls_back_to_the_engine(self, shell_runs):
+        saga = _simple(idempotency_key="k")
+        assert await saga.run({}, saga_id="s-1") == {"saga_id": "s-1", "a": 1}
+        assert shell_runs == []
+
+
+class TestThePlan:
+    def test_it_resolves_the_settings_now(self):
+        config = SagaConfig(saga_log=InMemorySagaLogStore(), failure_strategy="WAIT_ALL")
+        saga = _simple(config, retry=RetryPolicy(max_retries=2, base=0.25, max_delay=4.0))
+        saga.add_step("b", ok(), depends_on=["a"], pivot=True)
+        plan = build_plan(ExecutionEngine(saga), "me")
+        a, b = plan.steps
+        assert (plan.failure_strategy, plan.participant) == ("wait_all", "me")
+        assert (a.retry.max_retries, a.retry.base.total_seconds()) == (2, 0.25)
+        assert a.compensation is not None
+        assert b.compensation is None
+        assert b.pivot
+        assert b.depends_on == ("a",)
+
+
+class TestItsOwnPaths:
+    async def test_no_steps_is_a_definition_error(self, shell_runs):
+        with pytest.raises(SagaDefinitionError, match="no steps"):
+            await Saga(name="empty").run({})
+
+    async def test_a_taken_id_is_refused(self, shell_runs):
+        config = SagaConfig(saga_log=InMemorySagaLogStore())
+        await _simple(config).run({}, saga_id="s-1")
+        with pytest.raises(SagaAlreadyExistsError):
+            await _simple(config).run({}, saga_id="s-1")
+
+    async def test_the_listeners_hear_the_live_values(self, shell_runs):
+        heard: list[tuple[str, object]] = []
+
+        class Listener:
+            async def on_step_success(self, saga, step, ctx, result):
+                heard.append((step, result))
+
+            async def on_step_failure(self, saga, step, ctx, error):
+                heard.append((step, type(error).__name__))
+
+        config = SagaConfig(saga_log=InMemorySagaLogStore(), extra_listeners=[Listener()])
+        saga = _simple(config)
+        saga.add_step("b", fails(DeclinedError("no")), undo, depends_on=["a"])
+        with pytest.raises(SagaFailedError) as raised:
+            await saga.run({}, saga_id="s-1")
+        assert heard == [("a", {"a": 1}), ("b", "DeclinedError")]
+        assert isinstance(raised.value.__cause__, DeclinedError)
+        assert saga._context["__a_compensated"] is True
+
+
+class _Broken(InMemorySagaLogStore):
+    async def write(self, batch: Any) -> None:
+        if batch.events and batch.events[0].event_type == "StepExecuted":
+            msg = "disk full"
+            raise OSError(msg)
+        await super().write(batch)
+
+
+class TestAFailedWrite:
+    async def test_it_stops_the_run_on_an_authoritative_log(self, shell_runs):
+        with pytest.raises(SagaPersistenceError, match="StepExecuted"):
+            await _simple(SagaConfig(saga_log=_Broken())).run({}, saga_id="s-1")
+
+    async def test_it_is_logged_when_tolerated(self, shell_runs):
+        config = SagaConfig(saga_log=_Broken(), tolerate_persistence_errors=True)
+        assert await _simple(config).run({}, saga_id="s-1") == {"saga_id": "s-1", "a": 1}

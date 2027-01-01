@@ -17,6 +17,7 @@ import asyncio
 from typing import TYPE_CHECKING, Any
 
 import sagaz.core._backoff as _backoff
+from sagaz.core.decorators._loop import pause
 from sagaz.core.logger import get_logger
 from sagaz.core.retry import DEFAULT_POLICY, RetryPolicy, count_retry
 from sagaz.core.tenant import capped_retries, capped_timeout
@@ -114,7 +115,7 @@ class _StepAttemptsMixin:
                     f"Step '{step.step_id}' failed (attempt {attempt + 1}/{attempts}): "
                     f"{type(error).__name__}: {error}; retrying in {delay:g}s"
                 )
-                await asyncio.sleep(delay)
+                await pause(delay)
         msg = "unreachable: the last attempt returns or raises"
         raise AssertionError(msg)
 
@@ -153,4 +154,4 @@ class _StepAttemptsMixin:
                     f"Compensation of '{step_id}' failed (attempt {attempt + 1}/{attempts}): "
                     f"{type(error).__name__}: {error}; retrying in {delay:g}s"
                 )
-                await asyncio.sleep(delay)
+                await pause(delay)

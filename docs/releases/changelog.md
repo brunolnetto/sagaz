@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   3.x engine writes, then its effect commands. A corpus of 23 scenarios under
   `tests/conformance/orchestration/` runs through the harness. It is experimental and
   internal; `Saga` does not use it yet, so nothing changes for users.
+- **Contributing:** the asyncio shell of the kernel, behind an experimental switch
+  (`SAGAZ_EXPERIMENTAL_KERNEL=1`, #1118). It runs `Saga.run()` on `sagaz.kernel.step()`;
+  a saga that uses hooks, idempotency keys, regions, the step chart, replay snapshots,
+  publication or a rerun still runs on the 3.x engine. A side-by-side test runs 21 sagas
+  on both engines and compares their saga-log rows. The switch is off by default and is
+  not public API. See `docs/architecture/kernel.md` for the known divergences.
 
 ## [3.1.0] - 2027-01-01
 
