@@ -87,7 +87,7 @@ def on_succeeded(tx: Tx, event: StepSucceeded) -> None:
     if isinstance(result, Mapping):
         tx.set(context={**tx.state.context, **result})
     pivot = tx.spec(step).pivot or event.pivoted
-    tx.update(step, status="completed", pivot=pivot)
+    tx.update(step, status="completed", pivot=pivot, failure=None)
     tx.set(finished=(*tx.state.finished, step))
     if pivot:
         taint(tx, step)

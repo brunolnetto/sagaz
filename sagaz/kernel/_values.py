@@ -115,7 +115,8 @@ class StepState(KernelValue):
     ``attempt`` numbers every run of the step in the transaction, so a completion of an
     earlier attempt is stale; ``base`` is the first attempt of the current cycle (forward
     recovery starts a new one), and the log's attempt is ``attempt - base + 1``. ``pivot``
-    is set once the step is a reached pivot (its own, or its nested saga's). Added:
+    is set once the step is a reached pivot (its own, or its nested saga's); ``failure``
+    is the error of a step that failed for good, cleared when it completes. Added:
     ``failure``, ``base``, ``runs`` (the attempts ``SagaStoppedForRecovery`` counts),
     ``recoveries`` (the handler's retries used) and ``compensation_attempt``.
     """
