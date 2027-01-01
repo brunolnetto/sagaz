@@ -21,6 +21,10 @@ What to notice:
 - **`send_itinerary` sees both results** in its context, because it waited for both steps.
 - **Compensation follows the dependencies backwards.** If `send_itinerary` failed, both
   bookings would be undone.
+- **The order within a level is fixed.** Steps that run at the same time start in the
+  order of `get_steps()`, here `book_flight` then `book_hotel`, and their compensations
+  start in that order too, in every process and every run
+  ([ordering](../../reference/execution-guarantees.md#ordering)).
 
 ## When a parallel step fails
 

@@ -18,6 +18,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The order of steps within a level no longer depends on `PYTHONHASHSEED` (#1113).**
+  The execution and compensation levels were built by iterating a set of step names, so
+  the steps of one level started, and were compensated, in an order that changed between
+  processes and between runs of the same saga: logs, events, outbox rows and
+  compensations that share a resource saw a different order on a replay or a second
+  replica. A level now lists its steps in the order of `get_steps()` (the `add_step()`
+  order, or the method-name order of decorated steps), and a compensation level no longer
+  follows the order the steps completed in. Which steps share a level is unchanged. A
+  reported dependency cycle is the same in every run too.
 - **A logical replication change no longer waits up to 10 s for a missed server wakeup
   (#1059).** PostgreSQL 16 and later can leave its WAL sender asleep when a commit lands
   just before it waits; the change then stayed unsent until psycopg2's next status

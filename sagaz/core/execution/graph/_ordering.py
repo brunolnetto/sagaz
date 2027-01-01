@@ -33,11 +33,16 @@ class _GraphOrderingMixin:
             return []
 
         comp_deps = self._build_reverse_dependencies(to_compensate)
-        return self._topological_sort_levels(comp_deps, set(to_compensate))
+        return self._topological_sort_levels(comp_deps, to_compensate)
 
     def _get_steps_to_compensate(self) -> list[str]:
-        """Get executed steps that have compensation registered."""
-        return [step_id for step_id in self.executed_steps if step_id in self.nodes]
+        """Get executed steps that have compensation registered, in declaration order.
+
+        Declaration order is the order the compensations were registered, not the
+        order the steps finished in: steps of one level may finish in any order (#1113).
+        """
+        executed = set(self.executed_steps)
+        return [step_id for step_id in self.nodes if step_id in executed]
 
     def _build_reverse_dependencies(self, steps: list[str]) -> dict[str, set[str]]:
         """Build reverse dependency graph for compensation ordering."""
@@ -50,12 +55,16 @@ class _GraphOrderingMixin:
         return comp_deps
 
     def _topological_sort_levels(
-        self, deps: dict[str, set[str]], remaining: set[str]
+        self, deps: dict[str, set[str]], order: list[str]
     ) -> list[list[str]]:
-        """Perform topological sort returning levels for parallel execution."""
+        """Perform topological sort returning levels for parallel execution.
+
+        *order* is the declaration order: every level lists its steps in that order,
+        never in the iteration order of a set, which depends on ``PYTHONHASHSEED`` (#1113).
+        """
         levels: list[list[str]] = []
         in_degree = {step: len(d) for step, d in deps.items()}
-        remaining = remaining.copy()
+        remaining = list(order)
 
         while remaining:
             current_level = self._get_zero_in_degree_nodes(remaining, in_degree)
@@ -67,7 +76,7 @@ class _GraphOrderingMixin:
         return levels
 
     def _get_zero_in_degree_nodes(
-        self, remaining: set[str], in_degree: dict[str, int]
+        self, remaining: list[str], in_degree: dict[str, int]
     ) -> list[str]:
         """Get nodes with zero in-degree from remaining set."""
         return [s for s in remaining if in_degree.get(s, 0) == 0]
@@ -75,7 +84,7 @@ class _GraphOrderingMixin:
     def _update_in_degrees(
         self,
         processed: list[str],
-        remaining: set[str],
+        remaining: list[str],
         deps: dict[str, set[str]],
         in_degree: dict[str, int],
     ) -> None:
@@ -86,7 +95,7 @@ class _GraphOrderingMixin:
                 if step in deps.get(other, set()):
                     in_degree[other] -= 1
 
-    def _find_cycle(self, deps: dict[str, set[str]], nodes: set[str]) -> list[str]:
+    def _find_cycle(self, deps: dict[str, set[str]], nodes: list[str]) -> list[str]:
         """Find a cycle in the dependency graph for error reporting."""
         # Simple cycle detection for error message
         visited: set[str] = set()
@@ -103,11 +112,11 @@ class _GraphOrderingMixin:
             visited.add(node)
             path.append(node)
 
-            for dep in deps.get(node, set()):
-                if dep in nodes:
-                    result = dfs(dep)
-                    if result:
-                        return result
+            node_deps = deps.get(node, set())
+            for dep in (n for n in nodes if n in node_deps):  # declaration order
+                result = dfs(dep)
+                if result:
+                    return result
 
             path.pop()
             return None
@@ -117,7 +126,7 @@ class _GraphOrderingMixin:
             if result:
                 return result
 
-        return list(nodes)[:3]  # Fallback: return first few nodes
+        return nodes[:3]  # Fallback: return first few nodes
 
     def validate(self) -> None:
         """
@@ -147,4 +156,4 @@ class _GraphOrderingMixin:
             step_id: set(node.depends_on) for step_id, node in self.nodes.items()
         }
         # Use shared topological sort (will raise if cycle found)
-        self._topological_sort_levels(deps, set(self.nodes.keys()))
+        self._topological_sort_levels(deps, list(self.nodes))

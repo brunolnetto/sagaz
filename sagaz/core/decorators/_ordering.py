@@ -37,14 +37,17 @@ class _DecoratorOrderingMixin:
 
         step_map = {s.step_id: s for s in self._steps}
         in_degree = {s.step_id: len(s.depends_on) for s in self._steps}
-        remaining = set(step_map.keys())
+        remaining = list(step_map)  # declaration order, never a set's order (#1113)
 
         return self._topological_sort_steps(step_map, in_degree, remaining)
 
     def _topological_sort_steps(
-        self, step_map: dict[str, SagaStepDefinition], in_degree: dict[str, int], remaining: set
+        self,
+        step_map: dict[str, SagaStepDefinition],
+        in_degree: dict[str, int],
+        remaining: list[str],
     ) -> list[list[SagaStepDefinition]]:
-        """Perform topological sort on steps."""
+        """Perform topological sort on steps; each level keeps the declaration order."""
         levels: list[list[SagaStepDefinition]] = []
 
         while remaining:
@@ -60,7 +63,7 @@ class _DecoratorOrderingMixin:
     def _update_in_degrees(
         self,
         current_level: list[SagaStepDefinition],
-        remaining: set[str],
+        remaining: list[str],
         step_map: dict[str, SagaStepDefinition],
         in_degree: dict[str, int],
     ) -> None:
