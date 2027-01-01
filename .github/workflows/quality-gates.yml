@@ -121,6 +121,11 @@ jobs:
         # pyproject.toml: they can only go down (#595).
         run: uv run python scripts/check_typing_budget.py
 
+      - name: Check the side-effect ratchet
+        # Clock reads, id minting, sleeps and asyncio scheduling per package must match
+        # scripts/side_effects_baseline.json: they can only go down (ADR-046, #1115).
+        run: uv run python scripts/check_side_effects.py
+
       - name: Run mypy type checker
         # Gates. Unused ignores fail too (warn_unused_ignores in pyproject.toml).
         run: uv run mypy sagaz/ --ignore-missing-imports

@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Contributing:** CI counts the library's clock reads, id minting, sleeps and asyncio
+  scheduling per package, and fails when a count differs from
+  `scripts/side_effects_baseline.json` (phase 0 of ADR-046, #1115). See the side-effect
+  ratchet in the engineering policies.
 - **Documentation:** the sidebar's Architecture tab lists the ADR index, not each ADR. The
   index lists every ADR by number; ADR pages keep their URLs.
 
