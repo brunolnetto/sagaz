@@ -52,11 +52,16 @@ def request_state(services: Services, reference: str) -> str | None:
 
 
 def submit(services: Services, deadline: float = 3600, **data: str) -> None:
-    """Submit o-1, and wait until approvals stored its request."""
+    """Submit o-1, and wait until approvals stored its request and the tracker saw it.
+
+    The tracker follows the bus on its own, so it may record the transaction a moment
+    after approvals stored the request (#1147).
+    """
     body = {"order_id": "o-1", "deadline": deadline, **data}
     httpx.post(f"{services.url('orders')}/orders", json=body).raise_for_status()
     reference = data.get("provider_id", "o-1")
     until(lambda: request_state(services, reference) == "waiting")
+    until(lambda: status(services))
 
 
 def answer(services: Services, reference: str = "o-1", **body: Any) -> httpx.Response:
