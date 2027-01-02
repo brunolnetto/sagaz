@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from sagaz.core.events import json_safe
 from sagaz.core.storage.saga_log._model import TRANSACTION_MARKER
+from sagaz.kernel import RECORD
 
 if TYPE_CHECKING:
     from sagaz.core.storage.saga_log import SagaLogStore
@@ -47,7 +48,8 @@ class StoredRun:
 
 
 def _saga_level(entry: LogEvent) -> bool:
-    return not entry.event_type.startswith("Step")
+    """A saga's own event: not a step's, nor the kernel's journal row (#1119)."""
+    return not entry.event_type.startswith("Step") and entry.event_type != RECORD
 
 
 def _this_run(events: list[LogEvent]) -> list[LogEvent]:

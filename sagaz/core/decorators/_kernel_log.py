@@ -3,7 +3,11 @@
 ``WriteLog.log_write`` holds the rows a transition writes
 (``docs/architecture/kernel.md``); this adds what the shell owns, the transaction id,
 the participant, the event kind, the event version and the tenant, and leaves the
-store's numbering and times to it. The storage format does not change.
+store's numbering and times to it. The storage format does not change: the kernel's
+journal rows (#1119) are lifecycle events of a type of their own, ``KernelStep``.
+
+:func:`load_state` reads a transaction's rows back and rebuilds the kernel state from
+them, so a restarted shell needs nothing but the log.
 """
 
 from __future__ import annotations
@@ -12,6 +16,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import Any, cast
 
+from sagaz import kernel as k
 from sagaz.core.events import EVENT_VERSION
 from sagaz.core.storage.saga_log import (
     Activity,
@@ -19,6 +24,7 @@ from sagaz.core.storage.saga_log import (
     EventKind,
     LogEvent,
     LogWrite,
+    SagaLogStore,
     StatusChange,
     Transaction,
 )
@@ -121,3 +127,27 @@ def _activity(row: dict[str, Any], transaction_id: str, participant: str) -> Act
         ended_at=_maybe_time(row["ended_at"]),
         duration_ms=row["duration_ms"],
     )
+
+
+async def journal_rows(log: SagaLogStore, transaction_id: str) -> list[dict[str, Any]]:
+    """The lifecycle rows of *transaction_id* as ``sagaz.kernel.read_log`` reads them."""
+    return [
+        {
+            "event_type": e.event_type,
+            "event_id": e.event_id,
+            "occurred_at": e.occurred_at,
+            "payload": e.payload,
+        }
+        for e in await log.events(transaction_id)
+        if e.kind == EventKind.LIFECYCLE
+    ]
+
+
+async def load_state(
+    log: SagaLogStore, transaction_id: str, plan: k.SagaPlan
+) -> k.KernelState | None:
+    """The kernel state of *transaction_id* rebuilt from *log*; None if nothing was journaled.
+
+    Raises ``sagaz.kernel.LogMismatchError`` when the rows do not replay under *plan*.
+    """
+    return k.state_from_log(plan, await journal_rows(log, transaction_id))

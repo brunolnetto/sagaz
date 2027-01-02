@@ -20,6 +20,7 @@ describes the vocabulary the kernel has so far. It is for contributors.
 | 2b | [#1118](https://github.com/brunolnetto/sagaz/issues/1118) | The asyncio shell behind an opt-in switch, and its side-by-side comparison with the 3.x engine |
 | 2c | [#1121](https://github.com/brunolnetto/sagaz/issues/1121) | The step chart's transition table, and the configuration `step()` writes |
 | 2d | [#1120](https://github.com/brunolnetto/sagaz/issues/1120) | Hooks, steps and compensations on a copy of the context: `CallHook` and `HookReturned` |
+| 2e | [#1119](https://github.com/brunolnetto/sagaz/issues/1119) | The journal of each transition's input on the saga log, and the state rebuilt from it |
 
 The kernel imports only itself and pure standard-library modules, and
 `scripts/check_side_effects.py` counts no clock, id, sleep or scheduling site in it.
@@ -83,11 +84,12 @@ the old path re-exports it.
 
 `step(plan, state, event, now)` folds one input. Its commands start with exactly one
 `WriteLog`, then the effect commands in emission order, as ADR-046 section 2 requires: the
-shell commits the write, then runs the effects. A transition that writes no row returns
-`WriteLog({})`, and the shell skips it. An input the state does not expect changes
-nothing but `last_now`: a completion of an attempt that no longer runs (it is *stale*,
-section 10 answer 1), a timer that was cancelled or already fired, an answer to a saga
-that is not stopped.
+shell commits the write, then runs the effects. Once the transaction exists, every write
+starts with the transition's journal row ([The journal](#the-journal-and-the-state-from-the-log));
+an input before `Start` writes nothing and returns `WriteLog({})`, which the shell skips.
+An input the state does not expect is journaled and changes nothing else but `last_now`:
+a completion of an attempt that no longer runs (it is *stale*, section 10 answer 1), a
+timer that was cancelled or already fired, an answer to a saga that is not stopped.
 
 | Flow | Inputs | What the kernel does |
 |---|---|---|
@@ -119,7 +121,8 @@ present only when the transition writes it:
 - `status`: the status change: `status`, `expected_version`, `ended_at` (set for an end),
   `context` (`null` keeps the stored one);
 - `events`: the lifecycle events, in order: `event_id`, `event_type`, `occurred_at`,
-  `payload` (with `saga_name` and `metadata.attempt`, as the 3.x recorder writes it);
+  `payload` (with `saga_name` and `metadata.attempt`, as the 3.x recorder writes it); the
+  first is the transition's `KernelStep` journal row (#1119);
 - `activities`: the step activities: `name`, `status`, `attempt`, `result`, `error`,
   `ended_at`, `duration_ms`;
 - `configuration`: the step chart's configuration, on the step chart only (see
@@ -138,10 +141,6 @@ the service. Event ids are `derive_id(transaction_id, participant, next_id)`.
 **The hook outcome event.** The event that returns a hook's changes (section 10,
 answer 7) is `HookReturned(hook, step, context_update)`; see
 [Hooks on a copy](#hooks-on-a-copy).
-
-**Left to later issues.** Timers and the id counter are not yet recorded as log events,
-so the state cannot be rebuilt from the log alone
-([#1119](https://github.com/brunolnetto/sagaz/issues/1119)).
 
 ## The step chart
 
@@ -209,9 +208,62 @@ the last step does. Its changes then write the same status again, with the conte
 the 3.x engine writes the context after its last hook. So the transaction's `version`
 counts one more change.
 
-`HookReturned` writes no other saga-log row yet: the changes reach the log in the context
-an end or a stop writes. Rebuilding the state from the log
-([#1119](https://github.com/brunolnetto/sagaz/issues/1119)) needs a row for it.
+`HookReturned` writes no row of its own: the changes reach the 3.x rows in the context an
+end or a stop writes. It is an input, so its transition's journal row
+([below](#the-journal-and-the-state-from-the-log)) records it with its `context_update`,
+and the state rebuilt from the log has the changes.
+
+## The journal and the state from the log
+
+ADR-046 section 10 answers that the kernel's state is a fold of the log (answer 3) and
+that timers are log events (answer 4). #1119 records what no 3.x row carries in one
+lifecycle event per transition, `KernelStep`, the first of the transition's write. Its
+`occurred_at` is the transition's `now`, and its payload holds:
+
+- `input`: the event the transition consumed, as `encode` writes it. Every `TimerFired`
+  the kernel consumed is there, and every input it ignored, such as a stale completion
+  (answer 1: "recorded, not carried on"), and every `HookReturned` with its
+  `context_update`. A `Start`'s `context` and a `StepSucceeded`'s
+  `result` are left out when the same write's `SagaStarted` or `StepExecuted` carries the
+  same value, so a step's result is not stored twice more;
+- `next_id`: the id counter of section 5 after the transition;
+- `timers`: the transition's `ScheduleTimer` and `CancelTimer` commands, in emission
+  order, as `[key, due_at]` and `[key, null]`. The grace window of `fail_fast_grace` is
+  its `grace:<level>` timer; the deadline, the timeouts, the retry backoffs and the
+  compensations' timers are timers too.
+
+`sagaz.kernel` reads the rows back (`read_log`), with a transaction's lifecycle rows in
+log order as mappings of `event_type`, `occurred_at` and `payload`:
+
+- `state_from_log(plan, rows)` folds the journaled inputs through `step()` from the
+  empty state, and gives the state the run left, every field included;
+- `replay_log(plan, rows)` gives the transitions themselves: their commands are the
+  original ones, byte for byte (assertion 3 of section 6);
+- `pending_timers(rows)` gives the pending timers from the `timers` changes alone,
+  without a plan or a replay.
+
+Each replayed transition must give the recorded id counter and timer commands; otherwise
+the log misses rows, or the saga's plan changed since the run, and `LogMismatchError` is
+raised. In the shell, `_kernel_log.load_state(log, transaction_id, plan)` reads the rows
+from a saga log store. The shell does not resume a run from it yet; a restarted shell has
+what it needs: the rebuilt state and `Recovered`, which runs again what was at work and
+schedules the pending timers again.
+
+**The storage format.** `KernelStep` is a lifecycle event like the others: no table,
+column or event kind is added, so every store and every 3.x reader takes it as it is.
+The kind stays `lifecycle`, because a reader older than 2.6.1 fails on a kind it does
+not know. A reader that does not know the type skips it: `SagaEvent.from_dict` returns
+an `UnrecognizedEvent`, which the summary projection does not fold, and the resume logic
+of `_stored_run.py` does not count it as a saga event. A log without journal rows, written
+by the 3.x engine or by the shell before #1119, loads as before; `state_from_log` returns
+`None` for it. The cost is one row per transition.
+
+The conformance suite (`tests/conformance/from_log.py`) rebuilds the state after every
+input of every corpus scenario and compares it with the live one, field by field, replays
+the commands, and goes on from the rebuilt state. The `restart_*` scenarios restart
+(`Recovered`) while each kind of timer is pending. `tests/unit/kernel_shell/` does the
+same for the shell's runs, with the real clock, on the in-memory and SQLite logs (and
+PostgreSQL in `tests/integration/`).
 
 ## The asyncio shell
 
@@ -241,9 +293,9 @@ step chart runs on the shell since #1121, step hooks since #1120.
 **The gate.** `tests/unit/kernel_shell/test_side_by_side.py` runs 26 sagas on both engines,
 each on its own in-memory saga log, and compares the outcome, the listener calls of each
 step and the saga-log rows through `canonical_value`. Ids, times, durations, `sequence`,
-`recorded_at`, `version` and `updated_at` are left out. It runs 25 of them on the step
-chart too, and compares the chart's last configuration and the states each step and the
-lifecycle pass through.
+`recorded_at`, `version` and `updated_at` are left out, and so are the kernel's
+`KernelStep` journal rows. It runs 25 of them on the step chart too, and compares the
+chart's last configuration and the states each step and the lifecycle pass through.
 
 **Known divergences.**
 
@@ -251,6 +303,9 @@ lifecycle pass through.
   kernel ignores it. The 3.x engine could count it when the completion won the race.
 - The kernel writes a transition's rows in one write, so the transaction's `version`
   counts fewer status changes.
+- The kernel writes a `KernelStep` journal row per transition, which the 3.x engine does
+  not write. A history that lists every event shows them; snapshots count without them,
+  as 3.x does.
 - A result a step must not return (`result_problem`) is a failure of the step for the
   kernel; the 3.x engine compensates the step itself too.
 - Cancelling the task that runs `Saga.run()` stops the shell without compensating; the

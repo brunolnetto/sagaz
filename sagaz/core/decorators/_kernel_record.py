@@ -29,6 +29,7 @@ from sagaz.core.storage.event_store._summary import build_projection
 from sagaz.core.storage.event_store.recorder import event_sourcing_settings, recording_required
 from sagaz.core.storage.saga_log import LogWrite, StatusChange
 from sagaz.core.storage.saga_log.event_store import _to_saga_event
+from sagaz.kernel import RECORD
 
 if TYPE_CHECKING:
     from sagaz.core.decorators import Saga
@@ -65,7 +66,8 @@ class ShellLog:
         existing = await self.store.log.get_transaction(self.saga._saga_id)
         if existing is not None:
             self._version = existing.version
-            self._recorded = len(await self.store.load_stream(self.saga._saga_id))
+            stream = await self.store.load_stream(self.saga._saga_id)
+            self._recorded = sum(e.event_type != RECORD for e in stream)
             self.minted = len(await self.store.log.events(self.saga._saga_id))
 
     async def write(self, rows: Mapping[str, JSON], context: Mapping[str, object]) -> None:
@@ -78,6 +80,8 @@ class ShellLog:
             _restart(batch, self._version)
         if store.publication is not None:
             for event in batch.events:
+                if event.event_type == RECORD:
+                    continue
                 message = store.publication.message(_to_saga_event(event), context)
                 if message is not None:
                     batch.publish.append(message)
@@ -86,7 +90,7 @@ class ShellLog:
         except Exception as error:
             self._refused(batch, error)
             return
-        await self._snapshot_past(len(batch.events))
+        await self._snapshot_past(sum(e.event_type != RECORD for e in batch.events))
 
     def _refused(self, batch: LogWrite, error: Exception) -> None:
         saga_id = self.saga._saga_id
@@ -94,7 +98,7 @@ class ShellLog:
         if not recording_required(self.store, self.saga._config):
             logger.warning(f"Could not record saga {saga_id}: {error}")
             return
-        kinds = [event.event_type for event in batch.events]
+        kinds = [event.event_type for event in batch.events if event.event_type != RECORD]
         refused = SagaPersistenceError(saga_id, f"record {', '.join(kinds) or 'a transition'}", error)
         if _REQUIRED.isdisjoint(kinds):  # the run fails already: it goes on (#688)
             logger.error(str(refused))
@@ -114,7 +118,8 @@ class ShellLog:
         at = self._recorded // threshold * threshold  # the last multiple this write crossed
         saga_id = self.saga._saga_id
         try:
-            events = await self.store.load_stream(saga_id)
+            stream = await self.store.load_stream(saga_id)
+            events = [e for e in stream if e.event_type != RECORD]  # 3.x's events only
             projection = build_projection(saga_id, events[:at])
             snapshot = SagaSnapshot(
                 saga_id, projection.last_sequence, projection.to_dict(), write_tenant()
