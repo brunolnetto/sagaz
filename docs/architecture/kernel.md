@@ -21,6 +21,7 @@ describes the vocabulary the kernel has so far. It is for contributors.
 | 2c | [#1121](https://github.com/brunolnetto/sagaz/issues/1121) | The step chart's transition table, and the configuration `step()` writes |
 | 2d | [#1120](https://github.com/brunolnetto/sagaz/issues/1120) | Hooks, steps and compensations on a copy of the context: `CallHook` and `HookReturned` |
 | 2e | [#1119](https://github.com/brunolnetto/sagaz/issues/1119) | The journal of each transition's input on the saga log, and the state rebuilt from it |
+| 3a | [#1122](https://github.com/brunolnetto/sagaz/issues/1122) | The choreography participant's transitions of ADR-046 section 4: `participant_step()` and its conformance corpus |
 
 The kernel imports only itself and pure standard-library modules, and
 `scripts/check_side_effects.py` counts no clock, id, sleep or scheduling site in it.
@@ -51,9 +52,8 @@ field of the wrong type when it is built.
 | Input events (`KernelEvent`) | `Start`, `StepSucceeded`, `StepFailed`, `StepCancelled`, `TimerFired`, `CompensationSucceeded`, `CompensationFailed`, `RecoveryDecided`, `OperatorResumed`, `OperatorResolved`, `Recovered`, `HookReturned`, `RunCancelled` |
 | Commands (`Command`) | `WriteLog`, `RunStep`, `CancelStep`, `RunCompensation`, `CancelCompensation`, `AskRecovery`, `ScheduleTimer`, `CancelTimer`, `CallHook`, `Notify` |
 
-These are the orchestration names of ADR-046 section 3. The choreography events of
-section 4 (`Delivered`, `HandlerSucceeded`, `HandlerFailed`) and the `RunHandler` command
-come with the participant kernel (phase 3).
+These are the orchestration names of ADR-046 section 3. The choreography participant's
+names of section 4 are in [The participant transitions](#the-participant-transitions).
 
 #1118 added to the shapes of #1117 what the transitions read: a step's compensation and
 forward recovery settings, the plan's `participant`, the timers' due times
@@ -268,6 +268,77 @@ the commands, and goes on from the rebuilt state. The `restart_*` scenarios rest
 same for the shell's runs, with the real clock, on the in-memory and SQLite logs (and
 PostgreSQL in `tests/integration/`).
 
+## The participant transitions
+
+ADR-046 section 4, [#1122](https://github.com/brunolnetto/sagaz/issues/1122). A
+choreography participant runs one kernel instance per participant and transaction:
+
+```python
+participant_step(plan: ParticipantPlan, state: Participation, event: KernelEvent,
+                 now: datetime) -> tuple[Participation, tuple[Command, ...]]
+```
+
+It decides what 3.x's `ChoreographyEngine` decides for that participant, with the same
+published events and payloads. Nothing runs on it yet: the engine is unchanged, and its
+asyncio shell is the next step of #1122.
+
+| Kind | Names |
+|---|---|
+| Plan | `ParticipantPlan` (its name and former names, handlers, joins, completion events, `act_after_completion`, `shared_deadlines`, `late_completion_hold`, its default deadline policy, the engine's compensation settings), `HandlerPlan`, `UndoPlan`, `JoinPlan` |
+| State | `Participation`: the actions recorded (the pivot, stop and resume notices among them, as 3.x keeps them), the deliveries at work (`Delivery`), the event ids handled, the tombstone (`ended`), a held late completion, the owned deadline (`OwnedDeadline`), the stops (`ParticipantStop`), the compensations at work (`Undoing`), the joins' contributions and the timers. `empty_participation()` is the state before the participant took part |
+| Values | `Envelope` (an `Event` without what the shell adds: the trace context, the blueprint's stamp, the signature), `Hop` (a lineage hop), `CarriedDeadline` (a `SharedDeadline`) |
+| Input events | `Begin`, `Delivered`, `Emitted`, `HandlerSucceeded`, `HandlerFailed`; and the orchestration kernel's `CompensationSucceeded`, `CompensationFailed` (`step` is the compensated action's event id), `RecoveryDecided` (`step` is the failed event's id), `TimerFired`, `Recovered` |
+| Commands | `RunHandler`, `CancelHandler`, `Observe` (the `outcome` 3.x counts); and `WriteLog`, `RunCompensation`, `CancelCompensation`, `AskRecovery`, `ScheduleTimer`, `CancelTimer`, `Notify` (the listener calls, `step` being the delivery's event id) |
+
+`Emitted` is an event a running handler publishes. 3.x publishes it at once, inside the
+handler, and records the handler's action with it, so the kernel takes each one as an
+input: the shell feeds it when the handler calls `emit()`, and publishes what the
+transition writes before `emit()` returns.
+
+| Flow | Inputs | What the kernel does |
+|---|---|---|
+| Begin | `Begin` | Publishes the first event (`begin`), with the owner's deadline: `deadline` on its due time; an event-time one is carried by the event |
+| A delivery | `Delivered` | In 3.x's order: a duplicate id does nothing; a control event is acted on; a compensated part refuses (`after_compensation`); a late event is refused (`late`) and its owner asks for compensation once (`reason="late event"`); a completed part refuses (`after_completion`) unless `act_after_completion` or a completion event; otherwise `RunHandler` |
+| Attempts | `HandlerSucceeded`, `HandlerFailed`, `timeout:<id>:<n>` and `retry:<id>:<n>` timers | `on_step_enter`, then at most `attempts` runs under their timeout; a failure that is not permanent waits `RetryPolicy.wait`, `retry_after` first. A completion or an emit of an attempt that no longer runs is stale |
+| Emits | `Emitted` | A pivot announces itself first (`choreography.pivoted`), once; a handler with a compensation records its action, once; then the event goes out, caused by the one handled |
+| The end of a handler | | Success: the pivot announced and the action recorded if not yet, `handled` (`recovered` after a recovery). Failure: a `when="started"` handler recorded, then `choreography.compensate` with the failed event (`failed`) |
+| Completion | `Delivered` of a completion event | Ends the part (`completed`, the actions forgotten, the deadline cleared); a late one holds the actions on a `hold` timer, or until the owner's compensation |
+| Compensation | `Delivered(choreography.compensate)`, `CompensationSucceeded`, `CompensationFailed`, `compensation-timeout:` and `compensation-retry:` timers | Answers the open stops, ends the part (`compensated`), keeps what a pivot notice's lineage names and its own pivots, undoes the rest newest first with each compensation's attempts, then publishes `choreography.compensated` |
+| Late undo | an emit or a success after the compensation | Undoes the action at once (a pivot's is kept), then a second `choreography.compensated` marked `late` |
+| Deadline | `TimerFired("deadline")` | The owner asks for compensation (`reason="deadline exceeded"`) unless the deadline was claimed (a late event) or is suspended |
+| Stops and the deadline | `Delivered(choreography.stopped)`, `Delivered(choreography.resumed)` | The owner suspends its deadline while a stop is open, and resumes it later by the time it held |
+| Forward recovery | `AskRecovery` out, `RecoveryDecided` in | After a pivot (or in a later run): `retry` and `retry_alt` run the handler again, `skip` ends the delivery, anything else records a stop and publishes `choreography.stopped` |
+| Operators | `Delivered(choreography.resume)`, `Delivered(choreography.resolve)` | The first answer wins a stop and publishes its fact; a resume runs the handler again on the stored event, or publishes the request's `emit`; a loser gets `choreography.recovery_refused` |
+| Nested saga | `HandlerSucceeded(pivoted=True)`, `HandlerFailed(stopped=True)` | A node whose saga reached its pivot announces it; one whose saga stopped stops |
+| Joins | `Delivered` of a joined type, `window:<key>` timer | Each contribution is a run of its own; the one that completes the set runs the join's handler; its action, of the join's key, has 3.x's id; a window that ends first asks for compensation (`reason="join incomplete"`) |
+| Restart | `Recovered` | Runs again the handlers at work, the recovery questions and the compensation at work, and schedules every timer again |
+
+**The `WriteLog` shape.** `log_write` holds, each only when the transition writes it, the
+operations of 3.x's `ParticipantState`: `events` (the `KernelStep` journal row, always
+first once the transaction is known), `begin`, `actions` and `publish` (envelopes, in
+order), `deliveries` (the event ids done for good), `deadline`, `claim_deadline`,
+`suspend_deadline`, `resume_deadline`, `finish` (`completed` or `compensated`), `stops`
+and `answers`, and the joins' `contributions`, `windows` and `joins_done`. The shell
+applies them to the participant's state: the storage format does not change.
+
+**What stays in the shell.** The delivery's claim and lease across replicas, tenancy and
+quotas (section 10, answer 5; the caps are fixed in the plan), signature checks before a
+delivery is admitted, the blueprint's stamp and the trace context on what goes out, the
+role's checks that raise into the handler (`check_emit`, a handler that must emit), the
+metrics (counted from `Observe`), and the event without a transaction id, which no
+participant state records.
+
+**Where the kernel differs from 3.x.** A claimed deadline stays claimed, where 3.x's claim
+is a lease that another replica may take once it ends; a stop's id is derived, not random;
+a stop notice of a node does not carry `nested_saga_id` yet. The published events are
+3.x's otherwise, payloads included.
+
+The corpus is `tests/conformance/participant/` (`"kernel": "participant"` in each
+scenario), one scenario per flow above, with a restart while each kind of timer, a
+handler or a recovery question is pending. `tests/conformance/test_participant.py` runs
+the harness's assertions on it, and the from-log rebuild of #1119
+(`participation_from_log`, `replay_participant_log`) after every input.
+
 ## The asyncio shell
 
 `sagaz/core/decorators/_kernel_shell.py` runs `Saga.run()` on `step()`. **Since v3.2.0 it
@@ -382,7 +453,8 @@ that hold without a shell:
    its own interpreter.
 
 A scenario is a JSON file: a plan and a list of steps, each with `now`, `event`, and the
-expected `state` and `commands`, one line each. A toy kernel and its scenarios
+expected `state` and `commands`, one line each. `"kernel": "participant"` marks a
+participant's scenario. A toy kernel and its scenarios
 (`tests/conformance/toy/`) prove the harness works, including kernels that break each
 assertion on purpose. The orchestration kernel's corpus is
 `tests/conformance/orchestration/`, one scenario per flow of the table above. To write a
@@ -391,4 +463,5 @@ before committing:
 
 ```bash
 python -m tests.conformance.harness record tests.conformance.kernels:orchestration path/to/scenario.json
+python -m tests.conformance.harness record tests.conformance.kernels:participant path/to/scenario.json
 ```

@@ -10,7 +10,8 @@ delegate here, so their import paths keep working. Phase 2 (#1117) adds the kern
 vocabulary: the plan, the state, the input events, the commands, the ``step()``
 signature, derived ids and the canonical JSON; #1118 adds ``step()``, the orchestration
 transitions; #1121 the step chart's transition table and the configuration ``step()``
-writes; #1119 the journal of their inputs on the saga log and the state rebuilt from it.
+writes; #1119 the journal of their inputs on the saga log and the state rebuilt from it;
+#1122 ``participant_step()``, the choreography participant's transitions (section 4).
 These names are experimental and internal: they are not part of
 ``sagaz.__all__`` and may change in any 3.x release.
 """
@@ -67,6 +68,34 @@ from sagaz.kernel._levels import (
     reverse_dependencies,
 )
 from sagaz.kernel._orchestration import step
+from sagaz.kernel._participant._events import (
+    Begin,
+    CancelHandler,
+    Delivered,
+    Emitted,
+    HandlerFailed,
+    HandlerSucceeded,
+    Observe,
+    RunHandler,
+)
+from sagaz.kernel._participant._rebuild import participation_from_log, replay_participant_log
+from sagaz.kernel._participant._step import ParticipantTransition, participant_step
+from sagaz.kernel._participant._values import (
+    PARTICIPATION_VERSION,
+    CarriedDeadline,
+    Delivery,
+    Envelope,
+    HandlerPlan,
+    Hop,
+    JoinPlan,
+    OwnedDeadline,
+    ParticipantPlan,
+    ParticipantStop,
+    Participation,
+    Undoing,
+    UndoPlan,
+    empty_participation,
+)
 from sagaz.kernel._rebuild import replay_log, state_from_log
 from sagaz.kernel._retry import is_permanent, retry_after, wait
 from sagaz.kernel._schema import KernelValue
@@ -98,28 +127,47 @@ __all__ = [
     "EPOCH",
     "JSON",
     "KERNEL_VERSION",
+    "PARTICIPATION_VERSION",
     "RECORD",
     "SAGAZ_NAMESPACE",
     "AskRecovery",
+    "Begin",
     "CallHook",
     "CancelCompensation",
+    "CancelHandler",
     "CancelStep",
     "CancelTimer",
+    "CarriedDeadline",
     "Command",
     "CompensationFailed",
     "CompensationPlan",
     "CompensationSucceeded",
     "CycleError",
+    "Delivered",
+    "Delivery",
+    "Emitted",
+    "Envelope",
     "Failure",
+    "HandlerFailed",
+    "HandlerPlan",
+    "HandlerSucceeded",
     "HookReturned",
+    "Hop",
+    "JoinPlan",
     "KernelEvent",
     "KernelState",
     "KernelValue",
     "LogMismatchError",
     "Logged",
     "Notify",
+    "Observe",
     "OperatorResolved",
     "OperatorResumed",
+    "OwnedDeadline",
+    "ParticipantPlan",
+    "ParticipantStop",
+    "ParticipantTransition",
+    "Participation",
     "PlanStep",
     "Recovered",
     "RecoveryDecided",
@@ -128,6 +176,7 @@ __all__ = [
     "RetryPlan",
     "RunCancelled",
     "RunCompensation",
+    "RunHandler",
     "RunStep",
     "SagaPlan",
     "ScheduleTimer",
@@ -140,6 +189,8 @@ __all__ = [
     "Stop",
     "TimerFired",
     "Transition",
+    "UndoPlan",
+    "Undoing",
     "WriteLog",
     "canonical_value",
     "chart_configuration",
@@ -152,6 +203,7 @@ __all__ = [
     "delay",
     "derive_id",
     "dumps",
+    "empty_participation",
     "empty_state",
     "encode",
     "event_due",
@@ -165,10 +217,13 @@ __all__ = [
     "lifecycle_state",
     "loads",
     "mint_id",
+    "participant_step",
+    "participation_from_log",
     "pending_timers",
     "processing_due",
     "read_log",
     "replay_log",
+    "replay_participant_log",
     "retry_after",
     "reverse_dependencies",
     "state_from_log",

@@ -3,7 +3,7 @@
 A scenario is a plan and its ``(now, event)`` inputs, with the expected state and
 commands after each input, stored as JSON::
 
-    {"name": "...", "plan": {...},
+    {"name": "...", "kernel": "participant", "plan": {...},
      "steps": [{"now": "2027-01-01T00:00:00+00:00", "event": {"type": "Start", ...},
                 "state": {"kernel": 1, ...}, "commands": [{"type": "RunStep", ...}]}]}
 
@@ -17,7 +17,10 @@ The assertions that hold before a real kernel exists:
 3. **Hash seed** (:func:`hash_seed_digests`): the traces are the same bytes under two
    ``PYTHONHASHSEED`` values, each run in its own interpreter.
 
-A kernel is named ``module:factory``; the factory returns a fresh ``step`` function.
+``"kernel"`` names the kernel the plan and the states are of: ``orchestration`` (the
+default, ``SagaPlan`` and ``KernelState``) or ``participant`` (``ParticipantPlan`` and
+``Participation``, #1122). A kernel is named ``module:factory``; the factory returns a
+fresh ``step`` function.
 
     python -m tests.conformance.harness trace MODULE:FACTORY SCENARIO.json...
     python -m tests.conformance.harness record MODULE:FACTORY SCENARIO.json...
@@ -67,9 +70,22 @@ class Entry:
 @dataclass(frozen=True)
 class Scenario:
     name: str
-    plan: k.SagaPlan
+    plan: Any
     inputs: tuple[Input, ...]
     expected: tuple[Entry, ...]
+
+
+#: The kernels a scenario's ``"kernel"`` names: the plan's type, the state's and the empty
+#: state. Without the key, a scenario is the orchestration kernel's (#1118).
+KINDS: dict[str, tuple[type[Any], type[Any], Callable[[], Any]]] = {
+    "orchestration": (k.SagaPlan, k.KernelState, k.empty_state),
+    "participant": (k.ParticipantPlan, k.Participation, k.empty_participation),
+}
+
+
+def kind_of(plan: object) -> tuple[type[Any], type[Any], Callable[[], Any]]:
+    """The plan type, the state type and the empty state of *plan*'s kernel."""
+    return next(kind for kind in KINDS.values() if isinstance(plan, kind[0]))
 
 
 def load(path: Path) -> Scenario:
@@ -85,20 +101,19 @@ def load(path: Path) -> Scenario:
     return Scenario(data["name"], plan, tuple(inputs), expected)
 
 
-def load_inputs(data: dict[str, Any]) -> tuple[k.SagaPlan, list[Input]]:
+def load_inputs(data: dict[str, Any]) -> tuple[Any, list[Input]]:
     """The plan and the inputs of scenario data, without its expected values."""
     inputs = [
         Input(k.utc(datetime.fromisoformat(line["now"])), k.decode(k.KernelEvent, line["event"]))
         for line in data["steps"]
     ]
-    return k.decode(k.SagaPlan, data["plan"]), inputs
+    plan_type = KINDS[data.get("kernel", "orchestration")][0]
+    return k.decode(plan_type, data["plan"]), inputs
 
 
-def run(
-    step: k.Step, plan: k.SagaPlan, inputs: Sequence[Input], state: k.KernelState | None = None
-) -> tuple[Entry, ...]:
+def run(step: Any, plan: Any, inputs: Sequence[Input], state: Any = None) -> tuple[Entry, ...]:
     """Fold *inputs* through *step* from *state* (the empty state by default)."""
-    current = k.empty_state() if state is None else state
+    current = kind_of(plan)[2]() if state is None else state
     trace = []
     for item in inputs:
         current, commands = step(plan, current, item.event, item.now)
@@ -136,16 +151,17 @@ def _recorded(entries: Sequence[Entry]) -> list[Input]:
 def assert_restart(make: Factory, scenario: Scenario) -> None:
     """Assertion 4: a stop after any input k, then a restart, changes nothing."""
     full = run(make(), scenario.plan, scenario.inputs)
+    plan_type, state_type, empty = kind_of(scenario.plan)
     for stop in range(len(scenario.inputs) + 1):
         head, tail = scenario.inputs[:stop], scenario.inputs[stop:]
         prefix = run(make(), scenario.plan, head)
-        plan = k.from_canonical(k.to_canonical(scenario.plan), k.SagaPlan)
-        stored = prefix[-1].state if prefix else k.to_canonical(k.empty_state())
-        reloaded = k.from_canonical(stored, k.KernelState)
+        plan = k.from_canonical(k.to_canonical(scenario.plan), plan_type)
+        stored = prefix[-1].state if prefix else k.to_canonical(empty())
+        reloaded = k.from_canonical(stored, state_type)
         assert_same(prefix + run(make(), plan, tail, reloaded), full, f"reload after {stop}")
         rebuilt = run(make(), plan, _recorded(prefix))
         assert_same(rebuilt, prefix, f"rebuild of the first {stop}")
-        state = k.from_canonical(rebuilt[-1].state, k.KernelState) if rebuilt else None
+        state = k.from_canonical(rebuilt[-1].state, state_type) if rebuilt else None
         assert_same(rebuilt + run(make(), plan, tail, state), full, f"rebuild after {stop}")
 
 
@@ -207,9 +223,10 @@ def _items(rows: Sequence[str], indent: str) -> list[str]:
 
 
 def render(data: dict[str, Any]) -> str:
-    """A scenario as ``record`` writes it: a plan step per line, an input in four lines."""
-    plan = {key: value for key, value in data["plan"].items() if key != "steps"}
-    steps = [_line(spec) for spec in data["plan"]["steps"]]
+    """A scenario as ``record`` writes it: a plan step (or handler) per line, an input in four."""
+    listed = "handlers" if "handlers" in data["plan"] else "steps"  # one per line
+    plan = {key: value for key, value in data["plan"].items() if key != listed}
+    steps = [_line(spec) for spec in data["plan"][listed]]
     inputs = []
     for line in data["steps"]:
         fields = [f'"{key}": {_line(line[key])}' for key in ("now", "event", "state", "commands")]
@@ -219,12 +236,14 @@ def render(data: dict[str, Any]) -> str:
         [
             "{",
             *_items(
-                [*head, '"steps": [\n' + "\n".join(_items(steps, "      ")) + "\n    ]"], "    "
+                [*head, f'"{listed}": [\n' + "\n".join(_items(steps, "      ")) + "\n    ]"],
+                "    ",
             ),
             "  }",
         ]
     )
     body = [
+        *([f'"kernel": {_line(data["kernel"])}'] if "kernel" in data else []),
         f'"name": {_line(data["name"])}',
         f'"plan": {plan_text}',
         '"steps": [\n' + "\n".join(_items(inputs, "    ")) + "\n  ]",

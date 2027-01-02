@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Contributing:** the choreography participant's kernel, `sagaz.kernel.participant_step()`
+  (#1122, ADR-046 phase 3). It decides what one participant does in one transaction as
+  3.x's `ChoreographyEngine` does: duplicates, tombstones, lateness on both time axes,
+  handlers with their attempts, timeouts and waits, pivots and their notices, late undos,
+  compensations, forward recovery with its stops and answers, the owner's deadline, late
+  completions held, nested sagas as handlers, and joins with their windows. A conformance
+  corpus of 34 scenarios replays it byte for byte, restarts it after every input, runs it
+  under two hash seeds and rebuilds its state from its log. Nothing runs on it yet: the
+  engine is unchanged. See
+  [The participant transitions](../architecture/kernel.md#the-participant-transitions).
+
 ## [3.2.0] - 2027-01-02
 
 `Saga.run()` now runs on the deterministic saga kernel of ADR-046: a pure function decides

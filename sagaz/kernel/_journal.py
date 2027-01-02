@@ -26,13 +26,12 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, Protocol, cast
 
-from sagaz.kernel._canonical import dumps, thaw, utc
+from sagaz.kernel._canonical import dumps, loads, thaw, utc
 from sagaz.kernel._codec import decode, encode
 from sagaz.kernel._commands import CancelTimer, Command, ScheduleTimer
 from sagaz.kernel._events import KernelEvent, TimerFired
-from sagaz.kernel._tx import Tx
 
 #: The event type of the journal row.
 RECORD = "KernelStep"
@@ -71,11 +70,34 @@ def timer_changes(commands: Iterable[Command]) -> list[list[Any]]:
     return changes
 
 
-def record_input(tx: Tx, event: KernelEvent) -> None:
+class _Counted(Protocol):
+    @property
+    def transaction_id(self) -> str: ...
+
+    @property
+    def next_id(self) -> int: ...
+
+
+class Journaled(Protocol):
+    """What the journal reads of a transition being built: a ``Tx``, or a participant's."""
+
+    @property
+    def state(self) -> _Counted: ...
+
+    @property
+    def events(self) -> tuple[dict[str, Any], ...]: ...
+
+    @property
+    def commands(self) -> tuple[Command, ...]: ...
+
+    def lead(self, event_type: str, payload: dict[str, Any]) -> None: ...
+
+
+def record_input(tx: Journaled, event: KernelEvent) -> None:
     """Lead *tx*'s write with the journal row of *event*; nothing before ``Start``."""
     if not tx.state.transaction_id:
         return
-    data = encode(event)
+    data = cast("dict[str, Any]", loads(dumps(encode(event))))  # datetimes as ISO strings
     for kind, name, row_type, key, match in _ELIDED:
         found = _carrier(tx.events, data, row_type, match) if data["type"] == kind else None
         if found is not None and dumps(thaw(found.get(key))) == dumps(data[name]):

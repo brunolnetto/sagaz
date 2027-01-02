@@ -48,6 +48,8 @@ ALLOWED = {
 #: for its types and arithmetic (``datetime``, ``timedelta``); calling ``datetime.now`` is
 #: a clock site, which ``tests/unit/kernel/test_purity.py`` refuses. ``json`` is here for
 #: the canonical JSON of section 6 (#1117): ``dumps``/``loads`` on values, no file I/O.
+#: ``hashlib`` is here for the id 3.x gives a join's action, a SHA-256 of the transaction and
+#: the join's key (#629, #1122): a hash of its inputs, as ``uuid5``.
 #: ``uuid`` is here for ``uuid5``, the derived ids of section 5 (#1117): a hash of its
 #: inputs; ``uuid1`` and ``uuid4`` are id sites, which ``check_side_effects`` counts and
 #: ``test_purity.py`` refuses by name too. Left out on purpose: ``asyncio``, ``time``,
@@ -63,6 +65,7 @@ KERNEL_STDLIB = frozenset(
         "datetime",
         "enum",
         "functools",
+        "hashlib",
         "itertools",
         "json",
         "math",
