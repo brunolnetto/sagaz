@@ -131,6 +131,22 @@ class Tx:
         }
         self._log.setdefault("activities", []).append(row)
 
+    def lead(self, event_type: str, payload: dict[str, Any]) -> None:
+        """Put the lifecycle event *event_type* first in the write: the journal row (#1119)."""
+        self.event(event_type, payload)
+        events = self._log["events"]
+        events.insert(0, events.pop())
+
+    @property
+    def events(self) -> tuple[dict[str, Any], ...]:
+        """The lifecycle events written so far, in order."""
+        return tuple(self._log.get("events", ()))
+
+    @property
+    def commands(self) -> tuple[Command, ...]:
+        """The effect commands emitted so far, in order."""
+        return tuple(self._commands)
+
     def insert(self, context: JSON) -> None:
         self._log["transaction"] = {
             "flow": self.plan.name,

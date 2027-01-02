@@ -10,7 +10,8 @@ delegate here, so their import paths keep working. Phase 2 (#1117) adds the kern
 vocabulary: the plan, the state, the input events, the commands, the ``step()``
 signature, derived ids and the canonical JSON; #1118 adds ``step()``, the orchestration
 transitions; #1121 the step chart's transition table and the configuration ``step()``
-writes. These names are experimental and internal: they are not part of
+writes; #1119 the journal of their inputs on the saga log and the state rebuilt from it.
+These names are experimental and internal: they are not part of
 ``sagaz.__all__`` and may change in any 3.x release.
 """
 
@@ -55,6 +56,7 @@ from sagaz.kernel._events import (
     TimerFired,
 )
 from sagaz.kernel._ids import SAGAZ_NAMESPACE, derive_id, mint_id
+from sagaz.kernel._journal import RECORD, Logged, LogMismatchError, pending_timers, read_log
 from sagaz.kernel._lateness import event_due, is_late, processing_due
 from sagaz.kernel._levels import (
     CycleError,
@@ -64,6 +66,7 @@ from sagaz.kernel._levels import (
     reverse_dependencies,
 )
 from sagaz.kernel._orchestration import step
+from sagaz.kernel._rebuild import replay_log, state_from_log
 from sagaz.kernel._retry import is_permanent, retry_after, wait
 from sagaz.kernel._schema import KernelValue
 from sagaz.kernel._step import Step, Transition, check_now
@@ -94,6 +97,7 @@ __all__ = [
     "EPOCH",
     "JSON",
     "KERNEL_VERSION",
+    "RECORD",
     "SAGAZ_NAMESPACE",
     "AskRecovery",
     "CallHook",
@@ -110,6 +114,8 @@ __all__ = [
     "KernelEvent",
     "KernelState",
     "KernelValue",
+    "LogMismatchError",
+    "Logged",
     "Notify",
     "OperatorResolved",
     "OperatorResumed",
@@ -157,9 +163,13 @@ __all__ = [
     "lifecycle_state",
     "loads",
     "mint_id",
+    "pending_timers",
     "processing_due",
+    "read_log",
+    "replay_log",
     "retry_after",
     "reverse_dependencies",
+    "state_from_log",
     "step",
     "step_state_value",
     "step_states",
