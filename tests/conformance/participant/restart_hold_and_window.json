@@ -1,0 +1,53 @@
+{
+  "kernel": "participant",
+  "name": "a restart while a late completion's hold and a join's window are pending",
+  "plan": {
+    "act_after_completion": false,
+    "allowed_lateness": 0,
+    "completion_events": ["order.completed"],
+    "deadline_axis": "processing",
+    "formerly": [],
+    "joins": [{"event_types": ["order.created", "payment.received"], "key": "order.created & payment.received", "within": 30000000}],
+    "late_completion_hold": 300000000,
+    "participant": "fulfilment",
+    "shared_deadlines": true,
+    "undo": {"attempts": 4, "base": 500000, "max_delay": 30000000, "timeout": 5184000000000, "when": "completed"},
+    "handlers": [
+      {"attempts": 3, "compensation": null, "emits": null, "event_type": "order.created", "node": false, "pivot": false, "policy": false, "recovery": null, "retry": {"base": 1000000, "fast_retries": null, "max_delay": 10000000, "max_retries": 2, "slow_interval": null, "timeout_permanent": false}, "timeout": 60000000},
+      {"attempts": 3, "compensation": null, "emits": null, "event_type": "payment.received", "node": false, "pivot": false, "policy": false, "recovery": null, "retry": {"base": 1000000, "fast_retries": null, "max_delay": 10000000, "max_retries": 2, "slow_interval": null, "timeout_permanent": false}, "timeout": 60000000},
+      {"attempts": 3, "compensation": {"attempts": 3, "base": 500000, "max_delay": 30000000, "timeout": 30000000, "when": "completed"}, "emits": null, "event_type": "order.created & payment.received", "node": false, "pivot": false, "policy": false, "recovery": null, "retry": {"base": 1000000, "fast_retries": null, "max_delay": 10000000, "max_retries": 2, "slow_interval": null, "timeout_permanent": false}, "timeout": 60000000}
+    ]
+  },
+  "steps": [
+    {
+      "now": "2027-01-01T00:00:01+00:00",
+      "event": {"envelope": {"causation_id": null, "created_at": "2027-01-01T00:00:01+00:00", "data": {}, "deadline": null, "event_id": "e-order", "event_type": "order.created", "lineage": [], "saga_id": "tx-1", "source": "orders", "tenant_id": "default"}, "type": "Delivered"},
+      "state": {"actions": [], "deadline": null, "deliveries": {}, "ended": null, "fired": [], "handled": ["e-order"], "held": false, "joins": {"order.created & payment.received": [{"causation_id": null, "created_at": "2027-01-01T00:00:01+00:00", "data": {}, "deadline": null, "event_id": "e-order", "event_type": "order.created", "lineage": [], "saga_id": "tx-1", "source": "orders", "tenant_id": "default"}]}, "kernel": 1, "last_now": "2027-01-01T00:00:01+00:00", "next_id": 1, "stops": [], "tenant_id": "default", "timers": {"window:order.created & payment.received": "2027-01-01T00:00:31+00:00"}, "transaction_id": "tx-1", "undoing": []},
+      "commands": [{"log_write": {"contributions": [{"event_id": "e-order", "join": "order.created & payment.received"}], "deliveries": ["e-order"], "events": [{"event_id": "45b0205d-8997-54ad-92f1-a7f778ecfb4c", "event_type": "KernelStep", "occurred_at": "2027-01-01T00:00:01+00:00", "payload": {"input": {"envelope": {"causation_id": null, "created_at": "2027-01-01T00:00:01+00:00", "data": {}, "deadline": null, "event_id": "e-order", "event_type": "order.created", "lineage": [], "saga_id": "tx-1", "source": "orders", "tenant_id": "default"}, "type": "Delivered"}, "metadata": {}, "next_id": 1, "saga_name": "fulfilment", "timers": [["window:order.created & payment.received", "2027-01-01T00:00:31+00:00"]]}}], "windows": [{"due_at": "2027-01-01T00:00:31+00:00", "event_due_at": null, "join": "order.created & payment.received"}]}, "type": "WriteLog"}, {"data": null, "listener_event": "on_step_enter", "step": "e-order", "type": "Notify"}, {"due_at": "2027-01-01T00:00:31+00:00", "key": "window:order.created & payment.received", "type": "ScheduleTimer"}, {"data": null, "listener_event": "on_step_success", "step": "e-order", "type": "Notify"}, {"event_id": "e-order", "event_type": "order.created", "outcome": "handled", "type": "Observe"}]
+    },
+    {
+      "now": "2027-01-01T00:00:16+00:00",
+      "event": {"envelope": {"causation_id": null, "created_at": "2027-01-01T00:00:11+00:00", "data": {}, "deadline": {"axis": "event", "due_at": "2027-01-01T00:00:15+00:00", "event_due_at": "2027-01-01T00:00:10+00:00", "owner": "orders"}, "event_id": "e-done", "event_type": "order.completed", "lineage": [], "saga_id": "tx-1", "source": "orders", "tenant_id": "default"}, "type": "Delivered"},
+      "state": {"actions": [], "deadline": null, "deliveries": {}, "ended": null, "fired": [], "handled": ["e-done", "e-order"], "held": true, "joins": {"order.created & payment.received": [{"causation_id": null, "created_at": "2027-01-01T00:00:01+00:00", "data": {}, "deadline": null, "event_id": "e-order", "event_type": "order.created", "lineage": [], "saga_id": "tx-1", "source": "orders", "tenant_id": "default"}]}, "kernel": 1, "last_now": "2027-01-01T00:00:16+00:00", "next_id": 2, "stops": [], "tenant_id": "default", "timers": {"hold": "2027-01-01T00:05:16+00:00", "window:order.created & payment.received": "2027-01-01T00:00:31+00:00"}, "transaction_id": "tx-1", "undoing": []},
+      "commands": [{"log_write": {"deliveries": ["e-done"], "events": [{"event_id": "47e2b52b-e885-5d8f-81fb-7d982ccead1f", "event_type": "KernelStep", "occurred_at": "2027-01-01T00:00:16+00:00", "payload": {"input": {"envelope": {"causation_id": null, "created_at": "2027-01-01T00:00:11+00:00", "data": {}, "deadline": {"axis": "event", "due_at": "2027-01-01T00:00:15+00:00", "event_due_at": "2027-01-01T00:00:10+00:00", "owner": "orders"}, "event_id": "e-done", "event_type": "order.completed", "lineage": [], "saga_id": "tx-1", "source": "orders", "tenant_id": "default"}, "type": "Delivered"}, "metadata": {}, "next_id": 2, "saga_name": "fulfilment", "timers": [["hold", "2027-01-01T00:05:16+00:00"]]}}]}, "type": "WriteLog"}, {"event_id": "e-done", "event_type": "order.completed", "outcome": "late", "type": "Observe"}, {"due_at": "2027-01-01T00:05:16+00:00", "key": "hold", "type": "ScheduleTimer"}]
+    },
+    {
+      "now": "2027-01-01T00:00:17+00:00",
+      "event": {"type": "Recovered"},
+      "state": {"actions": [], "deadline": null, "deliveries": {}, "ended": null, "fired": [], "handled": ["e-done", "e-order"], "held": true, "joins": {"order.created & payment.received": [{"causation_id": null, "created_at": "2027-01-01T00:00:01+00:00", "data": {}, "deadline": null, "event_id": "e-order", "event_type": "order.created", "lineage": [], "saga_id": "tx-1", "source": "orders", "tenant_id": "default"}]}, "kernel": 1, "last_now": "2027-01-01T00:00:17+00:00", "next_id": 3, "stops": [], "tenant_id": "default", "timers": {"hold": "2027-01-01T00:05:16+00:00", "window:order.created & payment.received": "2027-01-01T00:00:31+00:00"}, "transaction_id": "tx-1", "undoing": []},
+      "commands": [{"log_write": {"events": [{"event_id": "7e84e729-908f-5ae6-8668-19057e96f91c", "event_type": "KernelStep", "occurred_at": "2027-01-01T00:00:17+00:00", "payload": {"input": {"type": "Recovered"}, "metadata": {}, "next_id": 3, "saga_name": "fulfilment", "timers": [["window:order.created & payment.received", "2027-01-01T00:00:31+00:00"], ["hold", "2027-01-01T00:05:16+00:00"]]}}]}, "type": "WriteLog"}, {"due_at": "2027-01-01T00:00:31+00:00", "key": "window:order.created & payment.received", "type": "ScheduleTimer"}, {"due_at": "2027-01-01T00:05:16+00:00", "key": "hold", "type": "ScheduleTimer"}]
+    },
+    {
+      "now": "2027-01-01T00:00:31+00:00",
+      "event": {"key": "window:order.created & payment.received", "type": "TimerFired"},
+      "state": {"actions": [], "deadline": null, "deliveries": {}, "ended": null, "fired": [], "handled": ["e-done", "e-order"], "held": true, "joins": {"order.created & payment.received": [{"causation_id": null, "created_at": "2027-01-01T00:00:01+00:00", "data": {}, "deadline": null, "event_id": "e-order", "event_type": "order.created", "lineage": [], "saga_id": "tx-1", "source": "orders", "tenant_id": "default"}]}, "kernel": 1, "last_now": "2027-01-01T00:00:31+00:00", "next_id": 5, "stops": [], "tenant_id": "default", "timers": {"hold": "2027-01-01T00:05:16+00:00"}, "transaction_id": "tx-1", "undoing": []},
+      "commands": [{"log_write": {"events": [{"event_id": "5422eefa-4b12-5858-91e8-e50bbfb2fa51", "event_type": "KernelStep", "occurred_at": "2027-01-01T00:00:31+00:00", "payload": {"input": {"key": "window:order.created & payment.received", "type": "TimerFired"}, "metadata": {}, "next_id": 5, "saga_name": "fulfilment"}}], "publish": [{"causation_id": null, "created_at": "2027-01-01T00:00:31+00:00", "data": {"deadline": "2027-01-01T00:00:31+00:00", "join": "order.created & payment.received", "participant": "fulfilment", "reason": "join incomplete"}, "deadline": null, "event_id": "b35300d1-99f4-5c66-a051-d072da9fd669", "event_type": "choreography.compensate", "lineage": [], "saga_id": "tx-1", "source": "fulfilment", "tenant_id": "default"}]}, "type": "WriteLog"}]
+    },
+    {
+      "now": "2027-01-01T00:05:16+00:00",
+      "event": {"key": "hold", "type": "TimerFired"},
+      "state": {"actions": [], "deadline": null, "deliveries": {}, "ended": "completed", "fired": [], "handled": ["e-done", "e-order"], "held": false, "joins": {"order.created & payment.received": [{"causation_id": null, "created_at": "2027-01-01T00:00:01+00:00", "data": {}, "deadline": null, "event_id": "e-order", "event_type": "order.created", "lineage": [], "saga_id": "tx-1", "source": "orders", "tenant_id": "default"}]}, "kernel": 1, "last_now": "2027-01-01T00:05:16+00:00", "next_id": 6, "stops": [], "tenant_id": "default", "timers": {}, "transaction_id": "tx-1", "undoing": []},
+      "commands": [{"log_write": {"events": [{"event_id": "d32d301f-d378-53bf-b52e-3c30e9f5abb4", "event_type": "KernelStep", "occurred_at": "2027-01-01T00:05:16+00:00", "payload": {"input": {"key": "hold", "type": "TimerFired"}, "metadata": {}, "next_id": 6, "saga_name": "fulfilment"}}], "finish": "completed"}, "type": "WriteLog"}]
+    }
+  ]
+}

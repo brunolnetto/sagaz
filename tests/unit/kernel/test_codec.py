@@ -9,9 +9,31 @@ import pytest
 
 from sagaz import kernel as k
 from sagaz.kernel._schema import KernelValue, schema
-from tests.unit.kernel._samples import COMMANDS, EVENTS, PLAN, STATE, T0
+from tests.unit.kernel._samples import (
+    COMMANDS,
+    EVENTS,
+    PARTICIPANT_COMMANDS,
+    PARTICIPANT_EVENTS,
+    PARTICIPANT_PLAN,
+    PARTICIPATION,
+    PLAN,
+    STATE,
+    T0,
+)
 
-VALUES: list[KernelValue] = [PLAN, STATE, k.empty_state(), *EVENTS, *COMMANDS]
+ALL_EVENTS = [*EVENTS, *PARTICIPANT_EVENTS]
+ALL_COMMANDS = [*COMMANDS, *PARTICIPANT_COMMANDS]
+
+VALUES: list[KernelValue] = [
+    PLAN,
+    STATE,
+    k.empty_state(),
+    PARTICIPANT_PLAN,
+    PARTICIPATION,
+    k.empty_participation(),
+    *ALL_EVENTS,
+    *ALL_COMMANDS,
+]
 
 
 @pytest.mark.parametrize("value", VALUES, ids=lambda v: type(v).__name__)
@@ -26,10 +48,10 @@ def test_the_samples_cover_every_event_and_command():
     classes = {cls for cls in KernelValue._registry.values() if cls.__module__.startswith("sagaz.")}
     tagged = {c for c in classes if issubclass(c, k.KernelEvent | k.Command)}
     tagged -= {k.KernelEvent, k.Command}
-    assert tagged == {type(v) for v in [*EVENTS, *COMMANDS]}
+    assert tagged == {type(v) for v in [*ALL_EVENTS, *ALL_COMMANDS]}
 
 
-@pytest.mark.parametrize("value", [*EVENTS, *COMMANDS], ids=lambda v: type(v).__name__)
+@pytest.mark.parametrize("value", [*ALL_EVENTS, *ALL_COMMANDS], ids=lambda v: type(v).__name__)
 def test_a_tagged_base_decodes_its_subclasses(value):
     base = k.KernelEvent if isinstance(value, k.KernelEvent) else k.Command
     assert k.from_canonical(k.to_canonical(value), base) == value
@@ -160,3 +182,11 @@ def test_a_duration_keeps_microseconds():
     assert k.from_micros(3) == timedelta(microseconds=3)
     with pytest.raises(TypeError):
         k.from_micros(1.0)  # type: ignore[arg-type]
+
+
+def test_a_participation_carries_its_own_version():
+    body = json.loads(k.to_canonical(PARTICIPATION))
+    assert body["kernel"] == k.PARTICIPATION_VERSION
+    body["kernel"] = k.PARTICIPATION_VERSION + 1
+    with pytest.raises(ValueError, match="kernel state version"):
+        k.decode(k.Participation, body)

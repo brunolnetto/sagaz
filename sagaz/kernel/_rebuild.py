@@ -16,13 +16,15 @@ from collections.abc import Iterable, Mapping
 from datetime import datetime
 from typing import Any
 
+from sagaz.kernel._commands import Command
 from sagaz.kernel._journal import Logged, LogMismatchError, read_log, timer_changes
 from sagaz.kernel._orchestration import step
 from sagaz.kernel._step import Transition
 from sagaz.kernel._values import KernelState, SagaPlan, empty_state
 
 
-def _check(index: int, logged: Logged, transition: Transition) -> None:
+def check_replayed(index: int, logged: Logged, transition: tuple[Any, tuple[Command, ...]]) -> None:
+    """Refuse *transition* unless it gives *logged*'s id counter and timer commands."""
     state, commands = transition
     replayed = tuple(
         (key, None if due is None else datetime.fromisoformat(due))
@@ -42,7 +44,7 @@ def replay_log(plan: SagaPlan, events: Iterable[Mapping[str, Any]]) -> tuple[Tra
     state, transitions = empty_state(), []
     for index, logged in enumerate(read_log(events)):
         transition = step(plan, state, logged.event, logged.now)
-        _check(index, logged, transition)
+        check_replayed(index, logged, transition)
         transitions.append(transition)
         state = transition[0]
     return tuple(transitions)

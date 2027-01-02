@@ -1,0 +1,39 @@
+{
+  "kernel": "participant",
+  "name": "the owner's processing-time deadline passes: it asks for compensation, once",
+  "plan": {
+    "act_after_completion": false,
+    "allowed_lateness": 0,
+    "completion_events": ["order.completed"],
+    "deadline_axis": "processing",
+    "formerly": [],
+    "joins": [],
+    "late_completion_hold": 300000000,
+    "participant": "orders",
+    "shared_deadlines": true,
+    "undo": {"attempts": 4, "base": 500000, "max_delay": 30000000, "timeout": 5184000000000, "when": "completed"},
+    "handlers": [
+      {"attempts": 3, "compensation": {"attempts": 3, "base": 500000, "max_delay": 30000000, "timeout": 30000000, "when": "completed"}, "emits": null, "event_type": "payment.done", "node": false, "pivot": false, "policy": false, "recovery": null, "retry": {"base": 1000000, "fast_retries": null, "max_delay": 10000000, "max_retries": 2, "slow_interval": null, "timeout_permanent": false}, "timeout": 60000000}
+    ]
+  },
+  "steps": [
+    {
+      "now": "2027-01-01T00:00:00+00:00",
+      "event": {"allowed_lateness": 0, "axis": "processing", "data": {"order": "o-1"}, "deadline": 10000000, "event_type": "order.created", "tenant_id": "default", "transaction_id": "tx-1", "type": "Begin"},
+      "state": {"actions": [], "deadline": {"claimed": false, "due_at": "2027-01-01T00:00:10+00:00", "event_due_at": null, "suspended_at": null}, "deliveries": {}, "ended": null, "fired": [], "handled": [], "held": false, "joins": {}, "kernel": 1, "last_now": "2027-01-01T00:00:00+00:00", "next_id": 2, "stops": [], "tenant_id": "default", "timers": {"deadline": "2027-01-01T00:00:10+00:00"}, "transaction_id": "tx-1", "undoing": []},
+      "commands": [{"log_write": {"begin": true, "deadline": {"due_at": "2027-01-01T00:00:10+00:00", "event_due_at": null}, "events": [{"event_id": "371ec17e-cd4a-5952-859e-baa6adad1607", "event_type": "KernelStep", "occurred_at": "2027-01-01T00:00:00+00:00", "payload": {"input": {"allowed_lateness": 0, "axis": "processing", "data": {"order": "o-1"}, "deadline": 10000000, "event_type": "order.created", "tenant_id": "default", "transaction_id": "tx-1", "type": "Begin"}, "metadata": {}, "next_id": 2, "saga_name": "orders", "timers": [["deadline", "2027-01-01T00:00:10+00:00"]]}}], "publish": [{"causation_id": null, "created_at": "2027-01-01T00:00:00+00:00", "data": {"order": "o-1"}, "deadline": null, "event_id": "1d24cbef-8afd-53f0-8a99-b618ff763d46", "event_type": "order.created", "lineage": [], "saga_id": "tx-1", "source": "orders", "tenant_id": "default"}]}, "type": "WriteLog"}, {"due_at": "2027-01-01T00:00:10+00:00", "key": "deadline", "type": "ScheduleTimer"}]
+    },
+    {
+      "now": "2027-01-01T00:00:10+00:00",
+      "event": {"key": "deadline", "type": "TimerFired"},
+      "state": {"actions": [], "deadline": {"claimed": true, "due_at": "2027-01-01T00:00:10+00:00", "event_due_at": null, "suspended_at": null}, "deliveries": {}, "ended": null, "fired": [], "handled": [], "held": false, "joins": {}, "kernel": 1, "last_now": "2027-01-01T00:00:10+00:00", "next_id": 4, "stops": [], "tenant_id": "default", "timers": {}, "transaction_id": "tx-1", "undoing": []},
+      "commands": [{"log_write": {"claim_deadline": true, "events": [{"event_id": "d492a134-34a7-5006-8d35-d341f017772e", "event_type": "KernelStep", "occurred_at": "2027-01-01T00:00:10+00:00", "payload": {"input": {"key": "deadline", "type": "TimerFired"}, "metadata": {}, "next_id": 4, "saga_name": "orders"}}], "publish": [{"causation_id": null, "created_at": "2027-01-01T00:00:10+00:00", "data": {"deadline": "2027-01-01T00:00:10+00:00", "participant": "orders", "reason": "deadline exceeded"}, "deadline": null, "event_id": "8903c1c6-5be3-53d3-816a-fa1dee860eb2", "event_type": "choreography.compensate", "lineage": [], "saga_id": "tx-1", "source": "orders", "tenant_id": "default"}]}, "type": "WriteLog"}]
+    },
+    {
+      "now": "2027-01-01T00:00:11+00:00",
+      "event": {"envelope": {"causation_id": null, "created_at": "2027-01-01T00:00:10+00:00", "data": {"participant": "shipping", "reason": "ValueError: no stock"}, "deadline": null, "event_id": "e-comp", "event_type": "choreography.compensate", "lineage": [], "saga_id": "tx-1", "source": "shipping", "tenant_id": "default"}, "type": "Delivered"},
+      "state": {"actions": [], "deadline": null, "deliveries": {}, "ended": "compensated", "fired": [], "handled": ["e-comp"], "held": false, "joins": {}, "kernel": 1, "last_now": "2027-01-01T00:00:11+00:00", "next_id": 6, "stops": [], "tenant_id": "default", "timers": {}, "transaction_id": "tx-1", "undoing": []},
+      "commands": [{"log_write": {"deliveries": ["e-comp"], "events": [{"event_id": "f941cc14-c033-59b1-b964-75299ed640a6", "event_type": "KernelStep", "occurred_at": "2027-01-01T00:00:11+00:00", "payload": {"input": {"envelope": {"causation_id": null, "created_at": "2027-01-01T00:00:10+00:00", "data": {"participant": "shipping", "reason": "ValueError: no stock"}, "deadline": null, "event_id": "e-comp", "event_type": "choreography.compensate", "lineage": [], "saga_id": "tx-1", "source": "shipping", "tenant_id": "default"}, "type": "Delivered"}, "metadata": {}, "next_id": 6, "saga_name": "orders"}}], "finish": "compensated", "publish": [{"causation_id": "e-comp", "created_at": "2027-01-01T00:00:11+00:00", "data": {"failed": [], "kept": [], "participant": "orders", "undone": []}, "deadline": null, "event_id": "f67f3e76-b5bd-51b7-b62a-e93d9e9ee87d", "event_type": "choreography.compensated", "lineage": [{"event_id": "e-comp", "participant": "orders"}], "saga_id": "tx-1", "source": "orders", "tenant_id": "default"}]}, "type": "WriteLog"}]
+    }
+  ]
+}

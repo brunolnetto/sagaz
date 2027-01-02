@@ -1,7 +1,8 @@
 """Canonical bytes of kernel values and back (ADR-046 section 6, #1117).
 
 - An event or a command is an object tagged with its class: ``{"type": "RunStep", ...}``.
-- The state carries ``"kernel": 1``, the version of its shape.
+- A state carries ``"kernel"``, the version of its shape: ``KernelState``'s, or a
+  participant's ``Participation``'s.
 - A command list is an array, in emission order.
 
 ``from_canonical(to_canonical(value), type(value)) == value`` for every kernel value, and
@@ -16,6 +17,7 @@ from typing import TypeVar, cast
 from sagaz.kernel._canonical import dumps, loads
 from sagaz.kernel._commands import Command
 from sagaz.kernel._events import KernelEvent
+from sagaz.kernel._participant._values import PARTICIPATION_VERSION, Participation
 from sagaz.kernel._schema import KernelValue, decode_fields, encode_fields, schema
 from sagaz.kernel._values import KERNEL_VERSION, KernelState
 
@@ -24,12 +26,21 @@ V = TypeVar("V", bound=KernelValue)
 _TAG = "type"
 _VERSION = "kernel"
 _TAGGED = (KernelEvent, Command)
+#: The states and the version of their shape, carried as ``"kernel"``.
+_VERSIONS: dict[type[KernelValue], int] = {
+    KernelState: KERNEL_VERSION,
+    Participation: PARTICIPATION_VERSION,
+}
+
+
+def _version(cls: type[KernelValue]) -> int | None:
+    return next((v for kind, v in _VERSIONS.items() if issubclass(cls, kind)), None)
 
 
 def _reserved(cls: type[KernelValue]) -> str | None:
     if issubclass(cls, _TAGGED):
         return _TAG
-    return _VERSION if issubclass(cls, KernelState) else None
+    return _VERSION if _version(cls) is not None else None
 
 
 def check_reserved(cls: type[KernelValue]) -> None:
@@ -46,8 +57,8 @@ def encode(value: KernelValue) -> dict[str, object]:
     body = encode_fields(value)
     if isinstance(value, _TAGGED):
         body[_TAG] = type(value).__name__
-    elif isinstance(value, KernelState):
-        body[_VERSION] = KERNEL_VERSION
+    elif (version := _version(type(value))) is not None:
+        body[_VERSION] = version
     return body
 
 
@@ -68,8 +79,9 @@ def decode(kind: type[V], data: object) -> V:
     fields = dict(data)
     cls = _tagged_class(kind, fields) if issubclass(kind, _TAGGED) else kind
     key = _reserved(cls)
-    if key == _VERSION and fields.get(_VERSION) != KERNEL_VERSION:
-        msg = f"kernel state version {fields.get(_VERSION)!r}, expected {KERNEL_VERSION}"
+    expected = _version(cls)
+    if key == _VERSION and fields.get(_VERSION) != expected:
+        msg = f"kernel state version {fields.get(_VERSION)!r}, expected {expected}"
         raise ValueError(msg)
     if key is not None:
         fields.pop(key, None)
