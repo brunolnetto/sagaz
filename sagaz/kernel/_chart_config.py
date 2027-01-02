@@ -52,6 +52,8 @@ def step_events(current: StepState | None) -> tuple[str, ...]:
     """The chart events that bring a step's region from ``pending`` to *current*."""
     if current is None:
         return ()
+    if current.returned:  # its action returned: 3.x moved it to completed (#729)
+        return ("start", "succeed", *_COMPENSATION.get(current.status, ()))
     forward = _FORWARD.get(current.status)
     if forward is not None:
         return forward

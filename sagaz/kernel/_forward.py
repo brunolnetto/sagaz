@@ -115,6 +115,12 @@ def on_failed(tx: Tx, event: StepFailed) -> None:
     if current is None:
         return
     tx.cancel_timer(f"timeout:{event.step}:{event.attempt}")
+    if event.returned:  # a result the run refused (#729): it ran, so it is compensated
+        tx.update(event.step, returned=True)
+        fail_step(tx, event.step, _failure(tx, event), event, open_level)
+        return
+    if event.unstarted:  # in doubt (#569): a compensation covering a start leaves it
+        tx.update(event.step, unstarted=True)
     if not event.permanent and _retries_left(tx, current, event.step):
         schedule_retry(tx, event.step, event.retry_after)
         return

@@ -48,7 +48,7 @@ field of the wrong type when it is built.
 |---|---|
 | Plan | `SagaPlan`, `PlanStep`, `RetryPlan`, `CompensationPlan`, `RecoveryPlan` |
 | State | `KernelState`, `StepState`, `Failure`, `Stop`; `empty_state()` is the state before `Start` |
-| Input events (`KernelEvent`) | `Start`, `StepSucceeded`, `StepFailed`, `StepCancelled`, `TimerFired`, `CompensationSucceeded`, `CompensationFailed`, `RecoveryDecided`, `OperatorResumed`, `OperatorResolved`, `Recovered`, `HookReturned` |
+| Input events (`KernelEvent`) | `Start`, `StepSucceeded`, `StepFailed`, `StepCancelled`, `TimerFired`, `CompensationSucceeded`, `CompensationFailed`, `RecoveryDecided`, `OperatorResumed`, `OperatorResolved`, `Recovered`, `HookReturned`, `RunCancelled` |
 | Commands (`Command`) | `WriteLog`, `RunStep`, `CancelStep`, `RunCompensation`, `CancelCompensation`, `AskRecovery`, `ScheduleTimer`, `CancelTimer`, `CallHook`, `Notify` |
 
 These are the orchestration names of ADR-046 section 3. The choreography events of
@@ -99,6 +99,9 @@ timer that was cancelled or already fired, an answer to a saga that is not stopp
 | Timeouts | `TimerFired("timeout:<step>:<n>")` | `CancelStep`, then the attempt counts as failed with a `TimeoutError` |
 | Failure strategies | `StepFailed`, `TimerFired("grace:<level>")` | `fail_fast` cancels the level's other steps at once, `wait_all` waits for them, `fail_fast_grace` schedules `grace:<level>` and cancels what still runs when it fires |
 | Deadline | `TimerFired("deadline")` | Cancels every step at work; the saga fails with a `SagaTimeoutError` |
+| Cancellation | `RunCancelled` | The task running the saga was cancelled (#969): cancels every step at work; the saga fails with a `SagaCancelledError` and compensates. Once it compensates, a cancellation changes nothing |
+| A refused result | `StepFailed(returned=True)` | The step's action returned a result the run refuses (#729): the step fails at once, with no retry and no handler, and is compensated as a step that completed |
+| A key in doubt | `StepFailed(unstarted=True)` | The step did not run (#569): a compensation that covers a start leaves it alone |
 | Compensation | `CompensationSucceeded`, `CompensationFailed`, `compensation-timeout:` and `compensation-retry:` timers | `CompensationStarted`, then the compensation levels in reverse dependency order, declaration order inside; tainted steps and reached pivots stay done |
 | Outcome | | `SagaCompleted`, `SagaRolledBack`, `SagaPartiallyCommitted` (a reached pivot stays done), `SagaFailed` (a compensation failed) or `SagaStoppedForRecovery` |
 | Forward recovery | `AskRecovery` out, `RecoveryDecided` in | `retry`/`retry_alt` start a new cycle of attempts, `skip` records a `StepSkippedError` and goes on, `compensate` undoes the pivots too, `manual` and everything else stops the saga in `forward_recovery` |
@@ -280,22 +283,45 @@ hooks inline on a copy, and timers as tasks
 that wait: a backoff wait sleeps, as 3.x's does, and a timeout or the deadline fires from
 the loop, as `asyncio.wait_for`'s does. A cancelled step is awaited until it stopped. The
 shell keeps the live context, the reached pivots and the taint as the 3.x engine does,
-calls the listeners with the live results and errors, and raises the same
-`SagaFailedError`. The clock, the run's id, the
-tasks and the pauses come from `sagaz/core/decorators/_loop.py`, which the 3.x engine
-uses too.
+calls the listeners with the live results and errors (`_kernel_ending.py`), and raises
+the same `SagaFailedError`. The clock, the run's id, the tasks and the pauses come from
+`sagaz/core/decorators/_loop.py`, which the 3.x engine uses too.
 
-**What it does not run yet.** A saga that uses one of these runs on the 3.x engine
-whatever the switch says (`shell_refusal`): `allow_rerun` and `run_from_snapshot`,
-idempotency keys, regions, replay snapshots and publication through the outbox. The
-step chart runs on the shell since #1121, step hooks since #1120.
+What the shell does around the kernel, as 3.x does it:
 
-**The gate.** `tests/unit/kernel_shell/test_side_by_side.py` runs 26 sagas on both engines,
-each on its own in-memory saga log, and compares the outcome, the listener calls of each
-step and the saga-log rows through `canonical_value`. Ids, times, durations, `sequence`,
-`recorded_at`, `version` and `updated_at` are left out, and so are the kernel's
-`KernelStep` journal rows. It runs 25 of them on the step chart too, and compares the
-chart's last configuration and the states each step and the lifecycle pass through.
+- **Cancellation** (#969): cancelling the task that runs `Saga.run()` feeds the kernel
+  `RunCancelled`, then drives the compensation where no cancellation interrupts it, and
+  raises `CancelledError`. The listeners get a `SagaFailedError` caused by a
+  `SagaCancelledError`.
+- **Idempotency keys** (#569): a keyed step claims its key before its first attempt; a
+  key that completed gives its stored result without running the step, one in doubt
+  fails it (`unstarted`, not retried). The key is stored with the result, freed when
+  the step fails for good or is compensated.
+- **Regions** (ADR-034): a step whose region is not home runs through the
+  `MultiRegionCoordinator`; its events carry `metadata.region`, its activities `region`.
+- **The saga log** (`_kernel_record.py`): the outbox messages a `Publication` selects are
+  queued in the transition's `LogWrite` (#703); a rerun (`allow_rerun`) starts the
+  stored transaction again at its version, and its derived ids count on from the events
+  the transaction has; a refused write follows #688 (see the divergences).
+- **Replay snapshots** (#544): before a step's first attempt, after a step completed,
+  before a failed run's compensation and listeners, and before `on_saga_complete`.
+
+**What it does not run yet.** A replay, `run_from_snapshot`, runs on the 3.x engine
+whatever the switch says (`shell_refusal`): it adopts the steps the snapshot completed,
+and the kernel has no input that starts a saga with steps done. Adopting them needs a
+`Start` field the journal records, so that the log still rebuilds the state.
+
+**The gate.** `tests/unit/kernel_shell/test_side_by_side.py` runs 46 sagas on both
+engines, each on its own in-memory saga log, and compares the outcome (with the notes
+of the error), the listener calls of each step and the saga-log rows through
+`canonical_value`. Ids, times, durations, `sequence`, `recorded_at`, `version` and
+`updated_at` are left out, and so are the kernel's `KernelStep` journal rows. It runs 30
+of them on the step chart too, and compares the chart's last configuration and the
+states each step and the lifecycle pass through. The sagas of
+`tests/unit/kernel_shell/_coverage.py` also compare the outbox messages, the replay
+snapshots and the idempotency key record, and most of them rebuild from the log
+(`test_rebuild_from_log.py`). The parallel sagas that cancel a level's steps block those
+steps until they are cancelled, so no completion can race the failure under load.
 
 **Known divergences.**
 
@@ -306,12 +332,18 @@ chart's last configuration and the states each step and the lifecycle pass throu
 - The kernel writes a `KernelStep` journal row per transition, which the 3.x engine does
   not write. A history that lists every event shows them; snapshots count without them,
   as 3.x does.
-- A result a step must not return (`result_problem`) is a failure of the step for the
-  kernel; the 3.x engine compensates the step itself too.
-- Cancelling the task that runs `Saga.run()` stops the shell without compensating; the
-  3.x engine compensates, then raises `CancelledError` (#969).
-- A write the saga log refuses stops the run when recording is required, during
-  compensation too; the 3.x engine goes on compensating after a failed write.
+- A write the saga log refuses, when recording is required, follows #688: one with
+  `SagaStarted` or `SagaCompleted` raises `SagaPersistenceError`; one with a step's
+  `StepExecuted` fails that step (`returned`: it is compensated, its result stays in
+  the context); any other is logged and added as a note to the `SagaFailedError`, and
+  the run goes on. As a transition's rows are one write, a refused write loses all of
+  them, `SagaPersistenceError.phase` names every event of the write, and a write that
+  holds the last step's `StepExecuted` and `SagaCompleted` fails the step, where 3.x
+  raises. A refused write during compensation loses its journal row, so that log does
+  not rebuild the state.
+- A rerun's log holds the rows of the run before it, so the state does not rebuild from
+  it yet; a rerun of a run whose writes were refused could derive an id it already
+  used.
 - A parallel level's compensations start in declaration order before any of them runs,
   so the listener calls of different steps interleave differently.
 - The shell takes a snapshot of the run's summary at the same event counts as 3.x, but

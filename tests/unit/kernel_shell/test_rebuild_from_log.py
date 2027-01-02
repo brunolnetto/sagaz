@@ -22,6 +22,8 @@ from sagaz.core.storage.event_store._summary import build_projection
 from sagaz.core.storage.saga_log import InMemorySagaLogStore, SagaLogStore
 from sagaz.core.storage.saga_log.event_store import SagaLogEventStore
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
+from tests.unit.kernel_shell._coverage import COVERAGE, config_of
+from tests.unit.kernel_shell._coverage import run as run_scenario
 from tests.unit.kernel_shell._scenarios import CHART_SCENARIOS, SCENARIOS
 
 _ALL = {**SCENARIOS, **CHART_SCENARIOS}
@@ -91,3 +93,43 @@ async def test_a_log_the_3x_engine_wrote_does_not_rebuild(monkeypatch):
     captured = await _run("sequential_success", InMemorySagaLogStore(), monkeypatch)
     assert await journal_rows(log, "tx-1")  # the 3.x rows are there
     assert await load_state(log, "tx-1", captured[0][0]) is None
+
+
+#: What the shell took over from 3.x (#1118) rebuilds too, but for two runs whose log is
+#: not all the kernel's: a write the log refused during compensation lost its journal row,
+#: and a rerun's log holds the rows of the run before it.
+_NOT_REBUILT = frozenset({"refused_compensation_write", "rerun"})
+
+
+@pytest.mark.parametrize("name", sorted(set(COVERAGE) - _NOT_REBUILT))
+async def test_the_log_rebuilds_what_the_shell_took_over(name, monkeypatch):
+    build, settings = COVERAGE[name]
+    monkeypatch.setenv(SWITCH, "1")
+    captured: Captured = []
+    original = k.step
+
+    def recording(plan: k.SagaPlan, state: k.KernelState, event: Any, now: Any) -> Any:
+        new, commands = original(plan, state, event, now)
+        captured.append((plan, new, commands))
+        return new, commands
+
+    monkeypatch.setattr(k, "step", recording)
+    config, log = config_of(settings)
+    prepare = settings.get("_prepare")
+    if prepare is not None:
+        await prepare(config)
+    await run_scenario(build(config), settings)
+    monkeypatch.setattr(k, "step", original)
+    if name == "refused_step_record":  # the refused transition is not in the log
+        captured = [c for c in captured if not _refused(c[2])]
+    await _assert_rebuilds(captured, log)
+
+
+def _refused(commands: tuple[k.Command, ...]) -> bool:
+    write = commands[0]
+    assert isinstance(write, k.WriteLog)
+    events = write.log_write.get("events", ())
+    return any(
+        e["event_type"] == "StepExecuted" and e["payload"]["step_name"] == "b"  # type: ignore[index]
+        for e in events  # type: ignore[union-attr]
+    )

@@ -58,6 +58,12 @@ class StepFailed(KernelEvent):
     #: A nested saga's final status: ``forward_recovery`` stops this saga too, ``failed``
     #: makes it fail after compensating (added).
     node_status: str | None = None
+    #: The action returned, but its result is one the run refuses (3.x #729): the step ran,
+    #: so it fails at once, without a retry or its handler, and is compensated (added).
+    returned: bool = False
+    #: The step did not run: its idempotency key is in doubt (3.x #569). A compensation
+    #: that covers a start leaves it alone (added).
+    unstarted: bool = False
 
 
 @dataclass(frozen=True)
@@ -66,6 +72,16 @@ class StepCancelled(KernelEvent):
 
     step: str
     attempt: int
+
+
+@dataclass(frozen=True)
+class RunCancelled(KernelEvent):
+    """The task running the saga was cancelled (added, 3.x #969).
+
+    The steps at work are cancelled and the saga fails, then compensates, with a
+    ``SagaCancelledError``. A cancellation once the saga compensates changes nothing: the
+    compensation goes on to its end.
+    """
 
 
 @dataclass(frozen=True)

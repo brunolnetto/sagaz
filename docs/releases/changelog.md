@@ -19,6 +19,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Contributing:** the kernel shell closes three divergences from the 3.x engine and runs
+  more sagas (#1118). A step result the run refuses is compensated with the step
+  (`StepFailed.returned`), cancelling `Saga.run()` compensates, then raises
+  `CancelledError` (`RunCancelled`), and a write the saga log refuses follows #688: a
+  refused `StepExecuted` fails the step, a refused write while failing is a note. Sagas
+  with idempotency keys, regions, outbox publication, replay snapshots or `allow_rerun`
+  now run on the shell when it is switched on; only `run_from_snapshot` still runs on 3.x.
+  The side-by-side test runs 20 more sagas, and its parallel sagas no longer race under
+  load. The shell is still off by default.
 - **Hooks can return their changes (#1120).** A step hook (`on_enter`, `on_success`,
   `on_failure`, `on_exit`, `on_compensate`) that returns a dict updates the context with
   it. See [Step hooks](../library/tour/listeners.md#changing-the-context-from-a-hook).
@@ -89,6 +98,15 @@ change no longer waits up to 10 s for a missed PostgreSQL wakeup.
 
 ### Added
 
+- **Contributing:** the kernel shell closes three divergences from the 3.x engine and runs
+  more sagas (#1118). A step result the run refuses is compensated with the step
+  (`StepFailed.returned`), cancelling `Saga.run()` compensates, then raises
+  `CancelledError` (`RunCancelled`), and a write the saga log refuses follows #688: a
+  refused `StepExecuted` fails the step, a refused write while failing is a note. Sagas
+  with idempotency keys, regions, outbox publication, replay snapshots or `allow_rerun`
+  now run on the shell when it is switched on; only `run_from_snapshot` still runs on 3.x.
+  The side-by-side test runs 20 more sagas, and its parallel sagas no longer race under
+  load. The shell is still off by default.
 - **Contributing:** the saga kernel's vocabulary (phase 2a of ADR-046, #1117), in
   `sagaz/kernel/`: `SagaPlan`, `KernelState`, the input events and the commands of the
   ADR's section 3, the `step(plan, state, event, now)` signature, ids derived with
@@ -325,6 +343,15 @@ tracker on a log of its own with `records_events=True`).
 
 ### Added
 
+- **Contributing:** the kernel shell closes three divergences from the 3.x engine and runs
+  more sagas (#1118). A step result the run refuses is compensated with the step
+  (`StepFailed.returned`), cancelling `Saga.run()` compensates, then raises
+  `CancelledError` (`RunCancelled`), and a write the saga log refuses follows #688: a
+  refused `StepExecuted` fails the step, a refused write while failing is a note. Sagas
+  with idempotency keys, regions, outbox publication, replay snapshots or `allow_rerun`
+  now run on the shell when it is switched on; only `run_from_snapshot` still runs on 3.x.
+  The side-by-side test runs 20 more sagas, and its parallel sagas no longer race under
+  load. The shell is still off by default.
 - **A tracker with a saga log of its own** (#630):
   `ChoreographyTracker(bus, saga_log=log, records_events=True)` records every event it
   observes on *log*, and each transaction's row the first time, for participants that
@@ -569,6 +596,15 @@ changes, envelopes and digests included.
 
 ### Added
 
+- **Contributing:** the kernel shell closes three divergences from the 3.x engine and runs
+  more sagas (#1118). A step result the run refuses is compensated with the step
+  (`StepFailed.returned`), cancelling `Saga.run()` compensates, then raises
+  `CancelledError` (`RunCancelled`), and a write the saga log refuses follows #688: a
+  refused `StepExecuted` fails the step, a refused write while failing is a note. Sagas
+  with idempotency keys, regions, outbox publication, replay snapshots or `allow_rerun`
+  now run on the shell when it is switched on; only `run_from_snapshot` still runs on 3.x.
+  The side-by-side test runs 20 more sagas, and its parallel sagas no longer race under
+  load. The shell is still off by default.
 - **Partitioned RabbitMQ trackers** (#855): `RabbitMQEventBusConfig(partitioned=True)`
   binds a tracker's queue to a consistent-hash exchange on the `saga_id` header that
   every message now carries, so each tracker receives only its share of the
@@ -646,6 +682,15 @@ Additive: no behaviour change to check before upgrading.
 
 ### Added
 
+- **Contributing:** the kernel shell closes three divergences from the 3.x engine and runs
+  more sagas (#1118). A step result the run refuses is compensated with the step
+  (`StepFailed.returned`), cancelling `Saga.run()` compensates, then raises
+  `CancelledError` (`RunCancelled`), and a write the saga log refuses follows #688: a
+  refused `StepExecuted` fails the step, a refused write while failing is a note. Sagas
+  with idempotency keys, regions, outbox publication, replay snapshots or `allow_rerun`
+  now run on the shell when it is switched on; only `run_from_snapshot` still runs on 3.x.
+  The side-by-side test runs 20 more sagas, and its parallel sagas no longer race under
+  load. The shell is still off by default.
 - **A Redpanda template: a schema registry and partitioned trackers (#862).**
   `local/choreography_redpanda/` runs the choreography on a four-partition topic, every
   event checked against its schema in Redpanda's registry, with two trackers splitting
@@ -678,6 +723,15 @@ and a participant can wait for several events of a transaction.
 
 ### Added
 
+- **Contributing:** the kernel shell closes three divergences from the 3.x engine and runs
+  more sagas (#1118). A step result the run refuses is compensated with the step
+  (`StepFailed.returned`), cancelling `Saga.run()` compensates, then raises
+  `CancelledError` (`RunCancelled`), and a write the saga log refuses follows #688: a
+  refused `StepExecuted` fails the step, a refused write while failing is a note. Sagas
+  with idempotency keys, regions, outbox publication, replay snapshots or `allow_rerun`
+  now run on the shell when it is switched on; only `run_from_snapshot` still runs on 3.x.
+  The side-by-side test runs 20 more sagas, and its parallel sagas no longer race under
+  load. The shell is still off by default.
 - **A choreography participant can wait for several events of a transaction (#629,
   #742, #743, #744).** `@on_all({"order.created", "payment.received"}, within=...)`, or
   `participant.on_all(...)`, runs its handler once all of them arrived, in any order, with
@@ -734,6 +788,15 @@ before its pivot, and trigger limits hold across every replica.
 
 ### Added
 
+- **Contributing:** the kernel shell closes three divergences from the 3.x engine and runs
+  more sagas (#1118). A step result the run refuses is compensated with the step
+  (`StepFailed.returned`), cancelling `Saga.run()` compensates, then raises
+  `CancelledError` (`RunCancelled`), and a write the saga log refuses follows #688: a
+  refused `StepExecuted` fails the step, a refused write while failing is a note. Sagas
+  with idempotency keys, regions, outbox publication, replay snapshots or `allow_rerun`
+  now run on the shell when it is switched on; only `run_from_snapshot` still runs on 3.x.
+  The side-by-side test runs 20 more sagas, and its parallel sagas no longer race under
+  load. The shell is still off by default.
 - **Wait for a person before a pivot (#974).** `@forward_recovery(step, before_pivot=True)`
   lets a handler stop a saga that can still be undone, for an input a person can fix,
   instead of rolling it back. The person resumes it with corrected values
@@ -878,6 +941,15 @@ one each.
 
 ### Added
 
+- **Contributing:** the kernel shell closes three divergences from the 3.x engine and runs
+  more sagas (#1118). A step result the run refuses is compensated with the step
+  (`StepFailed.returned`), cancelling `Saga.run()` compensates, then raises
+  `CancelledError` (`RunCancelled`), and a write the saga log refuses follows #688: a
+  refused `StepExecuted` fails the step, a refused write while failing is a note. Sagas
+  with idempotency keys, regions, outbox publication, replay snapshots or `allow_rerun`
+  now run on the shell when it is switched on; only `run_from_snapshot` still runs on 3.x.
+  The side-by-side test runs 20 more sagas, and its parallel sagas no longer race under
+  load. The shell is still off by default.
 - **`wait_until_running()` in `sagaz.integrations.cdc.debezium_connect` (#998).** It waits
   until the Debezium connector and its tasks run, and returns their status. Right after
   `register_connector()`, Kafka Connect can answer 404 for the status: reading it once with
@@ -995,6 +1067,15 @@ effect.
 
 ### Added
 
+- **Contributing:** the kernel shell closes three divergences from the 3.x engine and runs
+  more sagas (#1118). A step result the run refuses is compensated with the step
+  (`StepFailed.returned`), cancelling `Saga.run()` compensates, then raises
+  `CancelledError` (`RunCancelled`), and a write the saga log refuses follows #688: a
+  refused `StepExecuted` fails the step, a refused write while failing is a note. Sagas
+  with idempotency keys, regions, outbox publication, replay snapshots or `allow_rerun`
+  now run on the shell when it is switched on; only `run_from_snapshot` still runs on 3.x.
+  The side-by-side test runs 20 more sagas, and its parallel sagas no longer race under
+  load. The shell is still off by default.
 - **An operator API and CLI for a stopped choreography (#908).**
   `ChoreographyEngine.resume(correlation_id, stop_id, *, data_update=, skip=, emit=,
   resumed_by=, note=, wait=, tenant=)` and `resolve(correlation_id, *, resolution=,
@@ -1435,6 +1516,15 @@ it or runs through import cycles.
 
 ### Added
 
+- **Contributing:** the kernel shell closes three divergences from the 3.x engine and runs
+  more sagas (#1118). A step result the run refuses is compensated with the step
+  (`StepFailed.returned`), cancelling `Saga.run()` compensates, then raises
+  `CancelledError` (`RunCancelled`), and a write the saga log refuses follows #688: a
+  refused `StepExecuted` fails the step, a refused write while failing is a note. Sagas
+  with idempotency keys, regions, outbox publication, replay snapshots or `allow_rerun`
+  now run on the shell when it is switched on; only `run_from_snapshot` still runs on 3.x.
+  The side-by-side test runs 20 more sagas, and its parallel sagas no longer race under
+  load. The shell is still off by default.
 - **Local templates for the outbox, CDC, choreography, multi-region and observability
   topologies (#864),** under `sagaz/deployment/resources/local/`, each with the services
   it needs and a README listing them, the optional ones, how to run it and what its
@@ -1592,6 +1682,15 @@ choreography input are checked where they are written.
 
 ### Added
 
+- **Contributing:** the kernel shell closes three divergences from the 3.x engine and runs
+  more sagas (#1118). A step result the run refuses is compensated with the step
+  (`StepFailed.returned`), cancelling `Saga.run()` compensates, then raises
+  `CancelledError` (`RunCancelled`), and a write the saga log refuses follows #688: a
+  refused `StepExecuted` fails the step, a refused write while failing is a note. Sagas
+  with idempotency keys, regions, outbox publication, replay snapshots or `allow_rerun`
+  now run on the shell when it is switched on; only `run_from_snapshot` still runs on 3.x.
+  The side-by-side test runs 20 more sagas, and its parallel sagas no longer race under
+  load. The shell is still off by default.
 - **One choreography tracker per partition of correlation ids (#741).** `partition_of(correlation_id, n)` (a CRC-32, the same in every process), `PartitionedBus(bus, partition, partitions)`, a view of a bus whose subscribers get only one partition's events, and `PartitionedTrackers(bus, n, **tracker_options)`, which runs *n* trackers on one bus and asks a transaction's owner for its status, all in `sagaz.choreography`. Each transaction has one owner, so it is still announced once and its events keep their order; a single tracker stays the default, unchanged. On Kafka the trackers share a consumer group instead: the bus already keys messages by correlation id. On Redis Streams and RabbitMQ each tracker reads with its own consumer group or queue (`prefetch_count=1` on RabbitMQ) through a `PartitionedBus`. With several trackers, the unified saga log is safe across Kafka rebalances (the status write is a compare-and-set, so a transaction's end is announced at most once, though a redelivered first event announces its start again); a saga storage or memory needs fixed owners. `tests/integration/test_choreography_performance.py` gains regression guards for the tracker's events per second, its memory per 10,000 transactions and the log rows it reads per event (two: 1,201 for a 601-event chain, against 180,901 before #738). The gauge `sagaz_choreography_tracker_transactions` (#739) is now the sum over the live trackers of the process, not the last one to observe, so partitioned trackers are all counted. See "Scaling the tracker" in `docs/patterns/choreography.md`.
 - **The tracker's listeners can run off the observation path (#740).** `ChoreographyTracker(listener_dispatch="queued")` hands `on_saga_start` / `on_saga_complete` / `on_saga_failed` to one worker task through a bounded FIFO queue, so a slow listener no longer slows the observation of every event. `observe()` plans a change's hooks when it records the change, with the `ctx` it had then, so announcements keep their order (a transaction's start before its end) and each transaction is still announced once per hook. When more than `listener_queue_size` (default 1000) announcements are pending, `observe()` waits for room instead of dropping any; a listener's own events, observed while it runs, do not wait. Errors and timeouts stay per listener. `stop()` drains the queue for up to `listener_drain_timeout` seconds (default 10, `None` without limit), then logs and drops what is left. Two counters, `sagaz_choreography_listener_waits_total` and `sagaz_choreography_listener_discarded_total`, show the waits and the drops. `"inline"`, the behaviour since #563, stays the default. Invalid values raise `ValueError` (#731). See `docs/patterns/choreography.md`.
 - **Report columns for the pivot outcomes (#722).** `SagaQueries.FLOW_SUMMARY`, `SagaQueries.CHOREOGRAPHY_SUMMARY`, the Flink SQL `flow-summary` and the Iceberg flow summary (`sagaz analytics metrics`) gain `partially_committed` and `forward_recovery`, after `compensated`, so a reader that selects by name is unaffected; a choreography's `forward_recovery` is always 0 until #665. `SagaQueries.SAGA_SUMMARY` gains the same two columns after `compensated`, which keeps counting `rolled_back` and `compensating`. `fact_saga_lifecycle` gains `partially_committed_at` (added to an existing DuckDB file when the pipeline opens it), and `SAGA_LIFECYCLE_MILESTONES` and the orchestrated durations of `FLOW_SUMMARY` end at it. `sagaz_flow_transactions{status}` gains the `partially_committed` and `forward_recovery` series: the second counts the orchestrated sagas waiting for a person, at the export's freshness. See `docs/reference/saga-lifecycle.md`, "Reports".
@@ -1723,6 +1822,15 @@ older than 2.6.0 carry no lineage, so a pivot does not recognise the actions bef
 
 ### Added
 
+- **Contributing:** the kernel shell closes three divergences from the 3.x engine and runs
+  more sagas (#1118). A step result the run refuses is compensated with the step
+  (`StepFailed.returned`), cancelling `Saga.run()` compensates, then raises
+  `CancelledError` (`RunCancelled`), and a write the saga log refuses follows #688: a
+  refused `StepExecuted` fails the step, a refused write while failing is a note. Sagas
+  with idempotency keys, regions, outbox publication, replay snapshots or `allow_rerun`
+  now run on the shell when it is switched on; only `run_from_snapshot` still runs on 3.x.
+  The side-by-side test runs 20 more sagas, and its parallel sagas no longer race under
+  load. The shell is still off by default.
 - **Pivots in a choreography (#571).** `@on_event(..., pivot=True)` and `participant.on(..., pivot=True)` mark a handler as a point of no return. When it completes, its participant publishes `choreography.pivoted` (`sagaz.choreography.PIVOTED`), and a later `choreography.compensate` leaves done the actions the pivot descends from, its ancestors, exactly as in an orchestrated saga; what followed the pivot and branches beside it are undone. The `choreography.compensated` report gains `kept`, the compensations metric an outcome `kept`, `TransactionStatus` a `pivots` list, and the tracker reports a transaction compensated after a pivot as `partially_committed` (listeners get `on_saga_failed` with that status). `to_mermaid()` draws a pivot as a thick arrow.
 - **A participant can be renamed, and a name is checked across services (#571).** `ChoreographedSaga(name="billing", formerly=["payments"])` still answers to the names it had: it compensates what it did under them and recognises itself in a lineage. `ChoreographyEngine(bus, service="billing")` announces its participants on the bus (`choreography.participant`) when it starts; an engine hosting one of these names for another service logs an error and lists it in `engine.identity.conflicts`. Replicas of one service share their names.
 - **An alert for sagas that need a person (#662).** The shipped alert rules gain `SagazSagaNeedsAttention` (`SagaNeedsAttention` in the Kubernetes rules), which fires when a saga ends `partially_committed` or in `forward_recovery`: nothing recovers those on its own. It works for an orchestrated saga and, with `MetricsSagaListener` attached to a `ChoreographyTracker`, for a choreographed transaction (`saga_name="choreography"`). `sagaz_saga_compensations_total` counts a partially committed saga too.
@@ -2672,6 +2780,15 @@ Wave 2 — "Analytics & Chaos".
 
 ### Added
 
+- **Contributing:** the kernel shell closes three divergences from the 3.x engine and runs
+  more sagas (#1118). A step result the run refuses is compensated with the step
+  (`StepFailed.returned`), cancelling `Saga.run()` compensates, then raises
+  `CancelledError` (`RunCancelled`), and a write the saga log refuses follows #688: a
+  refused `StepExecuted` fails the step, a refused write while failing is a note. Sagas
+  with idempotency keys, regions, outbox publication, replay snapshots or `allow_rerun`
+  now run on the shell when it is switched on; only `run_from_snapshot` still runs on 3.x.
+  The side-by-side test runs 20 more sagas, and its parallel sagas no longer race under
+  load. The shell is still off by default.
 #### Dead Letter Queue
 - Added dead-letter timestamps and failure reasons to outbox events, with persistence support.
 - Added operations to park, replay, and purge dead-lettered events.
@@ -2726,6 +2843,15 @@ This release introduces `SagaConfig` - a unified, type-safe configuration system
 
 ### Added
 
+- **Contributing:** the kernel shell closes three divergences from the 3.x engine and runs
+  more sagas (#1118). A step result the run refuses is compensated with the step
+  (`StepFailed.returned`), cancelling `Saga.run()` compensates, then raises
+  `CancelledError` (`RunCancelled`), and a write the saga log refuses follows #688: a
+  refused `StepExecuted` fails the step, a refused write while failing is a note. Sagas
+  with idempotency keys, regions, outbox publication, replay snapshots or `allow_rerun`
+  now run on the shell when it is switched on; only `run_from_snapshot` still runs on 3.x.
+  The side-by-side test runs 20 more sagas, and its parallel sagas no longer race under
+  load. The shell is still off by default.
 #### ⚙️ SagaConfig - Unified Configuration
 - **NEW:** `sagaz.config.SagaConfig` - Single configuration object for all components
   - Type-safe storage and broker configuration (actual instances, not strings)
@@ -2872,6 +2998,15 @@ diagram = await saga.to_mermaid_with_execution(
 
 ### Added
 
+- **Contributing:** the kernel shell closes three divergences from the 3.x engine and runs
+  more sagas (#1118). A step result the run refuses is compensated with the step
+  (`StepFailed.returned`), cancelling `Saga.run()` compensates, then raises
+  `CancelledError` (`RunCancelled`), and a write the saga log refuses follows #688: a
+  refused `StepExecuted` fails the step, a refused write while failing is a note. Sagas
+  with idempotency keys, regions, outbox publication, replay snapshots or `allow_rerun`
+  now run on the shell when it is switched on; only `run_from_snapshot` still runs on 3.x.
+  The side-by-side test runs 20 more sagas, and its parallel sagas no longer race under
+  load. The shell is still off by default.
 #### ⚡ Optimistic Sending Pattern
 - **NEW:** `sagaz.outbox.OptimisticPublisher` - 10x latency improvement
   - Attempts immediate broker publish after transaction commit
