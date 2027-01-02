@@ -127,9 +127,9 @@ async def run_step(
         return _merged(saga, work, "action", name, failed(saga, step, attempt, error))
     problem = result_problem(result, saga._context)
     if problem:  # the step ran: 3.x compensates it with the others (#729)
-        error = SagaDefinitionError(f"step {name!r} {problem}")
-        outcomes.errors[(name, attempt)] = error
-        refused = replace(failed(saga, step, attempt, error), permanent=True, returned=True)
+        refusal = SagaDefinitionError(f"step {name!r} {problem}")
+        outcomes.errors[(name, attempt)] = refusal
+        refused = replace(failed(saga, step, attempt, refusal), permanent=True, returned=True)
         return _merged(saga, work, "action", name, refused)
     outcomes.results[(name, attempt)] = result
     pivoted = name in saga._node_pivots

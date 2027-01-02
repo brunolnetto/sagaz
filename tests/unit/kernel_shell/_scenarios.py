@@ -138,6 +138,48 @@ def parallel(config: SagaConfig) -> Saga:
     return saga
 
 
+def blocked():
+    """A step that runs until it is cancelled: it waits for an event nobody sets."""
+
+    async def action(ctx: dict[str, Any]) -> None:
+        await asyncio.Event().wait()
+
+    return action
+
+
+def parallel_cancelled(config: SagaConfig) -> Saga:
+    """After ``a``, ``c`` fails; ``b`` and ``d`` never end on their own, so both engines
+    cancel them whatever the load (no completion can race the failure)."""
+    saga = _saga(config)
+    saga.add_step("a", ok({"a": 1}), undo)
+    saga.add_step("b", blocked(), undo, depends_on=["a"])
+    saga.add_step("c", fails(DeclinedError("c broke"), pause=0.01), undo, depends_on=["a"])
+    saga.add_step("d", blocked(), undo, depends_on=["a"])
+    return saga
+
+
+def parallel_grace(config: SagaConfig) -> Saga:
+    """After ``a``, ``c`` fails; ``d`` returns as soon as it did, well within the grace, and
+    ``b`` never ends on its own, so the grace cancels it whatever the load."""
+    saga, failed = _saga(config), asyncio.Event()
+
+    async def c(ctx: dict[str, Any]) -> None:
+        await asyncio.sleep(0.01)
+        failed.set()
+        msg = "c broke"
+        raise DeclinedError(msg)
+
+    async def d(ctx: dict[str, Any]) -> dict[str, Any]:
+        await failed.wait()
+        return {"d": 4}
+
+    saga.add_step("a", ok({"a": 1}), undo)
+    saga.add_step("b", blocked(), undo, depends_on=["a"])
+    saga.add_step("c", c, undo, depends_on=["a"])
+    saga.add_step("d", d, undo, depends_on=["a"])
+    return saga
+
+
 def compensation_fails(config: SagaConfig) -> Saga:
     saga = _saga(config)
     saga.add_step("a", ok(), fails(OSError("down")), compensation_max_retries=1,
@@ -286,10 +328,10 @@ def hooks_failure(config: SagaConfig) -> Saga:
 
 
 def hooks_parallel(config: SagaConfig) -> Saga:
-    """``b`` is slow and cancelled when ``c`` fails; ``on_exit`` still runs for it."""
+    """``b`` runs until ``c`` fails and cancels it; ``on_exit`` still runs for it."""
     saga = _saga(config)
     saga.add_step("a", ok({"a": 1}), undo)
-    saga.add_step("b", ok({"b": 2}, pause=0.3), undo, depends_on=["a"])
+    saga.add_step("b", blocked(), undo, depends_on=["a"])
     saga.add_step("c", fails(DeclinedError("c broke"), pause=0.01), undo, depends_on=["a"])
     hook(saga, "b", on_exit=lambda ctx, step: {"b_left": True})
     hook(saga, "c", on_failure=lambda ctx, step, error: {"c_error": type(error).__name__})
@@ -309,7 +351,7 @@ def hooks_recovery_manual(config: SagaConfig) -> Saga:
 
 _FAST = {"failure_strategy": "FAIL_FAST"}
 _WAIT = {"failure_strategy": "WAIT_ALL"}
-_GRACE = {"failure_strategy": "FAIL_FAST_WITH_GRACE", "failure_grace_period": 0.1}
+_GRACE = {"failure_strategy": "FAIL_FAST_WITH_GRACE", "failure_grace_period": 0.2}
 
 #: Every scenario, and the config settings it runs with.
 SCENARIOS: dict[str, tuple[Build, dict[str, Any]]] = {
@@ -319,10 +361,10 @@ SCENARIOS: dict[str, tuple[Build, dict[str, Any]]] = {
     "retries_run_out": (retries_run_out, {}),
     "timeout_then_retry": (timeout_then_retry, {}),
     "timeouts_run_out": (timeouts_run_out, {}),
-    "parallel_fail_fast": (parallel, _FAST),
+    "parallel_fail_fast": (parallel_cancelled, _FAST),
     "parallel_wait_all": (parallel, _WAIT),
     "parallel_grace_in_window": (parallel, {"failure_grace_period": 2.0}),
-    "parallel_grace_expires": (parallel, _GRACE),
+    "parallel_grace_expires": (parallel_grace, _GRACE),
     "compensation_fails": (compensation_fails, {}),
     "compensation_levels": (compensation_levels, {}),
     "compensate_started": (compensate_started, {}),

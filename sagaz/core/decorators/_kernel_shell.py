@@ -90,7 +90,9 @@ class KernelShell(_ShellEndingMixin):
         saga._node_pivots = set()
         saga._state_chart = None  # the step chart's, once the kernel writes one (#1121)
         if not saga._steps:
-            msg = f"{engine._get_saga_name()!r} has no steps: declare one with @action or add_step()"
+            msg = (
+                f"{engine._get_saga_name()!r} has no steps: declare one with @action or add_step()"
+            )
             raise SagaDefinitionError(msg)
         saga.get_execution_order()  # unknown dependencies and cycles, before anything runs
         engine._check_regions()  # a region no coordinator serves, before anything runs
@@ -151,21 +153,32 @@ class KernelShell(_ShellEndingMixin):
         state, commands = k.step(self.plan, before, event, now)
         write, *effects = commands
         assert isinstance(write, k.WriteLog)
+        if not await self._write(event, write, state):
+            return
+        self.state = state
+        self._mirror(before, event)
+        if isinstance(event, k.StepSucceeded) and self._took(before, event):
+            await self.engine._snapshot("after", event.step)
+        await self._release_keys(before)
+        await self._effects(before, effects)
+
+    async def _write(self, event: k.KernelEvent, write: k.WriteLog, state: k.KernelState) -> bool:
+        """Write the transition's rows; False when the log refused a step's record."""
         try:
             await self.log.write(write.log_write, cast("dict[str, object]", thaw(state.context)))
         except SagaPersistenceError as refused:
             if not (isinstance(event, k.StepSucceeded) and refused.phase.startswith(_EXECUTED)):
                 raise
             await self._unrecorded_step(event, refused)
-            return
+            return False
         if "configuration" in write.log_write:
             await mirror_chart(self.saga, cast("Sequence[str]", write.log_write["configuration"]))
-        self.state = state
-        self._mirror(before, event)
-        if isinstance(event, k.StepSucceeded) and self._took(before, event):
-            await self.engine._snapshot("after", event.step)
-        await self._release_keys(before)
-        ending = before.status == "executing" and state.status not in ("executing", "completed")
+        return True
+
+    async def _effects(self, before: k.KernelState, effects: list[k.Command]) -> None:
+        """Run the commands; a failed run's ``failed`` replay snapshot precedes its end."""
+        status = self.state.status
+        ending = before.status == "executing" and status not in ("executing", "completed")
         for command in effects:
             if ending and _ends(command):
                 ending = False
@@ -245,19 +258,8 @@ class KernelShell(_ShellEndingMixin):
     # -- commands --------------------------------------------------------------------------
 
     async def _execute(self, command: k.Command) -> None:
-        engine, outcomes, keys = self.engine, self.outcomes, self.keys
-        if isinstance(command, k.RunStep):
-            if command.step not in self._before:
-                self._before.add(command.step)
-                await engine._snapshot("before", command.step)
-            coroutine = run_step(engine, outcomes, keys, command.step, command.attempt)
-            self._start(f"step:{command.step}", coroutine)
-        elif isinstance(command, k.RunCompensation):
-            coroutine = run_compensation(engine, outcomes, keys, command.step, command.attempt)
-            self._start(f"compensation:{command.step}", coroutine)
-        elif isinstance(command, k.AskRecovery):
-            coroutine = ask_recovery(engine, outcomes, command.step, command.error)
-            self._start(f"step:{command.step}", coroutine)
+        if isinstance(command, k.RunStep | k.RunCompensation | k.AskRecovery):
+            await self._run_work(command)
         elif isinstance(command, k.ScheduleTimer):
             self._schedule(command)
         elif isinstance(command, k.CancelTimer):
@@ -266,10 +268,24 @@ class KernelShell(_ShellEndingMixin):
             await self._cancel_work(command)
         elif isinstance(command, k.Notify):
             if command.listener_event == "on_saga_complete":
-                await engine._snapshot("completed")
+                await self.engine._snapshot("completed")
             await self._notify(command)
         elif isinstance(command, k.CallHook):
             await self._call_hook(command)
+
+    async def _run_work(self, command: k.RunStep | k.RunCompensation | k.AskRecovery) -> None:
+        engine, outcomes, keys, step = self.engine, self.outcomes, self.keys, command.step
+        if isinstance(command, k.RunCompensation):
+            coroutine = run_compensation(engine, outcomes, keys, step, command.attempt)
+            self._start(f"compensation:{step}", coroutine)
+            return
+        if isinstance(command, k.AskRecovery):
+            self._start(f"step:{step}", ask_recovery(engine, outcomes, step, command.error))
+            return
+        if step not in self._before:
+            self._before.add(step)
+            await engine._snapshot("before", step)
+        self._start(f"step:{step}", run_step(engine, outcomes, keys, step, command.attempt))
 
     def _schedule(self, command: k.ScheduleTimer) -> None:
         delay = max((command.due_at - self.state.last_now).total_seconds(), 0.0)

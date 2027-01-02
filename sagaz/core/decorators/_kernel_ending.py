@@ -90,9 +90,9 @@ class _ShellEndingMixin:
             timed_out = SagaTimeoutError(message)
             timed_out.__cause__ = TimeoutError()
             return timed_out
-        if self._cancelled and failure is not None:
-            if failure.error_type == SagaCancelledError.__name__:
-                return SagaCancelledError(message)
+        cancelled = failure is not None and failure.error_type == SagaCancelledError.__name__
+        if self._cancelled and cancelled:
+            return SagaCancelledError(message)
         levels = forward_levels(self.plan)
         for name in levels[min(self.state.level, len(levels) - 1)]:
             current = self.state.steps.get(name)  # failed for good; maybe compensated since
@@ -102,16 +102,7 @@ class _ShellEndingMixin:
 
     def _failed(self) -> SagaFailedError:
         if self._failure is None:
-            error, failure = self._saga_error(), self.state.failure
-            errors = {
-                n: e
-                for n, e in self.outcomes.compensation_errors.items()
-                if self.state.steps[n].status == "compensation_failed"
-            }
-            for name, current in self.state.steps.items():
-                live = self.outcomes.errors.get((name, current.attempt))
-                if current.status == "failed" and live is not None and _is_failed_node(live):
-                    errors[name] = live
+            error, failure, errors = self._saga_error(), self.state.failure, self._errors()
             self._failure = SagaFailedError(
                 self.saga._saga_id,
                 self.engine._get_saga_name(),
@@ -124,6 +115,19 @@ class _ShellEndingMixin:
             for unrecorded in self.log.unrecorded:  # refused while failing (#688)
                 self._failure.add_note(f"sagaz: {unrecorded}")
         return self._failure
+
+    def _errors(self) -> dict[str, BaseException]:
+        """``SagaFailedError.compensation_errors``: failed compensations, failed nested sagas."""
+        errors = {
+            n: e
+            for n, e in self.outcomes.compensation_errors.items()
+            if self.state.steps[n].status == "compensation_failed"
+        }
+        for name, current in self.state.steps.items():
+            live = self.outcomes.errors.get((name, current.attempt))
+            if current.status == "failed" and live is not None and _is_failed_node(live):
+                errors[name] = live
+        return errors
 
     def _end(self) -> dict[str, Any]:
         if self.state.status == "completed":

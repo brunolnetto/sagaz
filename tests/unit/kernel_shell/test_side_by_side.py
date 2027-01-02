@@ -33,9 +33,12 @@ from sagaz.core.decorators._step_chart import _EngineStepChartMixin
 from sagaz.core.execution.step_statechart import configuration_values
 from sagaz.core.storage.saga_log import InMemorySagaLogStore
 from sagaz.kernel import RECORD, canonical_value, lifecycle_state, step_states
+from tests.unit.kernel_shell._coverage import CHART_COVERAGE, COVERAGE, config_of, extras
+from tests.unit.kernel_shell._coverage import run as run_scenario
 from tests.unit.kernel_shell._scenarios import CHART_SCENARIOS, SCENARIOS
 
-_ALL = {**SCENARIOS, **CHART_SCENARIOS}
+_ALL = {**SCENARIOS, **CHART_SCENARIOS, **COVERAGE, **CHART_COVERAGE}
+_ON_THE_CHART = {**CHART_SCENARIOS, **CHART_COVERAGE}
 #: The 3.x engine's methods that send the chart an event.
 _SENDS = ("_chart_open", "_chart_step", "_chart_succeeded", "_chart_failed",
           "_chart_compensation_done")  # fmt: skip
@@ -119,6 +122,7 @@ def _outcome(result: object) -> object:
             "failed_step": getattr(result, "failed_step", None),
             "cause": type(result.__cause__).__name__,
             "compensation_errors": sorted(getattr(result, "compensation_errors", {}) or {}),
+            "notes": getattr(result, "__notes__", []),
         }
     return canonical_value(result)
 
@@ -135,16 +139,17 @@ async def _run(name: str, shell: bool, monkeypatch: pytest.MonkeyPatch) -> tuple
 
     monkeypatch.setattr(KernelShell, "run", counted)
     charts = _watch_charts(shell, monkeypatch)
-    log, recorder = InMemorySagaLogStore(), Recorder()
-    config = SagaConfig(saga_log=log, extra_listeners=[recorder], **settings)
+    recorder = Recorder()
+    config, log = config_of(settings, extra_listeners=[recorder])
+    prepare = settings.get("_prepare")
+    if prepare is not None:
+        await prepare(config)
     saga = build(config)
-    try:
-        result: object = await saga.run({"order": "o-1"}, saga_id="tx-1")
-    except Exception as error:
-        result = error
-    assert runs == ([name] if shell else []), "the run took the engine asked for"
+    result = await run_scenario(saga, settings)
+    assert set(runs) == ({name} if shell else set()), "the run took the engine asked for"
     rows = await _rows(log, "tx-1")
-    return _outcome(result), rows, recorder.calls, charts, saga.state_configuration
+    outcome = (_outcome(result), rows, recorder.calls, charts, saga.state_configuration)
+    return (*outcome, await extras(config, log))
 
 
 def _watch_charts(shell: bool, monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
@@ -202,7 +207,8 @@ async def test_the_shell_writes_the_rows_the_engine_writes(name, monkeypatch):
     assert new[1] == old[1], "the saga-log rows"
     assert _by_step(new[2]) == _by_step(old[2]), "the listener calls"
     assert new[4] == old[4], "the last step chart configuration"
-    assert bool(new[3]) == bool(old[3]) == (name in CHART_SCENARIOS), "the chart moved"
+    assert bool(new[3]) == bool(old[3]) == (name in _ON_THE_CHART), "the chart moved"
+    assert new[5] == old[5], "the outbox messages, the replay snapshots, the key record"
     names = [step.step_id for step in _ALL[name][0](SagaConfig())._steps]
     kernel, engine = _paths(new[3], names), _paths(old[3], names)
     assert set(kernel) == set(engine), "the chart's regions"

@@ -99,7 +99,9 @@ class ShellLog:
             logger.warning(f"Could not record saga {saga_id}: {error}")
             return
         kinds = [event.event_type for event in batch.events if event.event_type != RECORD]
-        refused = SagaPersistenceError(saga_id, f"record {', '.join(kinds) or 'a transition'}", error)
+        refused = SagaPersistenceError(
+            saga_id, f"record {', '.join(kinds) or 'a transition'}", error
+        )
         if _REQUIRED.isdisjoint(kinds):  # the run fails already: it goes on (#688)
             logger.error(str(refused))
             self.unrecorded.append(refused)

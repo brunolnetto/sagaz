@@ -10,16 +10,17 @@ from sagaz import Saga, SagaConfig
 from sagaz.core.decorators._execution import ExecutionEngine
 from sagaz.core.decorators._kernel_plan import SWITCH, build_plan, shell_refusal, shell_wanted
 from sagaz.core.decorators._kernel_shell import KernelShell
+from sagaz.core.decorators._snapshots import snapshot_saga_id
 from sagaz.core.exceptions import (
     SagaAlreadyExistsError,
     SagaDefinitionError,
     SagaFailedError,
     SagaPersistenceError,
 )
-from sagaz.core.decorators._snapshots import snapshot_saga_id
 from sagaz.core.replay import SagaSnapshot
 from sagaz.core.retry import RetryPolicy
 from sagaz.core.storage.saga_log import InMemorySagaLogStore
+from sagaz.core.types import SagaStatus
 from tests.unit.kernel_shell._scenarios import DeclinedError, fails, ok, undo
 
 
@@ -107,7 +108,10 @@ class TestRefused:
             saga_id=snapshot_saga_id("s-1"), saga_name="order", step_name="a", step_index=1,
             status="completed", context={"a": 1}, completed_steps=["a"], retention_until=None,
         )  # fmt: skip
-        assert await _simple().run_from_snapshot(snapshot, saga_id="s-2") == {"saga_id": "s-2", "a": 1}
+        assert await _simple().run_from_snapshot(snapshot, saga_id="s-2") == {
+            "saga_id": "s-2",
+            "a": 1,
+        }
         assert shell_runs == ["order"]
 
 
@@ -166,9 +170,26 @@ class _Broken(InMemorySagaLogStore):
 
 
 class TestAFailedWrite:
-    async def test_it_stops_the_run_on_an_authoritative_log(self, shell_runs):
-        with pytest.raises(SagaPersistenceError, match="StepExecuted"):
-            await _simple(SagaConfig(saga_log=_Broken())).run({}, saga_id="s-1")
+    async def test_a_refused_step_record_fails_the_step_and_compensates(self, shell_runs):
+        """As 3.x: the step ran, its record failed, so it is undone (#688)."""
+        log = _Broken()
+        with pytest.raises(SagaFailedError) as raised:
+            await _simple(SagaConfig(saga_log=log)).run({}, saga_id="s-1")
+        assert isinstance(raised.value.__cause__, SagaPersistenceError)
+        assert "StepExecuted" in raised.value.__cause__.phase
+        assert raised.value.status == SagaStatus.ROLLED_BACK
+        assert (await log.get_transaction("s-1")).status == "rolled_back"
+
+    async def test_a_refused_start_stops_the_run(self, shell_runs):
+        class NoStart(InMemorySagaLogStore):
+            async def write(self, batch: Any) -> None:
+                if any(e.event_type == "SagaStarted" for e in batch.events):
+                    msg = "disk full"
+                    raise OSError(msg)
+                await super().write(batch)
+
+        with pytest.raises(SagaPersistenceError, match="SagaStarted"):
+            await _simple(SagaConfig(saga_log=NoStart())).run({}, saga_id="s-1")
 
     async def test_it_is_logged_when_tolerated(self, shell_runs):
         config = SagaConfig(saga_log=_Broken(), tolerate_persistence_errors=True)
