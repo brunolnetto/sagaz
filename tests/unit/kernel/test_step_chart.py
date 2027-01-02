@@ -3,7 +3,8 @@
 ``step_chart_reference.json`` is the chart the 3.x engine built before the table moved into
 the kernel: every state (value, id, name, initial, final, parent, parallel, compound) and
 every transition (events, source, target, guards), for a few saga shapes. The chart built
-from the kernel's table must be that chart.
+from the kernel's table must be that chart. It was re-recorded once on purpose, when
+``compensate_pivot`` gave pivots compensation states (#1138).
 
 The configuration the kernel writes is checked against the python-statemachine chart over
 every input sequence of the orchestration corpus, run with ``SagaPlan.step_chart`` on:
@@ -25,7 +26,7 @@ from statemachine.orderedset import OrderedSet
 
 from sagaz import kernel as k
 from sagaz.core.execution.step_statechart import build_step_statechart, configuration_values
-from sagaz.kernel._chart_config import plan_regions, step_events
+from sagaz.kernel._chart_config import plan_regions, region_state, step_events
 from sagaz.kernel._step_chart import FINAL_STATES, Region, document_order, region
 from tests.conformance import harness
 
@@ -72,11 +73,17 @@ def test_step_values_are_percent_encoded_as_urllib_does(name):
 
 
 class TestRegions:
-    def test_a_pivot_has_no_compensation(self):
+    def test_a_completed_pivot_is_compensated_only_under_compensate_pivot(self):
         pivot = region("p", pivot=True)
-        assert "compensating" not in {s.sub for s in pivot.states}
         assert pivot.fire("completed", "compensate") is None
+        assert pivot.fire("completed", "compensate_pivot") == "compensating"
         assert pivot.fire("completed", "taint") == "tainted"
+
+    def test_a_tainted_step_is_compensated_only_under_compensate_pivot(self):
+        for found in (region("a"), region("p", pivot=True), region("s", started=True)):
+            assert found.fire("tainted", "compensate") is None
+            assert found.fire("tainted", "compensate_pivot") == "compensating"
+        assert region("a").fire("completed", "compensate_pivot") is None
 
     def test_a_step_covering_a_start_compensates_from_failed_and_executing(self):
         covered = region("s", started=True)
@@ -122,6 +129,12 @@ class TestStepEvents:
     def test_a_compensated_failure_covered_a_start(self):
         failure = k.Failure("s", 0, "E", "boom")
         assert step_events(k.StepState("compensated", failure=failure))[:2] == ("start", "fail")
+
+    @pytest.mark.parametrize("status", ["compensating", "compensated", "compensation_failed"])
+    def test_a_compensated_pivot_or_tainted_step_leaves_its_region_done(self, status):
+        """The kernel undoes them under ``COMPENSATE_PIVOT`` only: ``compensate_pivot`` (#1138)."""
+        assert region_state(region("p", pivot=True), k.StepState(status)) == status
+        assert region_state(region("a"), k.StepState(status, tainted=True)) == status
 
 
 # -- every corpus sequence on the step chart ----------------------------------------------

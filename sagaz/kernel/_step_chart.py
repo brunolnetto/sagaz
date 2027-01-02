@@ -21,9 +21,11 @@ orchestration kernel writes the configuration of the same chart
 (``sagaz.kernel._chart_config``).
 
 A completed pivot is a point of no return: its region has no ``compensate`` transition
-from ``completed``. A step whose compensation covers a start (#968) is compensated from
-``failed`` and ``executing`` too, so ``failed`` is not final for it; a pivot only so,
-since it did not complete.
+from ``completed``, and no region has one from ``tainted``. Only ``compensate_pivot``,
+sent when forward recovery answers ``COMPENSATE_PIVOT`` (#1138), undoes them: from a
+pivot's ``completed`` and from any ``tainted``. A step whose compensation covers a start
+(#968) is compensated from ``failed`` and ``executing`` too, so ``failed`` is not final for
+it; a pivot only so, since it did not complete.
 """
 
 from __future__ import annotations
@@ -42,7 +44,6 @@ STEP_STATES = (
     "compensation_failed",
     "tainted",
 )
-COMPENSATION_STATES = frozenset({"compensating", "compensated", "compensation_failed"})
 FINAL_STEP_STATES = frozenset({"failed", "compensated", "compensation_failed"})
 #: A step region's events: ``(event, source, target)``, in the chart's order.
 STEP_EVENTS = (
@@ -57,6 +58,8 @@ STEP_EVENTS = (
 )
 #: The sources ``compensate`` adds for a step whose compensation covers a start (#968).
 STARTED_SOURCES = ("failed", "executing")
+#: The event that undoes a completed pivot or a tainted step, under ``COMPENSATE_PIVOT``.
+COMPENSATE_PIVOT = "compensate_pivot"
 LIFECYCLE_STATES = ("executing", "compensating")
 FINAL_STATES = ("completed", "rolled_back", "failed")
 #: The saga-level events: ``(event, source, target, guard)``; a guard is a chart method.
@@ -113,8 +116,7 @@ class Region:
         return next((t for e, s, t in self.transitions if e == event and s == sub), None)
 
 
-def _region_states(pivot: bool, started: bool) -> tuple[RegionState, ...]:
-    keep_compensation = not pivot or started
+def _region_states(started: bool) -> tuple[RegionState, ...]:
     return tuple(
         RegionState(
             sub,
@@ -122,21 +124,21 @@ def _region_states(pivot: bool, started: bool) -> tuple[RegionState, ...]:
             final=sub in FINAL_STEP_STATES and not (started and sub == "failed"),
         )
         for sub in STEP_STATES
-        if keep_compensation or sub not in COMPENSATION_STATES
     )
 
 
 def region(name: str, pivot: bool = False, started: bool = False) -> Region:
     """The region of the step *name*: a pivot, a step whose compensation covers a start."""
-    states = _region_states(pivot, started)
-    present = {state.sub for state in states}
+    states = _region_states(started)
     transitions = [
         (event, source, target)
         for event, source, target in STEP_EVENTS
-        if {source, target} <= present and not (event == "compensate" and pivot)
+        if not (event == "compensate" and pivot)
     ]
     if started:
         transitions += [("compensate", source, "compensating") for source in STARTED_SOURCES]
+    undone = ("completed", "tainted") if pivot else ("tainted",)
+    transitions += [(COMPENSATE_PIVOT, source, "compensating") for source in undone]
     return Region(name, pivot, started, states, tuple(transitions))
 
 

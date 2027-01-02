@@ -6,12 +6,14 @@ function of the state: each step's region is driven from ``pending`` by the char
 its kernel status stands for, through the transition table of
 :mod:`sagaz.kernel._step_chart`. An event the region has no transition for leaves it
 where it is, as the 3.x engine sends no such event: a completed pivot and a tainted step
-stay done while the saga compensates the others.
+stay done while the saga compensates the others. The kernel compensates them only under
+``COMPENSATE_PIVOT``, so their ``compensate`` is the chart's ``compensate_pivot`` (#1138).
 """
 
 from __future__ import annotations
 
 from sagaz.kernel._step_chart import (
+    COMPENSATE_PIVOT,
     Region,
     chart_regions,
     document_order,
@@ -66,7 +68,10 @@ def region_state(found: Region, current: StepState | None) -> str:
     """The sub-state of *found*'s region for the kernel step state *current*."""
     sub = "pending"
     for event in step_events(current):
-        sub = found.fire(sub, event) or sub
+        moved = found.fire(sub, event)
+        if moved is None and event == "compensate":
+            moved = found.fire(sub, COMPENSATE_PIVOT)
+        sub = moved or sub
     return sub
 
 
