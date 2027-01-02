@@ -41,6 +41,12 @@ def waiting(reference: str) -> dict | None:
     return found if found.get("state") == "waiting" else None
 
 
+def seen(order_id: str) -> dict | None:
+    """The order's status, once the tracker saw it: it follows the bus on its own."""
+    status = call(f"{TRACKER}/transactions/{order_id}")
+    return status if "status" in status else None
+
+
 def ended(order_id: str) -> dict | None:
     """The order's status once it ended: undone, once approvals closed the request too.
     It only listens, so the tracker does not wait for it."""
@@ -60,7 +66,7 @@ def submit() -> None:
     call(f"{ORDERS}/orders", {"order_id": "o-3", "provider_id": "req_77"})
     for reference in ("o-1", "o-2", "req_77"):
         until(waiting, reference)
-    print("o-1 waits:", call(f"{TRACKER}/transactions/o-1").get("status"))
+    print("o-1 waits:", until(seen, "o-1")["status"])
 
 
 def answers() -> None:

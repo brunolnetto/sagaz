@@ -20,6 +20,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   engine is unchanged. See
   [The participant transitions](../architecture/kernel.md#the-participant-transitions).
 
+### Fixed
+
+- **Docs:** the client of [Waiting for a person](../library/waiting-for-a-person.md) waits
+  until the tracker saw an order before it prints its status, and the recipe's tests wait
+  for it too: the tracker follows the bus on its own, so it could answer a moment late
+  (#1147).
+
 ## [3.2.0] - 2027-01-02
 
 `Saga.run()` now runs on the deterministic saga kernel of ADR-046: a pure function decides
