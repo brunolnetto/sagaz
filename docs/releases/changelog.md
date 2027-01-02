@@ -54,6 +54,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `DeprecationWarning` when it changes a key; in-place changes in hooks stop working in
   4.0. Return the changes as a dict instead.
 
+### Fixed
+
+- **`COMPENSATE_PIVOT` on the step chart (#1138).** With `use_step_statechart=True`, a
+  saga whose forward recovery answered `COMPENSATE_PIVOT` failed (`FAILED`, "compensation
+  failed" for the pivot and its tainted ancestors) because the chart refused to
+  compensate them. The chart now has a `compensate_pivot` event for a completed pivot and
+  a tainted step, so the saga rolls back (`ROLLED_BACK`) as it does without the chart. A
+  pivot's region now has the compensation states; a plain `compensate` is still refused.
+  See [Step statechart](../library/orchestration/step-statechart.md).
+
 ## [3.1.0] - 2027-01-01
 
 Steps within a level now start and compensate in one fixed order, the order the steps are

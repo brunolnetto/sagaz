@@ -69,7 +69,8 @@
       [["s0__compensate"], "step/a/completed", "step/a/compensating", []],
       [["s0__taint"], "step/a/completed", "step/a/tainted", []],
       [["s0__compensated"], "step/a/compensating", "step/a/compensated", []],
-      [["s0__compensation_failed"], "step/a/compensating", "step/a/compensation_failed", []]
+      [["s0__compensation_failed"], "step/a/compensating", "step/a/compensation_failed", []],
+      [["s0__compensate_pivot"], "step/a/tainted", "step/a/compensating", []]
     ]
   },
   {
@@ -136,6 +137,7 @@
       [["s0__taint"], "step/a/completed", "step/a/tainted", []],
       [["s0__compensated"], "step/a/compensating", "step/a/compensated", []],
       [["s0__compensation_failed"], "step/a/compensating", "step/a/compensation_failed", []],
+      [["s0__compensate_pivot"], "step/a/tainted", "step/a/compensating", []],
       [[], "step/b%20c", "step/b%20c/pending", []],
       [["s1__start"], "step/b%20c/pending", "step/b%20c/executing", []],
       [["s1__adopt"], "step/b%20c/pending", "step/b%20c/completed", []],
@@ -145,6 +147,7 @@
       [["s1__taint"], "step/b%20c/completed", "step/b%20c/tainted", []],
       [["s1__compensated"], "step/b%20c/compensating", "step/b%20c/compensated", []],
       [["s1__compensation_failed"], "step/b%20c/compensating", "step/b%20c/compensation_failed", []],
+      [["s1__compensate_pivot"], "step/b%20c/tainted", "step/b%20c/compensating", []],
       [[], "step/%C3%BC%2F%C3%A9", "step/%C3%BC%2F%C3%A9/pending", []],
       [["s2__start"], "step/%C3%BC%2F%C3%A9/pending", "step/%C3%BC%2F%C3%A9/executing", []],
       [["s2__adopt"], "step/%C3%BC%2F%C3%A9/pending", "step/%C3%BC%2F%C3%A9/completed", []],
@@ -153,7 +156,8 @@
       [["s2__compensate"], "step/%C3%BC%2F%C3%A9/completed", "step/%C3%BC%2F%C3%A9/compensating", []],
       [["s2__taint"], "step/%C3%BC%2F%C3%A9/completed", "step/%C3%BC%2F%C3%A9/tainted", []],
       [["s2__compensated"], "step/%C3%BC%2F%C3%A9/compensating", "step/%C3%BC%2F%C3%A9/compensated", []],
-      [["s2__compensation_failed"], "step/%C3%BC%2F%C3%A9/compensating", "step/%C3%BC%2F%C3%A9/compensation_failed", []]
+      [["s2__compensation_failed"], "step/%C3%BC%2F%C3%A9/compensating", "step/%C3%BC%2F%C3%A9/compensation_failed", []],
+      [["s2__compensate_pivot"], "step/%C3%BC%2F%C3%A9/tainted", "step/%C3%BC%2F%C3%A9/compensating", []]
     ]
   },
   {
@@ -180,6 +184,9 @@
       ["step/b/executing", "s1_executing", "S1 executing", false, false, "step/b", false, false],
       ["step/b/completed", "s1_completed", "S1 completed", false, false, "step/b", false, false],
       ["step/b/failed", "s1_failed", "S1 failed", false, true, "step/b", false, false],
+      ["step/b/compensating", "s1_compensating", "S1 compensating", false, false, "step/b", false, false],
+      ["step/b/compensated", "s1_compensated", "S1 compensated", false, true, "step/b", false, false],
+      ["step/b/compensation_failed", "s1_compensation_failed", "S1 compensation failed", false, true, "step/b", false, false],
       ["step/b/tainted", "s1_tainted", "S1 tainted", false, false, "step/b", false, false],
       ["completed", "completed", "Completed", false, true, null, false, false],
       ["rolled_back", "rolled_back", "Rolled back", false, true, null, false, false],
@@ -207,12 +214,17 @@
       [["s0__taint"], "step/a/completed", "step/a/tainted", []],
       [["s0__compensated"], "step/a/compensating", "step/a/compensated", []],
       [["s0__compensation_failed"], "step/a/compensating", "step/a/compensation_failed", []],
+      [["s0__compensate_pivot"], "step/a/tainted", "step/a/compensating", []],
       [[], "step/b", "step/b/pending", []],
       [["s1__start"], "step/b/pending", "step/b/executing", []],
       [["s1__adopt"], "step/b/pending", "step/b/completed", []],
       [["s1__succeed"], "step/b/executing", "step/b/completed", []],
       [["s1__fail"], "step/b/executing", "step/b/failed", []],
-      [["s1__taint"], "step/b/completed", "step/b/tainted", []]
+      [["s1__taint"], "step/b/completed", "step/b/tainted", []],
+      [["s1__compensate_pivot"], "step/b/completed", "step/b/compensating", []],
+      [["s1__compensated"], "step/b/compensating", "step/b/compensated", []],
+      [["s1__compensation_failed"], "step/b/compensating", "step/b/compensation_failed", []],
+      [["s1__compensate_pivot"], "step/b/tainted", "step/b/compensating", []]
     ]
   },
   {
@@ -271,6 +283,7 @@
       [["s0__compensate"], "step/a/failed", "step/a/compensating", []],
       [["s0__compensated"], "step/a/compensating", "step/a/compensated", []],
       [["s0__compensation_failed"], "step/a/compensating", "step/a/compensation_failed", []],
+      [["s0__compensate_pivot"], "step/a/tainted", "step/a/compensating", []],
       [[], "step/b", "step/b/pending", []],
       [["s1__start"], "step/b/pending", "step/b/executing", []],
       [["s1__adopt"], "step/b/pending", "step/b/completed", []],
@@ -279,7 +292,8 @@
       [["s1__compensate"], "step/b/completed", "step/b/compensating", []],
       [["s1__taint"], "step/b/completed", "step/b/tainted", []],
       [["s1__compensated"], "step/b/compensating", "step/b/compensated", []],
-      [["s1__compensation_failed"], "step/b/compensating", "step/b/compensation_failed", []]
+      [["s1__compensation_failed"], "step/b/compensating", "step/b/compensation_failed", []],
+      [["s1__compensate_pivot"], "step/b/tainted", "step/b/compensating", []]
     ]
   },
   {
@@ -346,6 +360,7 @@
       [["s0__taint"], "step/a/completed", "step/a/tainted", []],
       [["s0__compensated"], "step/a/compensating", "step/a/compensated", []],
       [["s0__compensation_failed"], "step/a/compensating", "step/a/compensation_failed", []],
+      [["s0__compensate_pivot"], "step/a/tainted", "step/a/compensating", []],
       [[], "step/b", "step/b/pending", []],
       [["s1__start"], "step/b/pending", "step/b/executing", []],
       [["s1__adopt"], "step/b/pending", "step/b/completed", []],
@@ -353,9 +368,11 @@
       [["s1__fail"], "step/b/executing", "step/b/failed", []],
       [["s1__compensate"], "step/b/executing", "step/b/compensating", []],
       [["s1__taint"], "step/b/completed", "step/b/tainted", []],
+      [["s1__compensate_pivot"], "step/b/completed", "step/b/compensating", []],
       [["s1__compensate"], "step/b/failed", "step/b/compensating", []],
       [["s1__compensated"], "step/b/compensating", "step/b/compensated", []],
       [["s1__compensation_failed"], "step/b/compensating", "step/b/compensation_failed", []],
+      [["s1__compensate_pivot"], "step/b/tainted", "step/b/compensating", []],
       [[], "step/c", "step/c/pending", []],
       [["s2__start"], "step/c/pending", "step/c/executing", []],
       [["s2__adopt"], "step/c/pending", "step/c/completed", []],
@@ -366,7 +383,8 @@
       [["s2__taint"], "step/c/completed", "step/c/tainted", []],
       [["s2__compensate"], "step/c/failed", "step/c/compensating", []],
       [["s2__compensated"], "step/c/compensating", "step/c/compensated", []],
-      [["s2__compensation_failed"], "step/c/compensating", "step/c/compensation_failed", []]
+      [["s2__compensation_failed"], "step/c/compensating", "step/c/compensation_failed", []],
+      [["s2__compensate_pivot"], "step/c/tainted", "step/c/compensating", []]
     ]
   }
 ]

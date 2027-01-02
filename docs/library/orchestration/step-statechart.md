@@ -46,8 +46,9 @@ While the saga runs, `saga.state_configuration` holds the lifecycle and each ste
   `compensated`, `compensation_failed` and `tainted`.
 - **Pivots** (`@action(..., pivot=True)`, or its alias `@step`, in declarative sagas):
   - once a pivot completes, the completed steps it depends on become `tainted`;
-  - a pivot's region has no compensation states;
-  - the chart refuses to compensate a tainted or pivot step.
+  - the chart refuses to compensate a tainted step or a completed pivot;
+  - when forward recovery answers `COMPENSATE_PIVOT`, they are compensated too, with the
+    `compensate_pivot` event, and the saga ends `ROLLED_BACK`.
 - **Step names:** they are percent-encoded, so `a/b` becomes `step/a%2Fb`.
 - **After the saga ends:** the configuration is flat again (`["rolled_back"]`).
 

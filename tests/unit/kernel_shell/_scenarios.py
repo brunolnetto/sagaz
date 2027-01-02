@@ -341,14 +341,8 @@ SCENARIOS: dict[str, tuple[Build, dict[str, Any]]] = {
     "hooks_recovery_manual": (hooks_recovery_manual, {}),
 }
 
-#: Left out on the step chart: its chart refuses to compensate a reached pivot and its
-#: tainted ancestors, so under ``COMPENSATE_PIVOT`` the 3.x engine fails their
-#: compensations (``TransitionNotAllowed``) where the kernel compensates them.
-_NOT_ON_THE_CHART = frozenset({"recovery_compensate_pivot"})
-
 #: The same scenarios on the step chart (ADR-040, #1121): ``use_step_statechart``.
 CHART_SCENARIOS: dict[str, tuple[Build, dict[str, Any]]] = {
     f"chart_{name}": (build, {**settings, "use_step_statechart": True})
     for name, (build, settings) in SCENARIOS.items()
-    if name not in _NOT_ON_THE_CHART
 }

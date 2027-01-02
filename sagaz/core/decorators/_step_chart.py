@@ -229,9 +229,15 @@ class _EngineStepChartMixin:
                 await self._chart_step(step_id, "taint")
 
     async def _chart_compensating(self, step_id: str) -> None:
-        """A compensation starts (the chart refuses it for a pivot or a tainted step)."""
+        """A compensation starts: ``compensate_pivot`` for a pivot or a tainted step (#1138)."""
         state = self._chart_step_states().get(step_id)
-        if state in ("completed", "tainted") or (state in _STARTED and step_id in self._covered):
+        locked = state == "tainted" or (
+            state == "completed" and step_id in self.saga._completed_pivots
+        )
+        if locked:
+            if self._compensate_pivots:  # the chart refuses a plain compensate here
+                await self._chart_step(step_id, "compensate_pivot")
+        elif state == "completed" or (state in _STARTED and step_id in self._covered):
             await self._chart_step(step_id, "compensate")
 
     async def _chart_compensation_failed(self, step_id: str) -> None:
