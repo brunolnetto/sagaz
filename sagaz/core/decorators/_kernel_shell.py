@@ -200,9 +200,10 @@ class KernelShell:
             if not recording_required(self._store, self.saga._config):
                 logger.warning(f"Could not record saga {self.saga._saga_id}: {error}")
                 return
-            kinds = ", ".join(e.event_type for e in batch.events) or "a transition"
+            written = [e.event_type for e in batch.events if e.event_type != k.RECORD]
+            kinds = ", ".join(written) or "a transition"
             raise SagaPersistenceError(self.saga._saga_id, f"record {kinds}", error) from error
-        await self._snapshot_past(len(batch.events))
+        await self._snapshot_past(sum(e.event_type != k.RECORD for e in batch.events))
 
     async def _snapshot_past(self, written: int) -> None:
         """Snapshot the run's summary at each ``snapshot_threshold``-th event, as 3.x's recorder."""
@@ -215,7 +216,8 @@ class KernelShell:
             return
         at = self._recorded // threshold * threshold  # the last multiple this write crossed
         try:
-            events = await self._store.load_stream(self.saga._saga_id)
+            stream = await self._store.load_stream(self.saga._saga_id)
+            events = [e for e in stream if e.event_type != k.RECORD]  # 3.x's events only
             projection = build_projection(self.saga._saga_id, events[:at])
             state = projection.to_dict()
             snapshot = SagaSnapshot(

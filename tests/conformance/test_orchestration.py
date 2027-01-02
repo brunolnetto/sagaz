@@ -44,6 +44,12 @@ FLOWS = {
     "nested_saga_pivoted",
     "nested_saga_stopped",
     "recovered",
+    # a restart from the log while each kind of timer is pending (#1119)
+    "restart_step_timeout",
+    "restart_retry_backoff",
+    "restart_grace_window",
+    "restart_deadline",
+    "restart_compensation_timers",
     # On the step chart: executing rows and the chart's configuration (#1121).
     "step_chart_sequential_success",
     "step_chart_sequential_second_fails",
@@ -97,5 +103,6 @@ def test_the_corpus_files_are_as_record_writes_them(tmp_path):
 def test_the_derived_ids_name_the_transaction_and_the_plan_participant():
     scenario = harness.load(CORPUS_DIR / "sequential_success.json")
     first = json.loads(harness.run(k.step, scenario.plan, scenario.inputs[:1])[0].commands)
-    (event,) = first[0]["log_write"]["events"]
+    journal, event = first[0]["log_write"]["events"]
     assert event["event_id"] == k.derive_id("tx-1", "orchestrator", 0)
+    assert journal["event_id"] == k.derive_id("tx-1", "orchestrator", 1)
