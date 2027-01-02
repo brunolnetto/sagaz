@@ -285,7 +285,8 @@ async def test_a_saga_run_as_tenant_is_logged_encrypted():
     assert SECRET not in json.dumps([raw[0].context, [a.result for a in raw[1]]], default=str)
     assert SECRET not in json.dumps([e.payload for e in raw_events], default=str)
     assert transaction.context["ssn"] == SECRET
-    assert events[0].payload["initial_context"]["ssn"] == SECRET
+    started = next(e for e in events if e.event_type == "SagaStarted")  # after a KernelStep row
+    assert started.payload["initial_context"]["ssn"] == SECRET
     with system_scope():
         exported = await log.read_committed()
     assert SECRET not in json.dumps([e.event.payload for e in exported.events], default=str)

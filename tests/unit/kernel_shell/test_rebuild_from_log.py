@@ -20,7 +20,7 @@ from sagaz.core.decorators._kernel_plan import SWITCH
 from sagaz.core.events import UnrecognizedEvent
 from sagaz.core.storage.event_store._summary import build_projection
 from sagaz.core.storage.saga_log import InMemorySagaLogStore, SagaLogStore
-from sagaz.core.storage.saga_log.event_store import SagaLogEventStore
+from sagaz.core.storage.saga_log.event_store import SagaLogEventStore, _to_saga_event
 from sagaz.core.storage.saga_log.sqlite import SQLiteSagaLogStore
 from tests.unit.kernel_shell._coverage import COVERAGE, config_of
 from tests.unit.kernel_shell._coverage import run as run_scenario
@@ -78,11 +78,15 @@ async def test_the_sqlite_log_rebuilds_the_shell_state(name, monkeypatch, tmp_pa
 async def test_the_3x_readers_skip_the_journal_rows(monkeypatch):
     log = InMemorySagaLogStore()
     await _run("retry_then_success", log, monkeypatch)
-    stream = await SagaLogEventStore(log).load_stream("tx-1")
-    journal = [e for e in stream if isinstance(e, UnrecognizedEvent)]
-    assert journal
-    assert all(e.original_type == k.RECORD for e in journal)
+    assert any(e.event_type == k.RECORD for e in await log.events("tx-1"))
+    stream = await SagaLogEventStore(log).load_stream("tx-1")  # the event-store view
+    assert not any(isinstance(e, UnrecognizedEvent) for e in stream)
     assert build_projection("tx-1", stream).status == "completed"
+    # A reader that does get a journal row, an older one, skips it.
+    (row,) = [e for e in await log.events("tx-1") if e.event_type == k.RECORD][:1]
+    journal = _to_saga_event(row)
+    assert isinstance(journal, UnrecognizedEvent)
+    assert journal.original_type == k.RECORD
 
 
 async def test_a_log_the_3x_engine_wrote_does_not_rebuild(monkeypatch):

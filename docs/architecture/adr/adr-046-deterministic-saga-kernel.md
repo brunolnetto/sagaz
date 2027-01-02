@@ -4,6 +4,11 @@
 
 **Accepted** | Date: 2027-01-01 | Accepted: 2027-01-01 | Priority: Medium | Target: 3.x (additive; no change to the public API or the storage format)
 
+**Phase 2 shipped in v3.2.0:** the orchestration kernel (`sagaz.kernel.step()`) drives
+`Saga.run()` through the asyncio shell by default; `SAGAZ_KERNEL=0` goes back to the 3.x
+engine ([kernel.md](../kernel.md#the-asyncio-shell)). The embedding shell and the
+participant kernel (phase 3) are still to come.
+
 Design of [#1110](https://github.com/brunolnetto/sagaz/issues/1110). This ADR decides the
 shape of the kernel, where each side effect goes, the conformance test and the migration
 order. The code is later work on the same issue.

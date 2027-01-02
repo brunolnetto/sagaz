@@ -59,6 +59,15 @@ class ShellLog:
     def participant(self) -> str:
         return self.store.participant if self.store else "orchestrator"
 
+    @property
+    def id_owner(self) -> str:
+        """Whose derived ids the run mints: the participant, in the run's tenant.
+
+        An event id is unique across the log, and two tenants may run the same saga_id.
+        """
+        tenant = write_tenant()
+        return self.participant if tenant == "default" else f"{self.participant}@{tenant}"
+
     async def open(self, rerun: bool) -> None:
         """A rerun goes on from the stored transaction, and its stream (``allow_rerun``)."""
         if self.store is None or not rerun:
@@ -99,10 +108,11 @@ class ShellLog:
             logger.warning(f"Could not record saga {saga_id}: {error}")
             return
         kinds = [event.event_type for event in batch.events if event.event_type != RECORD]
-        refused = SagaPersistenceError(
-            saga_id, f"record {', '.join(kinds) or 'a transition'}", error
-        )
-        if _REQUIRED.isdisjoint(kinds):  # the run fails already: it goes on (#688)
+        starts = [a.name for a in batch.activities if a.status == "executing"]
+        refused = SagaPersistenceError(saga_id, _phase(kinds, starts), error)
+        # A step whose start is not saved must not run (#967): it comes with SagaStarted
+        # or the previous step's StepExecuted, so refusing it stops or fails the run.
+        if _REQUIRED.isdisjoint(kinds) and not starts:  # the run fails already (#688)
             logger.error(str(refused))
             self.unrecorded.append(refused)
             return
@@ -143,3 +153,10 @@ def _restart(batch: LogWrite, version: int) -> None:
         batch.status = replace(
             batch.status, expected_version=batch.status.expected_version + version
         )
+
+
+def _phase(kinds: list[str], starts: list[str]) -> str:
+    """What a refused write was doing: its events, else the steps it started."""
+    if kinds:
+        return f"record {', '.join(kinds)}"
+    return ", ".join(f"start of step {step}" for step in starts) or "record a transition"

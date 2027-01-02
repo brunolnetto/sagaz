@@ -1,11 +1,12 @@
 """A declarative saga as a kernel plan, and when the asyncio shell may run it (#1118).
 
-**Experimental.** ``SAGAZ_EXPERIMENTAL_KERNEL=1`` in the environment, or a saga class with
-``_kernel_shell = True``, runs ``Saga.run()`` on the asyncio shell of ADR-046
-(:mod:`sagaz.core.decorators._kernel_shell`) instead of the 3.x engine. A saga that uses a
-feature the shell does not drive yet runs on the 3.x engine whatever the switch says:
-:func:`shell_refusal` names the feature. The switch is not part of the public API and may
-go away in any 3.x release.
+Since 3.2.0 ``Saga.run()`` runs on the asyncio shell of ADR-046
+(:mod:`sagaz.core.decorators._kernel_shell`) by default. ``SAGAZ_KERNEL=0`` in the
+environment, or a saga class with ``_kernel_shell = False``, runs it on the 3.x engine
+instead: the way back for 3.2. ``SAGAZ_EXPERIMENTAL_KERNEL``, the switch of 3.1, is still
+read when ``SAGAZ_KERNEL`` is not set: ``1`` changes nothing, ``0`` picks the 3.x engine.
+A saga that uses a feature the shell does not drive yet runs on the 3.x engine whatever
+the switch says: :func:`shell_refusal` names the feature.
 
 The plan resolves every setting the 3.x engine reads at run time when the run starts:
 the config's defaults, the tenant's caps (ADR-020), the retry policy's numbers. The
@@ -28,17 +29,23 @@ if TYPE_CHECKING:
     from sagaz.core.decorators import Saga, SagaStepDefinition
     from sagaz.core.decorators._execution import ExecutionEngine
 
-#: The environment switch of the experimental shell.
-SWITCH = "SAGAZ_EXPERIMENTAL_KERNEL"
+#: The environment switch: ``0`` runs sagas on the 3.x engine.
+SWITCH = "SAGAZ_KERNEL"
+#: The switch of 3.1, read when :data:`SWITCH` is not set.
+OLD_SWITCH = "SAGAZ_EXPERIMENTAL_KERNEL"
+_OFF = ("0", "false", "no", "off")
 _HOOKS = ("on_enter", "on_success", "on_failure", "on_exit", "on_compensate")
 
 
 def shell_wanted(saga: Saga) -> bool:
-    """Whether the experimental shell is switched on for *saga*."""
+    """Whether *saga* runs on the kernel shell: yes, unless it or the environment opts out."""
     chosen = getattr(type(saga), "_kernel_shell", None)
     if isinstance(chosen, bool):
         return chosen
-    return os.environ.get(SWITCH, "").strip().lower() in ("1", "true", "yes")
+    value = os.environ.get(SWITCH)
+    if value is None:
+        value = os.environ.get(OLD_SWITCH, "")
+    return value.strip().lower() not in _OFF
 
 
 def shell_refusal(engine: ExecutionEngine) -> str | None:

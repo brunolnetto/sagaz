@@ -56,7 +56,7 @@ and compensation re-entry, [#190](https://github.com/brunolnetto/sagaz/issues/19
 
 | ADR | Title | Target | Tracked in |
 |-----|-------|--------|------------|
-| [ADR-046](adr-046-deterministic-saga-kernel.md) | A pure deterministic saga kernel under an asyncio shell and an embedding shell | 3.x | [#1110](https://github.com/brunolnetto/sagaz/issues/1110) |
+| [ADR-046](adr-046-deterministic-saga-kernel.md) | A pure deterministic saga kernel under an asyncio shell and an embedding shell (phase 2 shipped in v3.2.0: `Saga.run()` runs on the kernel by default) | 3.x | [#1110](https://github.com/brunolnetto/sagaz/issues/1110) |
 
 ---
 

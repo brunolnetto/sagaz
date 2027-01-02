@@ -101,13 +101,15 @@ class KernelShell(_ShellEndingMixin):
         self.log = ShellLog(saga, engine._log_store())
         await engine._persist_new()  # a saga_id already taken is refused (#535)
         await self.log.open(engine.allow_rerun)
-        self.plan = build_plan(engine, self.log.participant)
+        self.plan = build_plan(engine, self.log.id_owner)
         self.state = replace(k.empty_state(), next_id=self.log.minted)  # a rerun's ids go on
         lease = self._lease()
-        await lease.take()  # a RecoveryWorker leaves the run alone while it lives (#971)
         try:
             try:
                 await self._apply(k.Start(saga._saga_id, json_safe(saga._context)))
+                # Taken once the start is written, as 3.x does: the first transition
+                # builds the step chart, which could outlast a short lease (#971).
+                await lease.take()  # a RecoveryWorker leaves the run alone while it lives
                 await self._drive()
             except asyncio.CancelledError:  # compensate, then raise it (#969)
                 self._cancelled = True

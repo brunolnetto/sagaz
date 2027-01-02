@@ -122,11 +122,16 @@ class TestWhatACrashLeaves:
         assert {a.name: a.status for a in await log.activities("o-1")}["charge"] == "completed"
 
 
+def _starts(batch: Any) -> list[str]:
+    """The steps *batch* stores as started: alone on 3.x, with the transition on the shell."""
+    return [a.name for a in batch.activities if a.status == "executing"]
+
+
 class _Failing(InMemorySagaLogStore):
-    """Creates the run, and fails every activity written without an event."""
+    """Fails every write that stores the start of a step."""
 
     async def write(self, batch: Any) -> Any:
-        if batch.activities and not batch.events:
+        if _starts(batch):
             msg = "disk full"
             raise OSError(msg)
         return await super().write(batch)
@@ -135,10 +140,15 @@ class _Failing(InMemorySagaLogStore):
 class TestWhenTheSaveFails:
     async def test_the_action_does_not_run(self):
         saga = Order(config=SagaConfig(saga_log=_Failing(), use_step_statechart=True))
-        with pytest.raises(SagaFailedError) as raised:
+        with pytest.raises((SagaFailedError, SagaPersistenceError)) as raised:
             await saga.run({}, saga_id="o-1")
-        assert isinstance(raised.value.__cause__, SagaPersistenceError)
-        assert "start of step reserve" in str(raised.value.__cause__)
+        # 3.x writes the start alone, and fails the run; the kernel shell writes it with
+        # SagaStarted, so the run does not start at all. Either way nothing ran.
+        refused = (
+            raised.value.__cause__ if isinstance(raised.value, SagaFailedError) else raised.value
+        )
+        assert isinstance(refused, SagaPersistenceError)
+        assert "start of step reserve" in str(refused) or refused.phase == "record SagaStarted"
         assert saga.charged == 0
 
     async def test_tolerated_it_runs(self):
@@ -157,8 +167,7 @@ class _Counting(InMemorySagaLogStore):
         self.started: list[str] = []
 
     async def write(self, batch: Any) -> Any:
-        if batch.activities and not batch.events:
-            self.started += [a.name for a in batch.activities if a.status == "executing"]
+        self.started += _starts(batch)
         return await super().write(batch)
 
 

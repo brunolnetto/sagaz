@@ -48,7 +48,9 @@ def test_tenant_and_json(store_url):
     result = invoke("ok", "--saga-log-url", store_url, "--tenant", "acme", "--json")
     assert result.exit_code == 0, result.output
     document = json.loads(result.output)
-    assert [e["sequence"] for e in document["events"]] == [1, 2, 3, 4]
+    sequences = [e["sequence"] for e in document["events"]]  # the shell's journal rows between
+    assert len(sequences) == 4
+    assert sequences == sorted(set(sequences))
     assert document["state"]["status"] == "completed"
 
 

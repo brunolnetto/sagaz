@@ -14,9 +14,10 @@ from typing import TYPE_CHECKING, Any
 
 from sagaz.core.storage.saga_log._model import PIVOT_NOTICE, TRANSACTION_MARKER
 from sagaz.core.tenant import system_scope, tenant_scope
+from sagaz.kernel import RECORD
 
 if TYPE_CHECKING:
-    from sagaz.core.storage.saga_log import SagaLogStore
+    from sagaz.core.storage.saga_log import LogEvent, SagaLogStore
 
 TRANSACTION_COLUMNS = (
     "tenant",
@@ -105,6 +106,11 @@ async def list_transactions(
     ]
 
 
+async def _history(log: SagaLogStore, transaction_id: str) -> list[LogEvent]:
+    """The transaction's events; the kernel's journal rows record its inputs (#1119)."""
+    return [e for e in await log.events(transaction_id) if e.event_type != RECORD]
+
+
 async def transaction_detail(
     log: SagaLogStore, tenant: str, transaction_id: str
 ) -> dict[str, Any] | None:
@@ -114,7 +120,7 @@ async def transaction_detail(
         if transaction is None:
             return None
         activities = await log.activities(transaction_id)
-        events = await log.events(transaction_id)
+        events = await _history(log, transaction_id)
     # A participant keeps the pivot notice as an activity (state, read back by
     # compensation), but it is not a step: leave it out, as the marker (#721).
     steps = [a for a in activities if a.name not in (TRANSACTION_MARKER, PIVOT_NOTICE)]

@@ -104,7 +104,7 @@ class ExecutionEngine(
         """
         from sagaz.core.decorators._kernel_plan import shell_refusal, shell_wanted
 
-        if shell_wanted(self.saga) and shell_refusal(self) is None:  # experimental (#1118)
+        if shell_wanted(self.saga) and shell_refusal(self) is None:  # the default (#1118)
             from sagaz.core.decorators._kernel_shell import KernelShell
 
             return await KernelShell(self).run(initial_context, saga_id)

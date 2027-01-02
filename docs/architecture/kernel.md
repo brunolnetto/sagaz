@@ -1,4 +1,4 @@
-# The saga kernel (experimental)
+# The saga kernel
 
 [ADR-046](adr/adr-046-deterministic-saga-kernel.md) moves the saga engine's decisions into
 a pure kernel, `sagaz.kernel`, under an asyncio shell and an embedding shell. This page
@@ -6,9 +6,9 @@ describes the vocabulary the kernel has so far. It is for contributors.
 
 !!! warning "Internal and unstable"
     Nothing under `sagaz.kernel` is part of the public API. The names are not in
-    `sagaz.__all__`, and they may change or disappear in any 3.x release until the
-    kernel drives `Saga.run()`. `Saga` uses them only behind the experimental switch
-    described in [The asyncio shell](#the-asyncio-shell).
+    `sagaz.__all__`, and they may change or disappear in any 3.x release. Since v3.2.0
+    `Saga.run()` runs on them by default, through
+    [the asyncio shell](#the-asyncio-shell).
 
 ## What is there
 
@@ -270,9 +270,11 @@ PostgreSQL in `tests/integration/`).
 
 ## The asyncio shell
 
-`sagaz/core/decorators/_kernel_shell.py` runs `Saga.run()` on `step()`. It is
-**experimental and off by default**: `SAGAZ_EXPERIMENTAL_KERNEL=1` in the environment, or
-`_kernel_shell = True` on a saga class, switches it on. The switch is not public API.
+`sagaz/core/decorators/_kernel_shell.py` runs `Saga.run()` on `step()`. **Since v3.2.0 it
+is the default.** `SAGAZ_KERNEL=0` in the environment, or `_kernel_shell = False` on a saga
+class, runs `Saga.run()` on the 3.x engine instead: the way back for 3.2, while the 3.x
+engine is still there. `SAGAZ_EXPERIMENTAL_KERNEL`, the 3.1 switch, is read when
+`SAGAZ_KERNEL` is not set: `1` changes nothing, `0` picks the 3.x engine.
 
 The shell resolves the saga's settings into a `SagaPlan` when the run starts
 (`_kernel_plan.py`), then feeds the kernel one event at a time, at the wall clock clamped
@@ -330,8 +332,10 @@ steps until they are cancelled, so no completion can race the failure under load
 - The kernel writes a transition's rows in one write, so the transaction's `version`
   counts fewer status changes.
 - The kernel writes a `KernelStep` journal row per transition, which the 3.x engine does
-  not write. A history that lists every event shows them; snapshots count without them,
-  as 3.x does.
+  not write. `SagaLogStore.events()` lists them; the event-store view
+  (`SagaLogEventStore.load_stream`), `sagaz event-log` and the monitor leave them out,
+  and snapshots count without them, as 3.x does. Each takes a log position, so a saga's
+  event `sequence` numbers are not 1..n.
 - A write the saga log refuses, when recording is required, follows #688: one with
   `SagaStarted` or `SagaCompleted` raises `SagaPersistenceError`; one with a step's
   `StepExecuted` fails that step (`returned`: it is compensated, its result stays in
@@ -339,7 +343,9 @@ steps until they are cancelled, so no completion can race the failure under load
   the run goes on. As a transition's rows are one write, a refused write loses all of
   them, `SagaPersistenceError.phase` names every event of the write, and a write that
   holds the last step's `StepExecuted` and `SagaCompleted` fails the step, where 3.x
-  raises. A refused write during compensation loses its journal row, so that log does
+  raises. Under the step chart a step's start is written with `SagaStarted` or with the
+  previous step's `StepExecuted`, so a refused start never lets the step run. A
+  refused write during compensation loses its journal row, so that log does
   not rebuild the state.
 - A rerun's log holds the rows of the run before it, so the state does not rebuild from
   it yet; a rerun of a run whose writes were refused could derive an id it already
@@ -358,7 +364,9 @@ steps until they are cancelled, so no completion can race the failure under load
 ## Derived ids
 
 `derive_id(transaction_id, participant, counter)` is `uuid5` over the three values, in the
-fixed namespace `SAGAZ_NAMESPACE`. `mint_id(state, participant)` returns the next id and
+fixed namespace `SAGAZ_NAMESPACE`. Event ids are unique across a saga log, and two
+tenants may run the same saga_id, so the shell mints them for `<participant>@<tenant>`
+outside the default tenant. `mint_id(state, participant)` returns the next id and
 the state with `next_id` counted. The kernel may use `uuid5` but never `uuid1` or `uuid4`.
 
 ## The conformance harness

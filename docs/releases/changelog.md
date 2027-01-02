@@ -9,6 +9,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 **Before upgrading**
 
+- **`Saga.run()` runs on the saga kernel by default (#1118, ADR-046 phase 2).** The pure
+  kernel `sagaz.kernel.step()` decides every transition, and an asyncio shell runs its
+  commands. The saga-log rows, the outcome, the listener calls and the raised errors are
+  the 3.x engine's, as the side-by-side test checks on 46 sagas. What you can observe:
+  - each transition's rows are one write, so a transaction's `version` counts fewer
+    changes, and the `phase` of a `SagaPersistenceError` names every event of the write;
+  - a `KernelStep` journal row leads each transition's events (#1119). The event-store
+    view (`SagaLogEventStore`), `sagaz event-log` and the monitor leave it out, but it
+    takes a log position: a saga's event `sequence` numbers are no longer 1..n, and a
+    reader of `SagaLogStore.events()` sees the rows;
+  - a refused write names the whole transition (`record StepExecuted, SagaCompleted`):
+    the last step's record and the completion are one write, so refusing it fails that
+    step and compensates, where 3.x raised `SagaPersistenceError` for a saga whose steps
+    all ran;
+  - a step that completes after it was cancelled (a timeout, a failed sibling) is
+    ignored, where the 3.x engine could count it when the completion won the race;
+  - a parallel level's compensations start before any of them runs, so the listener
+    calls of different steps interleave differently;
+  - a summary snapshot reads the stream back once;
+  - `run_from_snapshot` still runs on the 3.x engine.
+
+  To go back to the 3.x engine, set `SAGAZ_KERNEL=0` in the environment, or
+  `_kernel_shell = False` on a saga class. `SAGAZ_EXPERIMENTAL_KERNEL=1`, the 3.1 switch,
+  is still accepted and changes nothing. See
+  [The asyncio shell](../architecture/kernel.md#the-asyncio-shell).
 - **Steps, compensations and hooks run on a copy of the context (#1120).** Parallel steps
   of one level no longer see what another changes in its `ctx` in place while it runs: a
   change counts once its step returns or raises. This channel was never documented. What a
