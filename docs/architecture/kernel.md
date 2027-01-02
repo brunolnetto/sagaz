@@ -320,10 +320,6 @@ chart's last configuration and the states each step and the lifecycle pass throu
   the 3.x engine shows between two events: a step `compensated` in the transition that
   ends the saga, the steps of a level one at a time. The states are the same, in the same
   order. At `on_step_enter` the kernel's step is already `executing`.
-- On the step chart, the 3.x chart refuses to compensate a reached pivot and its tainted
-  ancestors, so under `COMPENSATE_PIVOT` their compensations fail with
-  `TransitionNotAllowed` and the saga fails. The kernel compensates them, as without the
-  chart; their regions stay `completed` and `tainted`.
 - A stale completion's in-place changes are merged, though the kernel ignores its result:
   `HookReturned` carries no attempt. The 3.x engine merges them too, when the step returns.
 

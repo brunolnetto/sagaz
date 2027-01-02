@@ -18,7 +18,8 @@ completed | rolled_back | failed         (final; the configuration is flat again
 
 Pivot/taint (phase 3, ADR-023): a pivot step's region has no ``compensate``
 transition, and a completed step becomes ``tainted`` once a pivot that depends on
-it completes. The chart itself refuses to compensate either.
+it completes. The chart itself refuses to compensate either; only ``compensate_pivot``,
+sent when forward recovery answers ``COMPENSATE_PIVOT``, undoes them (#1138).
 
 The saga-level events and guards are phase 1's (``start``, ``succeed``, ``fail``,
 ``fail_unrecoverable``, ``finish_compensation``, ``compensation_failed``,
