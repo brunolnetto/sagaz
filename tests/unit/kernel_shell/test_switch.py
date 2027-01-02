@@ -16,6 +16,8 @@ from sagaz.core.exceptions import (
     SagaFailedError,
     SagaPersistenceError,
 )
+from sagaz.core.decorators._snapshots import snapshot_saga_id
+from sagaz.core.replay import SagaSnapshot
 from sagaz.core.retry import RetryPolicy
 from sagaz.core.storage.saga_log import InMemorySagaLogStore
 from tests.unit.kernel_shell._scenarios import DeclinedError, fails, ok, undo
@@ -67,26 +69,28 @@ class TestTheSwitch:
 class TestRefused:
     """A saga with a feature the shell does not drive yet runs on the 3.x engine."""
 
+    def test_a_replay_is_refused(self):
+        engine = ExecutionEngine(_simple())
+        engine.adopted = frozenset({"a"})
+        assert shell_refusal(engine) == "run_from_snapshot"
+
     @pytest.mark.parametrize(
-        ("build", "reason"),
-        [
-            (lambda: _simple(region="eu"), "idempotency key or a region"),
-            (lambda: _simple(idempotency_key="k"), "idempotency key or a region"),
-        ],
+        "build",
+        [lambda: _simple(region="eu"), lambda: _simple(idempotency_key="k")],
+        ids=["region", "idempotency_key"],
     )
-    def test_it_names_the_feature(self, build, reason):
-        saga = build()
-        assert reason in (shell_refusal(ExecutionEngine(saga)) or "")
+    def test_keys_and_regions_run_on_the_shell(self, build):
+        assert shell_refusal(ExecutionEngine(build())) is None
 
     def test_the_step_chart_is_not_refused(self):
         """The kernel writes the step chart's configuration (#1121)."""
         saga = Saga(name="x", config=SagaConfig(use_step_statechart=True))
         assert shell_refusal(ExecutionEngine(saga)) is None
 
-    def test_a_rerun_is_refused(self):
+    def test_a_rerun_is_not_refused(self):
         engine = ExecutionEngine(_simple())
         engine.allow_rerun = True
-        assert shell_refusal(engine)
+        assert shell_refusal(engine) is None
 
     def test_hooks_run_on_the_shell(self):
         saga = _simple()
@@ -97,9 +101,14 @@ class TestRefused:
         assert build_plan(engine, "me").steps[0].hooks == ("on_success", "on_exit")
 
     async def test_it_falls_back_to_the_engine(self, shell_runs):
-        saga = _simple(idempotency_key="k")
-        assert await saga.run({}, saga_id="s-1") == {"saga_id": "s-1", "a": 1}
-        assert shell_runs == []
+        saga = _simple()
+        await saga.run({}, saga_id="s-1")
+        snapshot = SagaSnapshot.create(
+            saga_id=snapshot_saga_id("s-1"), saga_name="order", step_name="a", step_index=1,
+            status="completed", context={"a": 1}, completed_steps=["a"], retention_until=None,
+        )  # fmt: skip
+        assert await _simple().run_from_snapshot(snapshot, saga_id="s-2") == {"saga_id": "s-2", "a": 1}
+        assert shell_runs == ["order"]
 
 
 class TestThePlan:

@@ -2,23 +2,24 @@
 
 **Experimental, opt-in** (:mod:`sagaz.core.decorators._kernel_plan`). The shell feeds the
 kernel ``step()`` one event at a time, at the wall clock clamped to the state's last
-instant. Of each transition it first writes the ``WriteLog`` on the saga log, then runs the
-effect commands:
+instant. Of each transition it first writes the ``WriteLog`` on the saga log
+(:mod:`._kernel_record`), then runs the effect commands:
 
 - ``RunStep``, ``RunCompensation`` and ``AskRecovery`` start tasks that await the user's
-  functions (steps and compensations on a copy of the context); each task's outcome is the
-  next event, led by a ``HookReturned`` with what the function changed in its copy (#1120);
+  functions (steps and compensations on a copy of the context, or in their region); each
+  task's outcome is the next event, led by a ``HookReturned`` with what the function
+  changed in its copy (#1120);
 - ``ScheduleTimer`` starts a task that pauses until the timer is due; ``CancelTimer``
   cancels it;
 - ``CancelStep`` and ``CancelCompensation`` cancel the task and wait until it stopped, as
   3.x does. Cancellation is advisory: an outcome that arrives anyway is stale, and the
   kernel ignores it;
-- ``Notify`` calls the listeners, with the live context and errors;
-- ``CallHook`` calls the step's hook on a copy of the context, and applies what it changed
-  or returned as ``HookReturned`` before the next command runs.
+- ``Notify`` calls the listeners, and ``CallHook`` the step's hook (:mod:`._kernel_ending`).
 
-The run ends when the kernel's state ends (or stops for a person); the shell then returns
-the context, or raises the ``SagaFailedError`` 3.x raises.
+Cancelling the task that runs ``Saga.run()`` feeds the kernel ``RunCancelled``: the run
+compensates where a cancellation cannot interrupt it, then raises ``CancelledError``
+(#969). The run ends when the kernel's state ends (or stops for a person); the shell then
+returns the context, or raises the ``SagaFailedError`` 3.x raises.
 """
 
 from __future__ import annotations
@@ -26,57 +27,48 @@ from __future__ import annotations
 import asyncio
 import contextlib
 from collections.abc import Coroutine, Sequence
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, cast
 
 from sagaz import kernel as k
 from sagaz.core import _checks
-from sagaz.core.decorators._context import public_context
+from sagaz.core._cancellation import uninterrupted
+from sagaz.core.decorators._idempotency import StepKeys
 from sagaz.core.decorators._kernel_chart import mirror_chart
 from sagaz.core.decorators._kernel_effects import (
     Events,
     Outcomes,
     ask_recovery,
-    hook_args,
     run_compensation,
     run_step,
-    step_error,
 )
-from sagaz.core.decorators._kernel_log import to_log_write
+from sagaz.core.decorators._kernel_ending import _ShellEndingMixin
 from sagaz.core.decorators._kernel_plan import build_plan
+from sagaz.core.decorators._kernel_record import ShellLog
 from sagaz.core.decorators._loop import alarm, new_run_id, pause, spawn, wait, wall_now
-from sagaz.core.decorators._on_copy import run_hook
 from sagaz.core.decorators._run_lease import (
     DEFAULT_RUN_LEASE,
     RunLease,
     uninterrupted_give_back,
 )
+from sagaz.core.decorators._snapshots import Snapshots
 from sagaz.core.events import json_safe
-from sagaz.core.exceptions import (
-    SagaDefinitionError,
-    SagaFailedError,
-    SagaPersistenceError,
-    SagaTimeoutError,
-)
-from sagaz.core.logger import get_logger
+from sagaz.core.exceptions import SagaDefinitionError, SagaFailedError, SagaPersistenceError
 from sagaz.core.retry import count_retry
-from sagaz.core.storage._tenancy import write_tenant
-from sagaz.core.storage.event_store import SagaSnapshot
-from sagaz.core.storage.event_store._summary import build_projection
-from sagaz.core.storage.event_store.recorder import event_sourcing_settings, recording_required
-from sagaz.core.types import SagaStatus
-from sagaz.kernel._graph import forward_levels
+from sagaz.kernel._canonical import thaw
 
 if TYPE_CHECKING:
     from sagaz.core.decorators._execution import ExecutionEngine
-    from sagaz.core.storage.saga_log.event_store import SagaLogEventStore
-
-logger = get_logger("sagaz.core.decorators")
 
 #: Kernel statuses in which the run goes on.
 _OPEN = frozenset({"executing", "compensating"})
+#: The first commands of a failed run's end: the ``failed`` replay snapshot precedes them.
+_ENDING = frozenset({"on_compensation_start", "on_saga_failed"})
+#: The phase of a refused write that holds a step's ``StepExecuted`` (its first event).
+_EXECUTED = "record StepExecuted"
 
 
-class KernelShell:
+class KernelShell(_ShellEndingMixin):
     """Runs one saga run of *engine*'s saga on the kernel."""
 
     def __init__(self, engine: ExecutionEngine) -> None:
@@ -85,12 +77,12 @@ class KernelShell:
         self._tasks: dict[asyncio.Task[Events | None], str] = {}
         self._by_key: dict[str, asyncio.Task[Events | None]] = {}
         self._deadline_passed = False
+        self._cancelled = False
         self._failure: SagaFailedError | None = None
-        self._store: SagaLogEventStore | None = None
-        self._recorded = 0
+        self._before: set[str] = set()  # steps whose ``before`` replay snapshot was taken
 
     async def run(self, initial_context: dict[str, Any], saga_id: str | None) -> dict[str, Any]:
-        saga = self.saga
+        saga, engine = self.saga, self.engine
         if saga_id is not None:
             _checks.text("saga_id", saga_id)
         saga._saga_id = saga_id or initial_context.get("saga_id") or new_run_id()
@@ -98,20 +90,27 @@ class KernelShell:
         saga._node_pivots = set()
         saga._state_chart = None  # the step chart's, once the kernel writes one (#1121)
         if not saga._steps:
-            msg = f"{self.engine._get_saga_name()!r} has no steps: declare one with @action or add_step()"
+            msg = f"{engine._get_saga_name()!r} has no steps: declare one with @action or add_step()"
             raise SagaDefinitionError(msg)
         saga.get_execution_order()  # unknown dependencies and cycles, before anything runs
-        self._store = self.engine._log_store()
-        await self.engine._persist_new()  # a saga_id already taken is refused (#535)
-        participant = self._store.participant if self._store else "orchestrator"
-        self.plan = build_plan(self.engine, participant)
-        self.state = k.empty_state()
+        engine._check_regions()  # a region no coordinator serves, before anything runs
+        self.keys = StepKeys(engine._storage(), saga._saga_id)  # idempotency keys (#569)
+        engine._snapshots = Snapshots(saga._config, engine._get_saga_name(), saga._saga_id)
+        self.log = ShellLog(saga, engine._log_store())
+        await engine._persist_new()  # a saga_id already taken is refused (#535)
+        await self.log.open(engine.allow_rerun)
+        self.plan = build_plan(engine, self.log.participant)
+        self.state = replace(k.empty_state(), next_id=self.log.minted)  # a rerun's ids go on
         lease = self._lease()
         await lease.take()  # a RecoveryWorker leaves the run alone while it lives (#971)
         try:
-            await self._apply(k.Start(saga._saga_id, json_safe(saga._context)))
-            while self.state.status in _OPEN:
-                await self._next()
+            try:
+                await self._apply(k.Start(saga._saga_id, json_safe(saga._context)))
+                await self._drive()
+            except asyncio.CancelledError:  # compensate, then raise it (#969)
+                self._cancelled = True
+                await uninterrupted(self._wind_down())
+                raise
         finally:
             await self._stop_all()
             await uninterrupted_give_back(lease)
@@ -125,6 +124,14 @@ class KernelShell:
         return RunLease(self.engine._storage(), self.saga._saga_id, float(seconds))
 
     # -- the loop --------------------------------------------------------------------------
+
+    async def _drive(self) -> None:
+        while self.state.status in _OPEN:
+            await self._next()
+
+    async def _wind_down(self) -> None:
+        await self._apply(k.RunCancelled())
+        await self._drive()
 
     async def _next(self) -> None:
         if not self._tasks:
@@ -144,13 +151,42 @@ class KernelShell:
         state, commands = k.step(self.plan, before, event, now)
         write, *effects = commands
         assert isinstance(write, k.WriteLog)
-        await self._write(write)
+        try:
+            await self.log.write(write.log_write, cast("dict[str, object]", thaw(state.context)))
+        except SagaPersistenceError as refused:
+            if not (isinstance(event, k.StepSucceeded) and refused.phase.startswith(_EXECUTED)):
+                raise
+            await self._unrecorded_step(event, refused)
+            return
         if "configuration" in write.log_write:
             await mirror_chart(self.saga, cast("Sequence[str]", write.log_write["configuration"]))
         self.state = state
         self._mirror(before, event)
+        if isinstance(event, k.StepSucceeded) and self._took(before, event):
+            await self.engine._snapshot("after", event.step)
+        await self._release_keys(before)
+        ending = before.status == "executing" and state.status not in ("executing", "completed")
         for command in effects:
+            if ending and _ends(command):
+                ending = False
+                await self._snapshot_failed()
             await self._execute(command)
+        if ending:
+            await self._snapshot_failed()
+
+    async def _unrecorded_step(self, event: k.StepSucceeded, refused: Exception) -> None:
+        """The log refused a step's ``StepExecuted``: the step failed, and is undone (#688).
+
+        As in 3.x, its result is in the context already, and it is compensated.
+        """
+        step, attempt = event.step, event.attempt
+        result = self.outcomes.results.get((step, attempt))
+        if isinstance(result, dict) and result:
+            self.saga._context.update(result)
+            await self._apply(k.HookReturned("action", step, json_safe(result)))
+        self.outcomes.errors[(step, attempt)] = refused
+        error, message = type(refused).__name__, str(refused)
+        await self._apply(k.StepFailed(step, attempt, error, message, True, returned=True))
 
     def _mirror(self, before: k.KernelState, event: k.KernelEvent) -> None:
         """Keep the live saga as 3.x keeps it: results, markers, reached pivots and taint."""
@@ -166,10 +202,14 @@ class KernelShell:
         elif isinstance(event, k.CompensationSucceeded | k.CompensationFailed | k.TimerFired):
             self._mirror_compensations(before)
 
-    def _mirror_success(self, before: k.KernelState, event: k.StepSucceeded) -> None:
+    def _took(self, before: k.KernelState, event: k.StepSucceeded) -> bool:
+        """Whether the kernel took *event*: not stale."""
         current, previous = self.state.steps.get(event.step), before.steps.get(event.step)
         took = previous is not None and previous.status == "executing"
-        if not (took and current is not None and current.status == "completed"):
+        return took and current is not None and current.status == "completed"
+
+    def _mirror_success(self, before: k.KernelState, event: k.StepSucceeded) -> None:
+        if not self._took(before, event):
             return  # stale: the kernel ignored it
         result = self.outcomes.results.get((event.step, event.attempt))
         if isinstance(result, dict):
@@ -188,56 +228,35 @@ class KernelShell:
                 error = self.outcomes.compensation_errors.get(name, TimeoutError())
                 context[f"__{name}_compensation_error"] = str(error)
 
-    async def _write(self, write: k.WriteLog) -> None:
-        if not write.log_write or self._store is None:
-            return
-        batch = to_log_write(
-            write.log_write, self.saga._saga_id, self._store.participant, write_tenant()
-        )
-        try:
-            await self._store.log.write(batch)
-        except Exception as error:
-            if not recording_required(self._store, self.saga._config):
-                logger.warning(f"Could not record saga {self.saga._saga_id}: {error}")
-                return
-            kinds = ", ".join(e.event_type for e in batch.events) or "a transition"
-            raise SagaPersistenceError(self.saga._saga_id, f"record {kinds}", error) from error
-        await self._snapshot_past(len(batch.events))
+    async def _release_keys(self, before: k.KernelState) -> None:
+        """A step that failed for good did not take effect: free its key (#569)."""
+        for name, current in self.state.steps.items():
+            old = before.steps.get(name)
+            failed = current.status in ("failed", "asking") and not current.returned
+            if failed and (old is None or old.status != current.status):
+                await self.keys.release(name)
 
-    async def _snapshot_past(self, written: int) -> None:
-        """Snapshot the run's summary at each ``snapshot_threshold``-th event, as 3.x's recorder."""
-        settings, before = event_sourcing_settings(self.saga), self._recorded
-        self._recorded += written
-        if self._store is None or settings is None:
-            return
-        threshold = settings[1]
-        if self._recorded // threshold == before // threshold:
-            return
-        at = self._recorded // threshold * threshold  # the last multiple this write crossed
-        try:
-            events = await self._store.load_stream(self.saga._saga_id)
-            projection = build_projection(self.saga._saga_id, events[:at])
-            state = projection.to_dict()
-            snapshot = SagaSnapshot(
-                self.saga._saga_id, projection.last_sequence, state, write_tenant()
-            )
-            await self._store.save_snapshot(snapshot)
-        except Exception as error:
-            logger.warning(f"Could not snapshot saga {self.saga._saga_id}: {error}")
+    # -- replay snapshots (#544) -------------------------------------------------------------
+
+    async def _snapshot_failed(self) -> None:
+        failure = self.state.failure
+        await self.engine._snapshot("failed", failure.step if failure else "")
 
     # -- commands --------------------------------------------------------------------------
 
     async def _execute(self, command: k.Command) -> None:
-        saga, outcomes = self.saga, self.outcomes
+        engine, outcomes, keys = self.engine, self.outcomes, self.keys
         if isinstance(command, k.RunStep):
-            self._start(
-                f"step:{command.step}", run_step(saga, outcomes, command.step, command.attempt)
-            )
+            if command.step not in self._before:
+                self._before.add(command.step)
+                await engine._snapshot("before", command.step)
+            coroutine = run_step(engine, outcomes, keys, command.step, command.attempt)
+            self._start(f"step:{command.step}", coroutine)
         elif isinstance(command, k.RunCompensation):
-            coroutine = run_compensation(saga, outcomes, command.step, command.attempt)
+            coroutine = run_compensation(engine, outcomes, keys, command.step, command.attempt)
             self._start(f"compensation:{command.step}", coroutine)
         elif isinstance(command, k.AskRecovery):
-            coroutine = ask_recovery(self.engine, outcomes, command.step, command.error)
+            coroutine = ask_recovery(engine, outcomes, command.step, command.error)
             self._start(f"step:{command.step}", coroutine)
         elif isinstance(command, k.ScheduleTimer):
             self._schedule(command)
@@ -246,6 +265,8 @@ class KernelShell:
         elif isinstance(command, k.CancelStep | k.CancelCompensation):
             await self._cancel_work(command)
         elif isinstance(command, k.Notify):
+            if command.listener_event == "on_saga_complete":
+                await engine._snapshot("completed")
             await self._notify(command)
         elif isinstance(command, k.CallHook):
             await self._call_hook(command)
@@ -293,97 +314,14 @@ class KernelShell:
             with contextlib.suppress(asyncio.CancelledError, Exception):
                 await task
 
-    # -- listeners and the end -----------------------------------------------------------
 
-    async def _notify(self, command: k.Notify) -> None:
-        name, saga_id, context = (
-            self.engine._get_saga_name(),
-            self.saga._saga_id,
-            self.saga._context,
-        )
-        event, step = command.listener_event, command.step
-        if step is None:
-            extra = [self._failed()] if event == "on_saga_failed" else []
-            await self.engine._notify_listeners(event, name, saga_id, context, *extra)
-            return
-        args: list[object] = [name, step, context]
-        if event == "on_step_success":
-            current = self.state.steps[step]
-            args.append(self.outcomes.results.get((step, current.attempt)))
-        elif event == "on_step_failure":
-            args.append(
-                step_error(self.outcomes, self.state.steps[step], step, self._timeout(step))
-            )
-        elif event == "on_compensation_failed":
-            args.append(self.outcomes.compensation_errors.get(step, TimeoutError()))
-        await self.engine._notify_listeners(event, *args)
-
-    async def _call_hook(self, command: k.CallHook) -> None:
-        """Run the hook on a copy; what it changed or returned goes to the kernel (#1120)."""
-        step, hook = command.step, command.hook
-        assert step is not None
-        current = self.state.steps[step]
-        args = hook_args(self.outcomes, hook, step, current, self._timeout(step))
-        fn = getattr(self.saga._step_registry[step], hook)
-        update = await run_hook(fn, self.saga._context, step, *args)
-        if update:
-            self.saga._context.update(update)
-            await self._apply(k.HookReturned(hook, step, json_safe(update)))
-
-    def _timeout(self, step: str) -> str:
-        spec = next(s for s in self.plan.steps if s.id == step)
-        return str(spec.timeout.total_seconds()) if spec.timeout is not None else ""
-
-    def _saga_error(self) -> Exception:
-        """The error the run fails with: the deadline's, or the level's first failed step's."""
-        failure = self.state.failure
-        message = "" if failure is None else failure.message
-        if self._deadline_passed:
-            timed_out = SagaTimeoutError(message)
-            timed_out.__cause__ = TimeoutError()
-            return timed_out
-        levels = forward_levels(self.plan)
-        for name in levels[min(self.state.level, len(levels) - 1)]:
-            current = self.state.steps.get(name)  # failed for good; maybe compensated since
-            if current is not None and current.failure and current.status != "skipped":
-                return step_error(self.outcomes, current, name, self._timeout(name))
-        return RuntimeError(message)
-
-    def _failed(self) -> SagaFailedError:
-        if self._failure is None:
-            error, failure = self._saga_error(), self.state.failure
-            errors = dict(self.outcomes.compensation_errors)
-            errors = {
-                n: e
-                for n, e in errors.items()
-                if self.state.steps[n].status == "compensation_failed"
-            }
-            for name, current in self.state.steps.items():
-                live = self.outcomes.errors.get((name, current.attempt))
-                if current.status == "failed" and live is not None and _is_failed_node(live):
-                    errors[name] = live
-            self._failure = SagaFailedError(
-                self.saga._saga_id,
-                self.engine._get_saga_name(),
-                SagaStatus(self.state.status),
-                (failure.step or None) if failure else None,
-                error,
-                errors,
-            )
-            self._failure.__cause__ = error
-        return self._failure
-
-    def _end(self) -> dict[str, Any]:
-        if self.state.status == "completed":
-            return public_context(self.saga._context)
-        failure = self._failed()
-        raise failure from failure.__cause__
-
-
-def _is_failed_node(error: BaseException | None) -> bool:
-    from sagaz.core.nesting import NodeFailedError
-
-    return isinstance(error, NodeFailedError) and error.outcome.status is SagaStatus.FAILED
+def _ends(command: k.Command) -> bool:
+    """Whether *command* starts a failed run's end: compensation, or the failure's listeners."""
+    if isinstance(command, k.Notify):
+        return command.listener_event in _ENDING
+    if isinstance(command, k.CallHook):
+        return command.hook == "on_compensate"
+    return isinstance(command, k.RunCompensation)
 
 
 async def _timer(key: str, delay: float) -> Events:

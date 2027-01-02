@@ -45,14 +45,16 @@ def covered(plan: SagaPlan, step: str, current: StepState | None) -> bool:
     """Whether *step* is compensated on failure: it has a compensation and it ran.
 
     A step that failed or was cancelled counts when its compensation covers a start
-    (``when="started"``, #968); one its handler skipped does not.
+    (``when="started"``, #968), or when its action returned a result the run refused
+    (#729); one its handler skipped does not, nor one that never ran (#569).
     """
     spec = next(s for s in plan.steps if s.id == step)
     if spec.compensation is None or current is None:
         return False
-    if current.status in _EXECUTED:
+    if current.status in _EXECUTED or current.returned:
         return True
-    return current.status in ("failed", "cancelled") and spec.compensation.when == "started"
+    stopped = current.status in ("failed", "cancelled") and not current.unstarted
+    return stopped and spec.compensation.when == "started"
 
 
 def compensation_order(plan: SagaPlan, state: KernelState) -> list[list[str]]:

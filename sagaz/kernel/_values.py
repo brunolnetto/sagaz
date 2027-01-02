@@ -123,7 +123,9 @@ class StepState(KernelValue):
     is set once the step is a reached pivot (its own, or its nested saga's); ``failure``
     is the error of a step that failed for good, cleared when it completes. Added:
     ``failure``, ``base``, ``runs`` (the attempts ``SagaStoppedForRecovery`` counts),
-    ``recoveries`` (the handler's retries used) and ``compensation_attempt``.
+    ``recoveries`` (the handler's retries used), ``compensation_attempt``, ``returned``
+    (its action returned a result the run refused, so it is compensated, #729) and
+    ``unstarted`` (it failed without running, so a start does not cover it, #569).
     """
 
     status: str
@@ -136,6 +138,8 @@ class StepState(KernelValue):
     runs: int = 0
     recoveries: int = 0
     compensation_attempt: int = 0
+    returned: bool = False
+    unstarted: bool = False
 
 
 @dataclass(frozen=True)

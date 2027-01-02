@@ -29,6 +29,7 @@ from sagaz.kernel._events import (
     OperatorResumed,
     Recovered,
     RecoveryDecided,
+    RunCancelled,
     Start,
     StepFailed,
     StepSucceeded,
@@ -43,7 +44,7 @@ from sagaz.kernel._forward import (
     timed_out,
 )
 from sagaz.kernel._hooks import on_hook_returned
-from sagaz.kernel._level import on_deadline, on_grace_over
+from sagaz.kernel._level import on_cancelled, on_deadline, on_grace_over
 from sagaz.kernel._recovery import on_decided, on_resolved, on_resumed
 from sagaz.kernel._step import Transition, check_now
 from sagaz.kernel._tx import Tx
@@ -100,6 +101,10 @@ _STEP_TIMERS: dict[str, Callable[[Tx, str, int], None]] = {
 }
 
 
+def _cancelled(tx: Tx, event: RunCancelled) -> None:
+    on_cancelled(tx)
+
+
 def _recovered(tx: Tx, event: Recovered) -> None:
     """The shell restarted: run again what was running, and schedule the timers again."""
     for spec in tx.plan.steps:
@@ -130,4 +135,5 @@ _HANDLERS: dict[type[KernelEvent], Callable[[Tx, Any], None]] = {
     OperatorResumed: on_resumed,
     OperatorResolved: on_resolved,
     HookReturned: on_hook_returned,
+    RunCancelled: _cancelled,
 }

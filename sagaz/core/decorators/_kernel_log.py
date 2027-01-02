@@ -36,10 +36,19 @@ def _maybe_time(value: object) -> datetime | None:
 
 
 def to_log_write(
-    rows: Mapping[str, JSON], transaction_id: str, participant: str, tenant_id: str
+    rows: Mapping[str, JSON],
+    transaction_id: str,
+    participant: str,
+    tenant_id: str,
+    regions: Mapping[str, str] | None = None,
 ) -> LogWrite:
-    """The ``LogWrite`` of a transition's rows (the chart's ``configuration`` is not a row)."""
+    """The ``LogWrite`` of a transition's rows (the chart's ``configuration`` is not a row).
+
+    *regions* maps the steps that declare a region to it (ADR-034): their events carry it
+    in ``metadata.region`` and their activities in ``region``, as 3.x writes them.
+    """
     data = cast("dict[str, Any]", thaw(rows))
+    _add_regions(data, regions or {})
     batch = LogWrite()
     if "transaction" in data:
         row = data["transaction"]
@@ -71,6 +80,19 @@ def to_log_write(
     return batch
 
 
+def _add_regions(data: dict[str, Any], regions: Mapping[str, str]) -> None:
+    if not regions:
+        return
+    for row in data.get("events", ()):
+        region = regions.get(row["payload"].get("step_name"))
+        if region is not None:
+            row["payload"]["metadata"]["region"] = region
+    for row in data.get("activities", ()):
+        region = regions.get(row["name"])
+        if region is not None and row["status"] != "executing":  # 3.x: no region until it ends
+            row["region"] = region
+
+
 def _event(row: dict[str, Any], transaction_id: str, participant: str, tenant: str) -> LogEvent:
     return LogEvent(
         transaction_id,
@@ -93,6 +115,7 @@ def _activity(row: dict[str, Any], transaction_id: str, participant: str) -> Act
         row["name"],
         status=row["status"],
         attempt=row["attempt"],
+        region=row.get("region"),
         result=row["result"],
         error=row["error"],
         ended_at=_maybe_time(row["ended_at"]),

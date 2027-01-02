@@ -88,6 +88,20 @@ def on_deadline(tx: Tx) -> None:
     fail_forward(tx, Failure("", 0, "SagaTimeoutError", message))
 
 
+def on_cancelled(tx: Tx) -> None:
+    """The run's task was cancelled (#969): cancel the steps at work, then fail.
+
+    Once the saga compensates, the compensation goes on: nothing changes.
+    """
+    if tx.state.status != "executing":
+        return
+    order = [spec.id for spec in tx.plan.steps]
+    cancel_running(tx, [name for name in order if _status(tx, name) in RUNNING])
+    tx.cancel_timer(_grace_key(tx.state.level))
+    message = f"saga '{tx.plan.name}' was cancelled"
+    fail_forward(tx, Failure("", 0, "SagaCancelledError", message))
+
+
 def cancel_running(tx: Tx, names: list[str]) -> None:
     """Cancel the steps *names* still at work: their attempts, or their retry timers."""
     for name in names:

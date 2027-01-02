@@ -21,7 +21,6 @@ from typing import TYPE_CHECKING
 import sagaz.core._backoff as _backoff
 from sagaz import kernel as k
 from sagaz.core.decorators._parallel import failure_strategy, grace_period
-from sagaz.core.decorators._snapshots import _replay_config
 from sagaz.core.retry import DEFAULT_POLICY
 from sagaz.core.tenant import capped_retries, capped_timeout
 
@@ -43,23 +42,13 @@ def shell_wanted(saga: Saga) -> bool:
 
 
 def shell_refusal(engine: ExecutionEngine) -> str | None:
-    """Why the shell cannot run *engine*'s saga yet, or None when it can."""
-    saga, config = engine.saga, engine.saga._config
-    if engine.allow_rerun or engine.adopted:
-        return "allow_rerun and run_from_snapshot"
-    if _replay_config(config) is not None:
-        return "replay snapshots"
-    if getattr(getattr(type(saga), "Meta", None), "publish", None) or getattr(
-        config, "publish", None
-    ):
-        return "publication through the outbox"
-    return _step_refusal(saga._steps)
+    """Why the shell cannot run *engine*'s saga yet, or None when it can.
 
-
-def _step_refusal(steps: list[SagaStepDefinition]) -> str | None:
-    for step in steps:
-        if step.idempotency_key is not None or step.region is not None:
-            return f"step {step.step_id!r} has an idempotency key or a region"
+    A replay (``run_from_snapshot``) adopts the steps its snapshot completed; the kernel
+    has no input that starts a saga with steps done yet.
+    """
+    if engine.adopted:
+        return "run_from_snapshot"
     return None
 
 

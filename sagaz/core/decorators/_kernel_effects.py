@@ -9,9 +9,9 @@ classified here, on the live exception, as section 2 says: the kernel only reads
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from sagaz import kernel as k
 from sagaz.core.decorators._context import result_problem
@@ -19,6 +19,7 @@ from sagaz.core.decorators._forward import StepSkippedError
 from sagaz.core.decorators._on_copy import ContextCopy
 from sagaz.core.events import json_safe
 from sagaz.core.exceptions import SagaDefinitionError, SagaTimeoutError
+from sagaz.core.regions._protocol import ACTION, COMPENSATION
 from sagaz.core.retry import DEFAULT_POLICY
 from sagaz.core.types import SagaStatus
 from sagaz.kernel import retry_after
@@ -26,6 +27,7 @@ from sagaz.kernel import retry_after
 if TYPE_CHECKING:
     from sagaz.core.decorators import Saga, SagaStepDefinition
     from sagaz.core.decorators._execution import ExecutionEngine
+    from sagaz.core.decorators._idempotency import StepKeys
 
 
 #: What a task returns: its outcome, led by a ``HookReturned`` when it changed the context.
@@ -78,38 +80,94 @@ def failed(saga: Saga, step: SagaStepDefinition, attempt: int, error: Exception)
     )
 
 
-async def run_step(saga: Saga, outcomes: Outcomes, name: str, attempt: int) -> Events:
-    """Run attempt *attempt* of *name* on a copy of the context; its outcome as events."""
+async def _call(
+    engine: ExecutionEngine, step: SagaStepDefinition, kind: str, work: ContextCopy
+) -> object:
+    """Call *step*'s function here on *work*, or in its region's workers (ADR-034)."""
+    fn = step.forward_fn if kind == ACTION else step.compensation_fn
+    assert fn is not None
+    coordinator = engine._coordinator() if step.region is not None else None
+    if coordinator is not None and step.region is not None:
+        target = coordinator.target(step.region)
+        if target != coordinator.home:
+            return await coordinator.run(
+                target,
+                saga_name=engine._get_saga_name(),
+                saga_id=engine.saga._saga_id,
+                step=step.step_id,
+                kind=kind,
+                context=engine.saga._context,
+                declared=step.region,
+            )
+    return await work.call(fn)
+
+
+async def run_step(
+    engine: ExecutionEngine, outcomes: Outcomes, keys: StepKeys, name: str, attempt: int
+) -> Events:
+    """Run attempt *attempt* of *name* on a copy of the context; its outcome as events.
+
+    A step with an idempotency key claims it before its first attempt (#569): a key that
+    already completed gives its stored result without running the step.
+    """
+    saga = engine.saga
     step = saga._step_registry[name]
     work = ContextCopy(saga._context)
     try:
-        result = await work.call(step.forward_fn)
-        problem = result_problem(result, saga._context)
-        if problem:  # 3.x compensates such a step; the kernel sees a failure (see the PR)
-            msg = f"step {name!r} {problem}"
-            raise SagaDefinitionError(msg)
+        reused, result = await _reused(keys, step, saga._context)
+    except Exception as error:  # in doubt, or no key: it did not run, and is not retried
+        outcomes.errors[(name, attempt)] = error
+        return (replace(failed(saga, step, attempt, error), permanent=True, unstarted=True),)
+    try:
+        if not reused:
+            result = await _call(engine, step, ACTION, work)
+            await keys.completed(name, result)
     except Exception as error:
         outcomes.errors[(name, attempt)] = error
         return _merged(saga, work, "action", name, failed(saga, step, attempt, error))
+    problem = result_problem(result, saga._context)
+    if problem:  # the step ran: 3.x compensates it with the others (#729)
+        error = SagaDefinitionError(f"step {name!r} {problem}")
+        outcomes.errors[(name, attempt)] = error
+        refused = replace(failed(saga, step, attempt, error), permanent=True, returned=True)
+        return _merged(saga, work, "action", name, refused)
     outcomes.results[(name, attempt)] = result
     pivoted = name in saga._node_pivots
     succeeded = k.StepSucceeded(name, attempt, json_safe(result), pivoted=pivoted)
     return _merged(saga, work, "action", name, succeeded)
 
 
-async def run_compensation(saga: Saga, outcomes: Outcomes, name: str, attempt: int) -> Events:
+async def _reused(
+    keys: StepKeys, step: SagaStepDefinition, context: dict[str, Any]
+) -> tuple[bool, object]:
+    """``(True, result)`` when the step's key already completed: it is not run (#569).
+
+    The key is claimed before the first attempt of each run of the step; its retries
+    hold it.
+    """
+    key = step.idempotency_key
+    if key is None or keys.holds(step.step_id):
+        return False, None
+    claimed, stored = await keys.claim(step.step_id, key, context)
+    return not claimed, stored
+
+
+async def run_compensation(
+    engine: ExecutionEngine, outcomes: Outcomes, keys: StepKeys, name: str, attempt: int
+) -> Events:
     """Run attempt *attempt* of *name*'s compensation on a copy of the context."""
+    saga = engine.saga
     step = saga._step_registry[name]
-    assert step.compensation_fn is not None
     work = ContextCopy(saga._context)
     try:
-        await work.call(step.compensation_fn)
+        await _call(engine, step, COMPENSATION, work)
     except Exception as error:
         outcomes.compensation_errors[name] = error
         outcome: k.KernelEvent = k.CompensationFailed(
             name, type(error).__name__, str(error), attempt
         )
         return _merged(saga, work, "compensation", name, outcome)
+    await keys.compensated(name)  # undone: a later run executes it again (#569)
     return _merged(saga, work, "compensation", name, k.CompensationSucceeded(name, attempt))
 
 

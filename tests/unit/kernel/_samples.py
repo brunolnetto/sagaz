@@ -65,6 +65,7 @@ EVENTS: list[k.KernelEvent] = [
     k.OperatorResolved("rolled_back", "ops", "done", None),
     k.HookReturned("on_enter", "reserve", {"seen": True}),
     k.Recovered(),
+    k.RunCancelled(),
 ]
 
 COMMANDS: list[k.Command] = [

@@ -107,27 +107,53 @@ class StepKeys:
         """*attempt*'s result, or the stored one if *key* already completed."""
         if key is None:
             return await attempt()
+        claimed, stored = await self.claim(step_name, key, context)
+        if not claimed:
+            return stored
+        try:
+            result = await attempt()
+        except Exception:  # the step raised: it did not take effect, so the key is free
+            await self.release(step_name)
+            raise
+        # A cancellation is not caught: the effect is unknown, so the key stays claimed.
+        await self.completed(step_name, result)
+        return result
+
+    def holds(self, step_name: str) -> bool:
+        """Whether this run claimed or reused a key for *step_name* and still holds it."""
+        return step_name in self._held
+
+    async def claim(
+        self, step_name: str, key: StepKey, context: dict[str, Any]
+    ) -> tuple[bool, object]:
+        """Claim *key* for *step_name*: ``(True, None)``, or ``(False, result)`` to reuse.
+
+        Raises:
+            StepInDoubtError: the key is claimed but did not complete.
+            SagaDefinitionError: the key cannot be built from *context*.
+        """
         rendered = render_key(step_name, key, context)
         claimed, stored = await self._claim(step_name, rendered)
         self._held[step_name] = rendered
         if not claimed:
             logger.info("step %r reuses the result of key %r", step_name, rendered)
-            return stored
-        try:
-            result = await attempt()
-        except Exception:  # the step raised: it did not take effect, so the key is free
-            del self._held[step_name]
-            await self._storage.delete_saga_state(record_id(rendered))
-            raise
-        # A cancellation is not caught: the effect is unknown, so the key stays claimed.
-        await self._save(step_name, rendered, SagaStatus.COMPLETED, json_safe(result))
-        return result
+        return claimed, stored
 
-    async def compensated(self, step_name: str) -> None:
-        """The step was undone: free its key, so that a later run executes it."""
+    async def completed(self, step_name: str, result: object) -> None:
+        """The step returned *result*: store it with its key."""
+        key = self._held.get(step_name)
+        if key is not None:
+            await self._save(step_name, key, SagaStatus.COMPLETED, json_safe(result))
+
+    async def release(self, step_name: str) -> None:
+        """The step raised, so it did not take effect: free its key."""
         key = self._held.pop(step_name, None)
         if key is not None:
             await self._storage.delete_saga_state(record_id(key))
+
+    async def compensated(self, step_name: str) -> None:
+        """The step was undone: free its key, so that a later run executes it."""
+        await self.release(step_name)
 
     async def _claim(self, step_name: str, key: str) -> tuple[bool, object]:
         """Claim *key*: ``(True, None)``, or ``(False, result)`` if it already completed."""
