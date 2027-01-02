@@ -7,7 +7,7 @@ issue. [Execution guarantees](execution-guarantees.md) says what each configurat
 guarantees once it runs: atomicity, delivery, deduplication, recovery and tenant
 isolation.
 
-> **Audited**: 2027-01-01 | **Version**: v3.1.0 | **Revision**: `e41a213975dfd0b13a5550a711dbe7e0dd384eef`
+> **Audited**: 2027-01-02 | **Version**: v3.2.0 | **Revision**: `ac54bb8641442228e2f358dbd719593551e740e4`
 
 The audit is a person's review of each cell against that revision of `develop`: the
 claim, the code and the cited test. A script can check that the cited tests exist and
