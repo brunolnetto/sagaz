@@ -8,7 +8,13 @@ import pytest
 
 from sagaz import Saga, SagaConfig
 from sagaz.core.decorators._execution import ExecutionEngine
-from sagaz.core.decorators._kernel_plan import SWITCH, build_plan, shell_refusal, shell_wanted
+from sagaz.core.decorators._kernel_plan import (
+    OLD_SWITCH,
+    SWITCH,
+    build_plan,
+    shell_refusal,
+    shell_wanted,
+)
 from sagaz.core.decorators._kernel_shell import KernelShell
 from sagaz.core.decorators._snapshots import snapshot_saga_id
 from sagaz.core.exceptions import (
@@ -46,11 +52,26 @@ def _simple(config: SagaConfig | None = None, **step: Any) -> Saga:
 
 
 class TestTheSwitch:
-    def test_the_environment_switches_it_on(self, monkeypatch):
-        monkeypatch.setenv(SWITCH, "yes")
+    def test_the_shell_is_the_default(self, monkeypatch):
+        monkeypatch.delenv(SWITCH, raising=False)
+        monkeypatch.delenv(OLD_SWITCH, raising=False)
         assert shell_wanted(_simple())
-        monkeypatch.setenv(SWITCH, "0")
+
+    @pytest.mark.parametrize("value", ["0", "false", "No", "off"])
+    def test_the_environment_opts_out(self, monkeypatch, value):
+        monkeypatch.setenv(SWITCH, value)
         assert not shell_wanted(_simple())
+        monkeypatch.setenv(SWITCH, "1")
+        assert shell_wanted(_simple())
+
+    def test_the_switch_of_3_1_is_still_read(self, monkeypatch):
+        monkeypatch.delenv(SWITCH, raising=False)
+        monkeypatch.setenv(OLD_SWITCH, "1")  # a no-op now
+        assert shell_wanted(_simple())
+        monkeypatch.setenv(OLD_SWITCH, "0")
+        assert not shell_wanted(_simple())
+        monkeypatch.setenv(SWITCH, "1")  # the new one wins
+        assert shell_wanted(_simple())
 
     def test_a_class_attribute_wins_over_the_environment(self, monkeypatch):
         class Chosen(Saga):
@@ -140,6 +161,13 @@ class TestItsOwnPaths:
         await _simple(config).run({}, saga_id="s-1")
         with pytest.raises(SagaAlreadyExistsError):
             await _simple(config).run({}, saga_id="s-1")
+
+    async def test_two_tenants_may_run_the_same_saga_id(self, shell_runs):
+        """Derived event ids are unique across the log: they count the tenant in."""
+        log = InMemorySagaLogStore()
+        for tenant in ("acme", "globex"):
+            await _simple(SagaConfig(saga_log=log)).run({}, saga_id="s-1", tenant=tenant)
+        assert shell_runs == ["order", "order"]
 
     async def test_the_listeners_hear_the_live_values(self, shell_runs):
         heard: list[tuple[str, object]] = []

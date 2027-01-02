@@ -54,14 +54,16 @@ async def test_overhead_on_postgresql_with_row_level_security(app_role_url):
     result = await _measure("postgres", options)
     assert result.info["rls_enforced"]
     # Exact and load-independent. Since 3.0 a saga is recorded on the saga log: it
-    # takes its id, reads its stream, and writes each event (SagaStarted, one per
-    # step, the outcome), each on a connection the pool gives it. The default tenant
-    # skips the tenant set_config on connections already known to be at the default
-    # (#405), a tenant sets it on each acquisition, hence about one statement more
-    # per log operation; the first use of a fresh pool connection blurs the count.
+    # takes its id, reads its stream, and writes each transition, each on a connection
+    # the pool gives it. The default tenant skips the tenant set_config on connections
+    # already known to be at the default (#405), a tenant sets it on each acquisition,
+    # hence about one statement more per log operation; the first use of a fresh pool
+    # connection blurs the count. The 3.x engine writes SagaStarted, one event per step
+    # and the outcome; the kernel shell (3.2) writes one per transition: the start, then
+    # one per step, the last with the outcome (#1118).
     steps = len(workload.BenchOrderSaga()._steps)
     counts = result.info["statements_per_saga"]
-    assert steps + 2 <= counts["multi"] - counts["baseline"] <= steps + 8
+    assert steps + 1 <= counts["multi"] - counts["baseline"] <= steps + 8
     assert _overhead(result) < MAX_OVERHEAD_PCT
 
 

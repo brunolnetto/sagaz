@@ -72,13 +72,16 @@ async def test_100_events_project_to_the_stored_state(view):
     events = await view.load_stream(saga_id)
     stored = await view.log.get_transaction(saga_id)
 
-    assert [e.sequence for e in events] == list(range(1, 101))
+    # Sequences are log positions: on the kernel shell the journal rows take some (#1119).
+    sequences = [e.sequence for e in events]
+    assert len(sequences) == 100
+    assert sequences == sorted(set(sequences))
     state = await load_projection(view, saga_id)
     assert state == build_projection(saga_id, events)
     assert state.status == stored.status == "completed"
     assert all(stored.context[key] == value for key, value in state.context.items())
     assert len(state.steps) == 98
-    assert (await view.load_latest_snapshot(saga_id)).sequence == 100
+    assert (await view.load_latest_snapshot(saga_id)).sequence == sequences[-1]
 
 
 async def test_load_uses_the_snapshot_and_the_tail(view, monkeypatch):
@@ -86,6 +89,7 @@ async def test_load_uses_the_snapshot_and_the_tail(view, monkeypatch):
     saga_id = f"tail-{uuid4().hex[:6]}"
     await chain_saga(11, store, threshold=10).run({}, saga_id=saga_id)  # 13 events
 
+    stream = await store.load_stream(saga_id)
     tails = []
     original = store.load_stream_after
 
@@ -97,9 +101,9 @@ async def test_load_uses_the_snapshot_and_the_tail(view, monkeypatch):
     monkeypatch.setattr(store, "load_stream_after", spy)
     state = await load_projection(store, saga_id)
 
-    assert tails == [(10, 3)]
-    assert state == build_projection(saga_id, await store.load_stream(saga_id))
-    assert (state.status, state.last_sequence) == ("completed", 13)
+    assert tails == [(stream[9].sequence, 3)]  # the snapshot at the tenth event
+    assert state == build_projection(saga_id, stream)
+    assert (state.status, state.last_sequence) == ("completed", stream[-1].sequence)
 
 
 @pytest.mark.parametrize("stops", [False, True])

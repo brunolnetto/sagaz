@@ -9,7 +9,7 @@ instead of overwriting one record. The event store view (ADR-033) reads them bac
                takes a snapshot every 4 events
   2. Execute → order-1001 completes; order-1002's payment is declined, so the
                saga compensates the stock reservation
-  3. Verify  → each saga's events are numbered 1..n with unique ids; replaying
+  3. Verify  → each saga's events are in sequence order with unique ids; replaying
                them gives the same state as the snapshot + tail load; replaying
                only the first events shows the saga as it was mid-run
 
@@ -90,16 +90,18 @@ async def execute(demo: Demo) -> None:
             demo.outcomes[order_id] = f"rolled back ({error.__cause__})"
 
 
-def as_of(saga_id: str, events: list[SagaEvent], sequence: int) -> SagaSummaryProjection:
-    """The saga's state right after event *sequence* (time travel)."""
-    return build_projection(saga_id, [e for e in events if e.sequence <= sequence])
+def as_of(saga_id: str, events: list[SagaEvent], count: int) -> SagaSummaryProjection:
+    """The saga's state right after its first *count* events (time travel)."""
+    return build_projection(saga_id, events[:count])
 
 
 async def _stream_problems(store: SagaEventStore, saga_id: str) -> list[str]:
     events = await store.load_stream(saga_id)
     problems = []
-    if [e.sequence for e in events] != list(range(1, len(events) + 1)):
-        problems.append(f"{saga_id}: sequences are not 1..n")
+    # Sequences are log positions: the kernel's journal rows take some (#1119).
+    sequences = [e.sequence for e in events]
+    if sequences != sorted(set(sequences)):
+        problems.append(f"{saga_id}: sequences are out of order")
     if len({e.event_id for e in events}) != len(events):
         problems.append(f"{saga_id}: duplicate event ids")
     replayed = build_projection(saga_id, events)

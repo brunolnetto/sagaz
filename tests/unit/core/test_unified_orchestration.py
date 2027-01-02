@@ -66,7 +66,8 @@ def order_saga(log, *, fail_charge=False, fail_release=False, slow=False):
 async def state(log, tid):
     transaction = await log.get_transaction(tid)
     activities = {a.activity_id: a for a in await log.activities(tid) if a.name != MARKER}
-    events = await log.events(tid)
+    # Not the kernel shell's journal rows (#1119): the saga's history.
+    events = [e for e in await log.events(tid) if e.event_type != "KernelStep"]
     return transaction, activities, events
 
 
@@ -132,14 +133,19 @@ class TestDeclarative:
         await saga.run({"order_id": "o-5"}, saga_id="s-5", allow_rerun=True)
         transaction, _, events = await state(log, "s-5")
         assert (transaction.status, transaction.version) == ("completed", 4)
-        assert [e.sequence for e in events] == list(range(1, 9))
+        sequences = [e.sequence for e in events]  # on the shell, journal rows between
+        assert len(sequences) == 8
+        assert sequences == sorted(set(sequences))
 
     async def test_snapshots_and_projection_read_the_log(self, log):
         await order_saga(log).run({"order_id": "o-6"}, saga_id="s-6")
         store = SagaLogEventStore(log)
-        assert (await store.load_latest_snapshot("s-6")).sequence == 3
+        stream = await store.load_stream("s-6")
+        assert len(stream) == 4
+        # Sequences are log positions: on the shell the journal rows take some (#1119).
+        assert (await store.load_latest_snapshot("s-6")).sequence == stream[2].sequence
         projection = await load_projection(store, "s-6")
-        assert (projection.status, projection.last_sequence) == ("completed", 4)
+        assert (projection.status, projection.last_sequence) == ("completed", stream[-1].sequence)
 
     async def test_tenants(self, log):
         await order_saga(log).run({"order_id": "o"}, saga_id="s-7", tenant="acme")

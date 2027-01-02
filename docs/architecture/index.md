@@ -9,7 +9,7 @@ How Sagaz is built and why. This section holds:
 | [Data flow](dataflow.md) | How a saga run, an outbox event and a choreographed transaction flow through the system |
 | [Foundational decisions](decisions.md) | The decisions Sagaz was built on (ADR-001 to ADR-010) and their rationale |
 | [Architecture Decision Records](adr/README.md) | The index of every later decision record, with its status and version |
-| [Saga kernel](kernel.md) | The vocabulary of the pure saga kernel of ADR-046: experimental and internal |
+| [Saga kernel](kernel.md) | The pure saga kernel of ADR-046, which drives `Saga.run()` since v3.2.0: internal |
 | Diagrams: [Outbox flow](diagrams/outbox-flow.md), [Saga state machine](diagrams/saga-state-machine.md) | Mermaid architecture diagrams |
 
 **New to Sagaz?** Start with the [overview](overview.md), then the

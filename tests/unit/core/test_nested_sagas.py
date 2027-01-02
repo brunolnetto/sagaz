@@ -313,7 +313,10 @@ class TestIdentity:
         running = asyncio.create_task(
             run_node(child(config=SagaConfig(saga_log=storage)), {}, "n-2")
         )
-        while "capture" not in log:
+        # Until capture is stored completed, not only run: a slow runner froze it in doubt.
+        while ("capture", "completed") not in [
+            (a.name, a.status) for a in await storage.activities("n-2")
+        ]:
             await asyncio.sleep(0.01)
         # The process "dies": its storage is what another process finds.
         crashed = frozen(storage)

@@ -90,7 +90,7 @@ async def run_failing(saga, saga_id="o-1") -> SagaFailedError:
 
 
 async def recorded(log, tid="o-1"):
-    events = await log.events(tid)
+    events = [e for e in await log.events(tid) if e.event_type != "KernelStep"]  # #1119
     return await log.get_transaction(tid), [e.event_type for e in events], events[-1]
 
 

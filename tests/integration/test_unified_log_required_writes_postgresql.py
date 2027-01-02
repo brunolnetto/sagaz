@@ -92,7 +92,7 @@ async def test_a_failed_step_write_commits_neither_event_nor_activity(log, monke
 
     assert isinstance(raised.value.__cause__, SagaPersistenceError)
     assert ran == ["reserve", "release"]  # reserve ran, its record failed: it is undone
-    events = [event.event_type for event in await log.events("s-step")]
+    events = [e.event_type for e in await log.events("s-step") if e.event_type != "KernelStep"]
     # The StepExecuted event was appended before the activity update failed: rolled back.
     assert "StepExecuted" not in events
     assert events[0] == "SagaStarted"
