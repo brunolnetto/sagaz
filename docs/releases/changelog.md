@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.2.0] - 2027-01-02
+
+`Saga.run()` now runs on the deterministic saga kernel of ADR-046: a pure function decides
+every transition and an asyncio shell runs its commands, with the same saga-log rows,
+outcomes and listener calls as the 3.x engine, which stays available as an opt-out for the
+3.2 line. Steps, compensations and hooks run on a copy of the context, and hooks can
+return their changes. `COMPENSATE_PIVOT` works on the step chart.
+
 **Before upgrading**
 
 - **`Saga.run()` runs on the saga kernel by default (#1118, ADR-046 phase 2).** The pure
@@ -69,12 +77,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   3.x engine writes, then its effect commands. A corpus of 23 scenarios under
   `tests/conformance/orchestration/` runs through the harness. It is experimental and
   internal; `Saga` does not use it yet, so nothing changes for users.
-- **Contributing:** the asyncio shell of the kernel, behind an experimental switch
-  (`SAGAZ_EXPERIMENTAL_KERNEL=1`, #1118). It runs `Saga.run()` on `sagaz.kernel.step()`;
-  a saga that uses idempotency keys, regions, replay snapshots,
-  publication or a rerun still runs on the 3.x engine. A side-by-side test runs 21 sagas
-  on both engines and compares their saga-log rows. The switch is off by default and is
-  not public API. See `docs/architecture/kernel.md` for the known divergences.
+- **Contributing:** the asyncio shell of the kernel (#1118). It runs `Saga.run()` on
+  `sagaz.kernel.step()`, and is the default since #1141 (see Before upgrading). A
+  side-by-side test runs every scenario on both engines and compares their saga-log rows.
+  See `docs/architecture/kernel.md` for the known divergences.
 - **Contributing:** the kernel owns the step chart's transition table (ADR-046 section 10,
   #1121). `sagaz.core.execution.step_statechart` builds the chart from
   `sagaz/kernel/_step_chart.py`; the chart, its state values and its import path are
