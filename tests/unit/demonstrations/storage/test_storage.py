@@ -57,7 +57,7 @@ class TestEventSourcingDemo:
 
         monkeypatch.setattr(state.store, "load_stream", shuffled)
         problems = await demo.verify(state)
-        assert "order-1001: sequences are not 1..n" in problems
+        assert "order-1001: sequences are out of order" in problems
         assert "order-1001: duplicate event ids" in problems
         assert "order-1002: the mid-run state was not executing" in problems
 

@@ -12,7 +12,7 @@ from uuid import uuid4
 
 import pytest
 
-from sagaz.core.exceptions import SagaPersistenceError
+from sagaz.core.exceptions import SagaFailedError, SagaPersistenceError
 from sagaz.core.outbox import OutboxConfig, OutboxStatus, OutboxWorker
 from sagaz.core.outbox.publication import Publication
 from sagaz.core.storage.saga_log import postgresql as pg_log
@@ -113,11 +113,14 @@ class TestAtomicity:
         monkeypatch.setattr(
             pg_log, "_INSERT_OUTBOX", pg_log._INSERT_OUTBOX.replace("saga_outbox", "no_table")
         )
-        with pytest.raises(SagaPersistenceError, match="record SagaCompleted"):
+        # 3.x refuses SagaCompleted alone; the kernel shell writes it with the last step's
+        # StepExecuted, so the step fails and is compensated (SagaFailedError).
+        refused = (SagaPersistenceError, SagaFailedError)
+        with pytest.raises(refused, match="record (StepExecuted, )?SagaCompleted"):
             await order_saga(log, COMPLETED).run({}, saga_id="s-1")
         transaction = await log.get_transaction("s-1")
         assert transaction is not None
-        assert transaction.status == "executing"  # the completing transition rolled back
+        assert transaction.status != "completed"  # the completing transition rolled back
         assert "SagaCompleted" not in [e.event_type for e in await log.events("s-1")]
         assert await outbox.get_events_by_saga("s-1") == []
 

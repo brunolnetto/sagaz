@@ -57,6 +57,7 @@ from sagaz.core.storage.saga_log._model import (
     Transaction,
     ended_at,
 )
+from sagaz.kernel._journal import RECORD
 
 if TYPE_CHECKING:
     from sagaz.core.outbox.publication import Publication
@@ -176,6 +177,11 @@ class SagaLogEventStore(SagaEventStore):
         continued by another process recorded neither, so the engine gives it back.
         """
         self._contexts[saga_id] = dict(context)
+
+    def keep_changes(self, saga_id: str, changes: dict[str, Any]) -> None:
+        """Add what a step or a hook changed to the context written at the end (#1120)."""
+        if saga_id in self._contexts:
+            self._contexts[saga_id].update(changes)
 
     async def step_started(self, saga_id: str, step_name: str, attempt: int = 1) -> None:
         """Store *step_name* as ``executing`` before its action runs (#967).
@@ -302,8 +308,13 @@ class SagaLogEventStore(SagaEventStore):
         return await self.load_stream_after(saga_id, 0)
 
     async def load_stream_after(self, saga_id: str, after_sequence: int) -> list[SagaEvent]:
+        """The saga's lifecycle events, without the kernel's journal rows (#1119)."""
         entries = await self.log.events(saga_id, after_sequence)
-        return [_to_saga_event(e) for e in entries if e.kind == EventKind.LIFECYCLE]
+        return [
+            _to_saga_event(e)
+            for e in entries
+            if e.kind == EventKind.LIFECYCLE and e.event_type != RECORD
+        ]
 
     async def save_snapshot(self, snapshot: SagaSnapshot) -> None:
         await self.log.save_snapshot(

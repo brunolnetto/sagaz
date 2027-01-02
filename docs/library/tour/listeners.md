@@ -61,7 +61,34 @@ class OrderSaga(Saga):
 | `on_success` | `(ctx, step_name, result)` | After successful completion |
 | `on_failure` | `(ctx, step_name, error)` | When step raises exception |
 | `on_compensate` | `(ctx, step_name)` | When compensation runs (an argument of `@compensate`) |
-| `on_exit` | `(ctx, step_name)` | After the step, whether it succeeded or failed |
+| `on_exit` | `(ctx, step_name)` | After the step, whether it succeeded, failed or was cancelled |
+
+### Changing the context from a hook
+
+A hook gets a copy of the context. To change the context, return the changes as a dict;
+they are merged into the context, and the saga log records them:
+
+```python
+def remember_charge(ctx, step_name, result):
+    return {"charged_at": result["charged_at"]}
+```
+
+A hook that returns nothing changes nothing. Its error is logged and does not fail the
+saga.
+
+!!! warning "Changing the context in place is deprecated"
+    A hook that changes its `ctx` in place (`ctx["key"] = value`) still works: the keys it
+    adds or changes are merged into the context when it returns. It raises a
+    `DeprecationWarning`, and it stops working in 4.0. Return the changes instead.
+
+Steps and compensations run on a copy too. What a step returns is merged into the context,
+as before; what it changes in its `ctx` in place is merged too, when it returns or raises.
+A key deleted from the copy stays in the context. Values other than dicts, lists, sets and
+tuples are shared with the copy, so a change inside such an object (an attribute of a
+dataclass) still reaches the object itself.
+
+Steps of one level that run in parallel each get their own copy: one no longer sees what
+another changes in place until that step has returned.
 
 ## Next
 

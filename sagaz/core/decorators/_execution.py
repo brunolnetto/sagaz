@@ -5,9 +5,7 @@ compensations on failure.
 """
 
 import asyncio
-import inspect
 import time
-import uuid
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
@@ -22,6 +20,8 @@ from sagaz.core.decorators._durability import _DurabilityMixin
 from sagaz.core.decorators._event_sourcing import _EventSourcingMixin
 from sagaz.core.decorators._forward import StepSkippedError, _ForwardRecoveryMixin
 from sagaz.core.decorators._idempotency import StepKeys
+from sagaz.core.decorators._loop import new_run_id
+from sagaz.core.decorators._on_copy import run_hook
 from sagaz.core.decorators._parallel import failure_strategy, grace_period, run_level
 from sagaz.core.decorators._regions import _RegionRoutingMixin
 from sagaz.core.decorators._resume import _EngineForwardResumeMixin
@@ -102,6 +102,12 @@ class ExecutionEngine(
         Raises:
             Exception: If saga fails (compensations will be attempted first)
         """
+        from sagaz.core.decorators._kernel_plan import shell_refusal, shell_wanted
+
+        if shell_wanted(self.saga) and shell_refusal(self) is None:  # the default (#1118)
+            from sagaz.core.decorators._kernel_shell import KernelShell
+
+            return await KernelShell(self).run(initial_context, saga_id)
         self._initialize_run(initial_context, saga_id)
         if not self.saga._steps:  # nothing would run, and it would be stored completed (#656)
             msg = f"{self._get_saga_name()!r} has no steps: declare one with @action or add_step()"
@@ -192,7 +198,7 @@ class ExecutionEngine(
         if saga_id is not None:  # "" would get a new id: the caller expects this one (#729)
             _checks.text("saga_id", saga_id)
         """Initialize saga run state."""
-        self.saga._saga_id = saga_id or initial_context.get("saga_id") or str(uuid.uuid4())
+        self.saga._saga_id = saga_id or initial_context.get("saga_id") or new_run_id()
         self.saga._context = initial_context.copy()
         self.saga._context["saga_id"] = self.saga._saga_id
         self.saga._compensation_graph.reset_execution()
@@ -371,16 +377,11 @@ class ExecutionEngine(
             )
             raise
 
-    async def _call_hook(self, hook: Any | None, *args: Any) -> None:
-        """Call a hook function, handling both sync and async hooks."""
-        if hook is None:
-            return
+    async def _call_hook(self, hook: Any | None, context: dict[str, Any], *args: Any) -> None:
+        """Call a hook on a copy of *context*, then merge what it changed or returned (#1120).
 
-        try:
-            result = hook(*args)
-            # If it's a coroutine, await it
-            if inspect.iscoroutine(result):
-                await result
-        except Exception as e:
-            # Log but don't fail - hooks should not break saga execution
-            logger.warning(f"Hook error (non-fatal): {e}")
+        A hook's error is logged: hooks do not fail the saga.
+        """
+        if hook is not None:
+            step, *rest = args
+            self._merge_changes(await run_hook(hook, context, step, *rest))

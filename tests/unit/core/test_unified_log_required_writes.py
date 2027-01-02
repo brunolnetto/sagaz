@@ -158,7 +158,10 @@ class TestDeclarativeUnified:
         transaction = await log.get_transaction("s-1")
         assert transaction.status == "rolled_back"
 
-    async def test_a_failed_completion_record_is_not_a_success(self):
+    async def test_a_failed_completion_record_is_not_a_success(self, monkeypatch):
+        # 3.x writes SagaCompleted alone, after the last step's record; the kernel
+        # shell writes both at once: see the next test.
+        monkeypatch.setenv("SAGAZ_KERNEL", "0")
         log = FailingLog("SagaCompleted")
         saga, ran = unified(log)
         with pytest.raises(SagaPersistenceError) as raised:
@@ -167,6 +170,18 @@ class TestDeclarativeUnified:
         assert ran == ["reserve", "charge", "ship"]
         transaction = await log.get_transaction("s-1")
         assert transaction.status != "completed"
+
+    async def test_on_the_shell_the_last_step_and_the_completion_are_one_record(self, monkeypatch):
+        monkeypatch.setenv("SAGAZ_KERNEL", "1")
+        log = FailingLog("SagaCompleted")
+        saga, ran = unified(log)
+        with pytest.raises(SagaFailedError) as raised:
+            await saga.run({}, saga_id="s-1")
+        # The last step's record is refused with it: the step failed, and is undone.
+        assert raised.value.__cause__.phase == "record StepExecuted, SagaCompleted"
+        assert ran == ["reserve", "charge", "ship", "refund", "release"]
+        assert raised.value.status == SagaStatus.ROLLED_BACK
+        assert (await log.get_transaction("s-1")).status == "rolled_back"
 
     async def test_a_failed_compensation_record_keeps_the_original_failure(self):
         log = FailingLog("StepCompensated")
@@ -186,7 +201,7 @@ class TestDeclarativeUnified:
             await saga.run({}, saga_id="s-1")
         assert isinstance(raised.value.__cause__, ValueError)
         notes = "\n".join(getattr(raised.value, "__notes__", []))
-        assert "record SagaRolledBack" in notes
+        assert "SagaRolledBack" in notes  # the shell names the whole transition's record
 
     async def test_tolerate_persistence_errors_keeps_going(self):
         log = FailingLog("StepExecuted")

@@ -48,7 +48,15 @@ class CancelStep(Command):
 
 @dataclass(frozen=True)
 class RunCompensation(Command):
-    """Run the compensation of *step*, whose last attempt was *attempt*."""
+    """Run attempt *attempt* of the compensation of *step* (0 for the first)."""
+
+    step: str
+    attempt: int
+
+
+@dataclass(frozen=True)
+class CancelCompensation(Command):
+    """Ask the host to stop attempt *attempt* of *step*'s compensation (added; advisory)."""
 
     step: str
     attempt: int

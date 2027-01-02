@@ -1,7 +1,7 @@
 # Scoped Release Plan — sagaz 2026
 
 > **Last updated**: 2026-12-22
-> **Latest release**: v3.1.0 (2027-01-01) | **In development**: v3.2.0 | **Next**: v3.3.0
+> **Latest release**: v3.2.0 (2027-01-02) | **In development**: v3.3.0 | **Next**: v3.4.0
 > **Strategy**: Minimum-disruption, scoped releases. Each wave ships only additive/isolated features. Core-invasive changes are deferred to later waves.
 
 ---
@@ -458,6 +458,7 @@ ADR-041 unified saga log ──────────────────�
 | v3.0.0  | 13   | Removals | Released 2026-12-25 |
 | v3.0.1  | 13b  | Stall Monitor on the Saga Log | Released 2026-12-25 |
 | v3.1.0  | 14   | Kernel Foundations | Released 2027-01-01 |
+| v3.2.0  | 15   | Orchestration Kernel | Released 2027-01-02 |
 
 ---
 

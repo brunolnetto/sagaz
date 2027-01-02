@@ -21,7 +21,7 @@ services:
   # Kafka: High-performance message broker, single node in KRaft mode
   # (Confluent Platform 8 has no ZooKeeper; the node is broker and controller).
   kafka:
-    image: confluentinc/cp-kafka:8.4.1
+    image: confluentinc/cp-kafka:8.4.2
     hostname: kafka
     container_name: sagaz-kafka
     ports:

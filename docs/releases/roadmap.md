@@ -4,7 +4,7 @@ Where Sagaz is and where it goes next. The release ordering, entry conditions
 and gates live in the [release plan](https://github.com/brunolnetto/sagaz/blob/develop/project/planning/release-plan.md); this page
 summarizes it.
 
-> **Latest release**: v3.1.0 (2027-01-01) | **In development**: v3.2.0, the orchestration kernel | **Next**: v3.3.0, the choreography kernel
+> **Latest release**: v3.2.0 (2027-01-02) | **In development**: v3.3.0, the choreography kernel | **Next**: v3.4.0, the embedding shell
 
 ---
 
@@ -51,6 +51,7 @@ Sagaz competes with AWS Step Functions, Temporal, and Azure Durable Functions by
 | v3.0.0 | 13 | Removals | The saga log is the only record of a saga's state (memory, SQLite, PostgreSQL, Redis); classic persistence and what 2.x deprecated are removed; `sagaz migrate unify` moves a 2.x database |
 | v3.0.1 | 13b | Stall monitor on the saga log | `SagaStallMonitor` and the webhook status endpoint read the saga log; the documentation follows the writing rules |
 | v3.1.0 | 14 | Kernel foundations | Steps within a level run and compensate in a fixed order, the order decorated steps are written in; the first pieces of the deterministic saga kernel (ADR-046); a `pg_logical` change no longer waits for a missed server wakeup |
+| v3.2.0 | 15 | Orchestration kernel | `Saga.run()` runs on the deterministic saga kernel by default, with the 3.x engine as an opt-out; the kernel's state rebuilds from the saga log; steps and hooks run on a copy of the context, and hooks can return their changes |
 
 Details for each release are in the [changelog](changelog.md).
 

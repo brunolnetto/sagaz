@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import time
-from datetime import UTC, datetime
 from typing import Any
 
+from sagaz.core.decorators._loop import wall_now
 from sagaz.core.types import SagaStepStatus
 
 
@@ -30,7 +30,7 @@ class StepLedger:
         self._records[step_id] = {
             "name": step_id,
             "status": SagaStepStatus.EXECUTING.value,
-            "started_at": datetime.now(UTC),
+            "started_at": wall_now(),
             "error": None,
             "executed_at": None,
             "compensated_at": None,
@@ -59,7 +59,7 @@ class StepLedger:
         if record is None:
             return
         elapsed = time.perf_counter() - self._clocks.pop(step_id, time.perf_counter())
-        record["executed_at"] = datetime.now(UTC)
+        record["executed_at"] = wall_now()
         record["duration_ms"] = round(elapsed * 1000, 3)
         if error is None:
             record["status"] = SagaStepStatus.COMPLETED.value
@@ -71,7 +71,7 @@ class StepLedger:
         record = self._records.get(step_id)
         if record is not None:
             record["status"] = SagaStepStatus.COMPENSATED.value
-            record["compensated_at"] = datetime.now(UTC)
+            record["compensated_at"] = wall_now()
 
     def skipped(self, step_id: str) -> None:
         """A person skipped the step when resuming the saga forward (#716): it never runs."""

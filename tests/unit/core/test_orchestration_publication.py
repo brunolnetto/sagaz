@@ -277,7 +277,10 @@ class TestAtomicity:
         monkeypatch.setattr(sqlite_log, "_write_outbox", outbox_then_fail)
         publication = Publication({"SagaCompleted": "order.placed"})
         try:
-            with pytest.raises(SagaPersistenceError, match="record SagaCompleted"):
+            # 3.x refuses SagaCompleted alone; the kernel shell writes it with the last
+            # step's StepExecuted, so the step fails and is compensated (SagaFailedError).
+            refused = (SagaPersistenceError, SagaFailedError)
+            with pytest.raises(refused, match="record (StepExecuted, )?SagaCompleted"):
                 await order_saga(log, publication).run({}, saga_id="s-1")
             transaction = await log.get_transaction("s-1")
             assert transaction is not None
